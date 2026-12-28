@@ -29,10 +29,15 @@ struct MobileReviewView: View {
         let tree = feed.tree
         let machines = feed.machines.keys
         let live = feed.liveMachines
+        let selected = review.hasAnswer ? review.selection(target, wide: false) : nil
+        let readingPage = switch selected {
+        case .page, .retainedPage: true
+        default: false
+        }
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? ReviewCheckpoints()
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
-            if !review.unavailableMachines.isEmpty {
+            if !readingPage, !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(feed.machineName).formatted()
                 InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
                     Button("Retry", action: retry)
@@ -44,7 +49,7 @@ struct MobileReviewView: View {
                 else if review.unavailableMachines.isEmpty {
                     StateView("No Machine reports yet") { Button("Retry", action: retry) }
                 }
-            } else if let selected = review.selection(target, wide: false) {
+            } else if let selected {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     if case .retainedPage(_, let owner, _) = selected {
                         Button { target = .landed(work: owner) } label: {
@@ -111,9 +116,17 @@ struct MobileReviewView: View {
         return { feed.complete(row) }
     }
 
+    private func pageAway(_ machine: String) -> PageAway? {
+        let live = feed.liveMachines
+        if live.contains(machine) { return nil }
+        // Until the first fresh reading after reconnect, we know nothing about peers.
+        if live.isEmpty { return .link }
+        return .machine(feed.machines[machine]?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
+    }
+
     @ViewBuilder func detail(_ selected: ViewAddress.Target) -> some View {
         if case .retainedPage(let machine, let owner, let path) = selected {
-            PageReader(path: path, attempt: $pageAttempt, message: machineConnectionMessage, load: {
+            PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), message: machineConnectionMessage, load: {
                 try await query.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
                 MobileReviewPage(html: html, path: path, client: feed.client, interaction: nil,
@@ -121,22 +134,28 @@ struct MobileReviewView: View {
             }
             .id(selected)
         } else if case .page(let machine, let workspace, let path, let fragment) = selected {
-            if let workspace, ReviewPageItem.isCompiledPath(path) {
+            let away = pageAway(machine)
+            let compiled = ReviewPageItem.isCompiledPath(path)
+            if compiled, let workspace {
                 let pageID = selected.withoutFragment
                 let address = WorkspaceAddress(workspace: workspace, machine: machine)
                 let listed = review.pages.first { $0.id == pageID }
                 let resolved = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work)
-                ReviewPageOwner(resolved: resolved, machineIsLive: feed.liveMachines.contains(machine)) { owner in
+                ReviewPageOwner(resolved: resolved, away: away, retry: retry) { owner in
                     let current = feed.row(work)?.workspace
                     let ownPage = current?.machine == machine && current?.workspace.id == workspace
                     let fileLinks = ownPage ? links
                         : links.withFiles(.unavailable("Open this page’s Work to view files."))
-                    let selectPage: (String, String?) -> Void = { path, fragment in
-                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: fragment)
+                    let selectPage: (String, String?) -> Void = { nextPath, nextFragment in
+                        if nextPath != path, let away = pageAway(machine) {
+                            fileLinks.open(.refused(away.refusal))
+                            return
+                        }
+                        target = .page(machineId: machine, workspace: workspace, path: nextPath, fragment: nextFragment)
                     }
                     let comments = feed.reviewQueues[owner]
                     PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
-                               message: machineConnectionMessage) { path, html in
+                               away: away, message: machineConnectionMessage) { path, html in
                         MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                          interaction: (comments, {
                             try await query.workspaceFile(workspace, machine: machine, path: $0)
@@ -150,7 +169,7 @@ struct MobileReviewView: View {
                 }
                 .id(pageID)
             } else {
-                StateView("This page is no longer available")
+                unavailablePage(compiled ? away : nil, retry: retry)
             }
         } else if let item = review.landed.first(where: { $0.target == selected }) {
             landedDetail(item)
@@ -193,20 +212,30 @@ struct MobileReviewView: View {
     }
 }
 
+@MainActor @ViewBuilder
+private func unavailablePage(_ away: PageAway?, retry: @escaping () -> Void) -> some View {
+    if let away {
+        StateView("Page unavailable", sentence: away.empty) { Button("Retry", action: retry) }
+    } else {
+        StateView("This page is no longer available")
+    }
+}
+
 /// Keep the open reader's Work until its Machine can confirm ownership again.
 private struct ReviewPageOwner<Reader: View>: View {
     let resolved: WorkId?
-    let machineIsLive: Bool
+    let away: PageAway?
+    let retry: () -> Void
     @ViewBuilder let reader: (WorkId) -> Reader
     @State private var held: WorkId?
 
     var body: some View {
-        let owner = reviewPageOwner(resolved: resolved, held: held, machineIsLive: machineIsLive)
+        let owner = reviewPageOwner(resolved: resolved, held: held, machineIsLive: away == nil)
         Group {
             if let owner {
                 reader(owner)
             } else {
-                StateView("This page is no longer available")
+                unavailablePage(away, retry: retry)
             }
         }
         .onChange(of: owner, initial: true) { _, next in held = next }

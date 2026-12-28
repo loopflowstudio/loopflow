@@ -1705,10 +1705,15 @@ steering and switching Work preserve the terminal grid on your Machine.
   An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
   The `···` menu shows the last report time in place of Run controls until a
   longer outage hides Work edits. **Companion → Review** keeps the page list,
-  clears waiting marks, and shows **Review unavailable on …**. You keep your
-  place on the open page, even if you followed a link to it. Opening a new
-  `.html` link to an unlisted page shows **This page is no longer available**
-  until its Machine reconnects.
+  clears waiting marks, and shows **Review unavailable on …** on the list and
+  landed-Work detail.
+
+  An open Review page keeps your scroll position, even if you followed a link
+  to get there. If your phone disconnects, the connection line is the only
+  notice on the open page. If a connected phone reports the page’s Machine
+  is away, one notice names the Machine and offers **Retry**. A page that
+  hasn’t loaded yet shows **Page unavailable** with **Retry** and opens
+  automatically when its Machine returns.
 
   Mobile reconnects automatically, even if it opens offline. Live status returns
   with the first fresh reading. Backgrounding the app pauses retries.
@@ -1744,7 +1749,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   | **Open PR #42** in the Work `···` menu or the PR in a landed Work’s header | Opens directly in the browser. An invalid web URL hides the menu item and leaves the PR as plain text in the header. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
+  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. While the Machine is away, same-page links still scroll in place. A link to another page keeps your place and asks you to open it again after the Machine reconnects. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |

@@ -176,7 +176,7 @@ final class SessionChatTests: XCTestCase {
     func testMobileReviewSkipsOfflineMachinesAndKeepsTheCursorWhenFiling() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        await fixture.server.addOfflinePeer()
+        await fixture.server.setPeerOnline(false)
         try await Self.until { fixture.feed.machineLabels["mini"] != nil }
         let tree = try XCTUnwrap(fixture.feed.tree)
         let root = WorkId(HeldServer.repository)
@@ -274,10 +274,7 @@ final class SessionChatTests: XCTestCase {
         let title = try XCTUnwrap(feed.workTitle(owner))
         let path = "study.html"
         let target = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: path)
-        let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
-                                openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
-        let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
-                                      connectionRetry: 0, openWork: fixture.root.deck.select, showChat: { XCTFail() }, links: links)
+        let review = fixture.review(.constant(target))
         let detail = review.detail(target)
         XCTAssertNil(try? detail.inspect().find(button: "Open"))
 
@@ -323,6 +320,167 @@ final class SessionChatTests: XCTestCase {
 
     @Observable fileprivate final class ReviewSelection {
         var target: ViewAddress.Target = .review
+    }
+
+    func testReviewReadFailureOnlyShowsDiagnosticsFromALiveMachine() throws {
+        var attempt = 0
+        func reader(_ away: PageAway?) -> PageReader<Text> {
+            PageReader(path: "study.html", attempt: Binding(get: { attempt }, set: { attempt = $0 }),
+                       away: away, load: { "" }) { _, html in Text(verbatim: html) }
+        }
+        func labels(_ view: some View) throws -> [String] {
+            try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+        }
+
+        let peer = reader(.machine("Mini"))
+        let held = peer.display("Study", failure: .interrupted)
+        XCTAssertEqual(try labels(held), ["Mini is away; showing what was last read", "Retry", "Study"])
+        try held.inspect().find(button: "Retry").tap()
+        XCTAssertEqual(attempt, 1)
+        XCTAssertEqual(try labels(peer.display(nil, failure: .interrupted)),
+                       ["Page unavailable", "Mini is away. This page opens when it reconnects.", "Retry"])
+        XCTAssertEqual(try labels(peer.display("Study", failure: nil)), ["Study"])
+
+        // A failed read can precede the link event. On return, the offline
+        // attempt has no server diagnostic to show while the live retry runs.
+        XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read("socket closed"))), ["Study"])
+        XCTAssertEqual(try labels(reader(nil).display("Study", failure: .interrupted)), ["Study"])
+        XCTAssertEqual(try labels(reader(nil).display("Study", failure: .read("File missing"))),
+                       ["Page unavailable", "File missing", "Retry", "Study"])
+    }
+
+    func testReviewAwayListAndPageDestinations() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        await fixture.server.setPeerOnline(false)
+        try await Self.until { fixture.feed.machineLabels["mini"] == "Mini" }
+        let review = fixture.review(.constant(.review))
+        let deepLink = ViewAddress.Target.page(machineId: "mini", workspace: nil, path: "study.html")
+        _ = try review.detail(deepLink).inspect().find(text: "Mini is away. This page opens when it reconnects.")
+        let source = ViewAddress.Target.page(machineId: "mini", workspace: nil, path: "study.page.html")
+        _ = try review.detail(source).inspect().find(text: "This page is no longer available")
+
+        let work = WorkId("merged")
+        let retained = ViewAddress.Target.retainedPage(machineId: "mini", work: work, path: "qa.html")
+        for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: work)), ("retained", retained)] {
+            let view = fixture.review(.constant(target)).background(ThemeDefinition.light.palette.stage).scene(.light)
+            try await capture(view, name: "review-away-\(name)", width: 375)
+        }
+    }
+
+    private static func scrollReview(_ page: WKWebView) async throws -> CGFloat {
+        _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
+        try await until { page.scrollView.contentOffset.y > 300 }
+        return page.scrollView.contentOffset.y
+    }
+
+    func testLinkedReviewKeepsItsPlaceAcrossReconnect() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let route = ControlRoute()
+            let fixture = try await Fixture(route: route)
+            defer { fixture.forget() }
+            let feed = fixture.feed
+            let placement = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace)
+            let machine = placement.machine
+            @Bindable var selection = ReviewSelection()
+            selection.target = .page(machineId: machine, workspace: placement.workspace.id, path: "study.html")
+            let review = fixture.review($selection.target)
+            let view = review.background(theme.palette.stage).scene(theme)
+            try await capture(view, name: "review-reconnected-\(theme.name)", width: 375) { window in
+                let study = try await Self.reviewPage(in: window)
+                try await Self.clickLink("sibling.html", in: study)
+                try await Self.until { study.window == nil }
+                let page = try await Self.reviewPage(in: window)
+                let heading = try await page.evaluateJavaScript("document.querySelector('h1').textContent")
+                XCTAssertEqual(heading as? String, "Delivery checks")
+                let offset = try await Self.scrollReview(page)
+                let height = page.bounds.height
+
+                await route.point(to: nil)
+                await fixture.server.close()
+                try await Self.until { await route.failed && feed.liveMachines.isEmpty }
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
+                try await self.capture(window, name: "review-disconnected-\(theme.name)")
+                XCTAssertEqual(page.bounds.height, height)
+
+                let target = selection.target
+                try await Self.clickLink("study.html", in: page)
+                try await Self.until { feed.notices.current?.key == "link" }
+                XCTAssertEqual(feed.notices.current?.text, "Open this link after the Machine reconnects.")
+                XCTAssertEqual(selection.target, target)
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
+                feed.notices.clear(key: "link")
+
+                // A fresh reader for that same link cannot borrow the mounted reader's owner.
+                let empty = try review.detail(target).inspect()
+                _ = try empty.find(text: "Page unavailable")
+                _ = try empty.find(text: "This page opens when the Machine reconnects.")
+                _ = try empty.find(button: "Retry")
+
+                func sibling(_ fragment: String) -> ViewAddress.Target {
+                    .page(machineId: machine, workspace: placement.workspace.id, path: "sibling.html", fragment: fragment)
+                }
+                try await Self.clickLink("#heading", in: page)
+                try await Self.until { page.scrollView.contentOffset.y < 100 && selection.target == sibling("heading") }
+                try await Self.clickLink("sibling.html#check6", in: page)
+                try await Self.until { page.scrollView.contentOffset.y > 300 && selection.target == sibling("check6") }
+                XCTAssertNotEqual(feed.notices.current?.key, "link")
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                let anchorOffset = page.scrollView.contentOffset.y
+
+                let returned = try HeldServer(machineID: machine, placement: (machine, Fixture.checkout))
+                await route.point(to: returned)
+                await feed.refresh()
+                try await Self.until { await !returned.fileReads.isEmpty && page.bounds.height == height }
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, anchorOffset, accuracy: 1)
+            }
+        }
+    }
+
+    func testPeerAwayReviewShowsOneCalloutAndKeepsScroll() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            let feed = fixture.feed
+            let workspace = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace?.workspace.id)
+            await fixture.server.setPeerOnline(true)
+            try await Self.until { feed.liveMachines.contains("mini") }
+            @Bindable var selection = ReviewSelection()
+            let target = ViewAddress.Target.page(machineId: "mini", workspace: workspace, path: "sibling.html")
+            selection.target = target
+            let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
+            try await capture(view, name: "review-peer-returned-\(theme.name)", width: 375) { window in
+                let page = try await Self.reviewPage(in: window)
+                let offset = try await Self.scrollReview(page)
+                let height = page.bounds.height
+
+                await fixture.server.setPeerOnline(false)
+                try await Self.until { !feed.liveMachines.contains("mini") && page.bounds.height < height }
+                try await self.capture(window, name: "review-peer-away-\(theme.name)")
+                let notice = InlineCallout("Mini is away; showing what was last read", tone: .stopped) {
+                    Button("Retry") {}
+                }
+                let size = UIHostingController(rootView: notice.scene(theme)).sizeThatFits(in: page.bounds.size)
+                XCTAssertEqual(height - page.bounds.height, size.height + Spacing.sm, accuracy: 1)
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
+                try await Self.clickLink("unlisted.html", in: page)
+                try await Self.until { feed.notices.current?.key == "link" }
+                XCTAssertEqual(feed.notices.current?.text, "Mini is away. Open this link after it reconnects.")
+                XCTAssertEqual(selection.target, target)
+
+                let reads = await fixture.server.fileReads.count
+                await fixture.server.setPeerOnline(true)
+                try await Self.until { await fixture.server.fileReads.count > reads && page.bounds.height == height }
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
+            }
+        }
     }
 
     func testMobileReviewScreens() async throws {
@@ -2021,6 +2179,12 @@ final class SessionChatTests: XCTestCase {
         @MainActor func openWorkspace() throws -> TaskWorkspaceView {
             root.deck.select(task)
             return try root.inspect().find(TaskWorkspaceView.self).actualView()
+        }
+        @MainActor func review(_ target: Binding<ViewAddress.Target>) -> MobileReviewView {
+            let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
+                                    openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
+            return MobileReviewView(feed: feed, work: WorkId(HeldServer.repository), title: "fixture",
+                                    target: target, connectionRetry: 0, openWork: root.deck.select, showChat: { XCTFail() }, links: links)
         }
         @MainActor func forget() { try? feed.forget() }
 

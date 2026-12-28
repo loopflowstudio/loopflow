@@ -17,7 +17,11 @@ actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private var works: [[String: Any]]
     private var executions: [[String: Any]]
-    private var peerExecution: [String: Any]?
+    private enum Peer {
+        case online([String: Any])
+        case offline
+    }
+    private var peer: Peer?
     private var answered = false
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
@@ -27,7 +31,6 @@ actor HeldServer: ServerCarrier {
     private var workLinks: [String: JSONValue] = [:]
     private(set) var requestCounts: [String: Int] = [:]
     private(set) var reviewReads: [JSONValue] = []
-    private var offlinePeer = false
     private var archivePaths: [String] = []
     private var archiveSource: ArchiveSource = .live
 
@@ -38,8 +41,8 @@ actor HeldServer: ServerCarrier {
         archiveSource = source
     }
 
-    func addOfflinePeer() {
-        offlinePeer = true
+    func setPeerOnline(_ online: Bool) {
+        peer = online ? .online(executions[0]) : .offline
         for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
     }
 
@@ -171,7 +174,7 @@ actor HeldServer: ServerCarrier {
                                     sentence: "Running checks.")
         remote["agent"] = ["session_id": "session_step_6", "harness": "claude",
                            "model": NSNull(), "label": "Claude"] as [String: Any]
-        peerExecution = remote
+        peer = .online(remote)
     }
 
     func recordAnswer(reopenOn number: Int? = nil) {
@@ -271,14 +274,14 @@ actor HeldServer: ServerCarrier {
                                       "label": "studio", "reading": reading]
         let setAside: [String: Any] = ["state": "known", "repositories": [Self.archive]]
         var machines = [machine]
-        if let peerExecution, kind == "machines.state" {
+        if case .online(let peerExecution) = peer, kind == "machines.state" {
             var peer = state
             peer["works"] = [peerExecution]
             peer["repositories"] = []
             machines.append(["machine": "mini", "label": "Mini",
                              "reading": ["kind": "live", "value": peer] as [String: Any]])
         }
-        if offlinePeer {
+        if case .offline = peer {
             machines.append(["machine": "mini", "label": "Mini",
                              "reading": ["kind": "unreachable", "last_seen_at": NSNull(), "reason": "Offline"] as [String: Any]])
         }
@@ -352,7 +355,13 @@ actor HeldServer: ServerCarrier {
         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
         }
-        if json["type"] as? String == "request" { requestCounts[kind, default: 0] += 1 }
+        if json["type"] as? String == "request" {
+            requestCounts[kind, default: 0] += 1
+            if case .offline = peer, operation?["machine"] as? String == "mini",
+               kind == "workspace.file.read" || kind == "work.review.page" {
+                return notFound(id)
+            }
+        }
         switch json["type"] as? String {
         case "hello":
             deliver(["type": "welcome", "client_id": "phone", "revision": ServerProtocol.revision,
@@ -565,6 +574,14 @@ actor HeldServer: ServerCarrier {
                 <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
                 <a href="https://github.com/team/repo/pull/42">Delivery notes</a>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
+                """
+            case "sibling.html": // Linked from a page, absent from work.review.
+                """
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>body{font:17px/1.5 system-ui;margin:16px}h1{font-size:21px}</style>
+                \(ReviewPageBridge.stamp){}</script>
+                <h1 id="heading">Delivery checks</h1>
+                \((1...20).map { "<p id='check\($0)'>Reply \($0) arrived once after the phone reconnected.</p>" }.joined())
                 """
             default: "First line\nRequested line\nThird line"
             }

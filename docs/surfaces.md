@@ -916,22 +916,27 @@ Each completed reference stays editable at the caret and travels as typed.
 Interactive Sessions use one unified **Harness & Model** switcher in Desktop
 Chat (in the composer’s bottom row beside the send controls), Desktop **TUI**
 (in the Session pane header/menu so TUI keeps zero bottom chrome bar), and
-iPhone Chat (opening a native sheet from the composer row). Panes narrower than
-640 pt and iPhone show the model name alone. Headless Sessions hide the
-switcher.
+iPhone Chat (opening a native sheet from the composer row). Desktop Chat shows
+the Session’s recorded name immediately, even before model discovery. The
+picker header uses the same name, such as **Codex · gpt-6.2-sol**. Chat panes
+narrower than 640 pt and iPhone show just the model ID on the button. When
+there’s no explicit model, both the header and button show the harness name.
+The TUI button uses an icon. Headless Sessions hide the switcher.
 
 ```text
-Switched to anthropic/claude-sonnet-4-6 · same process, draft kept
+Switched to Pi · anthropic/claude-sonnet-4-6 · same process, draft kept
 [ + ]                    Pi · anthropic/claude-sonnet-4-6 ▾  [ Send ↩ ]
 ```
 
 Opening the switcher lists harnesses in fixed order (**Claude**, **Codex**,
 **Antigravity**, **OpenCode**, **Pi**) with each harness’s models discovered on
 the Session’s owning Machine (cached per Machine so opening stays immediate).
-When a catalog exceeds 16 models—such as Pi’s—a filter field appears at the top
-of the menu; navigate with `↑`, `↓`, `Return`, and `Escape`. Uninstalled
-harnesses appear muted as **Not installed**, and a discovery failure shows its
-reason inline with **Retry**.
+Picker rows, confirmations and receipts use the same model ID. To select it
+from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`. When a catalog
+exceeds 16 models, a filter field appears at the top of the menu. Navigate
+with `↑`, `↓`, `Return`, and `Escape`. Uninstalled harnesses appear muted as
+**Not installed**, and a discovery failure shows its reason inline with
+**Retry**.
 
 The caption on each harness tells you what happens when you pick a model.
 
@@ -1047,9 +1052,14 @@ use the page’s directory.
 
 Local and remote **TUI** and **Shell** panes use the last working directory
 reported via OSC 7. From `swift/`, ⌘-click `./Package.swift:4` to open
-`swift/Package.swift` at line 4. If the directory is unknown or outside the
-checkout, or the file is missing there, Loopflow tries the checkout root.
-That keeps paths from `git diff --stat` working in subdirectories.
+`swift/Package.swift` at line 4, or `../AGENTS.md:12` to open `AGENTS.md` at
+line 12. If the directory is unknown or outside the checkout, or the file is
+missing there, Loopflow tries the checkout root. This keeps paths from
+`git diff --stat` working in subdirectories.
+
+Only relative terminal paths with a reported directory can use `..`. From
+either starting point, the path must never step above the checkout root or
+end at the root itself. From `swift/`, both `../../outside.txt` and `..` fail.
 
 Include a slash in plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown
 links also accept `AGENTS.md:12`. In Markdown, wrap paths with spaces in angle
@@ -1057,8 +1067,8 @@ brackets, as in `[notes](<doc set/my file.md>)`. Loopflow uses the starting
 line and ignores the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20`
 both open at line 12.
 
-Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
-suffixes, `file://other-host/…` links in a local Session, web URLs with
+Desktop refuses malformed links, `~/…`, mixed `:line` and `#L` suffixes,
+`file://other-host/…` links in a local Session, web URLs with
 embedded credentials (`https://user@example.com`), and links containing
 control or bidirectional formatting characters. A landed Work’s header shows
 the PR number as plain text if its web URL is invalid.
@@ -1420,10 +1430,14 @@ steering and switching Work preserve the terminal grid on your Machine.
   The root also includes live repositories. When no Work qualifies, the row
   disappears.
 
-  Each tile shows status, title and, for remote Work, the Machine. Conversations
-  show a live snippet or a saved one with its time today or date on earlier
-  days. Tap a tile to open **Chat**. Work without a conversation shows its
-  status sentence and opens **Companion**.
+  Each tile shows status, title and, for remote Work, the Machine. When the
+  Machine confirms a live step, its **Working** tile shows the agent on one
+  line below the title and above the Machine. You’ll see **Codex · gpt-6.2-sol**
+  for an explicit model or just **Codex** for the default. Cached readings
+  omit the agent. Conversations show a live snippet or a saved one with its
+  time today or date on earlier days. Tap a tile to open
+  **Chat**. Work without a conversation shows its status sentence and opens
+  **Companion**.
 
   To jump to the grid at **All repositories**, tap the grid button or the open
   Work’s title, pinch inward in **Chat**, or press **⌘O**. The grid opens
@@ -1598,13 +1612,14 @@ steering and switching Work preserve the terminal grid on your Machine.
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
-  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
+  | File outside the checkout, `..` outside relative terminal paths, `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
   Chat and Brief resolve relative paths from the checkout root. Review pages
   use the page’s directory. A raw Session or **Companion → Shell** first tries
   the working directory reported via OSC 7, then the checkout root if the
   directory is unknown or outside the checkout, or the file is missing there.
-  See [terminal link examples](#links-in-chat-and-terminal-panes).
+  Only relative terminal paths with a reported directory can use `..`, and
+  they must stay inside the checkout. See [terminal link examples](#links-in-chat-and-terminal-panes).
 
   Include a slash in plain terminal output (`./AGENTS.md:12`). Markdown and
   OSC 8 links also accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and

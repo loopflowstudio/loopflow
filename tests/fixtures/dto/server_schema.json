@@ -3271,6 +3271,33 @@
       ],
       "type": "object"
     },
+    "HarnessModel": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "harness_label": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "harness",
+        "model",
+        "harness_label",
+        "label"
+      ],
+      "type": "object"
+    },
     "HarnessModelOption": {
       "additionalProperties": false,
       "properties": {
@@ -3280,16 +3307,12 @@
         "is_default": {
           "type": "boolean"
         },
-        "label": {
-          "type": "string"
-        },
         "monospace": {
           "type": "boolean"
         }
       },
       "required": [
         "id",
-        "label",
         "monospace",
         "is_default"
       ],
@@ -5990,7 +6013,6 @@
                   {
                     "id": "sonnet",
                     "is_default": false,
-                    "label": "sonnet",
                     "monospace": false
                   }
                 ],
@@ -6005,7 +6027,6 @@
                   {
                     "id": "gpt-6",
                     "is_default": true,
-                    "label": "GPT-6",
                     "monospace": false
                   }
                 ],
@@ -6036,7 +6057,6 @@
                   {
                     "id": "openai/gpt-6",
                     "is_default": false,
-                    "label": "openai/gpt-6",
                     "monospace": true
                   }
                 ],
@@ -6298,10 +6318,14 @@
               }
             },
             "session": {
+              "agent": {
+                "harness": "claude",
+                "harness_label": "Claude",
+                "label": "Claude · opus",
+                "model": "opus"
+              },
               "ended_at": null,
-              "harness": "claude",
               "interactive": true,
-              "model": "opus",
               "model_switch": "restart_required",
               "skill": null,
               "title": "Retained"
@@ -11616,10 +11640,14 @@
             "$ref": "#/$defs/SessionSwitchResult"
           },
           "x-result-example": {
-            "harness": "claude",
-            "model": "sonnet",
+            "agent": {
+              "harness": "claude",
+              "harness_label": "Claude",
+              "label": "Claude · sonnet",
+              "model": "sonnet"
+            },
             "outcome": "restarted",
-            "receipt": "restarted on claude:sonnet",
+            "receipt": "restarted on Claude · sonnet",
             "session_id": "session_00000000000000000000000000000001"
           },
           "x-runs": "on_session",
@@ -14308,13 +14336,14 @@
     "SessionSwitchResult": {
       "additionalProperties": false,
       "properties": {
-        "harness": {
-          "type": "string"
-        },
-        "model": {
-          "type": [
-            "string",
-            "null"
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessModel"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "outcome": {
@@ -14333,8 +14362,7 @@
       "required": [
         "session_id",
         "outcome",
-        "harness",
-        "model",
+        "agent",
         "receipt"
       ],
       "type": "object"
@@ -17683,6 +17711,16 @@
     "TranscriptSession": {
       "additionalProperties": false,
       "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessModel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ended_at": {
           "description": "Recorded Session completion, else the agent's recorded exit.",
           "format": "int64",
@@ -17691,20 +17729,8 @@
             "null"
           ]
         },
-        "harness": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "interactive": {
           "type": "boolean"
-        },
-        "model": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "model_switch": {
           "anyOf": [
@@ -17732,8 +17758,7 @@
         "title",
         "skill",
         "ended_at",
-        "harness",
-        "model",
+        "agent",
         "model_switch"
       ],
       "type": "object"
@@ -22079,8 +22104,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 47,
-  "x-revision": 47,
+  "x-min-revision": 48,
+  "x-revision": 48,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

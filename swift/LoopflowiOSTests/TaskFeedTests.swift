@@ -13,6 +13,7 @@ actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private var works: [[String: Any]]
     private var executions: [[String: Any]]
+    private var peerExecution: [String: Any]?
     private var answered = false
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
@@ -151,6 +152,17 @@ actor HeldServer: ServerCarrier {
         }
     }
 
+    func showLocalAndRemoteAgents() {
+        executions[0]["agent"] = ["session_id": "session_step_1", "harness": "codex",
+                                  "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"]
+        works.append(Self.work(Self.task(6), parent: Self.repository, title: "Check the release", owner: "mini"))
+        var remote = Self.execution(6, status: "working", session: nil, workspace: "/checkout/release",
+                                    sentence: "Running checks.")
+        remote["agent"] = ["session_id": "session_step_6", "harness": "claude",
+                           "model": NSNull(), "label": "Claude"] as [String: Any]
+        peerExecution = remote
+    }
+
     func recordAnswer(reopenOn number: Int? = nil) {
         answered = true
         for index in executions.indices where executions[index]["status"] as? String == "waiting" {
@@ -232,6 +244,13 @@ actor HeldServer: ServerCarrier {
                                       "label": "studio", "reading": reading]
         let setAside: [String: Any] = ["state": "known", "repositories": [Self.archive]]
         var machines = [machine]
+        if let peerExecution, kind == "machines.state" {
+            var peer = state
+            peer["works"] = [peerExecution]
+            peer["repositories"] = []
+            machines.append(["machine": "mini", "label": "Mini",
+                             "reading": ["kind": "live", "value": peer] as [String: Any]])
+        }
         if offlinePeer {
             machines.append(["machine": "mini", "label": "Mini",
                              "reading": ["kind": "unreachable", "last_seen_at": NSNull(), "reason": "Offline"] as [String: Any]])

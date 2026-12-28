@@ -87,9 +87,9 @@ final class SessionTranscriptStoreTests {
         store.activate(host, as: .terminal)
         defer { store.deactivate(host); pages.finish() }
         let before = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
-                                       harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+                                       agent: .piOpus, modelSwitch: .liveModelSwitch)
         let after = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
-                                      harness: "pi", model: "anthropic/sonnet", modelSwitch: .liveModelSwitch)
+                                      agent: .piSonnet, modelSwitch: .liveModelSwitch)
         pages.yield(try frame(page(items: [message(1, "Ready")], session: before)))
         try await eventually { store.model.session == before }
         pages.yield(try frame(page(items: [message(1, "Ready")], session: after)))
@@ -187,7 +187,10 @@ final class SessionTranscriptStoreTests {
         })
         let store = await SessionTranscriptRegistry(directory: directory).open(identity, query: query)
         store.model.apply(.available(ChatTranscript(source: .read, session: TranscriptSession(
-            interactive: false, title: "Fixture", skill: nil, endedAt: nil, harness: "pi", model: "test", modelSwitch: nil))))
+            interactive: false, title: "Fixture", skill: nil, endedAt: nil,
+            agent: .init(harness: "pi", model: "test",
+                         harnessLabel: "Pi", label: "Pi · test"),
+            modelSwitch: nil))))
         store.model.composerDraft = original
         await store.model.submit(delivery: .afterTurn) { try await store.steer(body: $0, requestID: $1, delivery: $2) }
         let submission = try #require(store.model.submissions.first)
@@ -721,7 +724,7 @@ final class SessionTranscriptStoreTests {
         defer { store.deactivate(host) }
         frames.yield(try frame(page(items: [message(1, "Implementing")],
                                     session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: nil,
-                                                   harness: nil, model: nil, modelSwitch: nil))))
+                                                   agent: nil, modelSwitch: nil))))
         try await eventually { store.model.session?.skill == "implement" }
         store.model.draft = "Check the fixture"
         #expect(store.model.canSubmit)
@@ -732,7 +735,7 @@ final class SessionTranscriptStoreTests {
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],
                                     session: .init(interactive: false, title: "Worker", skill: "implement", endedAt: UnixSeconds(rawValue: 42),
-                                                   harness: nil, model: nil, modelSwitch: nil))))
+                                                   agent: nil, modelSwitch: nil))))
         try await eventually { store.model.session?.endedAt?.rawValue == 42 }
         #expect(store.model.reading.value?.turns.first?.items.first?.key == key(1))
         store.model.draft = "Too late"
@@ -829,7 +832,7 @@ final class SessionTranscriptStoreTests {
 
     private var sessionMetadata: [String: Any] {
         ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull(),
-         "harness": NSNull(), "model": NSNull(), "model_switch": NSNull()]
+         "agent": NSNull(), "model_switch": NSNull()]
     }
 
     private func wireKey(_ index: Int, gen: String) -> [String: Any] {

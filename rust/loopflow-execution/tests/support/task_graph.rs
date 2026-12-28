@@ -1,7 +1,47 @@
-//! Held provider fixtures shared by Graph and Task lifecycle checks.
+//! Running step and held provider fixtures shared by Graph and Task lifecycle checks.
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+
+/// A live Codex step alongside the Task's Pi conversation. Both use the test
+/// process as their agent. Returns its start time for liveness checks.
+pub fn live_codex_step(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    task: &loopflow_model::durable::TaskId,
+    repo: &Path,
+) -> i64 {
+    use loopflow::task_graph::CapturedGraph;
+    use loopflow_model::id::LfProcessId;
+
+    let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+    let graph = CapturedGraph::compile_inline("- implement", repo).unwrap();
+    let cursor = graph.find("start").unwrap().cursor();
+    let pid = std::process::id();
+    let started = loopflow::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    for id in ["conversation", "step"] {
+        store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+        loopflow_storage::test_fixture::attach_steer_session(store, id, id, started);
+    }
+    let carrier = LfProcessId::new();
+    let attempt = LfProcessId::new();
+    conn.execute_batch(&format!(
+        "UPDATE agent_sessions SET task_id='{task}',provider='pi' WHERE id IN ('conversation','step');
+         UPDATE agent_sessions SET provider='codex',model='gpt-6.2-sol' WHERE id='step';
+         INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','conversation');
+         INSERT INTO runs(task_id,graph,step,updated_at,run_start,lf_process_id,run_pid,run_os_started_at)
+         VALUES('{task}','{}','implement',1,'{}','{carrier}',{pid},{started});
+         INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at)
+         SELECT '{attempt}',run_id,'fixture','{{}}',1 FROM runs WHERE task_id='{task}';
+         INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,session_id,started_at)
+         SELECT run_id,'{attempt}','{}',0,'[]','step',1 FROM runs WHERE task_id='{task}';",
+        serde_json::to_string(&graph).unwrap().replace('\'', "''"),
+        serde_json::to_string(&cursor).unwrap(),
+        LfProcessId::new(),
+    )).unwrap();
+    started
+}
 
 /// A Claude stand-in that announces `ready` in LF_HOME, then waits there for
 /// `release` before it answers. While `hold-turn` is there it writes `holding`

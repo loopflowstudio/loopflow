@@ -299,7 +299,10 @@ finished step's result and run the `lf run` command printed by `lf ready`.
 `set`, `cleared`, or `inherited`), saved `comments`, `spend` (a flat
 per-Machine list with `usage: TokenUsage`, `synced_at`, and `completeness`),
 and local active `execution` (`null` when unstarted here, personal, or owned by
-another Machine). Plain `lf work show` renders from the same reading and
+another Machine).
+
+Plain `lf work show` puts the running step's agent before the auto setting,
+as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. It
 distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
 run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
 execution across all registered Machines, use `lf machine state --json`. Use

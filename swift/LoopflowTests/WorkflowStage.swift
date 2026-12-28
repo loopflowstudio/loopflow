@@ -154,7 +154,10 @@ enum WorkflowStage: String, Sendable {
                      command: "gh pr checks 42")
         }
         return ChatTranscript(source: .read, session: TranscriptSession(interactive: true, title: "Wake and reconnect",
-            skill: nil, endedAt: nil, harness: "codex", model: "gpt-5", modelSwitch: nil), turns: turns)
+            skill: nil, endedAt: nil,
+            agent: .init(harness: "codex", model: "gpt-5",
+                         harnessLabel: "Codex", label: "Codex · gpt-5"),
+            modelSwitch: nil), turns: turns)
     }
 }
 #endif

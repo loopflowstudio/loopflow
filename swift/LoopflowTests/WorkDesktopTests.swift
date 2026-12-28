@@ -649,7 +649,7 @@ struct WorkDesktopTests {
             guard case .sessionTranscript(let id, _, _, _) = read else { throw RegistryQueryError("No fixture for \(read)") }
             return ReadOutput(#"""
                 {"session_id":"\#(id)","session":{"interactive":true,"title":"Review","skill":null,
-                "ended_at":null,"harness":null,"model":null,"model_switch":null},"conversation":null}
+                "ended_at":null,"agent":null,"model_switch":null},"conversation":null}
                 """#)
         })
         try await withLiveFixture(query: query) { workWindow, fixture in

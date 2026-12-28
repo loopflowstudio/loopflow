@@ -443,6 +443,38 @@ fn machine_hub_sync_exchanges_the_checkout_plan() {
 }
 
 #[test]
+fn machine_state_and_work_show_name_the_running_step_agent() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let repo = TestRepo::new();
+    let run = |args: &[&str]| success(command(home.path(), repo.path(), args).output().unwrap());
+    let created = run(&["work", "create", "--name", "viewer", "--json"]);
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let task = loopflow_model::durable::TaskId::from_raw(created["task"]["id"].as_str().unwrap());
+    run(&["work", "attend", "viewer"]);
+    let idle = run(&["machine", "state"]);
+    assert!(
+        idle.lines()
+            .any(|line| line == "  viewer (attended): Attending here with nothing running."),
+        "{idle}"
+    );
+
+    run(&["work", "update", "viewer", "--auto", "on"]);
+    let store =
+        loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
+    loopflow_execution::test_support::task_graph::live_codex_step(&store, &task, repo.path());
+    let detail: serde_json::Value =
+        serde_json::from_str(&run(&["work", "show", "viewer", "--json"])).unwrap();
+    let sentence = detail["execution"]["sentence"].as_str().unwrap();
+    let active = format!("{sentence} · Codex · gpt-6.2-sol");
+    let state = run(&["machine", "state"]);
+    let expected = format!("  viewer (attended): {active}");
+    assert!(state.lines().any(|line| line == expected), "{state}");
+    let shown = run(&["work", "show", "viewer"]);
+    assert!(shown.contains(&format!("{active} · auto: on")), "{shown}");
+}
+
+#[test]
 fn work_show_prints_the_auto_mark() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));

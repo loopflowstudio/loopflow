@@ -90,6 +90,12 @@ struct TerminalFeedbackTests {
         #expect(view.hoveredLinkFeedback == "Invalid link.")
         #expect(view.terminalCursor == .operationNotAllowed)
         view.setMouseShape(GHOSTTY_MOUSE_SHAPE_TEXT)
+        view.showLinkTarget("../AGENTS.md:12")
+        #expect(view.terminalCursor == .operationNotAllowed)
+        view.reportedDirectory = "/checkout/swift"
+        view.showLinkTarget("../AGENTS.md:12")
+        #expect(view.hoveredLinkFeedback == "../AGENTS.md:12")
+        #expect(view.terminalCursor == .pointingHand)
         view.showLinkTarget("/tmp/file#L12")
         #expect(view.hoveredLinkFeedback == "/tmp/file#L12")
         #expect(view.terminalCursor == .pointingHand)

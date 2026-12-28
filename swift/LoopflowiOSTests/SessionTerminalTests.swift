@@ -186,9 +186,11 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testTerminalTapChoosesFileOrDiffFromTheReportedDirectory() async throws {
-        let cases: [(String, String, MobileSheetStack.Page, [String])] = [
+        let cases: [(String, String, MobileSheetStack.Page?, [String])] = [
             ("swift", "Loopflow/Foo.swift:2", .file(path: "swift/Loopflow/Foo.swift", line: 2), ["swift/Loopflow/Foo.swift"]),
             ("swift", "src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), ["swift/src/changed.swift"]),
+            ("swift", "../src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+            ("swift", "../../outside.swift", nil, []),
             ("src", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
         ]
         for (subdir, target, destination, probes) in cases {
@@ -207,6 +209,11 @@ final class SessionTerminalTests: XCTestCase {
                 surface.prepareFrame()
                 try await self.until { surface.reportedDirectory == directory }
                 self.tap(controller, row: 4)
+                guard let destination else {
+                    XCTAssertEqual(root.feed.notices.current?.text, "This file reference is outside the Workspace.")
+                    XCTAssertNil(workspace.sheet.top)
+                    return
+                }
                 try await self.until { workspace.sheet.top == destination }
                 try await self.until {
                     guard let sheet = window.rootViewController?.presentedViewController else { return false }

@@ -221,7 +221,7 @@ public final class SessionChatModel {
         await send(held, using: steer)
     }
 
-    func switchAgent(_ agent: String, label: String, confirmed: Bool, session shown: TranscriptSession,
+    func switchAgent(_ agent: String, confirmed: Bool, session shown: TranscriptSession,
                      using write: SwitchModel) async {
         guard !switchingAgent else { return }
         switchingAgent = true
@@ -230,29 +230,26 @@ public final class SessionChatModel {
         do {
             let result = try await write(agent, confirmed)
             let current = session ?? shown
-            let capability: ModelSwitchCapability?
-            switch result.outcome {
-            case .alreadyActive, .afterTurn: capability = current.modelSwitch
-            case .switchedLive: capability = .liveModelSwitch
-            case .restarted:
-                let matches = current.harness == result.harness && current.model == result.model
-                capability = (matches ? current.modelSwitch : nil) ?? .restartRequired
-            case .updatedForNextStart: capability = nil
-            }
-            if result.outcome != .afterTurn {
+            func applyAgent(_ capability: ModelSwitchCapability?) {
                 session = TranscriptSession(interactive: current.interactive, title: current.title,
-                                            skill: current.skill, endedAt: current.endedAt, harness: result.harness,
-                                            model: result.model, modelSwitch: capability)
+                                            skill: current.skill, endedAt: current.endedAt,
+                                            agent: result.agent, modelSwitch: capability)
             }
             let sentence: String?
             switch result.outcome {
+            case .alreadyActive:
+                applyAgent(current.modelSwitch)
+                return
             case .switchedLive:
-                sentence = "Switched to \(label) · same process, draft kept"
+                applyAgent(.liveModelSwitch)
+                sentence = result.agent.map { "Switched to \($0.label) · same process, draft kept" }
             case .restarted:
-                sentence = "Restarted with \(label) · transcript & draft kept"
+                let observed = current.agent == result.agent ? current.modelSwitch : nil
+                applyAgent(observed ?? .restartRequired)
+                sentence = result.agent.map { "Restarted with \($0.label) · transcript & draft kept" }
             case .afterTurn, .updatedForNextStart:
+                if result.outcome == .updatedForNextStart { applyAgent(nil) }
                 sentence = result.receipt.map { $0.prefix(1).uppercased() + $0.dropFirst() }
-            case .alreadyActive: sentence = nil
             }
             if let sentence {
                 switchFeedback = .receipt(sentence)

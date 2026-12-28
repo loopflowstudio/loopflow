@@ -735,7 +735,10 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
         assert!(frame["unavailable"].is_null(), "{stage}: {frame}");
         frame["body"]["session"].clone()
     };
-    assert!(read_session(&mut client, "before any agent")["harness"].is_null());
+    assert_eq!(
+        read_session(&mut client, "before any agent").get("agent"),
+        Some(&serde_json::Value::Null)
+    );
 
     let queued = client
         .request(ServerOperation::SessionRestart {
@@ -750,8 +753,15 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
         .unwrap();
     assert_eq!(queued.result["outcome"], "updated_for_next_start");
     let stopped = read_session(&mut client, "queued for next open");
-    assert_eq!(stopped["harness"], "claude");
-    assert_eq!(stopped["model"], "sonnet");
+    assert_eq!(
+        stopped["agent"],
+        json!({
+            "harness": "claude",
+            "model": "sonnet",
+            "harness_label": "Claude",
+            "label": "Claude · sonnet"
+        })
+    );
     assert!(stopped["model_switch"].is_null());
 
     let attachment =
@@ -781,8 +791,15 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
     while running["model_switch"].is_null() {
         running = read_session(&mut client, "agent started");
     }
-    assert_eq!(running["harness"], "pi");
-    assert_eq!(running["model"], "openai/old");
+    assert_eq!(
+        running["agent"],
+        json!({
+            "harness": "pi",
+            "model": "openai/old",
+            "harness_label": "Pi",
+            "label": "Pi · openai/old"
+        })
+    );
     assert_eq!(running["model_switch"], "restart_required");
 
     let socket = server
@@ -791,7 +808,7 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
     let listener = UnixListener::bind(&socket).unwrap();
     let live = read_session(&mut client, "model socket appeared");
     assert_eq!(live["model_switch"], "live_model_switch");
-    assert_eq!(live["model"], "openai/old");
+    assert_eq!(live["agent"], running["agent"]);
     drop(listener);
     fs::remove_file(socket).unwrap();
     assert_eq!(
@@ -1134,7 +1151,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     assert_eq!(
         running["session"],
         serde_json::json!({"interactive": false, "title": "Retained", "skill": "implement", "ended_at": null,
-                           "harness": null, "model": null, "model_switch": null})
+                           "agent": null, "model_switch": null})
     );
     assert!(running["conversation"].is_null());
     let write = |message: &str| Write::SteerSend {

@@ -9,6 +9,11 @@ public enum AgentSnippet: Equatable, Sendable {
 }
 
 public extension MobileTaskRow {
+    var agentLabel: String? {
+        guard let execution = visibleExecution, execution.status == .working else { return nil }
+        return execution.agent?.label
+    }
+
     func agentMachineLabel(pairedMachine: String, labels: [String: String]) -> String? {
         guard let id = primaryRun?.machine ?? location?.machineId ?? owner,
               StructuredIdentity.prefixed(id, "home_") != StructuredIdentity.prefixed(pairedMachine, "home_")

@@ -1,13 +1,13 @@
 <h1>Concept review: repository vs Project in Desktop's sidebar, table, ⌘K and Chat <code>#</code></h1>
 
-<p>Area: the names Desktop uses for top-level codebases in <strong>All repositories</strong>, the sidebar, <strong>⌘K</strong>, <strong>⌃Tab</strong> and Chat <code>#</code> completion, for one person with several registered repositories, two of which share a name. This is a plan review: the branch has no commits beyond <code>origin/main</code>.</p>
+<p>Area: the names Desktop uses for top-level codebases in <strong>All repositories</strong>, the sidebar, <strong>⌘K</strong>, <strong>⌃Tab</strong> and Chat <code>#</code> completion, for one person with several registered repositories, two of which share a name. This is the built review of Pass 1 at <code>bd6a30ee2</code> (code and tests) on top of <code>67874866b</code> (docs).</p>
 
-<p><strong>Verdict:</strong> the plan renames the right things and leaves the right things alone. One claim in it was wrong and is corrected in <code>.lf/scratch/plan.md</code>: the saved value <code>"projects"</code> is what Desktop writes today, not a legacy alias.</p>
+<p><strong>Verdict: advance.</strong> The code now names repositories as repositories everywhere the sidebar, table, <strong>⌘K</strong> and Chat <code>#</code> reach, and the one persisted spelling that must stay is pinned by a test. Three of four review targets are met by evidence gathered here; the fourth (running the Swift tests) cannot run on this Machine and goes to CI.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Where it is defined</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Where it is defined</th><th>Before</th><th>At HEAD</th></tr></thead>
   <tbody>
     <tr>
       <td><strong>Repository</strong>: a top-level codebase</td>
@@ -46,31 +46,16 @@
 
 <h2>Biggest mismatch and recommendation</h2>
 
-<p>The helpers are named for a concept they never touch. The doc comment above the first one already says "Repositories scope".</p>
+<p>The helpers were named for a concept they never touch. That is gone: the names now match the doc comment above them and <code>Work.isRepository</code>.</p>
 
-<lf-component name="before-after">
-  <div slot="before">
-    <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="786-801"></lf-file>
-  </div>
-  <div slot="after">
-<pre>/// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.
-func repositoryCatalog(attended: Set&lt;WorkId&gt;) -&gt; some Sequence&lt;Entry&gt; { … }
+<lf-diff base="origin/main" path="swift/LoopflowMac/Work/WorkTreeProjection.swift"></lf-diff>
 
-func repositoryLabels(attended: Set&lt;WorkId&gt;, alongside recent: [WorkId]) -&gt; [WorkId: String] { … }
-
-private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {
-    let repositories = roots.compactMap { works[$0] }.filter(\.isRepository)
-    …
-    for group in Dictionary(grouping: repositories, by: { $0.displayName.lowercased() }).values …</pre>
-  </div>
-</lf-component>
-
-<p>Recommendation: do the rename exactly as planned, in one pass. It adds no type, field, wire key or command.</p>
+<p>What remains mismatched is outside this Task: <code>SettingsProjects</code> and the pane label <strong>Project &amp; Wave Config</strong> (finding 2).</p>
 
 <h2>Findings</h2>
 
 <lf-component name="decision" id="f1" title="The saved value &quot;projects&quot; is live, and a failed decode deletes the preferences file" recommendation="Fix here">
-  <p><em>This work. Applied to the plan.</em></p>
+  <p><em>This work. Built: <code>WorkDesktopNavigationTests.repositoryScopePreservesSavedProjectsSpelling</code> encodes <code>.repositories</code>, expects <code>"portfolioScope":"projects"</code>, and decodes it back.</em></p>
   <p>The plan called <code>PortfolioRecords.repositories = "projects"</code> a "migration-only raw value". It is the value Desktop writes on every save.</p>
   <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="278-281"></lf-file>
   <p>Keeping it is still the right call, for a stronger reason than the plan gave: when decoding fails, <code>load</code> removes the file.</p>
@@ -88,17 +73,23 @@ private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {
   <p><em>Note, not a finding.</em> It needs a decoder that reads both spellings and a release where both are accepted before the new one is written. Nobody sees these strings. Revisit only if the preferences file changes shape for another reason.</p>
 </lf-component>
 
-<h2>Checked and found correct in the plan</h2>
+<h2>Review targets</h2>
+<table>
+  <thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>1. Acceptance grep exits 1</td><td>Met</td><td>Ran it over <code>docs/</code> and <code>swift/</code>: no matches, exit 1.</td></tr>
+    <tr><td>2. Mac diff touches only the three named files and no view body</td><td>Met</td><td><code>git diff origin/main...HEAD --stat</code>: <code>WorkTreeProjection.swift</code>, <code>WorkPalette.swift</code> (two lines inside <code>WorkPaletteController</code>), <code>SessionChatCompletions.swift</code>. No rendered string changes.</td></tr>
+    <tr><td>3. <code>.repositories</code> still encodes as <code>"projects"</code>, with a test</td><td>Met by reading</td><td><code>WorkTreeProjection.swift:279</code> unchanged; the new test goes through <code>WorkWindowState</code>'s real coding key <code>portfolioScope</code>.</td></tr>
+    <tr><td>4. <code>WorkPortfolioTests</code> pass</td><td>Deferred to CI</td><td>Local Swift is 6.1.2 and the package needs tools 6.2, so <code>./scripts/test_desktop.sh</code> stops before compiling. All six touched Swift files pass <code>swiftc -parse</code>; no caller of the old names remains.</td></tr>
+  </tbody>
+</table>
+
+<h2>Checked at HEAD</h2>
 <ul>
-  <li><code>docs/surfaces.md</code> lines 297, 301 and 465 are the only repository-as-project phrases left in that file; the other hits are the Settings pane and <code>--project</code>.</li>
-  <li>Mobile, iOS, <code>LoopflowDesign</code> and <code>WorkScopes.swift</code> have no repository-as-project names. Remaining <code>project</code> hits in the Work tests are tracker kinds, Settings models, or the verb.</li>
-  <li>No file outside the test target references the snapshot scene title <code>"… · Projects sharing a name"</code>, and the snapshot filename does not change.</li>
-  <li><code>./scripts/test_desktop.sh --filter "WorkPortfolioTests"</code> is a valid command: the script passes unknown arguments through to <code>swift test</code>.</li>
-  <li>No SwiftUI view changes, so the plain <code>code</code> flow is allowed and no screenshot review is owed.</li>
+  <li>A word search for <code>project</code>/<code>projects</code> in <code>swift/LoopflowMac/Work/</code>, <code>SessionChatCompletions.swift</code>, <code>WorkPortfolioTests.swift</code> and the snapshot harness finds only the pinned raw value and a closure parameter named <code>project</code> (the verb) in <code>LiveWorkTransport.swift</code>.</li>
+  <li>The snapshot scene title changed; its filename <code>work-palette-disambiguated</code> did not.</li>
+  <li>No wire DTO, schema or saved format changed, so nothing here is irreversible.</li>
 </ul>
 
-<h2>Review targets</h2>
-<p>The plan had none. I added four checkable targets to <code>.lf/scratch/plan.md</code> for the built review: the acceptance grep exits 1; the Mac diff touches only the three named files and no view body; <code>.repositories</code> still encodes as <code>"projects"</code> with a test; <code>WorkPortfolioTests</code> pass.</p>
-
 <h2>Open questions</h2>
-<p>None that block. No choice here is irreversible: the only persisted spelling stays as it is.</p>
+<p>None.</p>

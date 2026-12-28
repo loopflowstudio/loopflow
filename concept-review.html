@@ -1144,14 +1144,14 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: repository vs Project in Desktop's sidebar, table, ⌘K and Chat <code>#</code></h1>
 
-<p>Area: the names Desktop uses for top-level codebases in <strong>All repositories</strong>, the sidebar, <strong>⌘K</strong>, <strong>⌃Tab</strong> and Chat <code>#</code> completion, for one person with several registered repositories, two of which share a name. This is a plan review: the branch has no commits beyond <code>origin/main</code>.</p>
+<p>Area: the names Desktop uses for top-level codebases in <strong>All repositories</strong>, the sidebar, <strong>⌘K</strong>, <strong>⌃Tab</strong> and Chat <code>#</code> completion, for one person with several registered repositories, two of which share a name. This is the built review of Pass 1 at <code>bd6a30ee2</code> (code and tests) on top of <code>67874866b</code> (docs).</p>
 
-<p><strong>Verdict:</strong> the plan renames the right things and leaves the right things alone. One claim in it was wrong and is corrected in <code>.lf/scratch/plan.md</code>: the saved value <code>"projects"</code> is what Desktop writes today, not a legacy alias.</p>
+<p><strong>Verdict: advance.</strong> The code now names repositories as repositories everywhere the sidebar, table, <strong>⌘K</strong> and Chat <code>#</code> reach, and the one persisted spelling that must stay is pinned by a test. Three of four review targets are met by evidence gathered here; the fourth (running the Swift tests) cannot run on this Machine and goes to CI.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Where it is defined</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Where it is defined</th><th>Before</th><th>At HEAD</th></tr></thead>
   <tbody>
     <tr>
       <td><strong>Repository</strong>: a top-level codebase</td>
@@ -1190,50 +1190,38 @@ button.lf-mark-number {
 
 <h2>Biggest mismatch and recommendation</h2>
 
-<p>The helpers are named for a concept they never touch. The doc comment above the first one already says "Repositories scope".</p>
+<p>The helpers were named for a concept they never touch. That is gone: the names now match the doc comment above them and <code>Work.isRepository</code>.</p>
 
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:786-801</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="786"><td class="lf-ln lf-ln-single">786</td><td>    /// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.</td></tr>
-<tr class="lf-code-row" data-line="787"><td class="lf-ln lf-ln-single">787</td><td>    func projectCatalog(attended: Set&lt;WorkId&gt;) -&gt; some Sequence&lt;Entry&gt; {</td></tr>
-<tr class="lf-code-row" data-line="788"><td class="lf-ln lf-ln-single">788</td><td>        let hidden = Set(setAsideIDs(attended: attended).flatMap { scopes.subtree(of: $0).map(\.id) })</td></tr>
-<tr class="lf-code-row" data-line="789"><td class="lf-ln lf-ln-single">789</td><td>        return catalog.lazy.filter { !hidden.contains($0.id) }</td></tr>
-<tr class="lf-code-row" data-line="790"><td class="lf-ln lf-ln-single">790</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="791"><td class="lf-ln lf-ln-single">791</td><td></td></tr>
-<tr class="lf-code-row" data-line="792"><td class="lf-ln lf-ln-single">792</td><td>    func projectLabels(attended: Set&lt;WorkId&gt;, alongside recent: [WorkId]) -&gt; [WorkId: String] {</td></tr>
-<tr class="lf-code-row" data-line="793"><td class="lf-ln lf-ln-single">793</td><td>        let hidden = setAsideIDs(attended: attended)</td></tr>
-<tr class="lf-code-row" data-line="794"><td class="lf-ln lf-ln-single">794</td><td>        let roots = Set(topLevelIds.filter { !hidden.contains($0) })</td></tr>
-<tr class="lf-code-row" data-line="795"><td class="lf-ln lf-ln-single">795</td><td>        return disambiguators(for: Array(roots.union(recent)))</td></tr>
-<tr class="lf-code-row" data-line="796"><td class="lf-ln lf-ln-single">796</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="797"><td class="lf-ln lf-ln-single">797</td><td></td></tr>
-<tr class="lf-code-row" data-line="798"><td class="lf-ln lf-ln-single">798</td><td>    private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {</td></tr>
-<tr class="lf-code-row" data-line="799"><td class="lf-ln lf-ln-single">799</td><td>        let projects = roots.compactMap { works[$0] }.filter(\.isRepository)</td></tr>
-<tr class="lf-code-row" data-line="800"><td class="lf-ln lf-ln-single">800</td><td>        var labels: [WorkId: String] = [:]</td></tr>
-<tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>        for group in Dictionary(grouping: projects, by: { $0.displayName.lowercased() }).values where group.count &gt; 1 {</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -784,21 +784,21 @@ struct WorkTreeProjection: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="784" data-line="784"><td class="lf-ln lf-ln-old">784</td><td class="lf-ln lf-ln-new">784</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="785" data-line="785"><td class="lf-ln lf-ln-old">785</td><td class="lf-ln lf-ln-new">785</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="786" data-line="786"><td class="lf-ln lf-ln-old">786</td><td class="lf-ln lf-ln-new">786</td><td class="lf-sign"> </td><td>    /// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="787"><td class="lf-ln lf-ln-old">787</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func projectCatalog(attended: Set&lt;WorkId&gt;) -&gt; some Sequence&lt;Entry&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">787</td><td class="lf-sign">+</td><td>    func repositoryCatalog(attended: Set&lt;WorkId&gt;) -&gt; some Sequence&lt;Entry&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="788" data-line="788"><td class="lf-ln lf-ln-old">788</td><td class="lf-ln lf-ln-new">788</td><td class="lf-sign"> </td><td>        let hidden = Set(setAsideIDs(attended: attended).flatMap { scopes.subtree(of: $0).map(\.id) })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="789" data-line="789"><td class="lf-ln lf-ln-old">789</td><td class="lf-ln lf-ln-new">789</td><td class="lf-sign"> </td><td>        return catalog.lazy.filter { !hidden.contains($0.id) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="790" data-line="790"><td class="lf-ln lf-ln-old">790</td><td class="lf-ln lf-ln-new">790</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="791" data-line="791"><td class="lf-ln lf-ln-old">791</td><td class="lf-ln lf-ln-new">791</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="792"><td class="lf-ln lf-ln-old">792</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func projectLabels(attended: Set&lt;WorkId&gt;, alongside recent: [WorkId]) -&gt; [WorkId: String] {</td></tr>
+<tr class="lf-add lf-code-row" data-line="792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">792</td><td class="lf-sign">+</td><td>    func repositoryLabels(attended: Set&lt;WorkId&gt;, alongside recent: [WorkId]) -&gt; [WorkId: String] {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="793" data-line="793"><td class="lf-ln lf-ln-old">793</td><td class="lf-ln lf-ln-new">793</td><td class="lf-sign"> </td><td>        let hidden = setAsideIDs(attended: attended)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="794" data-line="794"><td class="lf-ln lf-ln-old">794</td><td class="lf-ln lf-ln-new">794</td><td class="lf-sign"> </td><td>        let roots = Set(topLevelIds.filter { !hidden.contains($0) })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="795" data-line="795"><td class="lf-ln lf-ln-old">795</td><td class="lf-ln lf-ln-new">795</td><td class="lf-sign"> </td><td>        return disambiguators(for: Array(roots.union(recent)))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="796" data-line="796"><td class="lf-ln lf-ln-old">796</td><td class="lf-ln lf-ln-new">796</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="797" data-line="797"><td class="lf-ln lf-ln-old">797</td><td class="lf-ln lf-ln-new">797</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="798" data-line="798"><td class="lf-ln lf-ln-old">798</td><td class="lf-ln lf-ln-new">798</td><td class="lf-sign"> </td><td>    private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="799"><td class="lf-ln lf-ln-old">799</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let projects = roots.compactMap { works[$0] }.filter(\.isRepository)</td></tr>
+<tr class="lf-add lf-code-row" data-line="799"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">799</td><td class="lf-sign">+</td><td>        let repositories = roots.compactMap { works[$0] }.filter(\.isRepository)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="800" data-line="800"><td class="lf-ln lf-ln-old">800</td><td class="lf-ln lf-ln-new">800</td><td class="lf-sign"> </td><td>        var labels: [WorkId: String] = [:]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="801"><td class="lf-ln lf-ln-old">801</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        for group in Dictionary(grouping: projects, by: { $0.displayName.lowercased() }).values where group.count &gt; 1 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="801"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">801</td><td class="lf-sign">+</td><td>        for group in Dictionary(grouping: repositories, by: { $0.displayName.lowercased() }).values where group.count &gt; 1 {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="802" data-line="802"><td class="lf-ln lf-ln-old">802</td><td class="lf-ln lf-ln-new">802</td><td class="lf-sign"> </td><td>            func distinct(_ candidates: [String?]) -&gt; [String]? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="803" data-line="803"><td class="lf-ln lf-ln-old">803</td><td class="lf-ln lf-ln-new">803</td><td class="lf-sign"> </td><td>                let values = candidates.compactMap { $0 }.filter { !$0.isEmpty }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="804" data-line="804"><td class="lf-ln lf-ln-old">804</td><td class="lf-ln lf-ln-new">804</td><td class="lf-sign"> </td><td>                return Set(values.map { $0.lowercased() }).count == group.count ? values : nil</td></tr>
 </tbody></table></div></div>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-<pre>/// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.
-func repositoryCatalog(attended: Set&lt;WorkId&gt;) -&gt; some Sequence&lt;Entry&gt; { … }
 
-func repositoryLabels(attended: Set&lt;WorkId&gt;, alongside recent: [WorkId]) -&gt; [WorkId: String] { … }
-
-private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {
-    let repositories = roots.compactMap { works[$0] }.filter(\.isRepository)
-    …
-    for group in Dictionary(grouping: repositories, by: { $0.displayName.lowercased() }).values …</pre>
-  
-  </div>
-</div>
-
-
-<p>Recommendation: do the rename exactly as planned, in one pass. It adds no type, field, wire key or command.</p>
+<p>What remains mismatched is outside this Task: <code>SettingsProjects</code> and the pane label <strong>Project &amp; Wave Config</strong> (finding 2).</p>
 
 <h2>Findings</h2>
 
@@ -1243,7 +1231,7 @@ private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em></p>
+  <p><em>This work. Built: <code>WorkDesktopNavigationTests.repositoryScopePreservesSavedProjectsSpelling</code> encodes <code>.repositories</code>, expects <code>"portfolioScope":"projects"</code>, and decodes it back.</em></p>
   <p>The plan called <code>PortfolioRecords.repositories = "projects"</code> a "migration-only raw value". It is the value Desktop writes on every save.</p>
   <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:278-281</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>enum PortfolioRecords: String, Codable, Sendable {</td></tr>
@@ -1321,22 +1309,28 @@ private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {
 </div>
 
 
-<h2>Checked and found correct in the plan</h2>
+<h2>Review targets</h2>
+<table>
+  <thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>1. Acceptance grep exits 1</td><td>Met</td><td>Ran it over <code>docs/</code> and <code>swift/</code>: no matches, exit 1.</td></tr>
+    <tr><td>2. Mac diff touches only the three named files and no view body</td><td>Met</td><td><code>git diff origin/main...HEAD --stat</code>: <code>WorkTreeProjection.swift</code>, <code>WorkPalette.swift</code> (two lines inside <code>WorkPaletteController</code>), <code>SessionChatCompletions.swift</code>. No rendered string changes.</td></tr>
+    <tr><td>3. <code>.repositories</code> still encodes as <code>"projects"</code>, with a test</td><td>Met by reading</td><td><code>WorkTreeProjection.swift:279</code> unchanged; the new test goes through <code>WorkWindowState</code>'s real coding key <code>portfolioScope</code>.</td></tr>
+    <tr><td>4. <code>WorkPortfolioTests</code> pass</td><td>Deferred to CI</td><td>Local Swift is 6.1.2 and the package needs tools 6.2, so <code>./scripts/test_desktop.sh</code> stops before compiling. All six touched Swift files pass <code>swiftc -parse</code>; no caller of the old names remains.</td></tr>
+  </tbody>
+</table>
+
+<h2>Checked at HEAD</h2>
 <ul>
-  <li><code>docs/surfaces.md</code> lines 297, 301 and 465 are the only repository-as-project phrases left in that file; the other hits are the Settings pane and <code>--project</code>.</li>
-  <li>Mobile, iOS, <code>LoopflowDesign</code> and <code>WorkScopes.swift</code> have no repository-as-project names. Remaining <code>project</code> hits in the Work tests are tracker kinds, Settings models, or the verb.</li>
-  <li>No file outside the test target references the snapshot scene title <code>"… · Projects sharing a name"</code>, and the snapshot filename does not change.</li>
-  <li><code>./scripts/test_desktop.sh --filter "WorkPortfolioTests"</code> is a valid command: the script passes unknown arguments through to <code>swift test</code>.</li>
-  <li>No SwiftUI view changes, so the plain <code>code</code> flow is allowed and no screenshot review is owed.</li>
+  <li>A word search for <code>project</code>/<code>projects</code> in <code>swift/LoopflowMac/Work/</code>, <code>SessionChatCompletions.swift</code>, <code>WorkPortfolioTests.swift</code> and the snapshot harness finds only the pinned raw value and a closure parameter named <code>project</code> (the verb) in <code>LiveWorkTransport.swift</code>.</li>
+  <li>The snapshot scene title changed; its filename <code>work-palette-disambiguated</code> did not.</li>
+  <li>No wire DTO, schema or saved format changed, so nothing here is irreversible.</li>
 </ul>
 
-<h2>Review targets</h2>
-<p>The plan had none. I added four checkable targets to <code>.lf/scratch/plan.md</code> for the built review: the acceptance grep exits 1; the Mac diff touches only the three named files and no view body; <code>.repositories</code> still encodes as <code>"projects"</code> with a test; <code>WorkPortfolioTests</code> pass.</p>
-
 <h2>Open questions</h2>
-<p>None that block. No choice here is irreversible: the only persisted spelling stays as it is.</p>
+<p>None.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/c79f41-align-sidebar-tree","work":{"kind":"task","issue":"c79f41"},"steer":{"kind":"work","work_id":"c79f414f-dea9-8182-84ed-21e06c667700"},"operations":[],"images":[],"base":"00b2d132c7fd8ad7a5ae4343edafa0262efda30d","head":"00b2d132c","path":".lf/scratch/concept-review.html","build_id":"d2460d2155163368","controls":[{"kind":"choice","id":"f1","label":"The saved value \"projects\" is live, and a failed decode deletes the preferences file","reference":"`.lf/scratch/concept-review.html` § The saved value \"projects\" is live, and a failed decode deletes the preferences file: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"SettingsProjects is the last type that calls repositories projects","reference":"`.lf/scratch/concept-review.html` § SettingsProjects is the last type that calls repositories projects: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Retiring the on-disk spellings \"portfolioScope\" and \"projects\"","reference":"`.lf/scratch/concept-review.html` § Retiring the on-disk spellings \"portfolioScope\" and \"projects\": ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/c79f41-align-sidebar-tree","work":{"kind":"task","issue":"c79f41"},"steer":{"kind":"work","work_id":"c79f414f-dea9-8182-84ed-21e06c667700"},"operations":[],"images":[],"base":"00b2d132c7fd8ad7a5ae4343edafa0262efda30d","head":"bd6a30ee2","path":".lf/scratch/concept-review.html","build_id":"78429c6799e17f4f","controls":[{"kind":"choice","id":"f1","label":"The saved value \"projects\" is live, and a failed decode deletes the preferences file","reference":"`.lf/scratch/concept-review.html` § The saved value \"projects\" is live, and a failed decode deletes the preferences file: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"SettingsProjects is the last type that calls repositories projects","reference":"`.lf/scratch/concept-review.html` § SettingsProjects is the last type that calls repositories projects: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Retiring the on-disk spellings \"portfolioScope\" and \"projects\"","reference":"`.lf/scratch/concept-review.html` § Retiring the on-disk spellings \"portfolioScope\" and \"projects\": ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
 <script>
 (function () {
   "use strict";

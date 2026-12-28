@@ -78,12 +78,9 @@ Pass 1 built in bd6a30ee2 with docs in 67874866b. Acceptance grep and Swift pars
 
 ## Review targets
 
-Checked by the built review after Pass 1.
+Built review of Pass 1 (bd6a30ee2): targets 1–3 met (grep exits 1; Mac diff is the three named files with no view body; `"projects"` pinned by `WorkDesktopNavigationTests.repositoryScopePreservesSavedProjectsSpelling`). No open targets.
 
-1. The acceptance grep in **Outcome & demo** exits 1.
-2. `git diff origin/main -- swift/LoopflowMac` touches only `WorkTreeProjection.swift`, `WorkPalette.swift` and `SessionChatCompletions.swift`, and no line inside a SwiftUI `body`.
-3. `PortfolioRecords.repositories` still encodes as `"projects"`, and a test decodes `"portfolioScope":"projects"` to `.repositories`.
-4. `./scripts/test_desktop.sh --filter "WorkPortfolioTests"` passes.
+- **Deferred to CI:** `./scripts/test_desktop.sh --filter "WorkPortfolioTests|WorkDesktopNavigationTests/repositoryScopePreservesSavedProjectsSpelling"` — local Swift 6.1.2 cannot load the tools-6.2 package; touched files pass `swiftc -parse`.
 
 ## Deferred findings
 

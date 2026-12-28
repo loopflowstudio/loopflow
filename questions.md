@@ -35,3 +35,10 @@ Concept review (2026-12-28): no irreversible choice found. Item 4 has a real
 case (laptop plus always-on Machine, zoomed Review auto-showing the newest
 page); it stays out of this Task as `plan.md` deferred finding d1, and the demo
 now clicks the page first. Items 1 and 5 carry into d2 and d3.
+
+Implementation — use the actual WorkDetailView pane at 520 pt and 1,000 pt
+(zoomed) for screenshots. These sizes put the reader on either side of the
+720 pt list breakpoint regardless of the surrounding window's sidebar and
+Session layout. The screenshot command has no surface option, so limit its
+test arguments locally to the three new scenes for inspection and restore the
+full catalog before commit.

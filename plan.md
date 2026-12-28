@@ -82,21 +82,9 @@ No new public types or wire shapes. Migration-only pieces: none.
 
 ## Passes
 
-1. **Self-recovering `PageReader` (riskiest — shared with Mobile).**
-   - In `swift/Loopflow/Views/PageReader.swift`, add private `struct Read: Equatable { let attempt: Int; let live: Bool }` and replace `.task(id: attempt)` with `.task(id: Read(attempt: attempt, live: away == nil))`.
-   - In `swift/LoopflowTests/WorkCompanionTests.swift`, add a `PageReader` away/return test (without bumping `attempt`) verifying held callout, preserved rendered HTML, absent `Page unavailable`, and automatic recovery when `away` returns to `nil`, plus unloaded-away empty state recovering when `away` becomes `nil`.
-   - Verify with `scripts/test_desktop.sh --filter WorkCompanionTests` and `uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/SessionChatTests`.
-
-2. **Desktop `WorkReviewView` adoption, narrow banner gating, and docs.**
-   - In `swift/LoopflowMac/Work/WorkReviewView.swift`, add `pageAway(_:)`, pass `away:` at both `PageReader` call sites (`.retainedPage` and `reader(...)`), and render the single `unavailableBanner` inside `columns` only when `wide || !readingPage` (resolved `selected`, not `target`), keeping it at the top level for `!review.hasAnswer` and the empty-list state.
-   - In `swift/LoopflowTests/WorkFixtureTransport.swift`, guard `isAvailable(machine)` in `workReviewPage`.
-   - In `swift/LoopflowTests/WorkCompanionTests.swift`, mount `WorkReviewView` on a two-Machine fixture for both a live `.page` and a `.retainedPage`, disconnect the peer Machine, verify the stopped-tone held callout names the peer with no `Page unavailable` and no duplicate narrow list banner, then reconnect and verify the notice clears.
-   - Keep `docs/surfaces.md` (already drafted under Review and `Keep reading through a reconnect`) aligned with the final copy.
-   - Verify with `scripts/test_desktop.sh --filter WorkCompanionTests` and `uv run python scripts/check_swift_multiplatform_boundaries.py`.
-
-3. **Snapshot coverage & visual verification.**
-   - In `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift`, add Desktop Review-away captures covering held + away, never-loaded + away, and live read failure across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` at both wide (`≥ 720 pt`, zoomed) and narrow (`< 720 pt`, unzoomed) widths.
-   - Run `uv run python scripts/loopflow-dev.py screenshots` and inspect every affected PNG directly before publishing — explicitly confirming `PageReader`'s leading `VStack` lets `TaskHTMLView` fill the pane cleanly with and without the away callout.
+1. Built `e8846e15e8` — PageReader re-reads on liveness changes. Held and unread cases passed with a fixed attempt, as did 57 Mobile SessionChatTests.
+2. Built `eb71dedc11` — Desktop workspace and retained pages preserve the same WebKit view at scrollY 400 through disconnect and return. Focused Desktop and Swift boundary checks passed. Existing docs in `275348aaf6` match.
+3. Built `c3cd754353` — inspected 18 captures in `.lf/scratch/screenshots/review/` at 520 and 1,000 pt across all three themes. The reader fills its pane. Wide panes still show the separate red list banner (d2). QA can check d3 on a real peer.
 
 ## Visual Intent
 

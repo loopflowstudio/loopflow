@@ -1,0 +1,25 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 15:34:31.923.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 15:34:31.924.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 15:34:31.924.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 15:34:31.924.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 0.352 seconds.
+◇ Test reviewKeepsThePageWhenItsMachineGoesAway(retained:) started.
+◇ Test case passing 1 argument retained → false to reviewKeepsThePageWhenItsMachineGoesAway(retained:) started.
+◇ Test case passing 1 argument retained → true to reviewKeepsThePageWhenItsMachineGoesAway(retained:) started.
+✔ Test reviewKeepsThePageWhenItsMachineGoesAway(retained:) with 2 test cases passed after 0.584 seconds.
+✔ Suite WorkCompanionTests passed after 0.937 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 0.144 seconds.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 0.677 seconds.
+✔ Suite WorkReviewTests passed after 0.821 seconds.
+✔ Test run with 4 tests in 2 suites passed after 1.759 seconds.

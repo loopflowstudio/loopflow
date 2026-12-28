@@ -12,3 +12,7 @@ are cleared and any in-flight Personal upload containing a daily rollup record
 is re-staged automatically on the next v7 sync without losing Work or hourly
 rollup edits. `usage_daily_rollups` stays on disk (marked leaving for Step 6)
 and is no longer read or written. No Desktop or Mobile upgrade is required.
+
+If you recreated `history.db`, Work spend can increase because a new turn
+now replaces only its own hour, preserving other hours from the same day.
+Older usage saved only in daily rollups stays on disk but drops out of reports.

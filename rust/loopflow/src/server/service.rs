@@ -3760,9 +3760,9 @@ mod tests {
     }
 
     #[test]
-    fn repository_usage_serves_partial_personal_exchange() {
+    fn repository_usage_counts_both_machines_in_every_window() {
         use loopflow_model::contract::{RepositoryUsageSeries, UnixSeconds, UsageMachineStatus};
-        use loopflow_model::plan::{PlanRecordKind, SyncScope};
+        use loopflow_model::plan::SyncScope;
         use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
 
         with_empty_home(async {
@@ -3783,16 +3783,13 @@ mod tests {
                 ).unwrap();
                 store.refresh_local_usage_rollups().unwrap();
             }
-            // A pre-upgrade peer supplied the day but no hours.
             let scope = SyncScope::personal_root();
             spoke
                 .select_carrier(PERSONAL_CHANNEL, &scope, peer.as_str())
                 .unwrap();
-            let mut page = hub
+            let page = hub
                 .plan_records_since(PERSONAL_CHANNEL, &scope, 0, usize::MAX)
                 .unwrap();
-            page.records
-                .retain(|r| r.kind != PlanRecordKind::UsageHourlyRollup);
             assert!(spoke
                 .apply_replica_page(
                     PERSONAL_CHANNEL,
@@ -3821,14 +3818,14 @@ mod tests {
                 .iter()
                 .find(|r| r.repository_id == repo)
                 .unwrap();
-            for (scale, count, turns) in [
-                (&row.series.hours_24, 24, 1),
-                (&row.series.days_7, 28, 1),
-                (&row.series.days_30, 30, 2),
+            for (scale, count) in [
+                (&row.series.hours_24, 24),
+                (&row.series.days_7, 28),
+                (&row.series.days_30, 30),
             ] {
                 assert_eq!(scale.buckets.len(), count);
-                assert_eq!(scale.buckets[count - 1].totals.turns, turns);
-                assert_eq!(scale.totals.turns, turns);
+                assert_eq!(scale.buckets[count - 1].totals.turns, 2);
+                assert_eq!(scale.totals.turns, 2);
                 assert_eq!(scale.totals.cached_input_tokens, None);
                 assert_eq!(scale.totals.cost_usd, None);
             }
@@ -3837,8 +3834,10 @@ mod tests {
                 .iter()
                 .find(|m| m.machine_id == peer)
                 .unwrap();
-            assert_eq!(machine.status, UsageMachineStatus::HourlyMissing);
-            assert_eq!(machine.missing_hourly_turns, 1);
+            assert_eq!(machine.status, UsageMachineStatus::Complete);
+            assert!(machine.hourly_synced_at.is_some());
+            assert_eq!(machine.daily_synced_at, None);
+            assert_eq!(machine.missing_hourly_turns, 0);
         });
     }
 

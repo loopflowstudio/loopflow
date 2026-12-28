@@ -1,0 +1,256 @@
+<h1>Ship review: Preserve active Review page panel across rewrites and sync live hash</h1>
+
+<p>Task <code>fa3fd8</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2330">#2330</a> ·
+HEAD <code>a8b869f079</code> · Swift + docs only (20 files, no Rust, SQLite, or wire changes).
+Reading order in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>A live compiled Review page now keeps its active panel synchronized with its address in both directions,
+so clicking a <code>data-show</code> panel, clicking an <code>&lt;lf-map&gt;</code> node, or following an
+in-page <code>#anchor</code> survives rebuilds, iPhone sheet navigation, and Desktop relaunch.</p>
+
+<ul>
+  <li><strong>Desktop (Companion → Review):</strong> in-page panel changes update the saved visit via
+    <code>WorkWindow.noteTarget</code> without taking focus from Terminal/Chat, bumping navigation history,
+    clearing a selected Waiting item, or adding a Back stop. Rebuilding the open page reloads it in place on
+    the same panel and scroll position; rebuilding a sibling page leaves it untouched. Relaunching Desktop
+    reopens the last live panel.</li>
+  <li><strong>iPhone (Companion → Review &amp; Chat sheets):</strong> live URL changes update the current
+    address in place. Following a link to the page already on top of a Chat sheet updates its fragment in place
+    instead of pushing a duplicate, and <strong>Back</strong> returns to the previous page at the panel you
+    left rather than its opening fragment. Companion → Review reloads in place at the active panel when the
+    open file is rebuilt.</li>
+</ul>
+
+<p>Try it live in a Work whose <strong>Companion → Review</strong> has a multi-panel page open (such as this
+page or a <code>tech-topics.html</code> sibling): click any non-default node in the map below, scroll down,
+then rebuild from a terminal in the same Workspace:</p>
+
+<pre><code>lf page build .lf/scratch/ship-review.page.html</code></pre>
+
+<p>Within ~1 s Desktop reloads the page in place on the same panel and scroll offset without moving keyboard
+focus.</p>
+
+<lf-diff path="docs/surfaces.md"></lf-diff>
+
+<h2>Visual verification</h2>
+
+<p>No chrome was added, folded, or removed (<code>WindowHeader</code>, <code>PaneHeader</code>,
+<code>ModeStrip</code>, and composer are untouched). Verified rendered QA captures across
+<strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> in both
+wide and narrow layouts, plus the iPhone Simulator rewrite capture:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> sidebar top aligns cleanly with the main stage and
+    <code>ModeStrip</code>; wide layouts keep the crisp 1pt divider between list and rendered page, and narrow
+    layouts collapse cleanly to the single-column Review list.</li>
+  <li><strong>Control styling from <code>LoopflowDesign/</code>:</strong> icon-only inactive mode buttons with
+    active <code>Review</code> label, quiet action controls, composer strip (<code>Steer</code> /
+    <code>Queue</code>), and no accent bars, eyebrow pills, or extra borders.</li>
+  <li><strong>Hierarchy:</strong> Work title (<code>Connections</code>) in crisp semibold sans in the header,
+    section headers (<code>Review pages</code>, <code>Open merged</code>, <code>Landed</code>) over row titles
+    and muted metadata, and the rendered page filling the detail pane.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> rows display readable titles, filenames
+    (<code>review.html</code>), Machine/branch labels (<code>MacBook</code>), and PR numbers
+    (<code>#44</code>, <code>#42</code>) — no <code>work_*</code> IDs or checkout paths.</li>
+  <li><strong>iPhone Simulator rewrite:</strong> after <code>history.replaceState(null, '', '#topic:8')</code>
+    and a <code>workspace.files.watch</code> rebuild frame, the page renders <code>Topic 8</code> on
+    <code>Build 2</code> beneath the quiet <code>‹ All 3</code> control.</li>
+</ul>
+
+<div>
+  <button data-show="shot:dark">Loopflow Dark</button>
+  <button data-show="shot:light">Loopflow Light</button>
+  <button data-show="shot:terracotta">Terracotta</button>
+  <button data-show="shot:ios">iPhone Simulator rewrite</button>
+</div>
+
+<section data-panel="shot:dark">
+  <h3>Loopflow Dark — wide and narrow</h3>
+  <img src="screenshots/desktop-work-review-wide-loopflow-dark.png" alt="Desktop Review wide in Loopflow Dark">
+  <img src="screenshots/desktop-work-review-narrow-loopflow-dark.png" alt="Desktop Review narrow in Loopflow Dark">
+</section>
+
+<section data-panel="shot:light">
+  <h3>Loopflow Light — wide and narrow</h3>
+  <img src="screenshots/desktop-work-review-wide-loopflow-light.png" alt="Desktop Review wide in Loopflow Light">
+  <img src="screenshots/desktop-work-review-narrow-loopflow-light.png" alt="Desktop Review narrow in Loopflow Light">
+</section>
+
+<section data-panel="shot:terracotta">
+  <h3>Terracotta — wide and narrow</h3>
+  <img src="screenshots/desktop-work-review-wide-terracotta.png" alt="Desktop Review wide in Terracotta">
+  <img src="screenshots/desktop-work-review-narrow-terracotta.png" alt="Desktop Review narrow in Terracotta">
+</section>
+
+<section data-panel="shot:ios">
+  <h3>iPhone Simulator — live panel preserved across rebuild</h3>
+  <img src="inspection/mobile-review-sibling.png" alt="iPhone Simulator showing Topic 8 on Build 2 after a live rebuild">
+</section>
+
+<h2>How it works</h2>
+
+<p>Four pieces coordinate across Desktop and iPhone without introducing any wire fields, storage columns, or a
+second fragment cache. Click a node in the map to inspect its diff and contract.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="watch" title="PageReader" kicker="workspace.files.watch" diff="changed">
+        Subscribes to Workspace file stamps and bumps the reload attempt only when the open page's stamp changes.
+      </lf-node>
+      <lf-node key="mac" title="Desktop host" kicker="TaskHTMLView · WorkWindow" diff="changed">
+        Debounces rewrites, preserves scroll offset, observes WebPage.url, and records panel changes via noteTarget.
+      </lf-node>
+      <lf-node key="ios" title="iPhone hosts" kicker="MobileReviewPage · MobileSheetStack" diff="changed">
+        Observes WKWebView.url, keys sheet identity on withoutFragment, and updates the top page in place.
+      </lf-node>
+      <lf-node key="links" title="ReviewPageLinks" kicker="show · depart · arrive · observe" diff="changed">
+        Owns the live fragment lifecycle, suppresses blank-document churn, and shares URL.reviewAnchor(in:).
+      </lf-node>
+      <lf-tier label="File watch">watch</lf-tier>
+      <lf-tier label="WebKit hosts">mac ios</lf-tier>
+      <lf-tier label="Fragment rules">links</lf-tier>
+      <lf-edge from="watch" to="mac" diff="changed"/>
+      <lf-edge from="watch" to="ios" diff="changed"/>
+      <lf-edge from="mac" to="links" diff="changed"/>
+      <lf-edge from="ios" to="links" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:watch">
+      <h3>PageReader &amp; Workspace file stamps</h3>
+      <p>Both Desktop (<code>WorkReviewView</code>) and iPhone (<code>MobileReviewView</code>) already pass a
+        subscription-capable <code>RegistryQuery</code> to <code>PageReader</code>. The new watch task streams
+        <code>workspace.files.watch</code> and compares <code>TaskFilesRevision.fileStamp(for:)</code> so
+        sibling rebuilds are ignored. Retained pages continue to use the load-only initializer.</p>
+      <lf-diff path="swift/Loopflow/Views/PageReader.swift">
+        <lf-note line="28">Ignores frames where the open file has no stamp change; sibling rebuilds never trigger a read.</lf-note>
+        <lf-note line="51">If the watch stream drops, the last rendered HTML stays on screen until reconnect or navigation.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Models/TaskWorkspace.swift"></lf-diff>
+    </section>
+
+    <section data-panel="node:mac">
+      <h3>Desktop host: TaskHTMLView &amp; WorkWindow</h3>
+      <p><code>TaskHTMLView</code> separates the 800 ms rebuild debounce into its own <code>.task(id: html)</code>
+        so a new rewrite does not cancel an in-flight document arrival. At rewrite time it reads
+        <code>[scrollX, scrollY]</code>, calls <code>links.depart(baseURL:)</code> before loading the new
+        <code>WebPage</code>, and restores fragment and scroll after <code>DOMContentLoaded</code>. Panel
+        reports flow into <code>WorkWindow.noteTarget(_:replacing:on:)</code> so focus, Waiting selection, and
+        Back history stay untouched.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift">
+        <lf-note line="266">Updates the Companion target and persists to WorkVisitLog without bumping navigationGeneration or stealing focus.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Views/TaskHTMLView.swift">
+        <lf-note line="131">Separate debounce task keeps the visible page responsive to clicks during the 800 ms window.</lf-note>
+        <lf-note line="138">macOS 26 WebPage.url publishes history.replaceState, location.hash, and anchor clicks directly.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:ios">
+      <h3>iPhone hosts: MobileReviewPage &amp; MobileSheetStack</h3>
+      <p><code>MobileReviewPage</code> installs KVO on <code>WKWebView.url</code> unconditionally (matching
+        Mac; retained pages pass the default no-op <code>fragmentChanged</code>). In Chat sheets,
+        <code>MobileSheetStack.Page.withoutFragment</code> gives a Review page path-based identity:
+        <code>push</code> updates the top sheet in place when it is the same page, and <code>replace</code>
+        records live fragment changes so <strong>Back</strong> restores the panel you left.</p>
+      <lf-diff path="swift/LoopflowiOS/MobileReviewPage.swift">
+        <lf-note line="97">Unconditional URL observation (fixed in ship-review, commit a8b869f079) matches TaskHTMLView on Mac.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMobile/MobileSheetStack.swift">
+        <lf-note line="37">Same-page links replace the top sheet entry in place instead of stacking a duplicate.</lf-note>
+        <lf-note line="42">Live panel reports guard on top?.withoutFragment so a late report from a popped page is ignored.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:links">
+      <h3>ReviewPageLinks &amp; URL.reviewAnchor(in:)</h3>
+      <p>One <code>ReviewPageLinks</code> instance lives across rewrites per web view host. It encapsulates
+        <code>fragment</code> behind four verbs — <code>show</code>, <code>depart</code>, <code>arrive</code>,
+        and <code>observe</code> — breaking the echo loop where reporting a fragment would write it back into
+        the page, and ignoring blank-document URL transitions between <code>depart</code> and
+        <code>arrive</code>. Same-document anchor parsing (including WebKit's <code>about:blank%23</code>) is
+        shared with <code>TerminalHyperlink</code>.</p>
+      <lf-diff path="swift/Loopflow/Views/ReviewPageRules.swift">
+        <lf-note line="84">Guard on page != nil ignores intermediate about:blank URLs during a rewrite.</lf-note>
+        <lf-note line="87">Recording next before calling report() prevents show() from echoing the hash back into WebKit.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Record vs navigate:</strong> reporting live fragments via <code>WorkWindow.noteTarget</code> and
+    <code>MobileSheetStack.replace</code> (rather than calling <code>window.navigate</code> or adding a flag to
+    <code>push</code>) avoids stealing focus from Terminal/Chat, preserves selected Waiting items, and adds no
+    Back stops.</li>
+  <li><strong>Existing subscription over a new wire field:</strong> <code>PageReader</code> reuses
+    <code>workspace.files.watch</code> and <code>scratch_files</code> stamps. Dropping the watch stream keeps
+    the last rendered HTML on screen until reconnect (<code>ServerSubscription.recovery</code>) or next
+    navigation.</li>
+  <li><strong>800 ms debounce on Desktop:</strong> absorbs rapid back-to-back rebuilds without canceling an
+    in-flight arrival; clicks during the 800 ms window still land on the currently displayed document.</li>
+  <li><strong>Security &amp; contracts:</strong> no credential, auth, telemetry, storage, or wire-protocol
+    changes. Offline <code>WKContentRuleList</code> network blocking and <code>keepEmbeddedPageFocusLocal()</code>
+    are unchanged. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Removed the redundant <code>if page.interaction != nil</code> guard around <code>view.observe(\.url)</code>
+    in <code>swift/LoopflowiOS/MobileReviewPage.swift</code> (<code>a8b869f079</code>) so iPhone observes URLs
+    unconditionally like Mac; verified with the focused iOS Simulator test, updated <code>.lf/scratch/tour.yaml</code>,
+    and republished PR #2330.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<section>
+  <lf-component name="decision" id="f1" title="1. Persist scroll position across remounts, relaunch, and iPhone rewrites" recommendation="File Task">
+    <p>Mac preserves scroll only while the Review web view stays mounted across an in-place rewrite. Leaving
+      Review and returning, quitting Desktop, or any iPhone rewrite (<code>MobileReviewPage</code> uses
+      <code>.id(html)</code>, recreating <code>WKWebView</code>) resets scroll to the top. Carrying scroll
+      beside the fragment changes the persisted <code>ViewAddress.Target</code> / <code>WorkVisitLog</code>
+      shape (~1 day).</p>
+    <button data-lf='{"kind":"work.create","title":"Persist Review page scroll position across remounts and iPhone rewrites"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Preserve active panels when navigating to an in-page #anchor in runtime.js" recommendation="File Task">
+    <p><code>runtime.js</code> re-applies every panel group's default on any <code>hashchange</code>. Because
+      live sync now persists the <code>#anchor</code> into the address, clicking a footnote or heading anchor
+      clears the active panel and keeps it cleared across the next rebuild (~10 lines in
+      <code>runtime.js</code> plus a page test).</p>
+    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="239-245"></lf-file>
+    <button data-lf='{"kind":"work.create","title":"Preserve active Review panels when navigating to an in-page anchor"}'>File Task</button>
+  </lf-component>
+</section>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong><code>fileStamp(for:)</code> falls back to the Workspace revision</strong>
+    (<code>TaskWorkspace.swift</code>): accepted trade for direct-linked pages outside the bounded scratch walk;
+    identical HTML never reaches WebKit.</li>
+  <li><strong>iPhone Chat-sheet pages stay stale after a rebuild</strong> (<code>TaskFileView.load()</code>):
+    one-shot by design; <code>docs/surfaces.md</code> scopes live reload to <strong>Companion → Review</strong>.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Scroll persistence across remounts &amp; iPhone rewrites (f1)">
+  <p>1. Should scroll position persist across leaving Review, Desktop relaunch, and iPhone rewrites?</p>
+  <button data-value="1a">1a. File Task (Recommended)</button>
+  <button data-value="1b">1b. Drop — panel-only persistence is enough</button>
+</div>
+
+<div data-choice="q2" data-label="2. Keep open panels on in-page #anchor clicks (f2)">
+  <p>2. Should <code>runtime.js</code> keep currently open panels when following an in-page <code>#anchor</code>?</p>
+  <button data-value="2a">2a. File Task (Recommended)</button>
+  <button data-value="2b">2b. Drop — keep current runtime.js hashchange behavior</button>
+</div>

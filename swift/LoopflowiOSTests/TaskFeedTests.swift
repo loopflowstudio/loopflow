@@ -25,6 +25,7 @@ actor HeldServer: ServerCarrier {
     private var theme: RawJSON?
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
+    private(set) var requests: [String] = []
     private(set) var reviewReads: [JSONValue] = []
     private var offlinePeer = false
     private var archivePaths: [String] = []
@@ -184,10 +185,11 @@ actor HeldServer: ServerCarrier {
         else { publishWaiting() }
     }
 
-    func showQuestion(on number: Int, generation: Int = 2) {
+    func showQuestion(on number: Int, generation: Int = 2, pagePath: String? = nil) {
         var question = Self.checkpoint
         question["work_id"] = Self.task(number)
         question["generation"] = generation
+        if let pagePath { question["page_path"] = pagePath }
         if generation == 3 { question["question"] = "Publish the revised changes?" }
         executions[number - 1]["status"] = "waiting"
         executions[number - 1]["status_word"] = "Waiting"
@@ -345,6 +347,7 @@ actor HeldServer: ServerCarrier {
         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
         }
+        if json["type"] as? String == "request" { requests.append(kind) }
         switch json["type"] as? String {
         case "hello":
             deliver(["type": "welcome", "client_id": "phone", "revision": ServerProtocol.revision,
@@ -866,6 +869,46 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
+    func testWorkAndReviewWaitForAReadingOnTheNewLinkEvenWhenNothingChanged() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
+        await server.showQuestion(on: 2, pagePath: "study.html")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        let repo = WorkId(HeldServer.repository)
+        let work = WorkId(HeldServer.task(1))
+        await feed.start()
+        try await until { !feed.liveMachines.isEmpty }
+        let live = try XCTUnwrap(feed.tree)
+        let checkpoint = try XCTUnwrap(live.reviewCheckpoints(in: repo).first)
+        XCTAssertEqual(live.reviewOwner(of: checkpoint.address, in: repo), checkpoint.work)
+        XCTAssertEqual(feed.row(work)?.status?.word, "Working")
+        XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
+
+        func checkCached() throws {
+            let tree = try XCTUnwrap(feed.tree)
+            XCTAssertEqual(tree, live.cached)
+            XCTAssertTrue(feed.liveMachines.isEmpty)
+            XCTAssertTrue(tree.reviewCheckpoints(in: repo).isEmpty)
+            XCTAssertNil(tree.reviewOwner(of: checkpoint.address, in: repo))
+            XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
+            XCTAssertEqual(feed.row(work)?.status?.word, "Unavailable")
+            for filter in [WorkStatusFilter.waiting, .working, .stopped, .idle] {
+                feed.filter = filter
+                XCTAssertTrue(feed.shown(in: repo).rows.isEmpty)
+            }
+            feed.filter = .all
+        }
+
+        feed.pendingChanges.linkLost()
+        try checkCached()
+        feed.pendingChanges.linkReturned()
+        try checkCached()
+        await feed.refresh()
+        XCTAssertEqual(feed.tree, live)
+        XCTAssertEqual(feed.row(work)?.status?.word, "Working")
+        XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
+    }
+
     func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
         let feed = TaskFeed(client: server.client())
@@ -874,12 +917,15 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.liveMachines == [machine] }
         let report = try XCTUnwrap(feed.machines[machine])
+        let tree = try XCTUnwrap(feed.tree)
 
         await server.showArchive(foundAt: [], source: .unavailable)
         await feed.refresh()
         try await until { feed.failed }
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.machines[machine], report.cached)
+        XCTAssertEqual(feed.tree, tree.cached)
+        XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
 
         await server.showArchive(foundAt: ["/src/moved"], source: .cached)
         await feed.refresh()
@@ -890,6 +936,9 @@ final class TaskFeedTests: XCTestCase {
         await server.showArchive(foundAt: ["/src/moved"], source: .live)
         await feed.refresh()
         try await until { feed.liveMachines == [machine] }
+        XCTAssertFalse(feed.shown(in: nil).agents.isEmpty)
+        feed.pendingChanges.linkLost()
+        XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
     }
 
     func testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer() async throws {

@@ -9,8 +9,9 @@ import LoopflowMobile
 @Observable
 final class TaskFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
-    private(set) var tasks: Reading<MobileWorkTree> = .loading {
+    private var tasks: Reading<MobileWorkTree> = .loading {
         didSet {
+            cachedTree = nil
             notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
@@ -24,14 +25,23 @@ final class TaskFeed {
     var reviewQueues: ReviewQueues { sessionChats.reviewQueues }
     let ready: MobileReadyFeed
     private var readingLink: Int?
+    @ObservationIgnored private var cachedTree: MobileWorkTree?
 
     /// A reconnect alone doesn't refresh the fleet. Wait for a reading on this link.
-    var machines: [String: MachineReport] {
-        guard let reports = tree?.machines else { return [:] }
-        guard !failed, pendingChanges.link == .connected,
-              readingLink == pendingChanges.linkGeneration else { return reports.mapValues(\.cached) }
-        return reports
+    private var live: Bool {
+        !failed && pendingChanges.link == .connected && readingLink == pendingChanges.linkGeneration
     }
+
+    var tree: MobileWorkTree? {
+        guard let read = tasks.value else { return nil }
+        if live { return read }
+        if let cachedTree { return cachedTree }
+        let cached = read.cached
+        cachedTree = cached
+        return cached
+    }
+
+    var machines: [String: MachineReport] { tree?.machines ?? [:] }
 
     var liveMachines: Set<String> {
         Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
@@ -69,12 +79,11 @@ final class TaskFeed {
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
-    var tree: MobileWorkTree? { tasks.value }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
 
     func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
         MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
-            self.tree?.destinations(on: self.client.machineID, liveMachines: self.liveMachines)
+            self.tree?.destinations(on: self.client.machineID)
         }, refresh: {
             await self.refresh()
             if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
@@ -115,7 +124,7 @@ final class TaskFeed {
                 || row.identifier?.localizedStandardContains(term) == true
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
-        guard term.isEmpty, !failed, pendingChanges.link == .connected else { return ([], rows) }
+        guard term.isEmpty else { return ([], rows) }
         let agents = tree.agents(under: scope) { pendingChanges.apply(to: $0, readAt: tasks.readAt) }
         return (agents, rows)
     }

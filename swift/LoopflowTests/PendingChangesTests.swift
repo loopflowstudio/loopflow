@@ -255,6 +255,7 @@ struct PendingChangesTests {
         let initial = try await nextReading()
         let row = try #require(initial.current?.agents(under: nil).first)
         let restored = try #require(RemoteTaskObservation.restore(saved)?.value)
+        #expect(restored == initial.current?.cached)
         #expect(restored.agents(under: nil).isEmpty)
         #expect(restored.rows[row.id]?.unread != nil)
         #expect(restored.rows[row.id]?.primarySession == row.primarySession)

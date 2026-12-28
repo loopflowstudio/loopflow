@@ -90,9 +90,9 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         return nil
     }
 
-    /// The primary Run and the Machine carrying it, the owner's first.
+    /// The last-read primary Run, owner first. Keep the open Workflow across link loss.
     public var primaryRun: (machine: String, status: RunStatus)? {
-        for placement in placements where placement.cachedAt == nil {
+        for placement in placements {
             if let status = placement.execution.primaryRun { return (placement.machine, status) }
         }
         return nil
@@ -100,10 +100,13 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     /// The Run to pause, while one is running and not already held.
     public var runningRun: (machine: String, status: RunStatus)? {
-        guard !ended, let run = primaryRun, run.status.state == .running,
-              placements.first(where: { $0.machine == run.machine })?.execution.status != .stopped
-        else { return nil }
-        return run
+        guard !ended else { return nil }
+        for placement in placements where placement.cachedAt == nil {
+            guard let run = placement.execution.primaryRun else { continue }
+            guard run.state == .running, placement.execution.status != .stopped else { return nil }
+            return (placement.machine, run)
+        }
+        return nil
     }
 
     /// The most pressing of the Machines' answers.
@@ -151,11 +154,11 @@ public struct MobileWorkTree: Equatable, Sendable {
     public let repositories: [WorkId]
     public let machines: [String: MachineReport]
     public var machineLabels: [String: String] { machines.mapValues(\.label) }
+    private let fleetOrder: [String]
     private let summary: WorkScopes.Summary<WorkExecution>
 
-    init(works: [Work], fleet: FleetState, restored: Bool = false) {
+    init(works: [Work], fleet: FleetState) {
         let scopes = WorkScopes(works: works)
-        self.scopes = scopes
         let hidden: Set<WorkId> = switch fleet.setAside {
         case .known(let repositories): Set(repositories)
         case .unknown: []
@@ -164,24 +167,34 @@ public struct MobileWorkTree: Equatable, Sendable {
             guard let work = scopes.works[id], work.isRepository else { return false }
             return work.ended == nil && !hidden.contains(id)
         }
+        self.init(scopes: scopes, repositories: repositories, machines: MachineReport.merge(fleet.machines, holding: [:]),
+                  fleetOrder: fleet.machines.map(\.machine))
+    }
+
+    /// The same Work and Run identities, with no live execution or control authority.
+    public var cached: Self {
+        guard machines.values.contains(where: \.stateReach.isLive) else { return self }
+        return Self(scopes: scopes, repositories: repositories, machines: machines.mapValues(\.cached), fleetOrder: fleetOrder)
+    }
+
+    private init(scopes: WorkScopes, repositories: [WorkId], machines: [String: MachineReport], fleetOrder: [String]) {
+        self.scopes = scopes
         self.repositories = repositories
+        self.machines = machines
+        self.fleetOrder = fleetOrder
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
         var unread: [String: String] = [:]
-        var reports: [String: MachineReport] = [:]
-        for machine in fleet.machines {
-            let reading = MachineReport(machine, holding: nil)
-            let report = restored ? reading.cached : reading
-            reports[machine.machine] = report
+        for machine in fleetOrder {
+            guard let report = machines[machine] else { continue }
             if case .unreachable(_, let reason) = report.stateReach {
-                unread[machine.machine] = reason
+                unread[machine] = reason
             }
             guard let state = report.state else { continue }
             let cachedAt = report.stateReach.cachedAt(observedAt: state.observedAt)
             for execution in state.works {
-                placements[execution.workId, default: []].append(.init(machine: machine.machine, execution: execution, cachedAt: cachedAt))
+                placements[execution.workId, default: []].append(.init(machine: machine, execution: execution, cachedAt: cachedAt))
             }
         }
-        machines = reports
 
         var rows: [WorkId: MobileTaskRow] = [:]
         for repository in repositories {
@@ -204,13 +217,13 @@ public struct MobileWorkTree: Equatable, Sendable {
     }
 
     /// Set-aside repositories still have checkouts to explain or reconnect.
-    public func destinations(on machine: String, liveMachines: Set<String>) -> MobileDestinations? {
+    public func destinations(on machine: String) -> MobileDestinations? {
         guard let report = machines[machine], let state = report.state else { return nil }
         let repositories = state.repositories.compactMap { registration -> MobileRepository? in
             guard let work = scopes.works[registration.repositoryId], work.isRepository, work.ended == nil else { return nil }
             return MobileRepository(name: work.displayName, registration: registration)
         }
-        return MobileDestinations(machineName: report.label, repositories: repositories, live: liveMachines.contains(machine))
+        return MobileDestinations(machineName: report.label, repositories: repositories, live: report.stateReach.isLive)
     }
 
     public func rows(in scope: WorkId?) -> [MobileTaskRow] {

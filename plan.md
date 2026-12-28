@@ -12,7 +12,7 @@ Select text anywhere Loopflow draws it and the highlight uses the active theme's
 ```bash
 uv run python scripts/theme_catalogue.py --check \
   && uv run pytest python/tests/test_theme_catalogue.py \
-  && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test page_tests < /dev/null \
+  && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration page_tests::page_build_expands_diffs < /dev/null \
   && swift test --package-path swift --filter 'ThemeTests|DesignRatchetTests|DesignDisciplineTests' \
   && uv run python scripts/check_swift_multiplatform_boundaries.py \
   && uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests
@@ -118,13 +118,7 @@ Migration-only pieces: none (no schema, wire DTO, or personal theme file format 
 
 ## Passes
 
-### Pass 1 — Review pages (`theme_catalogue.py`, `theme.css`, `base.css`, tests, docs)
-1. Add `page_selection_fill(theme)` and `"text-selection-ink"` in `PAGE_ROLES` to `scripts/theme_catalogue.py`; regenerate `rust/loopflow-definitions/src/builtins/page/theme.css`.
-2. Add `::selection { background: var(--lf-text-selection-fill); color: var(--lf-text-selection-ink); }` to `rust/loopflow-definitions/src/builtins/page/base.css`.
-3. Extend `python/tests/test_theme_catalogue.py` to assert channel accuracy (≤ 3/255 over `surface`), ≥ 4.5:1 ink contrast, and ≥ 1.2:1 step contrast across all 8 page grounds plus `.lf-hl`, and a failure case when a bad fill violates either bound.
-4. Extend `rust/loopflow/tests/page_tests.rs` to assert a compiled page includes `::selection`, `--lf-text-selection-fill`, and `--lf-text-selection-ink`, and keeps `.lf/theme.css` override order.
-5. Verify `docs/orchestration.md` matches the implemented CSS property names (drafted ahead of implementation).
-6. Verify: `theme_catalogue.py --check`, `pytest python/tests/test_theme_catalogue.py`, `cargo test -p loopflow --test page_tests` (`LF_*` unset).
+Pass 1 complete (`ba3b9000bc`). Catalogue checks and `--test integration page_tests::page_build_expands_diffs` passed (no standalone page_tests target). Inspected Chrome captures `.lf/scratch/selection-{light,dark}.png` from `.lf/scratch/selection.html` built with the local debug lf. The note underline and both diff tints remain visible.
 
 ### Pass 2 — Loopflow Mobile (`LoopflowDesign`, iOS & Chat inputs, tests, docs, visual captures)
 1. Add `PaletteDefinition.textSelectionTint` (using `isDark ? 0.35 : 0.20`) in `swift/LoopflowDesign/Tokens/BrandColors.swift` and `View.textSelectionTint()` in `swift/LoopflowDesign/Controls/Controls.swift`.

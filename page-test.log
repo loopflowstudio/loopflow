@@ -1,0 +1,24 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.67s
+     Running tests/integration.rs (target/debug/deps/integration-555c5f4343e3ce1e)
+
+running 1 test
+[main 00687a1] seed tracked file
+ 1 file changed, 3 insertions(+)
+ create mode 100644 tracked.rs
+test page_tests::page_build_expands_diffs_components_data_lf_and_rejects_broken_references ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 682 filtered out; finished in 8.15s
+

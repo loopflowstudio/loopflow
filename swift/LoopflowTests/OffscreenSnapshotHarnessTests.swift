@@ -74,6 +74,10 @@ struct OffscreenSnapshotHarnessTests {
         case checkoutPeer = "LoopflowMac.RepositoriesWindowView · Locate on peer"
         case checkoutReconnect = "LoopflowMac.RepositoriesWindowView · Reconnect on peer"
         case checkoutCandidates = "LoopflowMac.RepositoriesWindowView · Multiple matches on peer"
+        case refusedContinue = "LoopflowMac.RepositoryWaiting · Refused Continue"
+        case refusedRetry = "LoopflowMac.RepositoryWaiting · Refused Run again"
+        case refusedAnswer = "LoopflowMac.WorkCheckpointDock · No match"
+        case cachedAnswer = "LoopflowMac.WorkCheckpointDock · Cached match"
         case checkoutShared = "LoopflowMac.RepositoriesWindowView · Remove shared checkout"
         case checkoutLast = "LoopflowMac.RepositoriesWindowView · Remove last checkout"
         case repositoriesEmpty = "LoopflowMac.RepositoriesWindowView · Empty"
@@ -164,6 +168,13 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
+        static let refusals = [
+            (Scene.refusedContinue, "continue"), (.refusedRetry, "retry"),
+            (.refusedAnswer, "answer"), (.cachedAnswer, "cached"),
+        ].map { scene, action in
+            Surface(group: "desktop", name: "refused-" + action, scene: scene, viewports: [("narrow", 440, 560)])
+        }
+
         static let repositories = [
             Surface(group: "desktop", name: "repositories", scene: .repositories,
                     viewports: [WorkWindowViewport.wide.dimensions, ("narrow", 820, 720)]),
@@ -226,7 +237,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "theme-problems", scene: .themeProblems, viewports: [("window", 960, 1840)]),
             Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
             Surface(group: "desktop", name: "chat-sent-draft", scene: .sentDraft, viewports: [("narrow", 520, 720)])
-        ] + portfolio + repositories + cards + companion
+        ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
@@ -371,11 +382,16 @@ struct OffscreenSnapshotHarnessTests {
                 workWindow.navigate(to: .init(place: .work(area.id)))
             default: break
             }
+            let refusal = try fixture.refusedAction(surface.scene)
             for viewport in surface.viewports {
                 for theme in themes {
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
-                    if let checkout = surface.checkout {
+                    if let refusal {
+                        bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
+                                                         visible: refusal.visible, size: size, theme: theme,
+                                                         density: density, alsoVisible: "Dismiss")
+                    } else if let checkout = surface.checkout {
                         let view = RepositoriesWindowView(store: try #require(fixture.repositories),
                                                           settings: .constant(.init()))
                         bitmap = try await renderMounted(view, press: checkout.press, visible: checkout.visible,
@@ -1021,6 +1037,36 @@ final class WorkWindowSnapshotFixture {
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 
+    fileprivate func refusedAction(_ scene: OffscreenSnapshotHarnessTests.Scene) throws -> (view: AnyView, visible: String)? {
+        let paths: [String]
+        switch scene {
+        case .refusedContinue, .cachedAnswer: paths = ["/src/studio"]
+        case .refusedRetry: paths = ["/src/app-copy", "/src/studio"]
+        case .refusedAnswer: paths = []
+        default: return nil
+        }
+        let sample = try PortfolioFixture(largeCatalog: false, stoppedRun: scene == .refusedRetry ? .failed : .interrupted,
+                                          studioStanding: .checkoutMissing, foundAt: paths)
+        var snapshot = sample.snapshot
+        // A working peer would outrank the interrupted Run in Waiting.
+        snapshot.machines.removeValue(forKey: "travel")
+        if scene == .cachedAnswer { snapshot.machines["desk"]?.stateReach = .cached(at: nil) }
+        let work = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot, localMachineId: "desk")
+        let repository = try #require(sample.list.works.first { $0.shortName == "studio" }).id
+        let error = missingCheckout(on: "desk", repository: repository)
+        let store = RepositoriesStore(work: work)
+        if scene == .refusedContinue || scene == .refusedRetry {
+            let stopped = try #require(work.projection.attention(in: repository, expanded: nil).stopped.first)
+            try #require(work.refusals.take(error, for: stopped.value.workId))
+            return (AnyView(RepositoryWaiting(store: store, repository: repository)), "Reconnect /src/studio")
+        }
+        let stop = try #require(snapshot.machines["desk"]?.state?.works.flatMap { $0.waitingStops(on: "desk") }.first)
+        work.openRepositoriesWindow = {}
+        try #require(work.refusals.take(error, for: stop.work))
+        let dock = WorkCheckpointDock(store: work, notices: store.notices, stop: stop, focusRequest: nil, steer: {})
+        return (AnyView(dock), paths.isEmpty ? "Open Repositories" : "Reconnect /src/studio")
+    }
+
     fileprivate func seedCheckouts(local: RegistrationStanding, peer: RegistrationStanding?, foundAt: [String]) async throws {
         let transport = try WorkFixtureTransport()
         let desk = await transport.localMachine()
@@ -1064,7 +1110,7 @@ final class WorkWindowSnapshotFixture {
     fileprivate func seedRepositories(empty: Bool) async throws {
         let transport = try WorkFixtureTransport(workCount: 4)
         let local = await transport.localMachine()
-        let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioSelected: true)
+        let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioStanding: .current)
         let root = try #require(sample.list.works.first { $0.shortName == "studio" })
         let snapshot: DesktopSnapshotCache.Snapshot = empty
             ? .init(work: WorkList(works: [], revisions: sample.list.revisions), machines: [:])

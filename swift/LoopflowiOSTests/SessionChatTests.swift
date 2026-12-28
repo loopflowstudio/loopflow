@@ -1306,6 +1306,25 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(terminalOperations, [])
     }
 
+    func testRefusedAutoOffersBothCheckoutMatchesAcrossThemes() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            await fixture.server.showArchive(foundAt: ["/src/archive-copy", "/src/archive-moved"], source: .live)
+            await fixture.feed.refresh()
+            await fixture.server.showTranscript(try fixture.page())
+            let workspace = try fixture.openWorkspace()
+            await fixture.server.refuseNextLaunch(on: fixture.client.machineID)
+            try workspace.inspect().find(button: "Turn Auto on").tap()
+            try await Self.until { fixture.feed.checkoutCallout(for: WorkId(fixture.task.id)) != nil }
+            let callout = try workspace.inspect().find(MissingCheckoutCallout.self)
+            XCTAssertNoThrow(try callout.find(text: "/src/archive-copy"))
+            XCTAssertNoThrow(try callout.find(text: "/src/archive-moved"))
+            try await capture(fixture.root.scene(theme), name: "reconnect-auto-\(theme.name)", width: 375)
+        }
+    }
+
     func testMissingCheckoutKeepsTheQuestionAndOneCalloutInWaitingAndChat() async throws {
         let fixture = try await Fixture(waiting: true)
         defer { fixture.forget() }
@@ -1326,6 +1345,13 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNil(feed.ready.receipt(for: target))
         XCTAssertFalse(try waiting.detail(entry).inspect().find(button: "Publish for review").isDisabled())
         XCTAssertFalse(try waiting.detail(entry).inspect().find(button: "Reconnect").isDisabled())
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let detail = NavigationStack { waiting.detail(entry) }
+                .environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme)
+            try await capture(detail, name: "reconnect-waiting-\(theme.name)", width: 375)
+        }
         let workspace = try fixture.openWorkspace()
         XCTAssertEqual(try workspace.inspect().findAll(MissingCheckoutCallout.self).count, 1)
         try workspace.inspect().find(button: "Dismiss").tap()

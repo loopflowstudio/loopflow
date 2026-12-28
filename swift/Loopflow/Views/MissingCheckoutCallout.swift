@@ -68,10 +68,13 @@ public struct MissingCheckoutCallout: View {
             if let failure = refusals.failure(for: work) {
                 Text(verbatim: failure).font(Typography.mono).textSelection(.enabled)
             }
-            ReconnectChoices(paths, reconnect: reconnect)
+            let choices = ReconnectChoices(paths, reconnect: reconnect)
                 .disabled(report?.stateReach.isLive != true || refusals.reconnecting)
+            if paths.count > 1 { choices }
             HStack(spacing: Spacing.xs) {
-                if paths.isEmpty, refusal.machine != nil, let openRepositories {
+                if paths.count == 1 {
+                    choices.fixedSize()
+                } else if paths.isEmpty, refusal.machine != nil, let openRepositories {
                     Button("Open Repositories", action: openRepositories)
                 }
                 Button("Dismiss") { refusals.dismiss(work) }

@@ -905,10 +905,12 @@ final class TaskFeedTests: XCTestCase {
         feed.pendingChanges.linkReturned()
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
         try live.tap()
-        await server.showArchive(foundAt: ["/src/renamed"], source: .peer)
+        await server.showArchive(foundAt: ["/src/copy", "/src/renamed"], source: .peer)
         await feed.refresh()
         try await until { feed.checkoutMachines["mini"]?.stateReach.isLive == true }
-        try callout().inspect().find(button: "Reconnect").tap()
+        let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
+        XCTAssertEqual(choices.count, 2)
+        try XCTUnwrap(choices.last).tap()
         try await until { await server.heldWrites.count == 1 }
         try await server.acceptNextWrite()
         try await until { feed.checkoutCallout(for: work) == nil }

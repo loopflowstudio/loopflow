@@ -13,7 +13,6 @@ struct MobileReadyView: View {
     let openDeepLink: (URL) -> Void
     @State private var opening: MobileTask?
     @State private var selected: Entry?
-    @State private var previewingSession = false
     @Environment(\.palette) private var palette
 
     struct Entry: Identifiable {
@@ -108,6 +107,27 @@ struct MobileReadyView: View {
     }
 
     func detail(_ entry: Entry) -> some View {
+        MobileReadyDetail(entry: entry, feed: feed, visible: visible) { task in
+            opening = task
+            selected = nil
+        } openDeepLink: { url in
+            selected = nil
+            openDeepLink(url)
+        }
+    }
+}
+
+private struct MobileReadyDetail: View {
+    let entry: MobileReadyView.Entry
+    let feed: TaskFeed
+    let visible: Bool
+    let open: (MobileTask) -> Void
+    let openDeepLink: (URL) -> Void
+    private var ready: MobileReadyFeed { feed.ready }
+    @State private var previewingSession = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
         let work = ready.reports[entry.machine]?.state?.works.first { $0.workId == entry.id }
         let landing = work?.workspaces.compactMap(\.landing).filter { $0.state == .blocked } ?? []
         let checkpoints = work?.waitingStops(on: entry.machine) ?? []
@@ -115,8 +135,7 @@ struct MobileReadyView: View {
             Button("Open Work") {
                 let row = feed.row(entry.id) ?? MobileTaskRow(
                     id: entry.id, title: entry.title, placements: [.init(machine: entry.machine, execution: entry.work)])
-                opening = MobileTask(row)
-                selected = nil
+                open(MobileTask(row))
             }
             .buttonStyle(LoopflowButtonStyle())
             .listRowBackground(palette.stage)
@@ -138,12 +157,9 @@ struct MobileReadyView: View {
                 Section("Conversations") {
                     ForEach(entry.work.sessions, id: \.id) { session in
                         NavigationLink(session.title) {
-                            ReadySessionView(entry: entry, session: session, feed: feed) { url in
-                                selected = nil
-                                openDeepLink(url)
-                            }
-                            .onAppear { previewingSession = true }
-                            .onDisappear { previewingSession = false }
+                            ReadySessionView(entry: entry, session: session, feed: feed, openWork: openDeepLink)
+                                .onAppear { previewingSession = true }
+                                .onDisappear { previewingSession = false }
                         }
                     }
                 }

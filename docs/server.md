@@ -548,7 +548,8 @@ that Machine ID and a live `found_at` path to `repositories.set` with
 guidance without offering Reconnect. A null target selects the gateway.
 Use `work.show` for the remote URL.
 
-After a refusal, reconnect the checkout and retry with a new `creation_id`.
+Reconnect the checkout before retrying the refused action. For `work.create`
+and `run.admit`, retry a definite refusal with a new `creation_id`.
 If a retry of `run.admit` already has a receipt and the checkout is unusable,
 the Machine returns `outcome_unknown`. Inspect the receipt with `creation.get`
 before submitting another request.

@@ -1,80 +1,75 @@
 <h1>Concept review: relative Session file links</h1>
 <p><strong>Area:</strong> how a relative path shown in a Session (TUI or Chat, Loopflow Desktop and Loopflow Mobile) becomes a file in the checkout. <strong>Setup:</strong> one laptop running Desktop, one always-on Machine running a Claude Session in this repository; the agent runs <code>cd swift &amp;&amp; swift build</code> and someone ⌘-clicks <code>./Package.swift:4</code>.</p>
-<p>Plan review: no code exists on this branch yet (<code>HEAD</code> is the base commit). The fixes below are already applied to <code>.lf/scratch/plan.md</code>. No <code>## Review targets</code> section existed to mark.</p>
+<p>Built review at <code>bd7439186</code>, three implement passes after the plan review. <code>plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark; the plan review's four applied fixes are checked against the code below. <strong>Decision: advance.</strong></p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<tr><th>Domain concept</th><th>Plan before this review</th><th>Verdict</th></tr>
-<tr><td>Where a command ran</td><td><code>Tool.working_directory</code> on the transcript item, extracted once on the Machine</td><td>Matches. One fact, on the item it describes, read by every client.</td></tr>
-<tr><td>"We don't know where it ran"</td><td><code>null</code>, which the client then read as "ran at the checkout root" for <code>Runs</code> tools</td><td><strong>Mismatch.</strong> Absence was promoted to a claim. See below.</td></tr>
-<tr><td>Places a printed path may be relative to</td><td><code>File.directory</code> (OSC 7) beside <code>File.toolDirectories</code>, with a rule for when OSC 7 "is a proper subdirectory"</td><td><strong>Split concept.</strong> One ordered list; OSC 7 is one entry.</td></tr>
-<tr><td>Which candidate wins</td><td>Three-tier precedence plus an effect-dependent reset</td><td>Collapses to: recorded directories by recency, root last.</td></tr>
-<tr><td>Reading <code>cd</code> out of a command</td><td>A POSIX lexer: chained <code>cd</code>, <code>pushd</code>, subshells, normalization</td><td><strong>Larger than use.</strong> One leading literal <code>cd</code>.</td></tr>
-<tr><td>Confinement to the checkout</td><td>Rust normalization and Swift <code>checkoutRelativePath</code></td><td>Two owners. Swift keeps it; Rust only bounds size and refuses non-literals.</td></tr>
+<tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
+<tr><td>Where a command ran</td><td><code>TranscriptItemContent::Tool.working_directory</code>, required-nullable, set by <code>tool_metadata</code> for <code>Runs</code> tools only</td><td>Matches. One fact on the item it describes; Rust, Swift contract and <code>ChatItem</code> carry it unchanged.</td></tr>
+<tr><td>"We don't know where it ran"</td><td><code>null</code>; <code>toolWorkingDirectories</code> pattern-matches <code>let directory?</code> and reads no tool <code>effect</code></td><td>Matches. Absence contributes nothing.</td></tr>
+<tr><td>Places a printed path may be relative to</td><td><code>File.directories: [String]</code>; the caller composes it (tools then OSC 7 in a Session TUI, tools before the item in Chat, OSC 7 alone in a Shell pane)</td><td>Matches. <code>directory</code> and the "proper subdirectory" rule are gone.</td></tr>
+<tr><td>Which candidate wins</td><td><code>reference(in:)</code> dedupes and appends the root reading; <code>resolvedPath(isMissing:)</code> walks in order</td><td>Matches. One owner of order; platform shortcuts answer for one candidate inside the closure.</td></tr>
+<tr><td>Reading <code>cd</code> out of a command</td><td><code>tool_working_directory</code>: one leading literal <code>cd</code> followed by <code>&amp;&amp;</code> or <code>;</code>, after <code>bash -lc</code> unwrapping</td><td>Matches. A non-literal target returns <code>null</code> even when the base is known.</td></tr>
+<tr><td>Confinement to the checkout</td><td>Swift <code>checkoutRelativePath</code>; Rust only bounds size and refuses control and bidi characters</td><td>Matches. One owner.</td></tr>
+<tr><td>A relative recorded directory (Pi <code>cd swift</code>, copied transcripts)</td><td>Wire says "relative to the launch directory"; Swift joins it to the checkout root</td><td>Small mismatch, same answer whenever a Session launches at the checkout root. Note 2.</td></tr>
 </table>
 
-<h2>Biggest mismatch: <code>null</code> is not "the checkout root"</h2>
-<p>The plan ranked the checkout root ahead of earlier subdirectories whenever a later <code>Runs</code> tool carried <code>working_directory: null</code>. Claude's shell keeps its directory between calls, and the transcript records it on every record. Measured over the 400 most recent local Claude transcripts for this repository:</p>
-<pre>Bash calls                         2175
-  open with cd &lt;dir&gt; &amp;&amp;|;           183   (116 absolute, 62 relative, 5 $VAR or ~)
-  cd only later in the command       31
-  chain a second cd                  12
-  pushd                               0
-  leading (cd …)                      0
-relative leading cd                  62
-  next record's cwd moved into it    33
-  next record's cwd unchanged        28
-  elsewhere                           1
-Sessions recording more than one cwd  35 of 400</pre>
-<p>So after <code>cd swift &amp;&amp; swift build</code>, a following <code>Bash("rg TODO")</code> runs in <code>swift/</code> about half the time, and the plan would have opened the root <code>README.md</code> for a <code>README.md</code> that <code>rg</code> printed from <code>swift/</code>. This checkout has that exact collision (<code>README.md</code>, <code>swift/README.md</code>). The same data says a relative <code>cd Loopflow</code> is relative to the record's <code>cwd</code>, not to the launch root.</p>
+<h2>Biggest mismatch, and that it is closed</h2>
+<p>The plan review's finding was that <code>null</code> was being promoted to "ran at the checkout root". Local Claude transcripts showed the shell stayed in the subdirectory in 33 of 62 relative <code>cd</code> calls, so that reading was wrong about half the time. The code now ranks recorded directories only.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Inferred</strong></p>
+<p><strong>Base <code>2c9ab2734</code></strong></p>
 <ul>
-<li><code>working_directory</code> = whatever a lexer finds in the command; <code>null</code> otherwise.</li>
-<li>Client reads <code>null</code> on a <code>Runs</code> tool as root and moves root to the front; <code>null</code> on <code>Read</code>/<code>Edit</code>/<code>Grep</code> does not.</li>
-<li>OSC 7 wins when it is a proper subdirectory, is ignored when it equals the root.</li>
-<li><code>File.directory</code> + <code>File.toolDirectories</code>.</li>
+<li><code>File.directory: String?</code> holds the OSC 7 scalar, which a Session terminal leaves at the launch root.</li>
+<li><code>CheckoutFileReference.fallback: String?</code> gives one alternative.</li>
+<li>After <code>cd swift &amp;&amp; swift build</code>, <code>./Package.swift:4</code> opens the root reading and misses.</li>
+<li>Chat links know no directory at all.</li>
 </ul>
 </div>
 <div slot="after">
-<p><strong>Recorded</strong> (now in <code>plan.md</code>)</p>
+<p><strong>HEAD <code>bd7439186</code></strong></p>
 <ul>
-<li><code>working_directory</code> = the recorded directory (Claude record <code>cwd</code>, Codex <code>workdir</code>, Antigravity <code>Cwd</code>) joined with one leading literal <code>cd</code>. <code>null</code> = not recorded, contributes nothing.</li>
-<li>Candidates: recorded directories, most recent first; then OSC 7; then root. A recorded root takes its place by recency.</li>
-<li>No effect check and no OSC 7 special case on the client; both fall out of dedupe.</li>
-<li><code>File.directories: [String]</code>, composed by the caller.</li>
+<li>The Machine records <code>working_directory</code> once per <code>Runs</code> tool: Claude record <code>cwd</code>, Codex <code>workdir</code>, Antigravity <code>Cwd</code>, joined with one leading literal <code>cd</code>.</li>
+<li><code>File.directories</code> is one ordered list; OSC 7 is one entry in it.</li>
+<li>The same click opens <code>swift/Package.swift:4</code>; a recorded command back at the root outranks the stale subdirectory on <code>README.md</code>.</li>
+<li>Each Chat item resolves against the tools before it.</li>
 </ul>
 </div>
 </lf-component>
 
-<p>The type this lands on today. <code>directory</code> becomes <code>directories</code>, and <code>reference(in:)</code> maps each base through the same <code>checkoutRelativePath</code> it already uses:</p>
-<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="15-31"></lf-file>
-<p><code>resolvedPath</code> stays the one owner of candidate order. Mobile's "already in <code>workChanges</code>" and Desktop's "local folder" shortcuts move inside the <code>state</code> closure so they answer for one candidate and cannot jump the queue:</p>
-<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="263-280"></lf-file>
-<p>Where the Machine already classifies and reads tool input once; the new extractor sits beside <code>tool_subject</code> and needs the Claude record's <code>cwd</code> passed in:</p>
-<lf-file path="rust/loopflow-harness/src/transcript/mod.rs" lines="1107-1127"></lf-file>
+<p>The extractor. The base is a recorded fact; the only inference is the leading <code>cd</code>:</p>
+<lf-file path="rust/loopflow-harness/src/transcript/mod.rs" lines="843-881"></lf-file>
+<p>The one list and the one place candidates are built:</p>
+<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="15-34"></lf-file>
+<p>The query both hosts and Chat share. It reads no <code>effect</code> and invents nothing from <code>null</code>:</p>
+<lf-file path="swift/Loopflow/Views/Chat/ChatTranscript.swift" lines="17-35"></lf-file>
+
+<h2>Evidence</h2>
+<ul>
+<li><code>cargo test -p loopflow-harness --lib transcript::</code> at HEAD: 43 passed, 0 failed. That covers Claude record <code>cwd</code>, quoted targets, a later-only <code>cd</code> leaving the base alone, <code>$HOME</code> yielding <code>null</code>, Codex, Pi, Antigravity, the OpenCode oversized-row projection, and copied transcripts.</li>
+<li>Protocol revision is 52 here and 51 on <code>origin/main</code>, which has no commits this branch lacks.</li>
+<li>Shell panes are untouched in concept: <code>WorkShellDock</code> passes no Session model, so its list is OSC 7 alone.</li>
+<li><strong>Not run here:</strong> the Swift package tests. This Machine has Swift 6.1.2 and the package needs 6.2. Passes 2 and 3 ran isolated 6.1 smoke checks instead. CI owns <code>TerminalHyperlinkTests</code>, <code>WorkDesktopNavigationTests</code>, <code>SessionChatViewTests</code>, <code>SessionLinksTests</code>, <code>SessionTerminalTests</code>, <code>SessionChatTests</code> and the DTO fixture tests.</li>
+</ul>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="1. Null means not recorded; precedence from recorded directories only" recommendation="Fix here">
-<p><em>This work — applied to the plan.</em> Replaces kickoff assumption 3. Reversible: ordering only, same wire field. What someone sees: after a <code>cd</code> into <code>swift/</code>, links from later commands keep opening <code>swift/</code> files until the transcript records a command back at the root. Remaining gap: Pi and OpenCode record no per-call directory, so there a stale subdirectory stays ahead of root on a name collision.</p>
+<p>None meets the bar for another implement pass. All are recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+<lf-component name="decision" id="n1" title="1. Hover walks the loaded transcript" recommendation="Drop">
+<p><em>Note.</em> <code>GhosttyMetalView.showLinkTarget</code> builds a full <code>TerminalHyperlink</code> to read its refusal, which calls <code>toolWorkingDirectories()</code>. With fewer than 8 distinct directories that walks every loaded item on each hover change. The window is bounded and the walk is a pattern match, so nobody should feel it. If it shows in a profile, the refusal needs only "is there any directory", which is a cheaper question.</p>
 </lf-component>
-<lf-component name="decision" id="f2" title="2. One leading literal cd, not a shell lexer" recommendation="Fix here">
-<p><em>This work — applied.</em> Zero <code>pushd</code> and zero leading subshells in 2,175 calls. The 43 later-only or chained <code>cd</code> calls (2%) stay unread; their output falls back through earlier directories and root.</p>
+<lf-component name="decision" id="n2" title="2. A relative working_directory is read as checkout-relative" recommendation="Drop">
+<p><em>Note.</em> Pi and copied transcripts record no base, so <code>cd swift &amp;&amp; …</code> travels as <code>"swift"</code>. The wire documents that as relative to the launch directory; Swift joins it to the checkout root. They differ only for a Session launched below the checkout root, and no such Session was found. Closing it means sending the launch directory or making the value absolute on the Machine, a separate outcome of about one field.</p>
 </lf-component>
-<lf-component name="decision" id="f3" title="3. File.directories replaces directory + toolDirectories" recommendation="Fix here">
-<p><em>This work — applied.</em> Session TUI passes tool directories then OSC 7; Shell panes pass OSC 7 alone, unchanged from a06db7's behavior.</p>
+<lf-component name="decision" id="n3" title="3. Terminal hosts hold a SessionChatModel to read one transcript" recommendation="Drop">
+<p><em>Note.</em> <code>GhosttyTerminalView.chatModel</code> and <code>SessionTerminalController.chatModel</code> exist only for <code>reading.value</code> at click time. A weak model reference avoids a SwiftUI refresh per transcript push, which is why a closure or value was passed over. The name says more than the dependency; rename if a second reader appears.</p>
 </lf-component>
-<lf-component name="decision" id="f4" title="4. Protocol revision 52 with MIN_REVISION 52" recommendation="Fix here">
-<p><em>This work — kept as planned; the one step that cannot be quietly undone.</em> A required-nullable field means a Desktop or Mobile build older than 52 cannot read transcripts from an upgraded Machine, and the reverse. That is the house rule for wire DTOs; <code>wire.rs</code> is at 51 on this base, so recheck the number at merge.</p>
+<lf-component name="decision" id="n4" title="4. Agent prose after a cd costs one probe" recommendation="Drop">
+<p><em>Note.</em> After <code>cd swift &amp;&amp; swift build</code>, a message naming <code>swift/Loopflow/Foo.swift</code> from the root first tries <code>swift/swift/Loopflow/Foo.swift</code>, finds it missing, and falls back. One extra read on a remote Machine. It joins the existing probe-cost item; a batched candidate read is the separate outcome if latency is felt.</p>
 </lf-component>
-<lf-component name="decision" id="f5" title="5. Up to 8 file probes per missed click on a remote Machine" recommendation="Drop">
-<p><em>Note.</em> Dedupe makes the common Session (every command at root) cost zero. A batched candidate read on the Machine is a separate outcome, about one served read plus both clients, worth it only if the latency is felt.</p>
-</lf-component>
-<lf-component name="decision" id="f6" title="6. Directories recorded before the loaded transcript window are invisible" recommendation="Drop">
-<p><em>Note.</em> Those links fall back to the checkout root, as they do today.</p>
+<lf-component name="decision" id="n5" title="5. Protocol revision 52 with MIN_REVISION 52" recommendation="Keep">
+<p><em>This work, the one step that cannot be quietly undone.</em> A Desktop or Mobile build older than 52 cannot read transcripts from an upgraded Machine, and the reverse. That is the house rule for required-nullable wire fields, and <code>release/unreleased/transcript-tool-working-directory.md</code> says so. Recheck the number against <code>main</code> at merge.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None block. Codex's explicit <code>workdir</code> could not be checked against local data: the 150 most recent local Codex rollouts contain only <code>wait</code> function calls in the shape scanned, so the Codex and OpenCode key names rest on the existing harness fixtures. The first implement pass should confirm them against one real rollout before pinning fixtures.</p>
+<p>None block. Carried from earlier passes and unchanged: OpenCode is verified against SQLite fixtures only because no local store exists, and Codex custom <code>exec</code> scripts are opaque JavaScript, so only structured arguments are read.</p>

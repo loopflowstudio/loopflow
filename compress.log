@@ -1,0 +1,51 @@
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e90bba-resolve-relative-session/rust/loopflow-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.73s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_harness-1b4eeac56339064f)
+
+running 43 tests
+test transcript::claude::tests::a_question_the_agent_asked_reads_as_running_until_the_turn_ends ... ok
+test transcript::antigravity::tests::an_inline_steer_belongs_to_the_open_turn ... ok
+test transcript::claude::tests::a_turn_holds_its_requests_and_pairs_tool_results ... ok
+test transcript::claude::tests::a_rejected_structured_output_leaves_the_turn_open ... ok
+test transcript::antigravity::tests::an_antigravity_turn_goes_on_when_the_model_answers_a_system_message ... ok
+test transcript::antigravity::tests::an_antigravity_turn_runs_from_its_request_through_its_tool_to_its_answer ... ok
+test transcript::antigravity::tests::antigravity_does_not_infer_request_size_from_output_tokens ... ok
+test transcript::claude::tests::a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends ... ok
+test transcript::claude::tests::only_meta_rows_with_a_turn_origin_can_wake_a_turn ... ok
+test transcript::claude::tests::synthetic_filler_does_not_wake_a_notification_but_api_errors_are_visible ... ok
+test transcript::claude::tests::structured_output_ends_each_turn_and_notifications_can_continue_the_answer ... ok
+test transcript::live::tests::a_window_opening_mid_turn_counts_only_what_it_shows ... ok
+test transcript::live::tests::a_codex_turn_counts_the_growth_of_its_running_total ... ok
+test transcript::live::tests::a_finished_claude_turn_reads_its_end_model_and_usage_once_per_message ... ok
+test transcript::live::tests::an_open_turn_ends_where_loopflow_recorded_its_end ... ok
+test transcript::live::tests::an_interrupted_claude_turn_says_so ... ok
+test transcript::live::tests::a_codex_turn_with_its_last_line_half_written_is_running ... ok
+test transcript::live::tests::a_pi_turn_calling_tools_runs_until_its_answer_even_half_written ... ok
+test transcript::live::tests::a_claude_turn_waiting_on_a_tool_runs_even_with_its_last_line_half_written ... ok
+test transcript::live::tests::native_response_identity_comes_only_from_the_current_assistant_turn ... ok
+test transcript::page::tests::copied_tools_keep_their_subject_and_chunked_output ... ok
+test transcript::opencode::tests::an_opencode_conversation_is_found_by_its_directory_since_a_time ... ok
+test transcript::opencode::tests::an_opencode_turn_runs_through_its_tool_calls_and_ends_at_its_answer ... ok
+test transcript::page::tests::a_pi_fork_expires_page_and_chunk_tokens_but_a_plain_append_does_not ... ok
+test transcript::page::tests::jsonl_harnesses_emit_tool_subject_and_measured_duration ... ok
+test transcript::page::tests::opencode_seeks_to_older_rows_beyond_the_tail_scan ... ok
+test transcript::page::tests::rewriting_or_truncating_a_file_expires_tokens_even_if_the_first_row_stays ... ok
+test transcript::page::tests::tool_directories_follow_provider_arguments_and_claude_record_cwd ... ok
+test transcript::page::tests::tool_directories_require_a_bounded_literal_target ... ok
+test transcript::page::tests::opencode_tool_subject_and_duration_survive_sliced_rows ... ok
+test transcript::pi::tests::a_pi_session_reads_only_the_branch_it_resumes_with_its_turn_end_and_cost ... ok
+test transcript::page::tests::verification_tools_keep_only_provider_exit_evidence ... ok
+test transcript::tests::a_claude_transcript_is_found_by_its_conversation_id ... ok
+test transcript::tests::a_codex_rollout_is_found_by_its_conversation_id_with_its_directory ... ok
+test transcript::page::tests::opencode_reports_a_locked_or_incompatible_store_instead_of_an_empty_page ... ok
+test transcript::tests::a_copied_transcript_lands_at_the_same_place_and_never_replaces_a_newer_one ... ok
+test transcript::tests::claude_cleanup_reads_the_home_setting_or_states_the_default ... ok
+test transcript::tests::misses_under_watched_root_cache_until_invalidated ... ok
+test transcript::page::tests::jsonl_readers_keep_tool_keys_when_outputs_arrive_and_page_multiple_parts ... ok
+test transcript::page::tests::opencode_wal_updates_keep_tool_identity_while_sqlite_slices_large_fields ... ok
+test transcript::page::tests::opencode_pages_inside_one_giant_row_without_skipping_parts_or_older_rows ... ok
+test transcript::page::tests::jsonl_invalid_and_oversized_rows_are_not_an_empty_conversation ... ok
+test transcript::page::tests::a_long_turn_pages_by_actual_encoded_bytes_without_skipping_items ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 3.58s
+

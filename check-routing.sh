@@ -24,6 +24,8 @@ cat <<'EOF'
 }
 @main struct Run {
 @MainActor static func main() async {
+let capped = transcriptWithDirectories("a","b","c","d","e","f","g","h","i","h")
+precondition(capped.toolWorkingDirectories() == ["h","i","g","f","e","d","c","b"])
 let t = transcriptWithDirectories("swift","rust")
 let key = t.turns[0].items[1].key
 var opened:[TerminalHyperlink]=[]

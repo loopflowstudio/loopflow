@@ -20,3 +20,5 @@
 7. **Probe predicate.** Used resolvedPath(isMissing:) so a local directory or a Mobile diff can stop the search without assigning it a fictional TaskFileState. Both hosts compare actual Machine reads to .missing.
 
 8. **Session models at activation.** Passed the existing SessionChatModel to each terminal host and kept a weak reference on the native view/controller. This captures the current transcript alongside OSC 7 on click without refreshing SwiftUI on every transcript push. Chat handles file references once, leaving Task and PR actions to the hosts.
+
+9. **Compression.** Keep the eight-directory lookup cap fixed. Only a test supplied another limit, so exercise the actual cap with repeated directories.

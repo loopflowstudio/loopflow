@@ -107,4 +107,8 @@ Pass 3 complete in `bd7439186` — Chat item routing and Desktop/Mobile Session 
 - **Older pages.** `toolWorkingDirectories` sees only the loaded transcript window; a directory recorded before the window falls back to the checkout root.
 - **Probe cost.** A miss costs up to 8 `workspaceFile` round trips on a remote Machine. A batched candidate read is a separate outcome if this is felt.
 - **External terminals** (`lf open` in Rex/Ghostty/cmux) keep launch-root OSC 7 and gain nothing here.
-
+- **Hover walks the loaded transcript (concept review, built).** `GhosttyMetalView.showLinkTarget` builds a full `TerminalHyperlink` for its refusal, so `toolWorkingDirectories()` walks every loaded item per hover change when fewer than 8 distinct directories exist. Bounded window, pattern match only. Note, not a fix.
+- **Relative `working_directory` is read as checkout-relative.** Pi and copied transcripts send `"swift"`; the wire calls it launch-relative and Swift joins it to the checkout root. Differs only for a Session launched below the checkout root; none found. Separate outcome (send the launch directory or make it absolute on the Machine).
+- **`chatModel` on terminal hosts.** `GhosttyTerminalView` and `SessionTerminalController` hold a weak `SessionChatModel` only to read `reading.value` at click time. Rename if a second reader appears.
+- **Root-relative prose after a `cd`** costs one extra probe (`swift/swift/…` misses first). Joins the probe-cost item above.
+- **Unrun here:** Swift package tests need Swift 6.2; this Machine has 6.1.2. CI owns `TerminalHyperlinkTests`, `WorkDesktopNavigationTests`, `SessionChatViewTests`, `SessionLinksTests`, `SessionTerminalTests`, `SessionChatTests`, `DTOFixtureTests`, `ServerProtocolTests`. Rust `transcript::` passed 43/43 at `bd7439186`.

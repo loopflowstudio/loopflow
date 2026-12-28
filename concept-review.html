@@ -9,6 +9,8 @@
  * Override individual properties in .lf/theme.css. */
 :root {
   --lf-bg: #ffffff;
+  --lf-text-selection-fill: rgba(23, 22, 21, 0.116);
+  --lf-text-selection-ink: #171615;
   --lf-surface: #ffffff;
   --lf-surface-muted: #f3f3f1;
   --lf-surface-element: #e9e9e6;
@@ -42,6 +44,8 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --lf-bg: #2b2d30;
+    --lf-text-selection-fill: rgba(245, 241, 234, 0.213);
+    --lf-text-selection-ink: #f5f1ea;
     --lf-surface: #323437;
     --lf-surface-muted: #383a3d;
     --lf-surface-element: #3e4144;
@@ -82,6 +86,11 @@ html, body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--lf-text-selection-fill);
+  color: var(--lf-text-selection-ink);
 }
 
 main.lf-page {
@@ -1144,213 +1153,218 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: relative Session file links</h1>
 <p><strong>Area:</strong> how a relative path shown in a Session (TUI or Chat, Loopflow Desktop and Loopflow Mobile) becomes a file in the checkout. <strong>Setup:</strong> one laptop running Desktop, one always-on Machine running a Claude Session in this repository; the agent runs <code>cd swift &amp;&amp; swift build</code> and someone ⌘-clicks <code>./Package.swift:4</code>.</p>
-<p>Plan review: no code exists on this branch yet (<code>HEAD</code> is the base commit). The fixes below are already applied to <code>.lf/scratch/plan.md</code>. No <code>## Review targets</code> section existed to mark.</p>
+<p>Built review at <code>bd7439186</code>, three implement passes after the plan review. <code>plan.md</code> has no <code>## Review targets</code> section, so there is nothing to mark; the plan review's four applied fixes are checked against the code below. <strong>Decision: advance.</strong></p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<tr><th>Domain concept</th><th>Plan before this review</th><th>Verdict</th></tr>
-<tr><td>Where a command ran</td><td><code>Tool.working_directory</code> on the transcript item, extracted once on the Machine</td><td>Matches. One fact, on the item it describes, read by every client.</td></tr>
-<tr><td>"We don't know where it ran"</td><td><code>null</code>, which the client then read as "ran at the checkout root" for <code>Runs</code> tools</td><td><strong>Mismatch.</strong> Absence was promoted to a claim. See below.</td></tr>
-<tr><td>Places a printed path may be relative to</td><td><code>File.directory</code> (OSC 7) beside <code>File.toolDirectories</code>, with a rule for when OSC 7 "is a proper subdirectory"</td><td><strong>Split concept.</strong> One ordered list; OSC 7 is one entry.</td></tr>
-<tr><td>Which candidate wins</td><td>Three-tier precedence plus an effect-dependent reset</td><td>Collapses to: recorded directories by recency, root last.</td></tr>
-<tr><td>Reading <code>cd</code> out of a command</td><td>A POSIX lexer: chained <code>cd</code>, <code>pushd</code>, subshells, normalization</td><td><strong>Larger than use.</strong> One leading literal <code>cd</code>.</td></tr>
-<tr><td>Confinement to the checkout</td><td>Rust normalization and Swift <code>checkoutRelativePath</code></td><td>Two owners. Swift keeps it; Rust only bounds size and refuses non-literals.</td></tr>
+<tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
+<tr><td>Where a command ran</td><td><code>TranscriptItemContent::Tool.working_directory</code>, required-nullable, set by <code>tool_metadata</code> for <code>Runs</code> tools only</td><td>Matches. One fact on the item it describes; Rust, Swift contract and <code>ChatItem</code> carry it unchanged.</td></tr>
+<tr><td>"We don't know where it ran"</td><td><code>null</code>; <code>toolWorkingDirectories</code> pattern-matches <code>let directory?</code> and reads no tool <code>effect</code></td><td>Matches. Absence contributes nothing.</td></tr>
+<tr><td>Places a printed path may be relative to</td><td><code>File.directories: [String]</code>; the caller composes it (tools then OSC 7 in a Session TUI, tools before the item in Chat, OSC 7 alone in a Shell pane)</td><td>Matches. <code>directory</code> and the "proper subdirectory" rule are gone.</td></tr>
+<tr><td>Which candidate wins</td><td><code>reference(in:)</code> dedupes and appends the root reading; <code>resolvedPath(isMissing:)</code> walks in order</td><td>Matches. One owner of order; platform shortcuts answer for one candidate inside the closure.</td></tr>
+<tr><td>Reading <code>cd</code> out of a command</td><td><code>tool_working_directory</code>: one leading literal <code>cd</code> followed by <code>&amp;&amp;</code> or <code>;</code>, after <code>bash -lc</code> unwrapping</td><td>Matches. A non-literal target returns <code>null</code> even when the base is known.</td></tr>
+<tr><td>Confinement to the checkout</td><td>Swift <code>checkoutRelativePath</code>; Rust only bounds size and refuses control and bidi characters</td><td>Matches. One owner.</td></tr>
+<tr><td>A relative recorded directory (Pi <code>cd swift</code>, copied transcripts)</td><td>Wire says "relative to the launch directory"; Swift joins it to the checkout root</td><td>Small mismatch, same answer whenever a Session launches at the checkout root. Note 2.</td></tr>
 </table>
 
-<h2>Biggest mismatch: <code>null</code> is not "the checkout root"</h2>
-<p>The plan ranked the checkout root ahead of earlier subdirectories whenever a later <code>Runs</code> tool carried <code>working_directory: null</code>. Claude's shell keeps its directory between calls, and the transcript records it on every record. Measured over the 400 most recent local Claude transcripts for this repository:</p>
-<pre>Bash calls                         2175
-  open with cd &lt;dir&gt; &amp;&amp;|;           183   (116 absolute, 62 relative, 5 $VAR or ~)
-  cd only later in the command       31
-  chain a second cd                  12
-  pushd                               0
-  leading (cd …)                      0
-relative leading cd                  62
-  next record's cwd moved into it    33
-  next record's cwd unchanged        28
-  elsewhere                           1
-Sessions recording more than one cwd  35 of 400</pre>
-<p>So after <code>cd swift &amp;&amp; swift build</code>, a following <code>Bash("rg TODO")</code> runs in <code>swift/</code> about half the time, and the plan would have opened the root <code>README.md</code> for a <code>README.md</code> that <code>rg</code> printed from <code>swift/</code>. This checkout has that exact collision (<code>README.md</code>, <code>swift/README.md</code>). The same data says a relative <code>cd Loopflow</code> is relative to the record's <code>cwd</code>, not to the launch root.</p>
+<h2>Biggest mismatch, and that it is closed</h2>
+<p>The plan review's finding was that <code>null</code> was being promoted to "ran at the checkout root". Local Claude transcripts showed the shell stayed in the subdirectory in 33 of 62 relative <code>cd</code> calls, so that reading was wrong about half the time. The code now ranks recorded directories only.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Inferred</strong></p>
+<p><strong>Base <code>2c9ab2734</code></strong></p>
 <ul>
-<li><code>working_directory</code> = whatever a lexer finds in the command; <code>null</code> otherwise.</li>
-<li>Client reads <code>null</code> on a <code>Runs</code> tool as root and moves root to the front; <code>null</code> on <code>Read</code>/<code>Edit</code>/<code>Grep</code> does not.</li>
-<li>OSC 7 wins when it is a proper subdirectory, is ignored when it equals the root.</li>
-<li><code>File.directory</code> + <code>File.toolDirectories</code>.</li>
+<li><code>File.directory: String?</code> holds the OSC 7 scalar, which a Session terminal leaves at the launch root.</li>
+<li><code>CheckoutFileReference.fallback: String?</code> gives one alternative.</li>
+<li>After <code>cd swift &amp;&amp; swift build</code>, <code>./Package.swift:4</code> opens the root reading and misses.</li>
+<li>Chat links know no directory at all.</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Recorded</strong> (now in <code>plan.md</code>)</p>
+<p><strong>HEAD <code>bd7439186</code></strong></p>
 <ul>
-<li><code>working_directory</code> = the recorded directory (Claude record <code>cwd</code>, Codex <code>workdir</code>, Antigravity <code>Cwd</code>) joined with one leading literal <code>cd</code>. <code>null</code> = not recorded, contributes nothing.</li>
-<li>Candidates: recorded directories, most recent first; then OSC 7; then root. A recorded root takes its place by recency.</li>
-<li>No effect check and no OSC 7 special case on the client; both fall out of dedupe.</li>
-<li><code>File.directories: [String]</code>, composed by the caller.</li>
+<li>The Machine records <code>working_directory</code> once per <code>Runs</code> tool: Claude record <code>cwd</code>, Codex <code>workdir</code>, Antigravity <code>Cwd</code>, joined with one leading literal <code>cd</code>.</li>
+<li><code>File.directories</code> is one ordered list; OSC 7 is one entry in it.</li>
+<li>The same click opens <code>swift/Package.swift:4</code>; a recorded command back at the root outranks the stale subdirectory on <code>README.md</code>.</li>
+<li>Each Chat item resolves against the tools before it.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p>The type this lands on today. <code>directory</code> becomes <code>directories</code>, and <code>reference(in:)</code> maps each base through the same <code>checkoutRelativePath</code> it already uses:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:15-31</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<p>The extractor. The base is a recorded fact; the only inference is the leading <code>cd</code>:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-harness/src/transcript/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-harness/src/transcript/mod.rs</span><span class="lf-codeblock-range">:843-881</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="843"><td class="lf-ln lf-ln-single">843</td><td>fn tool_working_directory(input: &amp;Value, cwd: Option&lt;&amp;str&gt;) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-code-row" data-line="844"><td class="lf-ln lf-ln-single">844</td><td>    let base = DIRECTORY_KEYS</td></tr>
+<tr class="lf-code-row" data-line="845"><td class="lf-ln lf-ln-single">845</td><td>        .iter()</td></tr>
+<tr class="lf-code-row" data-line="846"><td class="lf-ln lf-ln-single">846</td><td>        .find_map(|key| input.get(key)?.as_str())</td></tr>
+<tr class="lf-code-row" data-line="847"><td class="lf-ln lf-ln-single">847</td><td>        .or(cwd);</td></tr>
+<tr class="lf-code-row" data-line="848"><td class="lf-ln lf-ln-single">848</td><td>    let cd = COMMAND_SUBJECT_KEYS</td></tr>
+<tr class="lf-code-row" data-line="849"><td class="lf-ln lf-ln-single">849</td><td>        .iter()</td></tr>
+<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>        .find_map(|key| shell_script(input.get(key)?))</td></tr>
+<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td>        .and_then(|script| script.trim_start().strip_prefix(&quot;cd&quot;))</td></tr>
+<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td>        .filter(|rest| rest.starts_with([&#39; &#39;, &#39;\t&#39;]));</td></tr>
+<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>    let Some(rest) = cd else {</td></tr>
+<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>        return base.filter(|path| valid_directory(path)).map(str::to_owned);</td></tr>
+<tr class="lf-code-row" data-line="855"><td class="lf-ln lf-ln-single">855</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="856"><td class="lf-ln lf-ln-single">856</td><td>    let rest = rest.trim_start_matches([&#39; &#39;, &#39;\t&#39;]);</td></tr>
+<tr class="lf-code-row" data-line="857"><td class="lf-ln lf-ln-single">857</td><td>    let (target, tail) = match rest.chars().next()? {</td></tr>
+<tr class="lf-code-row" data-line="858"><td class="lf-ln lf-ln-single">858</td><td>        quote @ (&#39;\&#39;&#39; | &#39;&quot;&#39;) =&gt; rest[1..].split_once(quote)?,</td></tr>
+<tr class="lf-code-row" data-line="859"><td class="lf-ln lf-ln-single">859</td><td>        _ =&gt; rest.split_at(rest.find([&#39; &#39;, &#39;\t&#39;, &#39;&amp;&#39;, &#39;;&#39;])?),</td></tr>
+<tr class="lf-code-row" data-line="860"><td class="lf-ln lf-ln-single">860</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="861"><td class="lf-ln lf-ln-single">861</td><td>    let tail = tail.trim_start_matches([&#39; &#39;, &#39;\t&#39;]);</td></tr>
+<tr class="lf-code-row" data-line="862"><td class="lf-ln lf-ln-single">862</td><td>    if !(tail.starts_with(&quot;&amp;&amp;&quot;) || tail.starts_with(&#39;;&#39;))</td></tr>
+<tr class="lf-code-row" data-line="863"><td class="lf-ln lf-ln-single">863</td><td>        || !valid_directory(target)</td></tr>
+<tr class="lf-code-row" data-line="864"><td class="lf-ln lf-ln-single">864</td><td>        || target.starts_with(&#39;-&#39;)</td></tr>
+<tr class="lf-code-row" data-line="865"><td class="lf-ln lf-ln-single">865</td><td>        || target.contains([</td></tr>
+<tr class="lf-code-row" data-line="866"><td class="lf-ln lf-ln-single">866</td><td>            &#39;$&#39;, &#39;`&#39;, &#39;*&#39;, &#39;?&#39;, &#39;[&#39;, &#39;]&#39;, &#39;{&#39;, &#39;}&#39;, &#39;\\&#39;, &#39;\&#39;&#39;, &#39;&quot;&#39;, &#39;|&#39;, &#39;&lt;&#39;, &#39;&gt;&#39;, &#39;(&#39;, &#39;)&#39;, &#39;#&#39;,</td></tr>
+<tr class="lf-code-row" data-line="867"><td class="lf-ln lf-ln-single">867</td><td>        ])</td></tr>
+<tr class="lf-code-row" data-line="868"><td class="lf-ln lf-ln-single">868</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="869"><td class="lf-ln lf-ln-single">869</td><td>        return None;</td></tr>
+<tr class="lf-code-row" data-line="870"><td class="lf-ln lf-ln-single">870</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="871"><td class="lf-ln lf-ln-single">871</td><td>    let directory = match base {</td></tr>
+<tr class="lf-code-row" data-line="872"><td class="lf-ln lf-ln-single">872</td><td>        Some(base) if !target.starts_with(&#39;/&#39;) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="873"><td class="lf-ln lf-ln-single">873</td><td>            if !valid_directory(base) {</td></tr>
+<tr class="lf-code-row" data-line="874"><td class="lf-ln lf-ln-single">874</td><td>                return None;</td></tr>
+<tr class="lf-code-row" data-line="875"><td class="lf-ln lf-ln-single">875</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="876"><td class="lf-ln lf-ln-single">876</td><td>            format!(&quot;{}/{target}&quot;, base.trim_end_matches(&#39;/&#39;))</td></tr>
+<tr class="lf-code-row" data-line="877"><td class="lf-ln lf-ln-single">877</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>        _ =&gt; target.to_owned(),</td></tr>
+<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>    (directory.len() &lt;= DIRECTORY_BYTES).then_some(directory)</td></tr>
+<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>}</td></tr>
+</tbody></table></div></div>
+<p>The one list and the one place candidates are built:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:15-34</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>public enum TerminalHyperlink: Equatable, Sendable {</td></tr>
 <tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    public struct File: Equatable, Sendable {</td></tr>
 <tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        public let path: String</td></tr>
 <tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        public let host: String?</td></tr>
 <tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        public let line: Int?</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        var directory: String?</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        var directories: [String] = []</td></tr>
 <tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
 <tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        public func reference(in checkout: String) -&gt; CheckoutFileReference? {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            let direct = checkoutRelativePath(path, in: checkout)</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            guard let directory, let nested = checkoutRelativePath(directory + &quot;/&quot; + path, in: checkout),</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>                  nested != direct else {</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                return direct.map { CheckoutFileReference(path: $0, line: line) }</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            return CheckoutFileReference(path: nested, fallback: direct, line: line)</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td></td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            var candidates: [String] = []</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            func append(_ target: String) {</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>                if let relative = checkoutRelativePath(target, in: checkout), !candidates.contains(relative) {</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                    candidates.append(relative)</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            for directory in directories { append(directory + &quot;/&quot; + path) }</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            append(path)</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            guard let first = candidates.first else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            return CheckoutFileReference(path: first, fallbacks: Array(candidates.dropFirst()), line: line)</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p><code>resolvedPath</code> stays the one owner of candidate order. Mobile's "already in <code>workChanges</code>" and Desktop's "local folder" shortcuts move inside the <code>state</code> closure so they answer for one candidate and cannot jump the queue:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:263-280</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td></td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>/// A terminal may print a path relative to its prompt or to the checkout (e.g. git diff).</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>public struct CheckoutFileReference: Hashable, Sendable {</td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>    public let path: String</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>    public let fallback: String?</td></tr>
-<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>    public let line: Int?</td></tr>
-<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td></td></tr>
-<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>    public init(path: String, fallback: String? = nil, line: Int? = nil) {</td></tr>
-<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>        self.path = path</td></tr>
-<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>        self.fallback = fallback</td></tr>
-<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>        self.line = line</td></tr>
-<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td></td></tr>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>    public nonisolated(nonsending) func resolvedPath(</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        state: (String) async throws -&gt; TaskFileState</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>    ) async rethrows -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        guard let fallback, try await state(path) == .missing else { return path }</td></tr>
+<p>The query both hosts and Chat share. It reads no <code>effect</code> and invents nothing from <code>null</code>:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTranscript.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTranscript.swift</span><span class="lf-codeblock-range">:17-35</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    /// Chat links see earlier tools only. Terminal links use the whole loaded window.</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    public func toolWorkingDirectories(before key: ChatItemKey? = nil, limit: Int = 8) -&gt; [String] {</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        guard limit &gt; 0 else { return [] }</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        var directories: [String] = []</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        var collecting = key == nil</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        for turn in turns.reversed() {</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            for item in turn.items.reversed() {</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>                if !collecting {</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>                    collecting = item.key == key</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                    continue</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>                guard case .tool(_, _, _, _, _, _, _, let directory?) = item.content,</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>                      !directories.contains(directory) else { continue }</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                directories.append(directory)</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                if directories.count == limit { return directories }</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        return directories</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Where the Machine already classifies and reads tool input once; the new extractor sits beside <code>tool_subject</code> and needs the Claude record's <code>cwd</code> passed in:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-harness/src/transcript/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-harness/src/transcript/mod.rs</span><span class="lf-codeblock-range">:1107-1127</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1107"><td class="lf-ln lf-ln-single">1107</td><td>    fn tool_as(</td></tr>
-<tr class="lf-code-row" data-line="1108"><td class="lf-ln lf-ln-single">1108</td><td>        &amp;mut self,</td></tr>
-<tr class="lf-code-row" data-line="1109"><td class="lf-ln lf-ln-single">1109</td><td>        id: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1110"><td class="lf-ln lf-ln-single">1110</td><td>        name: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1111"><td class="lf-ln lf-ln-single">1111</td><td>        input: Value,</td></tr>
-<tr class="lf-code-row" data-line="1112"><td class="lf-ln lf-ln-single">1112</td><td>        effect: TranscriptToolEffect,</td></tr>
-<tr class="lf-code-row" data-line="1113"><td class="lf-ln lf-ln-single">1113</td><td>        subject_input: Option&lt;&amp;Value&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1114"><td class="lf-ln lf-ln-single">1114</td><td>    ) {</td></tr>
-<tr class="lf-code-row" data-line="1115"><td class="lf-ln lf-ln-single">1115</td><td>        let name = name.unwrap_or(&quot;unknown&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1116"><td class="lf-ln lf-ln-single">1116</td><td>        let subject = tool_subject(name, effect, subject_input.unwrap_or(&amp;input));</td></tr>
-<tr class="lf-code-row" data-line="1117"><td class="lf-ln lf-ln-single">1117</td><td>        let mut located = self.locate(Some(TurnItem::Agent(ConversationItem::Tool {</td></tr>
-<tr class="lf-code-row" data-line="1118"><td class="lf-ln lf-ln-single">1118</td><td>            id: id.unwrap_or_default().to_owned(),</td></tr>
-<tr class="lf-code-row" data-line="1119"><td class="lf-ln lf-ln-single">1119</td><td>            name: name.to_owned(),</td></tr>
-<tr class="lf-code-row" data-line="1120"><td class="lf-ln lf-ln-single">1120</td><td>            status: Lifecycle::Running,</td></tr>
-<tr class="lf-code-row" data-line="1121"><td class="lf-ln lf-ln-single">1121</td><td>            input: Some(input),</td></tr>
-<tr class="lf-code-row" data-line="1122"><td class="lf-ln lf-ln-single">1122</td><td>            output: None,</td></tr>
-<tr class="lf-code-row" data-line="1123"><td class="lf-ln lf-ln-single">1123</td><td>        })));</td></tr>
-<tr class="lf-code-row" data-line="1124"><td class="lf-ln lf-ln-single">1124</td><td>        located.effect = effect;</td></tr>
-<tr class="lf-code-row" data-line="1125"><td class="lf-ln lf-ln-single">1125</td><td>        located.subject = subject;</td></tr>
-<tr class="lf-code-row" data-line="1126"><td class="lf-ln lf-ln-single">1126</td><td>        self.item(located);</td></tr>
-<tr class="lf-code-row" data-line="1127"><td class="lf-ln lf-ln-single">1127</td><td>    }</td></tr>
-</tbody></table></div></div>
+
+<h2>Evidence</h2>
+<ul>
+<li><code>cargo test -p loopflow-harness --lib transcript::</code> at HEAD: 43 passed, 0 failed. That covers Claude record <code>cwd</code>, quoted targets, a later-only <code>cd</code> leaving the base alone, <code>$HOME</code> yielding <code>null</code>, Codex, Pi, Antigravity, the OpenCode oversized-row projection, and copied transcripts.</li>
+<li>Protocol revision is 52 here and 51 on <code>origin/main</code>, which has no commits this branch lacks.</li>
+<li>Shell panes are untouched in concept: <code>WorkShellDock</code> passes no Session model, so its list is OSC 7 alone.</li>
+<li><strong>Not run here:</strong> the Swift package tests. This Machine has Swift 6.1.2 and the package needs 6.2. Passes 2 and 3 ran isolated 6.1 smoke checks instead. CI owns <code>TerminalHyperlinkTests</code>, <code>WorkDesktopNavigationTests</code>, <code>SessionChatViewTests</code>, <code>SessionLinksTests</code>, <code>SessionTerminalTests</code>, <code>SessionChatTests</code> and the DTO fixture tests.</li>
+</ul>
 
 <h2>Findings</h2>
-<div class="lf-decision" data-decision-id="f1">
+<p>None meets the bar for another implement pass. All are recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+<div class="lf-decision" data-decision-id="n1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Null means not recorded; precedence from recorded directories only</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> Replaces kickoff assumption 3. Reversible: ordering only, same wire field. What someone sees: after a <code>cd</code> into <code>swift/</code>, links from later commands keep opening <code>swift/</code> files until the transcript records a command back at the root. Remaining gap: Pi and OpenCode record no per-call directory, so there a stale subdirectory stays ahead of root on a name collision.</p>
-</div>
-  <div data-choice="f1" data-label="1. Null means not recorded; precedence from recorded directories only">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. One leading literal cd, not a shell lexer</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — applied.</em> Zero <code>pushd</code> and zero leading subshells in 2,175 calls. The 43 later-only or chained <code>cd</code> calls (2%) stay unread; their output falls back through earlier directories and root.</p>
-</div>
-  <div data-choice="f2" data-label="2. One leading literal cd, not a shell lexer">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. File.directories replaces directory + toolDirectories</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — applied.</em> Session TUI passes tool directories then OSC 7; Shell panes pass OSC 7 alone, unchanged from a06db7's behavior.</p>
-</div>
-  <div data-choice="f3" data-label="3. File.directories replaces directory + toolDirectories">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Protocol revision 52 with MIN_REVISION 52</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — kept as planned; the one step that cannot be quietly undone.</em> A required-nullable field means a Desktop or Mobile build older than 52 cannot read transcripts from an upgraded Machine, and the reverse. That is the house rule for wire DTOs; <code>wire.rs</code> is at 51 on this base, so recheck the number at merge.</p>
-</div>
-  <div data-choice="f4" data-label="4. Protocol revision 52 with MIN_REVISION 52">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Up to 8 file probes per missed click on a remote Machine</span>
+    <span class="lf-decision-title">1. Hover walks the loaded transcript</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Dedupe makes the common Session (every command at root) cost zero. A batched candidate read on the Machine is a separate outcome, about one served read plus both clients, worth it only if the latency is felt.</p>
+<p><em>Note.</em> <code>GhosttyMetalView.showLinkTarget</code> builds a full <code>TerminalHyperlink</code> to read its refusal, which calls <code>toolWorkingDirectories()</code>. With fewer than 8 distinct directories that walks every loaded item on each hover change. The window is bounded and the walk is a pattern match, so nobody should feel it. If it shows in a profile, the refusal needs only "is there any directory", which is a cheaper question.</p>
 </div>
-  <div data-choice="f5" data-label="5. Up to 8 file probes per missed click on a remote Machine">
+  <div data-choice="n1" data-label="1. Hover walks the loaded transcript">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="n2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Directories recorded before the loaded transcript window are invisible</span>
+    <span class="lf-decision-title">2. A relative working_directory is read as checkout-relative</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Those links fall back to the checkout root, as they do today.</p>
+<p><em>Note.</em> Pi and copied transcripts record no base, so <code>cd swift &amp;&amp; …</code> travels as <code>"swift"</code>. The wire documents that as relative to the launch directory; Swift joins it to the checkout root. They differ only for a Session launched below the checkout root, and no such Session was found. Closing it means sending the launch directory or making the value absolute on the Machine, a separate outcome of about one field.</p>
 </div>
-  <div data-choice="f6" data-label="6. Directories recorded before the loaded transcript window are invisible">
+  <div data-choice="n2" data-label="2. A relative working_directory is read as checkout-relative">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<div class="lf-decision" data-decision-id="n3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Terminal hosts hold a SessionChatModel to read one transcript</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note.</em> <code>GhosttyTerminalView.chatModel</code> and <code>SessionTerminalController.chatModel</code> exist only for <code>reading.value</code> at click time. A weak model reference avoids a SwiftUI refresh per transcript push, which is why a closure or value was passed over. The name says more than the dependency; rename if a second reader appears.</p>
+</div>
+  <div data-choice="n3" data-label="3. Terminal hosts hold a SessionChatModel to read one transcript">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<div class="lf-decision" data-decision-id="n4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. Agent prose after a cd costs one probe</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note.</em> After <code>cd swift &amp;&amp; swift build</code>, a message naming <code>swift/Loopflow/Foo.swift</code> from the root first tries <code>swift/swift/Loopflow/Foo.swift</code>, finds it missing, and falls back. One extra read on a remote Machine. It joins the existing probe-cost item; a batched candidate read is the separate outcome if latency is felt.</p>
+</div>
+  <div data-choice="n4" data-label="4. Agent prose after a cd costs one probe">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<div class="lf-decision" data-decision-id="n5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. Protocol revision 52 with MIN_REVISION 52</span>
+    <span class="lf-decision-rec">Recommended: Keep</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>This work, the one step that cannot be quietly undone.</em> A Desktop or Mobile build older than 52 cannot read transcripts from an upgraded Machine, and the reverse. That is the house rule for required-nullable wire fields, and <code>release/unreleased/transcript-tool-working-directory.md</code> says so. Recheck the number against <code>main</code> at merge.</p>
+</div>
+  <div data-choice="n5" data-label="5. Protocol revision 52 with MIN_REVISION 52">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1359,9 +1373,9 @@ Sessions recording more than one cwd  35 of 400</pre>
 
 
 <h2>Open questions</h2>
-<p>None block. Codex's explicit <code>workdir</code> could not be checked against local data: the 150 most recent local Codex rollouts contain only <code>wait</code> function calls in the shape scanned, so the Codex and OpenCode key names rest on the existing harness fixtures. The first implement pass should confirm them against one real rollout before pinning fixtures.</p>
+<p>None block. Carried from earlier passes and unchanged: OpenCode is verified against SQLite fixtures only because no local store exists, and Codex custom <code>exec</code> scripts are opaque JavaScript, so only structured arguments are read.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/e90bba-resolve-relative-session","work":{"kind":"task","issue":"e90bba"},"steer":{"kind":"work","work_id":"e90bba17-fd2d-8817-85e0-b5cb6c667700"},"operations":[],"images":[],"base":"ea0da5710a3a5b3eb7ceb263a22c040168c42eb1","head":"ea0da5710","path":".lf/scratch/concept-review.html","build_id":"0987c22895b69762","controls":[{"kind":"choice","id":"f1","label":"1. Null means not recorded; precedence from recorded directories only","reference":"`.lf/scratch/concept-review.html` § 1. Null means not recorded; precedence from recorded directories only: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. One leading literal cd, not a shell lexer","reference":"`.lf/scratch/concept-review.html` § 2. One leading literal cd, not a shell lexer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. File.directories replaces directory + toolDirectories","reference":"`.lf/scratch/concept-review.html` § 3. File.directories replaces directory + toolDirectories: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Protocol revision 52 with MIN_REVISION 52","reference":"`.lf/scratch/concept-review.html` § 4. Protocol revision 52 with MIN_REVISION 52: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Up to 8 file probes per missed click on a remote Machine","reference":"`.lf/scratch/concept-review.html` § 5. Up to 8 file probes per missed click on a remote Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Directories recorded before the loaded transcript window are invisible","reference":"`.lf/scratch/concept-review.html` § 6. Directories recorded before the loaded transcript window are invisible: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":51,"min_revision":51}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/e90bba-resolve-relative-session","work":{"kind":"task","issue":"e90bba"},"steer":{"kind":"work","work_id":"e90bba17-fd2d-8817-85e0-b5cb6c667700"},"operations":[],"images":[],"base":"2c9ab2734d77c2bb8aee54aca6bbcfd6f67e14c1","head":"bd7439186","path":".lf/scratch/concept-review.html","build_id":"dfa157416ee2a9ec","controls":[{"kind":"choice","id":"n1","label":"1. Hover walks the loaded transcript","reference":"`.lf/scratch/concept-review.html` § 1. Hover walks the loaded transcript: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n2","label":"2. A relative working_directory is read as checkout-relative","reference":"`.lf/scratch/concept-review.html` § 2. A relative working_directory is read as checkout-relative: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n3","label":"3. Terminal hosts hold a SessionChatModel to read one transcript","reference":"`.lf/scratch/concept-review.html` § 3. Terminal hosts hold a SessionChatModel to read one transcript: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n4","label":"4. Agent prose after a cd costs one probe","reference":"`.lf/scratch/concept-review.html` § 4. Agent prose after a cd costs one probe: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n5","label":"5. Protocol revision 52 with MIN_REVISION 52","reference":"`.lf/scratch/concept-review.html` § 5. Protocol revision 52 with MIN_REVISION 52: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":51,"min_revision":51}}</script>
 <script>
 (function () {
   "use strict";

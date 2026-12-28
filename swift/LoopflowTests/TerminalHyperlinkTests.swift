@@ -138,6 +138,42 @@ struct TerminalHyperlinkTests {
         }
     }
 
+    @Test func terminalPathsTryOnlyDirectoriesInsideTheCheckout() {
+        func reference(_ directory: String?) -> CheckoutFileReference? {
+            let link = TerminalHyperlink(target: "./Loopflow/Foo.swift:42", directory: directory)
+            guard case .file(let file) = link else { return nil }
+            return file.reference(in: "/work/task/")
+        }
+        let path = "Loopflow/Foo.swift"
+        #expect(reference("/work/task/swift/./") == .init(path: "swift/" + path, fallback: path, line: 42))
+        for directory in [nil, "", "swift", "/work/task", "/work/task/", "/work/task-old/swift",
+                          "/work/task/../other", "/work/task/bad\0name", "/work/task/\u{202e}swift"] {
+            #expect(reference(directory) == .init(path: path, line: 42))
+        }
+        for target in ["/work/task/file:9", "file:///outside", "https://example.com", "../file"] {
+            #expect(TerminalHyperlink(target: target, directory: "/work/task/swift") == TerminalHyperlink(target: target))
+        }
+        let outside = TerminalHyperlink.File(path: "/outside", host: nil, line: nil)
+        #expect(outside.reference(in: "/work/task") == nil)
+    }
+
+    @Test func onlyMissingFilesFallBackToTheCheckoutRoot() async {
+        let single = CheckoutFileReference(path: "README.md")
+        let chosen = await single.resolvedPath { _ in
+            Issue.record("Unexpected file read")
+            return .missing
+        }
+        #expect(chosen == single.path)
+        let reference = CheckoutFileReference(path: "swift/README.md", fallback: "README.md")
+        for state in [TaskFileState.text, .truncated, .binary, .unsupportedEncoding, .missing] {
+            let path = await reference.resolvedPath { _ in state }
+            #expect(path == (state == .missing ? "README.md" : "swift/README.md"))
+        }
+        await #expect(throws: RegistryQueryError.self) {
+            try await reference.resolvedPath { _ in throw RegistryQueryError("Machine unavailable") }
+        }
+    }
+
     @Test func checkoutFileLinksKeepTheirLineAndHostname() {
         let link = TerminalHyperlink(target: "file://WORKSTATION.local/tmp/check%20out/scripts/test.py#L12")
         guard case .file(let file) = link else {

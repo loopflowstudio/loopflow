@@ -6,7 +6,7 @@ import Observation
 @Observable
 public final class MobileSheetStack {
     public enum Page: Hashable {
-        case fileReference(path: String, line: Int? = nil)
+        case fileReference(CheckoutFileReference)
         case file(path: String, line: Int? = nil)
         case reviewPage(path: String)
         case diff(path: String, line: Int? = nil)

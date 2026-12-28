@@ -438,6 +438,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     var workingDirectory: String = ""
+    var reportedDirectory: String?
     var command: String?
     let terminal: TerminalIdentity
     var onSurfaceCreated: () -> Void = {}
@@ -841,6 +842,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     func destroySurface() {
         detaching = true
+        reportedDirectory = nil
         recoveryAction = nil
         pendingChatPlace = nil
         scrollbar = nil

@@ -1,7 +1,7 @@
 {
   "ghostty": {
-    "url": "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip",
-    "sha256": "306d53ebe8604121ca0e371f01d5f7eeabf788a78e615ff21572eb25bfaaaa99",
+    "url": "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip",
+    "sha256": "9fe1d78084edafa23ce77f67d614ae60157534ce27fbf64948df627e40c2812e",
     "revision": "a60e9e2a57f73e1eef2bd1cf2995a467f69e7fb0"
   },
   "components": [

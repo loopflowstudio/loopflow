@@ -365,12 +365,61 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test func terminalLinksProbeTheSessionsMachineAndKeepTheLine() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let page = try #require(fixture.page)
+            let store = page.store
+            let work = try #require(store.projection.workID(for: page.canvas))
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
+            let workspace = remote.value.id
+            let machine = remote.machine
+            try await transport.reportWorkspace(remote.value, on: machine, for: work)
+            try await eventually { store.activeCheckout(machine: machine, workspace: workspace)?.workId == work }
+            let query = RegistryQuery(serve: { read in
+                guard case .workspaceFileRead(_, _, let path, _, _) = read else {
+                    throw RegistryQueryError("Unexpected read")
+                }
+                #expect(read == .workspaceFileRead(workspace, machine: machine, path: path, at: nil, maxBytes: 0))
+                let state: TaskFileState
+                switch path {
+                case "swift/Loopflow/Foo.swift": state = .truncated
+                case "swift/rust/loopflow/src/main.rs": state = .missing
+                case "swift/offline.txt": throw RegistryQueryError("Machine unavailable")
+                default: throw RegistryQueryError("Unexpected path \(path)")
+                }
+                return ReadOutput("""
+                    {"path":"\(path)","issue_identifier":"Review","task_id":"work_review","state":"\(state.rawValue)",
+                     "recoveries":[],"size_bytes":0}
+                    """)
+            })
+            let window = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            @MainActor func click(_ target: String) {
+                let link = TerminalHyperlink(target: target, directory: remote.value.path + "/swift")
+                window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
+            }
+            for (target, path) in [("Loopflow/Foo.swift:42", "swift/Loopflow/Foo.swift"),
+                                   ("rust/loopflow/src/main.rs:42", "rust/loopflow/src/main.rs")] {
+                click(target)
+                try await eventually {
+                    window.restoringVisit.target == .file(machineId: machine, workspace: workspace,
+                                                          path: path, line: 42, revision: nil)
+                }
+            }
+            let generation = window.navigationGeneration
+            click("./offline.txt")
+            try await eventually { window.notices.current?.text == "Machine unavailable" }
+            #expect(window.navigationGeneration == generation)
+        }
+    }
+
     @Test func fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         let checkout = root.appending(path: "checkout")
         let folder = checkout.appending(path: "swift")
-        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let nested = folder.appending(path: "Loopflow")
+        try manager.createDirectory(at: nested, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: root) }
         let outside = root.appending(path: "outside.txt")
         try Data("outside".utf8).write(to: outside)
@@ -393,9 +442,10 @@ struct WorkDesktopNavigationTests {
             try workWindow.openFileLink(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
         try open(.init(target: "./swift"))
+        try open(TerminalHyperlink(target: "./Loopflow", directory: folder.path))
         try open(.init(path: outside.path, line: 7))
         #expect(throws: RegistryQueryError.self) { try open(.init(target: "./escape")) }
-        #expect(revealed == [folder, outside].map { $0.resolvingSymlinksInPath().path })
+        #expect(revealed == [folder, nested, outside].map { $0.resolvingSymlinksInPath().path })
         #expect(workWindow.navigationGeneration == generation)
     }
 

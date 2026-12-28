@@ -36,6 +36,12 @@ impl Output {
         let mut bytes = Vec::new();
         if let Some(report) = self.directory.as_deref().and_then(local_directory_report) {
             bytes.extend(report.as_bytes());
+        } else if let Some(uri) = self.terminal.cwd() {
+            // Shells report OSC 7 at prompts. Replay the latest URI without
+            // asking the viewer's process to enter that directory.
+            bytes.extend_from_slice(b"\x1b]7;");
+            bytes.extend_from_slice(uri.as_bytes());
+            bytes.extend_from_slice(b"\x1b\\");
         }
         // The launcher can publish its title before the Session lookup finishes.
         if let Some(title) = self.title.as_deref().or_else(|| self.terminal.title()) {
@@ -229,6 +235,24 @@ mod tests {
     }
 
     #[test]
+    fn attachment_replays_only_the_current_shell_directory_until_reset() {
+        let mut output = Output::new();
+        output.terminal.write(b"\x1b]7;file://host/work\x07", false);
+        output
+            .terminal
+            .write(b"\x1b]7;kitty-shell-cwd://host/work/My App\x07$ ", false);
+        let mut viewer = Terminal::new(24);
+        viewer.write(&output.snapshot(), false);
+        assert_eq!(viewer.cwd(), Some("kitty-shell-cwd://host/work/My App"));
+        assert_eq!(output.current_directory(), None);
+        assert_eq!(output.take_changed_directory(), None);
+
+        output.terminal.write(b"\x1bc", false);
+        viewer.write(&output.snapshot(), false);
+        assert_eq!(viewer.cwd(), None);
+    }
+
+    #[test]
     fn directory_reports_survive_attachment_without_splitting_provider_sequences() {
         let mut output = Output::new();
         output.terminal.write(b"\x1b]0;unfinished", false);
@@ -249,8 +273,10 @@ mod tests {
             .unwrap()
             .into_bytes();
         assert_eq!(output.take_reports().unwrap(), moved);
+        output.terminal.write(b"\x1b]7;file://other/tmp\x07", false);
         let snapshot = output.snapshot();
         assert!(snapshot.windows(moved.len()).any(|part| part == moved));
+        assert!(!String::from_utf8_lossy(&snapshot).contains("file://other/tmp"));
         assert!(!snapshot
             .windows(expected.len())
             .any(|part| part == expected));

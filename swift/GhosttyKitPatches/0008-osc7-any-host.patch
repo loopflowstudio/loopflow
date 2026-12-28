@@ -1,0 +1,190 @@
+--- a/src/config/Config.zig
++++ b/src/config/Config.zig
+@@ -3051,6 +3051,10 @@
+ ///
+ /// The default value is `16-bit`.
+ @"osc-color-report-format": OSCColorReportFormat = .@"16-bit",
++
++/// Accept OSC 7 from remote hosts when the embedder resolves paths
++/// on the machine running the terminal.
++@"osc7-any-host": bool = false,
+ 
+ /// If true, allows the "KAM" mode (ANSI mode 2) to be used within
+ /// the terminal. KAM disables keyboard input at the request of the
+--- a/src/termio/Termio.zig
++++ b/src/termio/Termio.zig
+@@ -190,6 +190,7 @@
+     foreground: configpkg.Config.Color,
+     background: configpkg.Config.Color,
+     osc_color_report_format: configpkg.Config.OSCColorReportFormat,
++    osc7_any_host: bool,
+     clipboard_write: configpkg.ClipboardAccess,
+     clipboard_write_limit: usize,
+     enquiry_response: []const u8,
+@@ -229,6 +230,7 @@
+             .foreground = config.foreground,
+             .background = config.background,
+             .osc_color_report_format = config.@"osc-color-report-format",
++            .osc7_any_host = config.@"osc7-any-host",
+             .clipboard_write = config.@"clipboard-write",
+             .clipboard_write_limit = config.@"clipboard-write-limit-bytes".value,
+             .enquiry_response = try alloc.dupe(u8, config.@"enquiry-response"),
+@@ -321,6 +323,7 @@
+         .size = &self.size,
+         .terminal = &self.terminal,
+         .osc_color_report_format = opts.config.osc_color_report_format,
++        .osc7_any_host = opts.config.osc7_any_host,
+         .clipboard_write = opts.config.clipboard_write,
+         .clipboard_write_limit = opts.config.clipboard_write_limit,
+         .enquiry_response = opts.config.enquiry_response,
+--- a/src/termio/stream_handler.zig
++++ b/src/termio/stream_handler.zig
+@@ -47,6 +47,7 @@
+ 
+     /// The color reporting format for OSC requests.
+     osc_color_report_format: configpkg.Config.OSCColorReportFormat,
++    osc7_any_host: bool,
+ 
+     /// The clipboard write access configuration.
+     clipboard_write: configpkg.ClipboardAccess,
+@@ -121,6 +122,7 @@
+     /// Change the configuration for this handler.
+     pub fn changeConfig(self: *StreamHandler, config: *termio.DerivedConfig) void {
+         self.osc_color_report_format = config.osc_color_report_format;
++        self.osc7_any_host = config.osc7_any_host;
+         self.clipboard_write = config.clipboard_write;
+         self.clipboard_write_limit = config.clipboard_write_limit;
+         self.enquiry_response = config.enquiry_response;
+@@ -1526,6 +1528,36 @@
+             return;
+         }
+ 
++        const component = pwdPath(url, self.osc7_any_host) orelse return;
++        // We need the raw path, which might require unescaping. We try to
++        // avoid making any heap allocations by using the stack first.
++        var arena_alloc: std.heap.ArenaAllocator = .init(self.alloc);
++        var stack_alloc = std.heap.stackFallback(1024, arena_alloc.allocator());
++        defer arena_alloc.deinit();
++        const path = try component.toRawMaybeAlloc(stack_alloc.get());
++
++        // The embedded PWD action carries a NUL-terminated string.
++        if (std.mem.indexOfScalar(u8, path, 0) != null) return;
++
++        log.debug("terminal pwd: {s}", .{path});
++        try self.terminal.setPwd(path);
++
++        // Report it to the surface. If creating our write request fails
++        // then we just ignore it.
++        if (apprt.surface.Message.WriteReq.init(self.alloc, path)) |req| {
++            self.surfaceMessageWriter(.{ .pwd_change = req });
++        } else |err| {
++            log.warn("error notifying surface of pwd change err={}", .{err});
++        }
++
++        // If we haven't seen a title, use our pwd as the title.
++        if (!self.seen_title) {
++            try self.windowTitle(path);
++            self.seen_title = false;
++        }
++    }
++
++    fn pwdPath(url: []const u8, any_host: bool) ?std.Uri.Component {
+         // Attempt to parse this file-style URI using options appropriate
+         // for this OSC 7 context (e.g. kitty-shell-cwd expects the full,
+         // unencoded path).
+@@ -1534,63 +1566,40 @@
+             .raw_path = std.mem.startsWith(u8, url, "kitty-shell-cwd://"),
+         }) catch |e| {
+             log.warn("invalid url in OSC 7: {}", .{e});
+-            return;
++            return null;
+         };
+ 
+         if (!std.mem.eql(u8, "file", uri.scheme) and
+             !std.mem.eql(u8, "kitty-shell-cwd", uri.scheme))
+         {
+             log.warn("OSC 7 scheme must be file or kitty-shell-cwd, got: {s}", .{uri.scheme});
+-            return;
++            return null;
+         }
+ 
+         var host_buffer: [std.Io.net.HostName.max_len]u8 = undefined;
+         const host = uri.getHost(&host_buffer) catch |err| switch (err) {
+             error.UriMissingHost => {
+                 log.warn("OSC 7 uri must contain a hostname: {}", .{err});
+-                return;
++                return null;
+             },
+         };
+ 
+-        // OSC 7 is a little sketchy because anyone can send any value from
+-        // any host (such an SSH session). The best practice terminals follow
+-        // is to valid the hostname to be local.
++        if (any_host) return uri.path;
++
+         const host_valid = internal_os.hostname.isLocal(host.bytes) catch |err| switch (err) {
+             error.PermissionDenied,
+             error.Unexpected,
+             => {
+                 log.warn("failed to get hostname for OSC 7 validation: {}", .{err});
+-                return;
++                return null;
+             },
+         };
+         if (!host_valid) {
+             log.warn("OSC 7 host ({s}) must be local", .{host.bytes});
+-            return;
+-        }
+-
+-        // We need the raw path, which might require unescaping. We try to
+-        // avoid making any heap allocations by using the stack first.
+-        var arena_alloc: std.heap.ArenaAllocator = .init(self.alloc);
+-        var stack_alloc = std.heap.stackFallback(1024, arena_alloc.allocator());
+-        defer arena_alloc.deinit();
+-        const path = try uri.path.toRawMaybeAlloc(stack_alloc.get());
+-
+-        log.debug("terminal pwd: {s}", .{path});
+-        try self.terminal.setPwd(path);
+-
+-        // Report it to the surface. If creating our write request fails
+-        // then we just ignore it.
+-        if (apprt.surface.Message.WriteReq.init(self.alloc, path)) |req| {
+-            self.surfaceMessageWriter(.{ .pwd_change = req });
+-        } else |err| {
+-            log.warn("error notifying surface of pwd change err={}", .{err});
+-        }
+-
+-        // If we haven't seen a title, use our pwd as the title.
+-        if (!self.seen_title) {
+-            try self.windowTitle(path);
+-            self.seen_title = false;
+-        }
++            return null;
++        }
++
++        return uri.path;
+     }
+ 
+     fn colorOperation(
+@@ -1946,6 +1955,21 @@
+     }
+ };
+ 
++test "osc7 remote directories require opt-in and a valid directory URI" {
++    const testing = std.testing;
++    const remote = "file://remote.invalid/checkout/My%20App/";
++    try testing.expect(StreamHandler.pwdPath(remote, false) == null);
++    try testing.expect(StreamHandler.pwdPath("file://localhost/checkout", false) != null);
++    const path = try StreamHandler.pwdPath(remote, true).?.toRawMaybeAlloc(testing.allocator);
++    defer testing.allocator.free(path);
++    try testing.expectEqualStrings("/checkout/My App/", path);
++    const raw = StreamHandler.pwdPath("kitty-shell-cwd://remote.invalid/checkout/My App#1", true).?;
++    try testing.expectEqualStrings("/checkout/My App#1", raw.raw);
++    try testing.expect(StreamHandler.pwdPath("https://remote.invalid/checkout", true) == null);
++    try testing.expect(StreamHandler.pwdPath("file:/checkout", true) == null);
++    try testing.expect(StreamHandler.pwdPath("invalid", true) == null);
++}
++
+ test "kitty clipboard read: targets-only never consumes a one-time grant" {
+     const testing = std.testing;
+ 

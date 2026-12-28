@@ -381,24 +381,46 @@ final class WorkWindow {
     }
 
     func openFileLink(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
-                      checkout: Workspace?, reveal: (URL) -> Void) throws {
+                      checkout: Workspace?, reveal: @escaping (URL) -> Void) throws {
         let local = machine == store.localMachineId
         if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
 
-        let address: ViewAddress
-        do {
-            address = try store.fileAddress(in: place, machine: machine, checkout: checkout, path: file.path, line: file.line)
-        } catch where file.path.hasPrefix("/") {
-            guard local else { throw RegistryQueryError("This file is on \(store.machineName(machine)).") }
-            reveal(try file.openableURL())
+        func open(_ path: String) throws {
+            do {
+                navigate(to: try store.fileAddress(in: place, machine: machine, checkout: checkout,
+                                                   path: path, line: file.line))
+            } catch where file.path.hasPrefix("/") {
+                guard local else { throw RegistryQueryError("This file is on \(store.machineName(machine)).") }
+                reveal(try file.openableURL())
+            }
+        }
+
+        // Finder accepts directories, but the Machine rejects them as file reads.
+        func revealFolder(_ path: String) throws -> Bool {
+            guard local, let checkout,
+                  let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) else { return false }
+            reveal(folder)
+            return true
+        }
+        let reference = checkout.flatMap { file.reference(in: $0.path) }
+        if let reference, try revealFolder(reference.path) { return }
+        guard let checkout, let reference, reference.fallback != nil else {
+            try open(file.path)
             return
         }
 
-        if local, let checkout, case .file(_, _, let path, _, _) = address.target,
-           let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) {
-            reveal(folder)
-        } else {
-            navigate(to: address)
+        let generation = navigationGeneration
+        Task {
+            do {
+                let path = try await reference.resolvedPath {
+                    try await deck.query.workspaceFile(checkout.id, machine: machine, path: $0, maxBytes: 0).state
+                }
+                guard navigationGeneration == generation else { return }
+                if path != reference.path, try revealFolder(path) { return }
+                try open(path)
+            } catch {
+                if navigationGeneration == generation { notices.post(Notice(error.localizedDescription)) }
+            }
         }
     }
 

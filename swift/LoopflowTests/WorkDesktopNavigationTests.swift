@@ -318,7 +318,7 @@ struct WorkDesktopNavigationTests {
                                                 path: remote.value.path + "/README.md", line: 7)
             #expect(address.target == .file(machineId: remote.machine, workspace: remote.value.id,
                                             path: "README.md", line: 7, revision: nil))
-            for path in ["../escape", "/outside", "./", "src/../outside"] {
+            for path in ["../escape", "/outside", "./", "src/../../escape"] {
                 #expect(throws: RegistryQueryError.self) {
                     try workWindow.store.fileAddress(in: place, machine: remote.machine, checkout: remote.value, path: path, line: nil)
                 }
@@ -398,7 +398,8 @@ struct WorkDesktopNavigationTests {
                 let link = TerminalHyperlink(target: target, directory: remote.value.path + "/swift")
                 window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
             }
-            for (target, path) in [("Loopflow/Foo.swift:42", "swift/Loopflow/Foo.swift"),
+            for (target, path) in [("../AGENTS.md:42", "AGENTS.md"),
+                                   ("Loopflow/Foo.swift:42", "swift/Loopflow/Foo.swift"),
                                    ("rust/loopflow/src/main.rs:42", "rust/loopflow/src/main.rs")] {
                 click(target)
                 try await eventually {
@@ -407,6 +408,9 @@ struct WorkDesktopNavigationTests {
                 }
             }
             let generation = window.navigationGeneration
+            click("../../outside.txt")
+            #expect(window.notices.current?.text == "This link does not name a file inside the Workspace.")
+            #expect(window.navigationGeneration == generation)
             click("./offline.txt")
             try await eventually { window.notices.current?.text == "Machine unavailable" }
             #expect(window.navigationGeneration == generation)
@@ -443,9 +447,11 @@ struct WorkDesktopNavigationTests {
         }
         try open(.init(target: "./swift"))
         try open(TerminalHyperlink(target: "./Loopflow", directory: folder.path))
+        try open(.init(target: "..", directory: nested.path))
+        #expect(throws: RegistryQueryError.self) { try open(.init(target: "../../outside.txt", directory: folder.path)) }
         try open(.init(path: outside.path, line: 7))
         #expect(throws: RegistryQueryError.self) { try open(.init(target: "./escape")) }
-        #expect(revealed == [folder, nested, outside].map { $0.resolvingSymlinksInPath().path })
+        #expect(revealed == [folder, nested, folder, outside].map { $0.resolvingSymlinksInPath().path })
         #expect(workWindow.navigationGeneration == generation)
     }
 

@@ -27,6 +27,8 @@ final class WorkStore {
     @ObservationIgnored private var nextUsageRefresh: ContinuousClock.Instant?
 
     private var workList: WorkList?
+    private var projectionRevisions: Revisions
+    private var confirmedEnded: [WorkId: (ended: Bool, at: Revisions?)] = [:]
     var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
     @ObservationIgnored private var setAside: SetAside?
@@ -222,6 +224,7 @@ final class WorkStore {
 
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
+        projectionRevisions = snapshot?.work?.revisions ?? Revisions([:])
         publishedWorkTree = snapshot?.work != nil
         fleet = cachedMachines
         setAside = snapshot?.setAside
@@ -280,6 +283,19 @@ final class WorkStore {
 
     private func identifyLocalMachine() async {
         if let id = try? await transport.localMachine() { localMachineId = id }
+    }
+
+    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {
+        confirmedEnded[id] = (ended, revisions)
+    }
+
+    func ended(_ id: WorkId) -> Bool? {
+        let listed = projection.work(id).map { $0.ended != nil }
+        guard let write = confirmedEnded[id] else { return listed }
+        if let at = write.at, !projectionRevisions.covers(at) { return write.ended }
+        // The open-only tree omits completed Work and open children of ended parents.
+        // When absent, only a confirmed Complete can tell Review the Work ended.
+        return listed ?? (write.ended ? true : nil)
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
@@ -680,6 +696,7 @@ final class WorkStore {
         projectionGeneration += 1
         let generation = projectionGeneration
         let works = workList?.works ?? []
+        let revisions = workList?.revisions ?? Revisions([:])
         let machines = fleet, setAside = self.setAside
         let previous = projection
         let next = await Task.detached(priority: .userInitiated) {
@@ -698,6 +715,7 @@ final class WorkStore {
         }
         publishedWorkTree = workList != nil
         projection = next
+        projectionRevisions = revisions
         for window in openWindows {
             if window.state.expandedWork == nil { window.state.seedExpansion(in: next) }
             if let id = next.workID(for: window.canvas), previous.work(id) == nil { window.reveal(id) }

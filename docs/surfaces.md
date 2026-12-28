@@ -569,8 +569,9 @@ workflow alongside it.
       triage or when Work is unavailable. If children are still open, Desktop
       explains why the Work stayed open. Use
       [`lf work complete`](work.md#finish) to choose what happens to the
-      children. Completions made outside Desktop stay under **Open merged**
-      with a disabled checkmark until Review reloads.
+      children. When no Desktop window has the **Done** filter on, Work
+      completed outside Desktop can stay under **Open merged** with a
+      disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first
       (falling back to completion time for completed Work without a synced merge
       time, then undated Work). **Show earlier** loads more. Select a row in

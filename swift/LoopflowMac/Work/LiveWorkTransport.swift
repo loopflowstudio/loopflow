@@ -60,12 +60,12 @@ actor LiveWorkTransport: WorkTransport {
         _ = try await write(.runPause(work: work, run: run, machine: nil), requestID: UUID().uuidString)
     }
 
-    func completeWork(_ work: WorkId) async throws {
-        _ = try await write(.workComplete(work: work, children: nil), requestID: UUID().uuidString)
+    func completeWork(_ work: WorkId) async throws -> Revisions? {
+        try await answer(.workComplete(work: work, children: nil), requestID: UUID().uuidString).revisions
     }
 
-    func reopenWork(_ work: WorkId) async throws {
-        _ = try await write(.workReopen(work: work), requestID: UUID().uuidString)
+    func reopenWork(_ work: WorkId) async throws -> Revisions? {
+        try await answer(.workReopen(work: work), requestID: UUID().uuidString).revisions
     }
 
     func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome {

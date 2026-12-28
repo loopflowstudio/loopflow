@@ -73,29 +73,42 @@ public struct ReviewGroups {
     public private(set) var landed: [ReviewLanding] = []
     public let resumeAfter: WorkId?
 
-    public init(_ rows: [ReviewLanding], completed: (WorkId) -> Bool, next: LandedRow?) {
-        // Merge confirmed completions from the open prefix into the server's landing order.
+    public init(_ rows: [ReviewLanding], ended: (WorkId) -> Bool?, next: LandedRow?) {
         var moved: ArraySlice<ReviewLanding> = []
+        var lastStillClosed: WorkId?
         for item in rows {
+            let isOpen = ended(item.id).map { !$0 } ?? item.row.open
             if item.row.open {
-                if completed(item.id) { moved.append(item) }
-                else { openMerged.append(item) }
+                if isOpen { openMerged.append(item) }
+                else { moved.append(item) }
                 continue
             }
+            // Even a reopened row tells us how far the server paged through Landed.
             while let first = moved.first, first.mergeOrder > item.mergeOrder {
                 landed.append(moved.removeFirst())
             }
-            landed.append(item)
+            if isOpen {
+                let index = openMerged.firstIndex { item.mergeOrder > $0.mergeOrder }
+                openMerged.insert(item, at: index ?? openMerged.endIndex)
+            } else {
+                landed.append(item)
+                lastStillClosed = item.id
+            }
         }
-        // Completing an open cursor changes its server rank. Resume at the last
-        // still-open row until the server returns a closed cursor.
-        resumeAfter = next?.open == true ? openMerged.last?.id : next?.workId
 
-        if next == nil {
+        guard let next else {
             landed.append(contentsOf: moved)
-        } else if let next, !next.open, let end = moved.firstIndex(where: { $0.id == next.workId }) {
-            // A previously open row can itself be the end of the newly loaded page.
-            landed.append(contentsOf: moved[...end])
+            resumeAfter = nil
+            return
+        }
+        if next.open {
+            resumeAfter = openMerged.last?.id
+        } else {
+            // A completion can return as the cursor even when its row was already loaded.
+            while let first = moved.first, first.mergeOrder >= (next.landedAt.rawValue, next.workId.rawValue) {
+                landed.append(moved.removeFirst())
+            }
+            resumeAfter = ended(next.workId) == false ? lastStillClosed ?? openMerged.last?.id : next.workId
         }
     }
 }

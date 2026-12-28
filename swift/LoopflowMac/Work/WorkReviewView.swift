@@ -18,7 +18,7 @@ struct WorkReviewView: View {
     }
 
     var body: some View {
-        let groups = ReviewGroups(review.landed, completed: window.completed.contains, next: review.next)
+        let groups = ReviewGroups(review.landed, ended: store.ended, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
         VStack(alignment: .leading, spacing: 0) {

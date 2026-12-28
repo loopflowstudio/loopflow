@@ -118,6 +118,7 @@ final class MachineThemeTests: XCTestCase {
         connection.rememberTheme(broken, from: client)
         let notice = try XCTUnwrap(connection.themeNotice)
         XCTAssertEqual(connection.theme(dark: true), .dark)
+        XCTAssertEqual(notice.problems.first?.fix(in: notice.places), "Repair or remove “Night” in your Machine’s themes folder.")
 
         let relaunched = MachineConnection()
         relaunched.connect(server.client(control: { throw URLError(.notConnectedToInternet) }))
@@ -186,6 +187,12 @@ final class MachineThemeTests: XCTestCase {
         while !feed.loaded && clock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(feed.loaded)
         let sheet = MachineThemeNoticeView(notice: notice, check: root.connection.refreshTheme)
+        let labels = try sheet.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+        for problem in notice.problems {
+            XCTAssertTrue(labels.contains(problem.sentence))
+            XCTAssertTrue(labels.contains(problem.fix(in: notice.places)))
+            if let detail = problem.detail { XCTAssertTrue(labels.contains(detail)) }
+        }
         let list = try deck.inspect().find(TaskListView.self).actualView()
         let work = NavigationStack { list }
         for theme in [ThemeDefinition.dark, .light, terracotta] {

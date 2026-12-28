@@ -19,11 +19,27 @@ struct ThemeChooser: View {
             if let failure = appearance.readFailure {
                 InlineCallout("Appearance settings unavailable", machine: failure)
             }
-            if let notice = appearance.notice { Text(notice).textSelection(.enabled) }
+            if let failure = appearance.failure {
+                InlineCallout("Theme couldn’t be updated", machine: failure)
+            }
             if appearance.editing {
                 ThemeEditor(appearance: appearance)
                     .settingsRow(SettingsMatch.theme.id, highlighted: highlightedKey)
             } else {
+                if let notice = appearance.themeNotice {
+                    ForEach(notice.problems, id: \.self) { problem in
+                        InlineCallout(problem.sentence, detail: problem.fix(in: notice.places),
+                                      machine: problem.detail, tone: .warning) {
+                            if case .unreadable(let name, _) = problem, name != appearance.selectedName,
+                               appearance.selection.mode == .system {
+                                let side: AppearanceMode = appearance.previewSide == .light ? .dark : .light
+                                if appearance.themeName(for: side) == name {
+                                    Button("Customize \(name)") { appearance.customize(side: side) }
+                                }
+                            }
+                        }
+                    }
+                }
                 SettingsGroup {
                     SettingRow(SettingsMatch.appearanceMode.title) {
                         SegmentedSwitch(items: AppearanceMode.allCases.map { .init($0, $0.menuTitle) },
@@ -69,6 +85,18 @@ struct ThemeChooser: View {
                         grid(entries.yours, side: side, importTile: true)
                     }
                 }
+                let files = appearance.otherUnparsed
+                if !files.isEmpty {
+                    SettingsGroup("Theme files that couldn’t be read") {
+                        ForEach(files, id: \.self) { file in
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                MetaText("Couldn’t read \(appearance.places.filePath(for: file) ?? file.name)")
+                                    .textSelection(.enabled)
+                                Text(verbatim: file.detail).font(Typography.mono).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
                 if let config = appearance.configPath {
                     SettingsGroup {
                         SettingRow("Configuration file") {
@@ -83,9 +111,9 @@ struct ThemeChooser: View {
         .onDisappear { if appearance.editing { appearance.cancel() } }
     }
 
-    private func grid(_ entries: [ThemeEntry], side: AppearanceMode, importTile: Bool = false) -> some View {
+    private func grid(_ entries: [ThemeDefinition], side: AppearanceMode, importTile: Bool = false) -> some View {
         CardGrid(minimum: 180, spacing: Spacing.md) {
-            ForEach(entries) { entry in card(entry, side: side) }
+            ForEach(entries) { theme in card(theme, side: side) }
             if importTile { importPlaceholder }
         }
     }
@@ -110,19 +138,19 @@ struct ThemeChooser: View {
     }
 
     /// The theme drawn in its own roles; the chosen card is ringed in the window's focus color.
-    private func card(_ entry: ThemeEntry, side: AppearanceMode) -> some View {
-        let assigned = appearance.themeName(for: side) == entry.name
-        return Button { Task { await appearance.selectTheme(entry.name, notices: notices, manager: undoManager) } } label: {
-            ThemeCard(theme: entry.theme)
+    private func card(_ theme: ThemeDefinition, side: AppearanceMode) -> some View {
+        let assigned = appearance.themeName(for: side) == theme.name
+        return Button { Task { await appearance.selectTheme(theme.name, notices: notices, manager: undoManager) } } label: {
+            ThemeCard(theme: theme)
                 .overlay(RoundedRectangle(cornerRadius: CornerRadius.row)
-                    .strokeBorder(assigned ? palette.keyboardFocus : entry.theme.palette.border, lineWidth: assigned ? 2 : 1))
+                    .strokeBorder(assigned ? palette.keyboardFocus : theme.palette.border, lineWidth: assigned ? 2 : 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .modifier(ThemeCardFocusRing())
-        .accessibilityLabel(entry.name)
+        .accessibilityLabel(theme.name)
         .accessibilityAddTraits(assigned ? .isSelected : [])
-        .accessibilityIdentifier("appearance-theme-\(entry.name)")
+        .accessibilityIdentifier("appearance-theme-\(theme.name)")
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

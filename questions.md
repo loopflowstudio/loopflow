@@ -12,3 +12,7 @@ Nothing here is irreversible: the change is in-memory Desktop state with no stor
 
 - Should Desktop `Complete` go through `PendingChanges` as Mobile's does (plan d1)? It would make Complete optimistic on Desktop. The recorded direction paired attendance with `confirmedEnded` instead, so this work follows that.
 - Should the open-only Work list say which Work ended (plan d2)? It would remove `completedWork` and the "completed elsewhere with Done off" limit from PR #2335.
+
+## Implementation assumption
+
+Only a sending entry needs a request ID. Carry it in the sending phase so a confirmed completion needs no synthetic ID.

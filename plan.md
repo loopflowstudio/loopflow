@@ -136,14 +136,7 @@ From `swift/LoopflowMac/Work/WorkStore.swift`:
 
 ## Passes
 
-One pass.
-
-1. **Add `RevisionFencedWrites` and rewire `WorkStore`** as above.
-2. **Tests:**
-   - `WorkStoreTests`: direct `RevisionFencedWrites` cases — begin/answer/release; a superseded request ID is ignored by `answer`, `markUnconfirmed`, and `restore`; nil and empty `Revisions` hold nothing; `restore` puts back an answered predecessor that the caller's release then drops; `release` returns `false` when nothing was dropped.
-   - `WorkStoreTests`: the attendance difference in *Wiring* step 2.
-   - `WorkReviewTests.confirmedChangesStandUntilTheWorkListCatchesUp` must pass unedited. It already pins the fence, the Done-filter round trip, and the unversioned confirmation.
-3. **Checks:** `uv run python scripts/check_repo_rules.py`, `uv run python scripts/check_architecture.py`, and the acceptance filter on a Swift 6.2 host or CI.
+Built in 8b0187f82. The three isolated fence tests and both repo checks passed. Run the original Desktop filter on Swift 6.2 CI, including the new answering Machine case.
 
 ## Review targets
 

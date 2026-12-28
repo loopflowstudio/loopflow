@@ -18,6 +18,7 @@ actor HeldServer: ServerCarrier {
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
     private var transcripts: [String: SessionTranscriptPage] = [:]
+    private var theme: RawJSON?
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
     private(set) var reviewReads: [JSONValue] = []
@@ -270,6 +271,7 @@ actor HeldServer: ServerCarrier {
         heldWrites.removeFirst()
         answer(id, result: NSNull())
     }
+    func showTheme(_ answer: RawJSON) { theme = answer }
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
@@ -352,6 +354,9 @@ actor HeldServer: ServerCarrier {
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
             if let id, let kind = listReaders[id] { listReading(id, kind: kind, answers: json["mark"]) }
+        case "request" where kind == "config.theme":
+            guard let theme else { return notFound(id) }
+            answer(id, result: try JSONSerialization.jsonObject(with: theme.bytes))
         case "request" where kind == "creation.get":
             guard let unconfirmed, operation?["creation_id"] as? String == unconfirmed.uuidString.lowercased() else {
                 notFound(id)
@@ -825,7 +830,7 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
         let feed = TaskFeed(client: client)
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
@@ -909,7 +914,7 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {},
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
         let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
@@ -927,7 +932,7 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.loaded }
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {},
                                 open: { _ in }, scope: WorkId("project_flow"), active: nil,
                                 agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
@@ -980,7 +985,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(unasked, [], "nothing is written before the answer")
 
         feed.completing = nil
-        let deck = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let deck = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
         deck.deck.select(MobileTask(parent))
         try deck.inspect().find(TaskWorkspaceView.self).find(button: "Complete Work").tap()
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")

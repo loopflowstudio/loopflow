@@ -134,7 +134,7 @@ final class SessionTerminalTests: XCTestCase {
     private func terminalDeck(_ carrier: HeldTerminal, panel: MobilePanelDeck.Panel = .chat) async throws
         -> (HeldServer, MobileDeckView, TaskWorkspaceView) {
         let (server, feed, task) = try await startTask(terminal: carrier)
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
         root.deck.select(task)
         root.deck.rest(on: panel)
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()

@@ -17,3 +17,16 @@ public struct BorderedSurface: ViewModifier {
             .overlay { shape.stroke(palette.border, lineWidth: Mark.hairline).allowsHitTesting(false) }
     }
 }
+
+public struct SheetSurface: ViewModifier {
+    @Environment(\.palette) private var palette
+
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        content
+            .background(palette.background)
+            .foregroundStyle(palette.text)
+            .tint(palette.accentInk)
+    }
+}

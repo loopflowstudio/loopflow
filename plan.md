@@ -28,11 +28,11 @@ takes a `ground:` argument.
 ```bash
 uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests
 LOOPFLOW_TEST_LF=$(which lf) swift test --package-path swift --filter 'DesignDisciplineTests|DesignRatchetTests|ThemeTests'
-! rg -n 'stageWell|InputField[^\n]*\bon:\s*\\|textSelectionTint\(on:|MobileListSearch\([^\n]*ground:' swift/
+! rg -n 'stageWell|InputField[^\n]*\bon:\s*\\|\.textSelectionTint\(on:\s*\\|MobileListSearch\([^\n]*ground:' swift/
 ```
 `MachineThemeTests.testInputFieldSelectionFollowsItsGround` hosts fields inside
 `.ground(\.token)`, `BorderedSurface`, and `.codeWell` on `.ground(\.stage)`
-with no `on:`, plus a Mobile-hosted `FollowUpForm` row, and asserts every
+with no `on:`. Separate tests cover the Mobile-hosted `FollowUpForm` and diff note. Every
 captured selection matches `textSelectionFill` (Terracotta Light bare fields
 keep the pinned `#D8C2BA` channel clip).
 
@@ -106,8 +106,9 @@ keep the pinned `#D8C2BA` channel clip).
     and follows a live theme switch because the getter reads `\.palette`.
   - Live theme switch while a selection is active: `SurfaceGround`,
     `CodeWellModifier`, and `TextSelectionTint` all observe `\.palette`, so the
-    resolved `ThemeRGB` and UIKit tint update in the same SwiftUI render pass
-    (verified by `testComposerSelectionFollowsTheMachineTheme`).
+    resolved `ThemeRGB` and UIKit tint update together. UITextField draws the
+    new selection on the next UIKit update. A screenshot immediately after
+    layout still shows the previous tint, so switch tests wait for that update.
   - Channel clipping on high-chroma light themes (e.g. Terracotta Light bare
     fields): unchanged (`textSelectionTint(on:)` clamps channels to `0...1`).
 - **Sibling platforms & contrast checks:**
@@ -179,52 +180,9 @@ No changes needed in `swift/LoopflowDesign/Themes/README.md` (its Mobile selecti
 
 ## Passes
 
-1. **Measure `LandedDetail` at HEAD & add `Ground.swift` + pixel tests.**
-   - Before editing production views, run a Simulator pixel capture of
-     `FollowUpForm` hosted as Mobile hosts `MobileReviewView` (`.stage` in
-     Terracotta Light) to settle whether `LandedDetail` actually mistints at
-     HEAD (source inspection says `TaskWorkspaceView:142` paints `.stage` and
-     `FollowUpForm` defaults to `\.stage`; the capture gives ground truth so the
-     PR claims only observed fixes).
-   - Add `swift/LoopflowDesign/Tokens/Ground.swift` with the non-optional
-     computed `\.ground`.
-   - Switch `InputWell` to `.codeWell(in: shape)` and `TextSelectionTint` to
-     read `\.ground`, removing `on:` from `InputField` / `.search` / `.code` /
-     `.textSelectionTint` and removing `PaletteDefinition.stageWell` (replacing
-     its uses in `BrandColors.swift` and `ThemeTests.swift` with `well(on: stage)`).
-2. **Convert all surface paint sites, drop `on:`, and enforce discipline.**
-   - Convert all 9 `LoopflowDesign` containers (plus publish ground in `Pane`),
-     all 10 `Loopflow` sites, all 19 `LoopflowiOS` sites, all 8 `LoopflowMac`
-     sites, `DesignCatalogView`, and the 3 remaining container `.codeWell(in:)`
-     sites (`ChatTurnDiffCard`, `ChatTimelineRowViews`, `ProofOfWorkStrip`).
-   - Drop all 14 `on:` call-site arguments. Delete `MobileListSearch.ground`:
-     the bar paints `@Environment(\.ground)`, and `TaskListView` and
-     `MobileRepositoryPicker` move their `.ground(...)` after the modifier.
-   - Convert `Keycap` to `.codeWell(in: shape)`.
-   - Add `surfacesPublishTheirGround` in `DesignDisciplineTests.swift` rejecting
-     `\.background\s*\(\s*(?:theme\.)?palette\.(?:stage|background|surface|desk)\b`
-     and `\.background\s*\(\s*(?:theme\.)?palette\.codeWell\b` outside
-     `LoopflowDesign/Tokens/Ground.swift`, and update the composer pin to
-     `.textSelectionTint()`.
-   - Update `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json` to the
-     new lower `paletteReference` counts.
-   - Update `DESIGN.md` and `swift/LoopflowDesign/Themes/README.md` if needed.
-3. **Verify tests & inspect rendered captures.**
-   - Rewrite `MachineThemeTests.testInputFieldSelectionFollowsItsGround` to host
-     fields via `.ground(\.token)`, `BorderedSurface`, and `.codeWell(in:)` on
-     `.ground(\.stage)` with no `on:`, plus a Mobile-hosted `FollowUpForm` row,
-     a bare field with no `.ground` ancestor that survives a live theme switch
-     (proves the computed `\.ground` tracks `\.palette`), and a
-     `MobileListSearch` under `.ground(\.background)` in Terracotta Light whose
-     bar pixel equals `background`;
-     update test `.background(theme.palette.*)` hosts in `MachineThemeTests`
-     (`testDiffNoteSelectionIncludesTheCodeWell`, `testComposerSelectionFollowsTheMachineTheme`).
-   - Run `uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests`,
-     `LOOPFLOW_TEST_LF=$(which lf) swift test --package-path swift --filter 'DesignDisciplineTests|DesignRatchetTests|ThemeTests'`,
-     and Desktop catalog screenshots (`uv run python scripts/loopflow-dev.py screenshots --catalog`).
-   - Inspect Mobile Simulator PNGs across Dark, Light, Terracotta, and
-     Terracotta Light (Work search, diff note, composer, nested wells,
-     `FollowUpForm`) plus Desktop catalog PNGs for visual parity.
+1. Built in 99a7628ed0. Ground.swift publishes resolved colors. FollowUpForm selected #D8C2B6 before and after on Terracotta Light. Baseline in .lf/scratch/before.
+2. Built in 99a7628ed0. Migrated surface and well publishers, removed per-field ground arguments, and updated the discipline lint and ratchet. ThemeCard injects its preview palette.
+3. Verified 99a7628ed0. All 57 filtered Swift tests and 16 MachineThemeTests passed. Inspected Mobile selections across four themes (.lf/scratch/verified) and Desktop controls in both densities (.lf/scratch/screenshots/catalog). UIKit redraws an active selection on the next update. The bare composer shares the #D8C2BA clip.
 
 ## Visual Intent
 
@@ -263,5 +221,5 @@ For `ship-review`; none blocks the outcome.
   reader and the cost is one line.
 - **Two code wells publish for no field** (`ChatTimelineRowViews:433`,
   `ProofOfWorkStrip:65`). Kept so the lint is one rule with no judgment.
-- **The brief names a `LandedDetail` fix.** Source says the field is already on
-  the right ground; Pass 1's capture settles the PR wording.
+- **The brief names a `LandedDetail` fix.** The baseline and migrated Mobile
+  follow-up both rendered #D8C2B6. Describe this as preserving the correct fill.

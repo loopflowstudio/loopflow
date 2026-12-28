@@ -1,0 +1,53 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "E39F99E8-5284-4A32-B235-808E4B147098",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "308846A2-2604-496F-B10C-400748AE4C87.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-default-Terracotta_0_F64C6D19-7F17-4A24-BBFE-B5982D9CC2B1.png",
+        "timestamp" : 1798483353.093
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "E39F99E8-5284-4A32-B235-808E4B147098",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "BA43E220-E538-460C-886C-B537CCF0929E.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-probe-1000_0_CD793719-76C1-4E8F-A63A-A442278D3BD5.png",
+        "timestamp" : 1798483352.922
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "E39F99E8-5284-4A32-B235-808E4B147098",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "CAD38BC0-51BC-4317-A825-F8D67A10DE0A.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-probe-300_0_17570F54-D3F4-4086-A8A7-B67E643D9545.png",
+        "timestamp" : 1798483351.685
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "E39F99E8-5284-4A32-B235-808E4B147098",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "731D8B4B-D322-47E3-A686-DFA189629D8C.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-probe-17_0_D59366B8-F237-4454-B08E-7BD8997DE86C.png",
+        "timestamp" : 1798483351.145
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "E39F99E8-5284-4A32-B235-808E4B147098",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "E3FD25D2-0A7E-40E1-84E9-8F8DB4764143.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-probe-0_0_3022228B-A0A2-400A-AE68-E1B4133A8D6D.png",
+        "timestamp" : 1798483350.892
+      }
+    ],
+    "testIdentifier" : "MachineThemeTests/testUnpublishedGroundFollowsThemeSwitch()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/MachineThemeTests/testUnpublishedGroundFollowsThemeSwitch"
+  }
+]

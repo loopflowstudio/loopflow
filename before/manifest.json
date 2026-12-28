@@ -1,0 +1,17 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C1EBE469-8E4D-4D1C-8000-280E7C1FB4AD",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "057A080D-4B70-466D-AF4E-51D6C3E21BF7.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-follow-up-Terracotta Light_0_90ECAFEB-0725-44E7-A9C1-0BA190AD695A.png",
+        "timestamp" : 1798483008.495
+      }
+    ],
+    "testIdentifier" : "MachineThemeTests/testFollowUpSelectionOnMobileStage()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/MachineThemeTests/testFollowUpSelectionOnMobileStage"
+  }
+]

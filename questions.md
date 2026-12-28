@@ -1,19 +1,18 @@
 # Open questions — f34cd8
 
-1. **Is `LandedDetail` actually wrong on Mobile today?** Source inspection shows
-   `TaskWorkspaceView.swift:142` paints `.stage` around `companion`,
-   `MobileReviewView` and `LandedDetail` paint no intermediate background, and
-   `FollowUpForm`'s `InputField` defaults to `\.stage`. Pass 1 captures a real
-   Mobile Simulator screenshot of `FollowUpForm` on Terracotta Light before any
-   edit to verify. If the pixel is already right, the PR states "correct by
-   construction" and does not claim a `LandedDetail` bug fix.
+1. **Resolved — the Mobile follow-up was already correct.** On iOS 26.5 the
+   actual FollowUpForm on the same stage as TaskWorkspaceView selected
+   #D8C2B6 in Terracotta Light both before and after the change. See
+   .lf/scratch/before and .lf/scratch/after. The form is module-internal for
+   @testable hosting. The only baseline production edit was its visibility.
 
 2. **Resolved — `\.ground` is never optional.** The environment value is
    computed: `paintedGround ?? palette.definition.stage`. Readers and
    `.codeWell` see a `ThemeRGB`; `PaletteDefinition.ground(_:)` is not added.
-   Assumed SwiftUI re-reads a computed environment value when `\.palette`
-   changes; Pass 3's unpublished-field theme-switch capture checks it. If it
-   fails, fall back to the optional plus one private unwrap in `Ground.swift`.
+   Switching Loopflow Dark to Terracotta changed the UIKit tint to #A07C71
+   immediately. The old selection was still visible until the next display
+   update, when the fill reached #5D3F36. The test waits for UIUpdateLink
+   afterUpdateComplete before capturing the active selection.
 
 3. **Convert `LoopflowMac` and `Pane` too.** Assumed yes: Desktop never tints
    (`#if os(iOS)`), but converting the 8 `LoopflowMac` sites and publishing
@@ -37,3 +36,10 @@
 
 7. **`Keycap` paints through `.codeWell(in:)`.** Assumed: one lint rule for
    every code well background beats a container-versus-mark exception.
+
+8. **Theme scope.** The Desktop appearance modifier must put the background
+   inside its palette injection. Each ThemeCard supplies its preview palette
+   to the ground so cards keep their own theme.
+
+9. **Terracotta Light composer.** The selected pixels are #D8C2BA, just as on
+   the bare stage, so the same clipping expectation applies here.

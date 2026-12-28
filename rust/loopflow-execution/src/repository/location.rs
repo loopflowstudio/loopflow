@@ -206,12 +206,11 @@ pub(crate) fn moved_checkouts<'a>(
     Ok(found)
 }
 
-pub(crate) fn missing_sentence(path: &str, found_at: &[String]) -> String {
-    let missing = format!("Checkout missing at {path}.");
+pub(crate) fn found_at_suffix(found_at: &[String]) -> String {
     match found_at {
-        [] => missing,
-        [only] => format!("{missing} Found at {only}."),
-        [others @ .., last] => format!("{missing} Found at {} and {last}.", others.join(", ")),
+        [] => String::new(),
+        [only] => format!(" Found at {only}."),
+        [others @ .., last] => format!(" Found at {} and {last}.", others.join(", ")),
     }
 }
 
@@ -239,14 +238,18 @@ pub(crate) struct CheckoutObservation {
     pub live: io::Result<Option<CanonicalRepo>>,
 }
 
-/// A removed registration cannot launch even if its directory has returned.
-pub(crate) fn observe_checkout(path: &str, removed: bool) -> CheckoutObservation {
-    let resolved = if removed {
-        Ok(None)
-    } else {
-        observe::try_canonicalize(Path::new(path))
-    };
-    match resolved {
+impl CheckoutObservation {
+    pub(crate) fn sentence(&self, path: &str) -> String {
+        match self.live {
+            Ok(Some(_)) => format!("Checkout at {path}."),
+            Ok(None) => format!("Checkout missing at {path}."),
+            Err(_) => format!("Checkout unreadable at {path}."),
+        }
+    }
+}
+
+pub(crate) fn observe_checkout(path: &str) -> CheckoutObservation {
+    match observe::try_canonicalize(Path::new(path)) {
         Ok(canonical) => CheckoutObservation {
             live: live_checkout(canonical.as_deref()),
             canonical,
@@ -258,11 +261,15 @@ pub(crate) fn observe_checkout(path: &str, removed: bool) -> CheckoutObservation
     }
 }
 
+fn observe_registration(record: &RepositoryCheckoutRecord) -> Option<CheckoutObservation> {
+    if record.removed {
+        return None;
+    }
+    record.path.as_deref().map(observe_checkout)
+}
+
 pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<CanonicalRepo> {
-    observe_checkout(record.path.as_deref()?, record.removed)
-        .live
-        .ok()
-        .flatten()
+    observe_registration(record)?.live.ok().flatten()
 }
 
 pub fn checkout_refusal(
@@ -270,7 +277,7 @@ pub fn checkout_refusal(
     id: &RepositoryId,
     record: &RepositoryCheckoutRecord,
 ) -> crate::engine::Error {
-    checkout_refusal_in(store, &crate::store::lf_home_dir(), id, record)
+    checkout_refusal_in(store, &crate::store::lf_home_dir(), id, record, None)
 }
 
 fn checkout_refusal_in(
@@ -278,12 +285,20 @@ fn checkout_refusal_in(
     home: &Path,
     id: &RepositoryId,
     record: &RepositoryCheckoutRecord,
+    observed: Option<CheckoutObservation>,
 ) -> crate::engine::Error {
     use crate::engine::{Error, ErrorCode};
 
     let machine = store
         .and_then(|store| store.saved_local_machine().ok())
         .map(|m| m.id);
+    let refusal = |message: String| {
+        Error::new(ErrorCode::NotFound, message).with(serde_json::json!({
+            "reason": "checkout_missing",
+            "repository_id": id,
+            "machine_id": machine,
+        }))
+    };
     let matches = |path: &str| {
         let store = store?;
         let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
@@ -304,13 +319,25 @@ fn checkout_refusal_in(
         ),
         Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate", vec![]),
         Some(path) => {
+            let checkout = observed.unwrap_or_else(|| observe_checkout(path));
+            let standing = checkout.sentence(path);
+            if let Err(error) = &checkout.live {
+                return refusal(format!(
+                    "{standing} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout."
+                ));
+            }
             let paths = matches(path).unwrap_or_default();
             let action = if paths.is_empty() {
                 "Locate…"
             } else {
                 "Reconnect"
             };
-            (missing_sentence(path, &paths), action, "relocate", paths)
+            (
+                standing + &found_at_suffix(&paths),
+                action,
+                "relocate",
+                paths,
+            )
         }
     };
     let fix = format!("lf repo --{command} {id}");
@@ -331,17 +358,36 @@ fn checkout_refusal_in(
             " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
         ));
     }
-    Error::new(ErrorCode::NotFound, message).with(serde_json::json!({
-        "reason": "checkout_missing",
-        "repository_id": id,
-        "machine_id": machine,
-    }))
+    refusal(message)
 }
 
 /// Resolve a launch directory without registering, restoring or cloning anything.
 pub fn require_checkout(store: &SqliteStore, id: &RepositoryId) -> Result<CanonicalRepo> {
     let record = store.repository_checkout_record(id)?;
-    registered_checkout(&record).ok_or_else(|| checkout_refusal(Some(store), id, &record).into())
+    require_registered_checkout(store, id, &record)
+}
+
+fn require_registered_checkout(
+    store: &SqliteStore,
+    id: &RepositoryId,
+    record: &RepositoryCheckoutRecord,
+) -> Result<CanonicalRepo> {
+    let observed = observe_registration(record);
+    if let Some(CheckoutObservation {
+        live: Ok(Some(repo)),
+        ..
+    }) = observed
+    {
+        return Ok(repo);
+    }
+    Err(checkout_refusal_in(
+        Some(store),
+        &crate::store::lf_home_dir(),
+        id,
+        record,
+        observed,
+    )
+    .into())
 }
 
 pub fn task_checkout(store: &SqliteStore, id: &TaskId) -> Result<CanonicalRepo> {
@@ -359,16 +405,14 @@ pub fn checkout_of(
     origin: Option<&str>,
 ) -> Result<PathBuf> {
     let record = store.repository_checkout_record(repository)?;
-    if let Some(repo) = registered_checkout(&record) {
+    let Some(origin) = origin.filter(|_| record.removed || record.path.is_none()) else {
+        let repo = require_registered_checkout(store, repository, &record)?;
         return Ok(repo.as_path().to_owned());
-    }
-    let origin = origin
-        .filter(|_| record.removed || record.path.is_none())
-        .ok_or_else(|| checkout_refusal(Some(store), repository, &record))?;
+    };
     if let Some(repo) = record
         .path
         .as_deref()
-        .and_then(|path| observe_checkout(path, false).live.ok().flatten())
+        .and_then(|path| observe_checkout(path).live.ok().flatten())
     {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
@@ -787,7 +831,7 @@ mod tests {
         }
         let alias = base.join("alias");
         assert_eq!(
-            observe_checkout(alias.to_str().unwrap(), false)
+            observe_checkout(alias.to_str().unwrap())
                 .live
                 .unwrap()
                 .unwrap()
@@ -813,7 +857,7 @@ mod tests {
         let machine = store.saved_local_machine().unwrap().id;
         let mut record = store.repository_checkout_record(&id).unwrap();
         record.remote_url = Some("git@github.com:acme/payments.git".into());
-        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record).message;
+        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record, None).message;
         let config = root.join("config.yaml");
         fs::write(&config, "repo_root: src\n").unwrap();
         let unavailable = refusal();
@@ -837,6 +881,19 @@ mod tests {
         );
         assert_eq!(crate::observe::thread_spawns(), before);
         assert_eq!(store.repository_path(&id).unwrap().as_deref(), Some(saved));
+
+        // The same copies and clone URL are irrelevant when the saved path is unreadable.
+        std::os::unix::fs::symlink(saved, saved).unwrap();
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let (message, dependencies) = cache.capture(refusal);
+        let error = fs::canonicalize(saved).unwrap_err();
+        assert_eq!(message, format!(
+            "Checkout unreadable at {saved}. {error}. Fix the path or run `lf repo --relocate {id}` from another checkout."
+        ));
+        assert_eq!(crate::observe::thread_spawns(), before);
+        fs::remove_dir_all(&a).unwrap();
+        cache.refresh_all();
+        assert!(!dependencies.changed());
     }
 
     #[test]

@@ -1,0 +1,4 @@
+at: 7ea69e969da0fd20a41e907ea5ec127d148b813d
+first:
+  - path: swift/LoopflowDesign/Sources/LoopflowDesign/Controls.swift
+    why: InputField.search/code factories, trigger owns magnifier

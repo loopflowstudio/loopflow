@@ -53,7 +53,15 @@ fn session_switch_requires_outcome_and_keeps_nullable_fields() {
     let mut missing = wire.clone();
     missing.as_object_mut().unwrap().remove("outcome");
     assert!(from_value::<SessionSwitchResult>(missing).is_err());
-    for field in ["model", "receipt"] {
+    let mut default_model = wire.clone();
+    default_model["agent"]["model"] = Value::Null;
+    assert!(from_value::<SessionSwitchResult>(default_model.clone()).is_ok());
+    default_model["agent"]
+        .as_object_mut()
+        .unwrap()
+        .remove("model");
+    assert!(from_value::<SessionSwitchResult>(default_model).is_err());
+    for field in ["agent", "receipt"] {
         let mut nullable = wire.clone();
         nullable[field] = Value::Null;
         assert!(from_value::<SessionSwitchResult>(nullable.clone()).is_ok());

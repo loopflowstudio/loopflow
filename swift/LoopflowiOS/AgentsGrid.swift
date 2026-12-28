@@ -79,6 +79,9 @@ private struct AgentTile: View {
                     .font(Typography.textStrong)
                     .foregroundStyle(palette.text)
                     .fixedSize(horizontal: false, vertical: true)
+                if let agent = row.agentLabel {
+                    MetaText(agent).lineLimit(1)
+                }
                 if let machine {
                     Label(machine, systemImage: "desktopcomputer")
                         .font(Typography.meta)

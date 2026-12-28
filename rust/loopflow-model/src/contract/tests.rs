@@ -277,7 +277,7 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
 
     assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
     assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
-    for key in ["harness", "model", "model_switch"] {
+    for key in ["agent", "model_switch"] {
         let mut page = wire["pages"][0].clone();
         page["session"].as_object_mut().unwrap().remove(key);
         assert!(

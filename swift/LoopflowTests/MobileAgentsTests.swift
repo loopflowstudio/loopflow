@@ -14,6 +14,30 @@ struct MobileAgentsTests {
         #expect(agents.agentJumpTarget(active: nil, columns: 2) == .heading)
     }
 
+    @Test func onlyLiveWorkingRowsShowTheStepAgent() throws {
+        let attendance = try JSONDecoder().decode(WorkAttendance.self, from: loadFixtureData("contract_work_attendance.json"))
+        let execution = attendance.execution
+        let live = MobileTaskRow(id: execution.workId, title: "Task",
+                                 placements: [.init(machine: "local", execution: execution)])
+        #expect(live.agentLabel == "Codex · gpt-6.2-sol")
+        #expect(try row(1, session: "chat", machine: "local").agentLabel == nil)
+
+        // A pending pause can change the status before the next Machine reading.
+        for status in [WorkExecutionStatus.stopped, .waiting, .idle] {
+            var changed = live
+            changed.placements[0].execution.status = status
+            #expect(changed.agentLabel == nil)
+        }
+        var cached = live
+        cached.placements[0].cachedAt = UnixSeconds(rawValue: 100)
+        #expect(cached.agentLabel == nil)
+        let unread = MobileTaskRow(id: live.id, title: live.title, placements: live.placements, unread: "Offline")
+        #expect(unread.agentLabel == nil)
+        var ended = live
+        ended.ended = true
+        #expect(ended.agentLabel == nil)
+    }
+
     @Test func onlyOtherMachinesHaveLabels() throws {
         let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
         let local = try row(1, session: "s-local", machine: paired)

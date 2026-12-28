@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use loopflow_harness::HarnessKind;
+use loopflow_harness::named_model;
 use loopflow_model::contract::{
     CheckpointParty, MachineState, ProviderLimit, RegistrationStanding, RepositoryRegistration,
     RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent, WorkExecution, WorkExecutionStatus,
@@ -408,10 +408,6 @@ fn project_execution(
 }
 
 fn work_agent(step: CurrentStepFacts, sessions: &[SessionStatus]) -> Option<WorkAgent> {
-    fn nonempty(value: Option<&str>) -> Option<&str> {
-        value.map(str::trim).filter(|s| !s.is_empty())
-    }
-
     let session_id = step.session_id?;
     if !sessions
         .iter()
@@ -419,20 +415,12 @@ fn work_agent(step: CurrentStepFacts, sessions: &[SessionStatus]) -> Option<Work
     {
         return None;
     }
-    let harness = nonempty(step.provider.as_deref())?;
-    let model = nonempty(step.model.as_deref());
-    let name = HarnessKind::parse(harness)
-        .map(HarnessKind::display_name)
-        .unwrap_or(harness);
-    let label = match model {
-        Some(model) => format!("{name} · {model}"),
-        None => name.to_owned(),
-    };
+    let agent = named_model(step.provider.as_deref(), step.model.as_deref())?;
     Some(WorkAgent {
         session_id,
-        harness: harness.to_owned(),
-        model: model.map(str::to_owned),
-        label,
+        harness: agent.harness,
+        model: agent.model,
+        label: agent.label,
     })
 }
 
@@ -981,32 +969,7 @@ mod tests {
         let (home, store, task) = loopflow_storage::test_fixture::unowned_task();
         let work = WorkId::parse(task.as_str()).unwrap();
         let conn = Connection::open(store.path().unwrap()).unwrap();
-        let graph = CapturedGraph::compile_inline("- implement", home.path()).unwrap();
-        let cursor = graph.find("start").unwrap().cursor();
-        let pid = std::process::id();
-        let started = crate::process::os_process::process_started_at(pid)
-            .unwrap()
-            .unwrap();
-        for id in ["conversation", "step"] {
-            store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
-            loopflow_storage::test_fixture::attach_steer_session(&store, id, id, started);
-        }
-        let carrier = LfProcessId::new();
-        let attempt = LfProcessId::new();
-        conn.execute_batch(&format!(
-            "UPDATE agent_sessions SET task_id='{task}',provider='pi';
-             UPDATE agent_sessions SET provider='codex',model='gpt-6.2-sol' WHERE id='step';
-             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','conversation');
-             INSERT INTO runs(task_id,graph,step,updated_at,run_start,lf_process_id,run_pid,run_os_started_at)
-             VALUES('{task}','{}','implement',1,'{}','{carrier}',{pid},{started});
-             INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at)
-             SELECT '{attempt}',run_id,'fixture','{{}}',1 FROM runs;
-             INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,session_id,started_at)
-             SELECT run_id,'{attempt}','{}',0,'[]','step',1 FROM runs;",
-            serde_json::to_string(&graph).unwrap().replace('\'', "''"),
-            serde_json::to_string(&cursor).unwrap(),
-            LfProcessId::new(),
-        )).unwrap();
+        let started = crate::test_support::task_graph::live_codex_step(&store, &task, home.path());
 
         let read = || {
             let row = execution(&store, &work).unwrap();
@@ -1025,16 +988,11 @@ mod tests {
                 label: "Codex · gpt-6.2-sol".into(),
             })
         );
-        for harness in HarnessKind::ALL {
-            conn.execute(
-                "UPDATE agent_sessions SET provider=?1,model=NULL WHERE id='step'",
-                [harness.as_str()],
-            )
+        conn.execute("UPDATE agent_sessions SET model=NULL WHERE id='step'", [])
             .unwrap();
-            let agent = read().agent.unwrap();
-            assert_eq!(agent.model, None);
-            assert_eq!(agent.label, harness.display_name());
-        }
+        let default = read().agent.unwrap();
+        assert_eq!(default.model, None);
+        assert_eq!(default.label, "Codex");
 
         let set_step_start = |time: Option<i64>| {
             conn.execute(

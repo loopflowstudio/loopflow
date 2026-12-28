@@ -25,8 +25,8 @@ ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
     "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "emphasis-ink",
-    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink", "work-selected-fill",
-    "work-selected-text", "work-selected-secondary-text", "selection-fill",
+    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
+    "text-selection-fill", "text-selection-ink", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
     "diff-added", "diff-removed",
@@ -39,8 +39,7 @@ PROTOTYPE_ROLES = {
     "text": "text", "text-secondary": "text-secondary", "text-tertiary": "text-tertiary",
     "link-ink": "link-ink",
     "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text",
-    "keyboard-focus": "accent-ink", "work-selected-fill": "work-selected-fill",
-    "work-selected-text": "work-selected-text", "work-selected-secondary": "work-selected-secondary-text",
+    "keyboard-focus": "accent-ink", "selection-fill": "selection-fill",
     "working": "working-ink", "waiting": "warning-ink", "available": "available-ink",
     "failure": "failure-ink", "success": "success-ink",
 }
@@ -288,7 +287,8 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
-    # Work selection: far enough from the ground to show, near enough that focus still reads on it.
+    # Make selected text stand out from the surface. Keep the former Work row's
+    # accent contrast target so existing themes retain their fill.
     selected = None
     for amount in [x / 100 for x in range(36 if ratio > 5 else 18, 6, -1)]:
         candidate = ok(L0 + (amount if dark else -amount), max(C0, 0.012) + 0.008, h0)
@@ -296,9 +296,7 @@ def generate(spec, dark):
             selected = candidate
             break
     selected = selected or ok(L0 + (0.12 if dark else -0.08), C0, h0)
-    sel_dark = prefers_light_text(selected)
-    sel_text = readable(text, [selected], sel_dark, ratio)
-    sel_secondary = readable(mix(sel_text, selected, 0.2), [selected], sel_dark, ratio)
+    sel_text = readable(text, [selected], prefers_light_text(selected), ratio)
 
     hues = dict(HUES, **spec["hues"])
     roles = {
@@ -309,7 +307,7 @@ def generate(spec, dark):
         "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
         "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
-        "work-selected-fill": selected, "work-selected-text": sel_text, "work-selected-secondary-text": sel_secondary,
+        "text-selection-fill": selected, "text-selection-ink": sel_text,
         "selection-fill": text,
     }
 
@@ -403,6 +401,8 @@ def read_theme(path):
             t["term"][key] = value.lower()
         elif key == "loopflow-appearance":
             t["dark"] = value == "dark"
+        elif key == "loopflow-selection-opacity":
+            t["selection-opacity"] = float(value)
         elif key.startswith("loopflow-"):
             t["roles"][key[len("loopflow-"):]] = value.lower()
     t["ansi"] = [ansi[i] for i in range(16)]
@@ -415,6 +415,7 @@ def prototype(themes: list[dict]) -> str:
     for t in themes:
         rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
         rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
+        rows.append(f'"selection-opacity": "{t["selection-opacity"]:g}"')
         blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
     header = (
         "// Written by scripts/theme_catalogue.py from "

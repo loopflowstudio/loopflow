@@ -95,14 +95,14 @@ enum GhosttyThemeMapping {
             }
             return ThemeTone(inkRGB: seed.readable(on: grounds + [fill], dark: lightInk), fillRGB: fill)
         }
-        // Keep the row distinct from its surface without hiding the focus ring.
+        // Make selected text stand out from the surface. Keep the former Work row's
+        // accent contrast target so existing imports retain their fill.
         let selectedFill = stride(from: 18, through: 7, by: -1).lazy
             .map { stage.mixed(with: textEnd, amount: Double($0) / 100) }
             .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surface) >= 1.25 }
             // Saturated grounds such as pure blue need more than 18% to reach 1.25:1.
             ?? stage.readable(on: [surface], dark: lightInk, ratio: 1.25)
-        let selectedDark = selectedFill.prefersLightText
-        let selectedText = foreground.readable(on: [selectedFill], dark: selectedDark)
+        let selectedText = foreground.readable(on: [selectedFill], dark: selectedFill.prefersLightText)
         return PaletteDefinition(
             isDark: dark, desk: desk, background: background, surface: surface, surfaceMuted: muted, surfaceElement: element,
             border: background.mixed(with: secondary, amount: 0.22),
@@ -110,8 +110,7 @@ enum GhosttyThemeMapping {
             text: text, textSecondary: secondary, textTertiary: tertiary, linkInk: text,
             accent: accent, accentHover: accentHover, accentPressed: accentPressed, accentInk: accentInk,
             accentText: accentText, emphasisInk: text,
-            workSelectedFill: selectedFill, workSelectedText: selectedText,
-            workSelectedSecondaryText: selectedText.mixed(with: selectedFill, amount: 0.16).readable(on: [selectedFill], dark: selectedDark),
+            textSelectionFill: selectedFill, textSelectionInk: selectedText,
             shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
             workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
             availableTone: tone(indexed[5]),

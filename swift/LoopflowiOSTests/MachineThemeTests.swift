@@ -33,10 +33,12 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertTrue(fonts.map(\.standardizedFileURL).contains(fontURL.standardizedFileURL))
     }
 
+    private func builtin(_ name: String) throws -> ThemeDefinition {
+        try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == name })
+    }
+
     private func captureThemes() throws -> [ThemeDefinition] {
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        let terracottaLight = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
-        return [.light, .dark, terracotta, terracottaLight]
+        try [.light, .dark, builtin("Terracotta"), builtin("Terracotta Light")]
     }
 
     private func themed(_ view: some View, _ theme: ThemeDefinition) -> some View {
@@ -113,7 +115,7 @@ final class MachineThemeTests: XCTestCase {
             themed(InputField("Reply", text: .constant("Review the changes"), style: .bare)
                 .padding().background(theme.palette.stage), theme)
         }
-        let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let theme = try builtin("Terracotta")
         let image = try await capture(field(.dark), name: "selection-default-\(theme.name)") { window in
             try await self.selectAll(in: window)
             try await self.switchTheme(field(theme), in: window)
@@ -122,19 +124,20 @@ final class MachineThemeTests: XCTestCase {
     }
 
     func testListSearchCoversScrollingContentWithItsGround() async throws {
-        let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
+        let theme = try builtin("Terracotta Light")
         let list = theme.palette.text.ignoresSafeArea()
             .modifier(MobileListSearch(prompt: "Repository name or path", text: .constant("Loopflow")))
             .ground(\.background)
-        var barY = CGFloat.zero
+        var strip = CGRect.zero
         let image = try await capture(themed(list, theme), name: "selection-repository-\(theme.name)") { window in
             let search = try XCTUnwrap(window.firstView(UITextField.self))
-            barY = search.convert(search.bounds, to: window).midY
-            try await self.selectAll(in: window)
+            XCTAssertTrue(search.becomeFirstResponder())
+            search.selectAll(nil)
+            // Sample the inset beside the field, where list content would otherwise show through.
+            let frame = search.convert(search.bounds, to: window)
+            strip = CGRect(x: 0, y: frame.minY, width: Spacing.lg, height: frame.height)
         }
         try checkSelection(image, theme: theme)
-        // Sample the inset beside the field, where list content would otherwise show through.
-        let strip = CGRect(x: 0, y: barY - 16, width: Spacing.sm, height: 32)
         let pixels = try XCTUnwrap(image.cgImage?.cropping(to: strip.applying(
             CGAffineTransform(scaleX: image.scale, y: image.scale))))
         try checkColor(UIImage(cgImage: pixels), fill: theme.palette.definition.background, theme: theme)
@@ -180,9 +183,9 @@ final class MachineThemeTests: XCTestCase {
         let comments = ReviewComments()
         comments.select(path: file.path, side: .new, revision: "head", line: 1, extend: false)
         comments.draft = "Check the version number"
+        let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
+            .padding().codeWell().padding().ground(\.stage)
         for theme in try captureThemes() {
-            let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
-                .padding().codeWell(in: Rectangle()).padding().ground(\.stage)
             let image = try await capture(themed(diff, theme), name: "selection-note-\(theme.name)",
                                           interact: selectAll)
             try checkSelection(image, theme: theme)
@@ -200,7 +203,6 @@ final class MachineThemeTests: XCTestCase {
         }
         let range = NSRange(location: 7, length: 11)
         for theme in try captureThemes() {
-            // Switch from Loopflow Dark to Terracotta while the selection is active.
             let initial: ThemeDefinition = theme.isDark ? .dark : .light
             let image = try await capture(chat(initial), name: "selection-chat-\(theme.name)") { window in
                 let editor = try XCTUnwrap(window.firstView(ChatComposerInputIOS.Editor.self))
@@ -253,9 +255,10 @@ final class MachineThemeTests: XCTestCase {
             if abs(Int(bytes[i]) - rgb[0]) <= 1 && abs(Int(bytes[i + 1]) - rgb[1]) <= 1
                 && abs(Int(bytes[i + 2]) - rgb[2]) <= 1 {
                 count += 1
+                if count > 300 { return }
             }
         }
-        XCTAssertGreaterThan(count, 300, "Expected a patch of \(fill.css) for \(theme.name)")
+        XCTFail("Expected a patch of \(fill.css) for \(theme.name)")
     }
 
     func testCountTypographyUsesEqualDigitWidths() {

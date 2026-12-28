@@ -61,5 +61,4 @@ swift test --package-path swift \
 - **Isolate modifier sheets & borderless menus:** wrap a `ViewModifier`'s `.sheet` in `.background { Color.clear.sheet(...) }` so sibling sheets do not swallow it; style icon-only `Menu` buttons with `.menuStyle(.borderlessButton)` + `HitTarget.control`.
 - Keep counts stable while loading. Show one delayed spinner per empty pane or toolbar progress over content.
 - Give icon-only `.plain` buttons a hover state, tooltip and toggle state.
-- Paint opaque surfaces with `.ground(\.stage | \.background | \.surface | \.desk)` and container code wells with `.codeWell(in:)` so `InputField` and `.textSelectionTint()` inherit `@Environment(\.ground)` (`DesignDisciplineTests` enforces this).
-- Use [`InputField`](../DESIGN.md) for SwiftUI text input, search (`InputField.search`), and mono editors (`InputField.code`).
+- Use [`InputField`](../DESIGN.md) for SwiftUI text input, search (`InputField.search`), and mono editors (`InputField.code`). Use `.ground(_:)` or `.codeWell()` on the enclosing [surface](../DESIGN.md#surfaces-borders-radii--lift) so selection follows the background.

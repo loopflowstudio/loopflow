@@ -62,7 +62,7 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
         .foregroundStyle(palette.textSecondary)
         .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .codeWell()
         .accessibilityIdentifier("proof-of-work")
         .task(id: Refresh(revision: revision, retry: retry)) { await load() }
     }

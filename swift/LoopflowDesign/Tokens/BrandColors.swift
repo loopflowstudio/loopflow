@@ -70,9 +70,9 @@ public struct LoopflowPalette: Sendable {
     public var stageUnfocused: Color { definition.stageUnfocused.color }
     public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }
     public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }
-    public var commandBarBase: Color { text.opacity(PaletteDefinition.wellOpacity) }
+    public var commandBarBase: Color { codeWell }
     public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
-    public var codeWell: Color { commandBarBase }
+    public var codeWell: Color { definition.codeWell.color }
     public var background: Color { definition.background.color }
     public var surface: Color { definition.surface.color }
     public var surfaceMuted: Color { definition.surfaceMuted.color }
@@ -161,7 +161,7 @@ extension PaletteDefinition {
 
     private var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
         [("background", background), ("surface", surface),
-         ("stage code well", well(on: stage)), ("background code well", well(on: background))]
+         ("stage code well", codeWell.over(stage)), ("background code well", codeWell.over(background))]
     }
 
     func mobileTextSelection(on ground: ThemeRGB) -> ThemeRGB {
@@ -170,7 +170,7 @@ extension PaletteDefinition {
 
     static func insetGrounds(stage: ThemeRGB, text: ThemeRGB) -> [(name: String, rgb: ThemeRGB)] {
         [
-            ("code well", stage.mixed(with: text, amount: wellOpacity)),
+            ("code well", codeWell(text: text).over(stage)),
             ("request tint", stage.mixed(with: text, amount: requestOpacity)),
         ]
     }
@@ -217,22 +217,19 @@ extension PaletteDefinition {
     }
 
     static let selectedLineOpacity = 0.24
-    static let wellOpacity = 0.05
     static let requestOpacity = 0.085
 
     static func selectionOpacity(dark: Bool) -> Double { dark ? 0.12 : 0.13 }
 
-    func well(on ground: ThemeRGB) -> ThemeRGB {
-        Self.well(on: ground, text: text)
-    }
+    var codeWell: ThemePaint { Self.codeWell(text: text) }
 
-    private static func well(on ground: ThemeRGB, text: ThemeRGB) -> ThemeRGB {
-        ground.mixed(with: text, amount: wellOpacity)
+    private static func codeWell(text: ThemeRGB) -> ThemePaint {
+        ThemePaint(rgb: text, opacity: 0.05)
     }
 
     static func selectedDiffLines(stage: ThemeRGB, desk: ThemeRGB, text: ThemeRGB, accentInk: ThemeRGB) -> [ThemeRGB] {
         let unfocused = stage.mixed(with: desk, amount: 0.5)
-        let well = well(on: stage, text: text)
+        let well = codeWell(text: text).over(stage)
         return [stage, unfocused, well].map { $0.mixed(with: accentInk, amount: selectedLineOpacity) }
     }
 

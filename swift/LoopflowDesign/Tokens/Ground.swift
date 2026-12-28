@@ -19,7 +19,7 @@ public extension View {
         modifier(SurfaceGround(token: token, shape: shape))
     }
 
-    func codeWell(in shape: some Shape) -> some View {
+    func codeWell(in shape: some Shape = RoundedRectangle(cornerRadius: CornerRadius.row)) -> some View {
         modifier(CodeWell(shape: shape))
     }
 }
@@ -47,8 +47,9 @@ private struct CodeWell<S: Shape>: ViewModifier {
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {
+        let well = palette.definition.codeWell
         content
-            .environment(\.ground, palette.definition.well(on: ground))
-            .background(palette.codeWell, in: shape)
+            .environment(\.ground, well.over(ground))
+            .background(well.color, in: shape)
     }
 }

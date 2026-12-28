@@ -56,7 +56,7 @@ struct ChatTurnDiffCard: View {
                     VStack(alignment: .leading, spacing: Spacing.sm) { content }
                         .padding(Spacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                        .codeWell()
                         .padding(.leading, density.textInset)
                 }
             } else {

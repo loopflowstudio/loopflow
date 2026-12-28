@@ -1,0 +1,187 @@
+<h1>Ship review: disconnected Mobile Review reader &amp; offline link taps</h1>
+
+<p>
+  Task <code data-no-check>0e585e</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2369">PR #2369</a> ·
+  follow-up to <code data-no-check>5e2ca1</code> (PR #2363). Keeps an open Mobile Review page readable in place when its
+  Machine goes away, replaces raw transport diagnostics and misleading "no longer available" states with evidence-based away
+  copy, and stops link taps to other pages from stranding the reader during an outage.
+</p>
+
+<h2>What changes for the person</h2>
+
+<table>
+  <thead><tr><th>Situation</th><th>What iPhone shows now</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Open page, phone link down (or reconnecting before first fresh reading)</td>
+      <td>The page only. Zero in-panel callouts; the top connection line is the sole statement, and the <code>WKWebView</code> keeps its full height and scroll offset.</td>
+    </tr>
+    <tr>
+      <td>Open page, phone connected, peer Machine away</td>
+      <td>One secondary-ink <code>InlineCallout</code> above the page: <strong>Mini is away; showing what was last read</strong> + <strong>Retry</strong>. No red failure tone, no monospace error, no second <strong>Review unavailable on …</strong> banner.</td>
+    </tr>
+    <tr>
+      <td>Tap a link to another <code>.html</code> page while away</td>
+      <td>Stays on the open page (same WebView, scroll offset, and target) and posts a notice: <strong>Mini is away. Open this link after it reconnects.</strong> (peer away) or <strong>Open this link after the Machine reconnects.</strong> (phone link down).</td>
+    </tr>
+    <tr>
+      <td>Tap an in-page <code>#section</code> or same-page <code>current.html#section</code> anchor while away</td>
+      <td>Scrolls in place, unchanged.</td>
+    </tr>
+    <tr>
+      <td>Open an unread page while away (list row, unlisted link, deep link without a Workspace, remounted Review)</td>
+      <td><code>StateView</code>: <strong>Page unavailable</strong> + <strong>Mini is away. This page opens when it reconnects.</strong> (or <strong>This page opens when the Machine reconnects.</strong>) + <strong>Retry</strong>. Never claims "This page is no longer available".</td>
+    </tr>
+    <tr>
+      <td>Machine is live, read fails or owner is gone</td>
+      <td>Unchanged: verbatim monospace diagnostic in <code>ReadingView</code> on read error; <strong>This page is no longer available</strong> when a live Machine confirms the owner or path is gone.</td>
+    </tr>
+    <tr>
+      <td>Review list and landed-Work detail</td>
+      <td>Unchanged: <strong>Review unavailable on …</strong> stays where missing rows and PR details are the subject, and disappears once a page is open.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Try it on a disposable iPhone Simulator across all three themes:</p>
+
+<pre><code>uv run python scripts/test_ios.py --screenshots \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testLinkedReviewKeepsItsPlaceAcrossReconnect \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testPeerAwayReviewShowsOneCalloutAndKeepsScroll</code></pre>
+
+<h3>Rendered QA captures (375 pt iPhone Simulator)</h3>
+
+<p>
+  Verified the rendered PNGs in <strong>Loopflow Light</strong>, <strong>Loopflow Dark</strong>, and
+  <strong>Terracotta</strong> (non-default bundled theme):
+</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> leading-aligned <code>&lt; All N</code> / <code>&lt; Back to landed Work</code> header above full-bleed content with consistent <code>Spacing.sm</code> padding. Link-down leaves zero in-panel chrome so the page keeps its full height and scroll position (<code>Reply 5</code> at top); peer-away inserts one full-width callout directly above the WebView without shifting scroll, and peer recovery restores full height cleanly (<code>&lt; All 4</code>).</li>
+  <li><strong>Control styling from <code>LoopflowDesign</code>:</strong> uses <code>InlineCallout(tone: .stopped)</code> (<code>Typography.textStrong</code> in <code>palette.textSecondary</code>, hairline <code>palette.border</code> on <code>surface</code>, neutral <code>LoopflowButtonStyle()</code> <strong>Retry</strong> button) and <code>StateView</code> for unloaded pages. Zero failure red on held pages, zero monospace error blocks, zero leading stripes or eyebrow pills.</li>
+  <li><strong>Hierarchy:</strong> the rendered Review page dominates. <strong>Review unavailable on Mini</strong> appears only on the Review list and landed-Work detail, never stacked above an open page.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> away notices and callouts use the human Machine label (<code>Mini</code>), never raw machine IDs (<code>mini</code>), workspace IDs, or transport errors.</li>
+</ul>
+
+<p><strong>Phone link down</strong> — Light, Dark, and Terracotta (zero in-panel callouts; scroll kept at <code>Reply 5</code>):</p>
+<div data-region="screenshots-link-down">
+  <img src="screenshots/review-disconnected-Loopflow-Light.png" alt="Phone link down over open Review page in Loopflow Light" width="240">
+  <img src="screenshots/review-disconnected-Loopflow-Dark.png" alt="Phone link down over open Review page in Loopflow Dark" width="240">
+  <img src="screenshots/review-disconnected-Terracotta.png" alt="Phone link down over open Review page in Terracotta" width="240">
+</div>
+
+<p><strong>Peer Machine away</strong> — Light, Dark, and Terracotta (one secondary-ink callout + Retry, scroll kept at <code>Reply 5</code>):</p>
+<div data-region="screenshots-peer-away">
+  <img src="screenshots/review-peer-away-Loopflow-Light.png" alt="Peer Mini away over open Review page in Loopflow Light" width="240">
+  <img src="screenshots/review-peer-away-Loopflow-Dark.png" alt="Peer Mini away over open Review page in Loopflow Dark" width="240">
+  <img src="screenshots/review-peer-away-Terracotta.png" alt="Peer Mini away over open Review page in Terracotta" width="240">
+</div>
+
+<p><strong>Recovery &amp; non-open-page states</strong> — peer returned (Dark, Terracotta), phone reconnected (Light), plus away list, landed detail, and unread retained page:</p>
+<div data-region="screenshots-recovery-and-away">
+  <img src="screenshots/review-peer-returned-Loopflow-Dark.png" alt="Peer returned in Loopflow Dark, callout cleared" width="240">
+  <img src="screenshots/review-peer-returned-Terracotta.png" alt="Peer returned in Terracotta, callout cleared" width="240">
+  <img src="screenshots/review-reconnected-Loopflow-Light.png" alt="Phone reconnected in Loopflow Light" width="240">
+  <img src="screenshots/review-away-list.png" alt="Review list still shows Review unavailable on Mini" width="240">
+  <img src="screenshots/review-away-landed.png" alt="Landed Work detail still shows Review unavailable on Mini" width="240">
+  <img src="screenshots/review-away-retained.png" alt="Unread retained page shows Page unavailable with Mini away sentence and Retry" width="240">
+</div>
+
+<h2>How it works</h2>
+
+<p>
+  One two-case value, <code>PageAway</code> (<code>.link</code> vs <code>.machine(String)</code>), carries the evidence
+  for why a page cannot be read right now. <code>PageReader</code> splits its stored state into the last loaded
+  <code>html</code> and a typed <code>Failure</code> (<code>.interrupted</code> vs <code>.read(String)</code>), deriving
+  the <code>Reading&lt;String&gt;</code> passed to <code>ReadingView</code> on every render so an open <code>WKWebView</code>
+  stays mounted in the same slot as notices appear and clear.
+</p>
+
+<lf-diff path="swift/Loopflow/Views/PageReader.swift" lines="1-42">
+  <lf-note line="4">Two evidence cases: <code>.link</code> avoids naming a peer before a fresh reading exists; <code>.machine(name)</code> names the away Machine.</lf-note>
+  <lf-note line="34"><code>.interrupted</code> stores no diagnostic, so returning to live never flashes an offline socket error as a red callout while the live reload runs.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/PageReader.swift" lines="74-112">
+  <lf-note line="77">Away wins over any stored failure: unread pages show <code>away.empty</code>; held pages suppress <code>ReadingView</code>'s red callout.</lf-note>
+  <lf-note line="84">Only <code>.machine</code> renders a held banner; <code>.link</code> yields to <code>MobileDeckView</code>'s top connection line.</lf-note>
+  <lf-note line="108">Failures caught while <code>away != nil</code> record <code>.interrupted</code> rather than a raw transport message.</lf-note>
+</lf-diff>
+
+<p>
+  <code>MobileReviewView</code> derives <code>PageAway?</code> purely from <code>feed.liveMachines</code>, hides
+  <strong>Review unavailable on …</strong> while reading <code>.page</code> or <code>.retainedPage</code>, refuses
+  other-page links inside <code>selectPage</code> while keeping same-page anchors free, and routes missing owners or
+  missing workspaces on compiled paths through <code>unavailablePage(_:retry:)</code>.
+</p>
+
+<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="32-47"></lf-file>
+
+<lf-diff path="swift/LoopflowiOS/MobileReviewView.swift" lines="118-174">
+  <lf-note line="122">An empty <code>liveMachines</code> set means the phone link is down or has not yet received a fresh reading after reconnect.</lf-note>
+  <lf-note line="150"><code>nextPath != path</code> blocks other-page links while away without interfering with in-page <code>#section</code> or same-page fragment anchors.</lf-note>
+  <lf-note line="172">Deep links to compiled <code>.html</code> pages with <code>workspace: nil</code> show <strong>Page unavailable</strong> while away, while non-compiled paths still show "no longer available".</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Evidence over naming on link-down:</strong> When <code>feed.liveMachines</code> is empty, the reader uses neutral copy (<code>"the Machine"</code>) instead of naming the page's Machine, avoiding false claims that a peer is away when only the phone dropped or during a reconnect blip.</li>
+  <li><strong>Liveness-gated link refusal vs read-first:</strong> Refusing other-page links from <code>feed.liveMachines</code> avoids buffering two pages inside <code>PageReader</code>. Trade-off: a stale not-live reading refuses a link until the next <code>machines.state</code> frame arrives.</li>
+  <li><strong>Caller-driven recovery on <code>PageReader</code>:</strong> <code>PageReader</code> reloads on <code>attempt</code> and relies on <code>MobileReviewView.onChange(of: live)</code> bumping <code>pageAttempt</code>. Works on Mobile; should move into <code>PageReader</code> if Desktop adopts <code>away:</code> (captured in <code>f1</code> below).</li>
+  <li><strong>Desktop left unchanged:</strong> <code>PageReader</code> defaults <code>away: PageAway? = nil</code>, leaving Desktop <code>WorkReviewView</code> untouched here. Because <code>PageReader</code> now wraps <code>ReadingView</code> in a leading <code>VStack</code> on both platforms, Desktop layout verification is deferred to CI (<code>macos / swift-test</code> and <code>macos / loopflow-ui-test</code>, running on PR #2369).</li>
+  <li><strong>Security &amp; schema:</strong> No auth, credential forwarding, outbound data, storage tables, or wire DTOs change. <code>lf security-review</code> and <code>lf tech-review</code> are not needed for this change.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Adopt PageAway in Desktop WorkReviewView and make PageReader self-recover" recommendation="File Task">
+  <p>
+    Desktop <code>WorkReviewView</code> still renders the monospace red <strong>Page unavailable</strong> callout when a
+    page's Machine is away, and <code>PageReader</code> currently relies on callers bumping <code>attempt</code> when
+    <code>away</code> clears. Bundling both into one small follow-up Task wires <code>away:</code> at Desktop's two
+    <code>PageReader</code> call sites and keys <code>PageReader</code>'s reload task on <code>away == nil</code> as well
+    as <code>attempt</code> so no second caller can stall on <strong>Reading page…</strong>.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Adopt PageAway in Desktop Review and self-recover PageReader"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Hide Review unavailable on … on the Mobile Review list when the phone link is down" recommendation="File Task">
+  <p>
+    When the phone's own link drops, the Review list still shows <strong>Review unavailable on studio, Mini</strong> right
+    under the top connection line. Applying the same <code>.link</code> vs <code>.machine</code> evidence split to
+    <code>review.unavailableMachines</code> finishes the "say a dropped phone link once" rule across the list too (one
+    condition, one <code>docs/surfaces.md</code> update, one test).
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Hide Mobile Review list unavailable banner when phone link is down"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped notes</h3>
+
+<ul>
+  <li><strong>Held sentence lives in <code>PageReader.display</code> instead of on <code>PageAway</code>:</strong> only <code>.machine</code> shows a held banner; move it onto <code>PageAway</code> only if a second view needs the same sentence.</li>
+  <li><strong>Retry wraps below the sentence in <code>InlineCallout</code> at 375 pt:</strong> standard <code>LoopflowDesign</code> vertical stack, verified readable in Light, Dark, and Terracotta.</li>
+  <li><strong>Read-first link navigation while away:</strong> speculative trade-off requiring two-page buffering in <code>PageReader</code>; revisit only if stale liveness refuses a link on a live Machine in practice.</li>
+  <li><strong>Three Retry reaches across the Review screen family:</strong> pushed liveness and <code>onChange(of: live)</code> converge recovery from every Retry button.</li>
+  <li><strong><code>.machine</code> fallback <code>"Another Machine"</code>:</strong> assumes the paired Machine is present in any reading it serves; restore a paired/peer split only if <code>"Another Machine is away"</code> ever appears for the paired Machine.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Desktop PageAway adoption + PageReader self-recovery">
+  <p><strong>1.</strong> Bundle Desktop <code>WorkReviewView</code> <code>PageAway</code> adoption and <code>PageReader</code> self-recovery into one follow-up Task?</p>
+  <button data-value="a">1a · File Task (Recommended)</button>
+  <button data-value="b">1b · Drop</button>
+</div>
+
+<div data-choice="q2" data-label="2. Mobile Review list banner when phone link is down">
+  <p><strong>2.</strong> Silence <strong>Review unavailable on …</strong> on the Mobile Review list while the phone link is down (updating <code>docs/surfaces.md</code>)?</p>
+  <button data-value="a">2a · File Task (Recommended)</button>
+  <button data-value="b">2b · Keep current list banner</button>
+</div>
+
+<div data-choice="q3" data-label="3. Link-down empty and refusal copy">
+  <p><strong>3.</strong> Keep neutral <code>"the Machine"</code> phrasing when the phone link is down, or name the page's Machine even before a fresh reading confirms whether the peer or the phone dropped?</p>
+  <button data-value="a">3a · Keep neutral "the Machine" (Recommended)</button>
+  <button data-value="b">3b · Name the page's Machine</button>
+</div>

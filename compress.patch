@@ -1,0 +1,415 @@
+diff --git a/DESIGN.md b/DESIGN.md
+index be68bd5a73..c2f83842f0 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -91,7 +91,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
+ 
+ - **≥ 4.5:1 for all readable text**, including meaningful placeholders in enabled controls. For built-in and personal themes, `PaletteDefinition.readabilityErrors` checks `text`, `textSecondary`, and `textTertiary` on `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, and `stageUnfocused`. It also checks `textTertiary` on `codeWell`, `commandBarBase`, and `requestTint`.
+ - **Row contrast.** Words on a row that can be hovered or selected use `text` or `textSecondary`. Reserve `textTertiary` for separators and glyphs. Over `selectionFill` on `desk`, `stage`, or `stageUnfocused`, the validator requires 4.5:1 for `text` and `textSecondary` and 3:1 for tone inks.
+-- **Text selection.** A selection takes the theme of the ground the text sits on. On Desktop, only `TextSelectionPainter` sets `NSTextView.selectedTextAttributes`, with `textSelectionInk` at 4.5:1 on solid `textSelectionFill` (7:1 in Contrast themes) and [derived fills](swift/LoopflowDesign/Themes/README.md#derived-app-roles) targeting 1.25:1 against `surface`. Review pages emit `--lf-text-selection-fill` (translucent `rgba` of `textSelectionInk` solved over `surface`) and `--lf-text-selection-ink` from Loopflow Light and Dark for `::selection`, checking ≥ 4.5:1 ink contrast and ≥ 1.2:1 step contrast across all eight page grounds. On Mobile, apply `textSelectionTint(on:)` directly to each input. Pass the background role under the text (default `surface`, `stage` for the Chat composer). UIKit draws input selections at 20% opacity in light appearance and 35% in dark. It shares the tint with the caret and handles and leaves selected glyphs in their own ink. iOS WebKit uses 20% in both appearances, so `MobileReviewPage` uses `reviewPageSelectionTint` from the document’s Loopflow Light or Dark palette.
++- **Text selection** follows the theme behind the text. On Desktop, only `TextSelectionPainter` sets `NSTextView.selectedTextAttributes`. On Mobile, apply `textSelectionTint(on:)` directly to each input so buttons keep their tint. The default is `surface`. Pass `\.stage` for the Chat composer. Review pages follow the document’s Loopflow Light or Dark appearance. See [selection colors and contrast](swift/LoopflowDesign/Themes/README.md#text-selection).
+ - **Diff fills.** `LoopflowPalette.diffLine` tints additions and removals at 45%. The keyboard cursor uses `selectionFill`. A note takes precedence with 24% `keyboardFocus` and raises gutter ink from `textSecondary` to `text`. Changed words keep their opaque fill throughout. Both inks must reach 4.5:1 on each diff fill (7:1 in Contrast themes). Check `text` on the note tint over both stages and the code well at 4.5:1. See [Diff highlights](swift/LoopflowDesign/Themes/README.md#diff-highlights).
+ - **Monotonic neutral button ramp.** `LoopflowButtonStyle(.neutral)` steps strictly away from rest: `surface` (rest) → `surfaceMuted` (hover) → `surfaceElement` (pressed), verified for monotonic luminance distance across all 24 themes.
+ - **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.
+diff --git a/docs/orchestration.md b/docs/orchestration.md
+index 7789a176e4..200d511b25 100644
+--- a/docs/orchestration.md
++++ b/docs/orchestration.md
+@@ -675,11 +675,10 @@ Customize review pages for your repository without forking builtins:
+ To switch to blue, set both `--lf-accent` for button and badge fills and
+ `--lf-accent-ink` for links, borders, and focus rings. Note highlights use
+ their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
+-Text selection (`::selection`) uses `--lf-text-selection-fill` (translucent by
+-default so selections stay visible over code wells, diff rows, and note
+-highlights) and `--lf-text-selection-ink` in browsers and Desktop; Loopflow
+-Mobile ignores CSS `::selection` and keeps the built-in Loopflow Light/Dark
+-selection tint.
++In browsers and Desktop, set `--lf-text-selection-fill` and
++`--lf-text-selection-ink` for `::selection`. Keep the fill translucent so
++code, diffs and notes remain visible. Loopflow Mobile uses the built-in
++Loopflow Light or Dark selection tint.
+ 
+ ```css
+ /* .lf/theme.css */
+diff --git a/scripts/theme_catalogue.py b/scripts/theme_catalogue.py
+index c1d2d4951b..df8a98fdc4 100644
+--- a/scripts/theme_catalogue.py
++++ b/scripts/theme_catalogue.py
+@@ -65,9 +65,12 @@ PAGE_ROLES = [
+ 
+ # ── color, as `ThemeRGB` computes it ─────────────────────────────────────────
+ 
+-def rgb(h):
+-    h = h.lstrip("#")
+-    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
++def _rgb_bytes(color: str) -> bytes:
++    return bytes.fromhex(color.removeprefix("#"))
++
++
++def rgb(color: str) -> tuple[float, ...]:
++    return tuple(channel / 255 for channel in _rgb_bytes(color))
+ 
+ 
+ def hexs(c):
+@@ -429,11 +432,7 @@ def website(light: dict) -> str:
+     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
+ 
+ 
+-def _channels(color: str) -> str:
+-    return ", ".join(map(str, bytes.fromhex(color.removeprefix("#"))))
+-
+-
+-def _page_selection_fill(theme: dict) -> str:
++def _page_selection_opacity(theme: dict) -> float:
+     roles = theme["roles"]
+     surface = roles["surface"]
+     ink = roles["text-selection-ink"]
+@@ -441,14 +440,15 @@ def _page_selection_fill(theme: dict) -> str:
+ 
+     # Project the solid fill onto the surface-to-ink line. One opacity keeps
+     # the selection visible even on diff rows close to the solid fill.
+-    direction = [i - s for i, s in zip(rgb(ink), rgb(surface))]
+-    offset = [f - s for f, s in zip(rgb(fill), rgb(surface))]
++    base, target = _rgb_bytes(surface), _rgb_bytes(fill)
++    direction = [i - s for i, s in zip(_rgb_bytes(ink), base)]
++    offset = [f - s for f, s in zip(target, base)]
+     length_squared = sum(d * d for d in direction)
+     if not length_squared:
+         raise ValueError(f"{theme['name']} selection ink matches the surface")
+     alpha = round(sum(d * o for d, o in zip(direction, offset)) / length_squared, 3)
+     actual = mix(surface, ink, alpha)
+-    error = max(abs(a - f) for a, f in zip(bytes.fromhex(actual[1:]), bytes.fromhex(fill[1:])))
++    error = max(abs(a - f) for a, f in zip(_rgb_bytes(actual), target))
+     if not 0 < alpha < 1 or error > 3:
+         raise ValueError(
+             f"{theme['name']} selection overlay gives {actual} on surface, expected {fill}"
+@@ -461,17 +461,22 @@ def _page_selection_fill(theme: dict) -> str:
+         selected = mix(roles[ground], ink, alpha)
+         if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
+             raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
+-    return f"rgba({_channels(ink)}, {alpha})"
++    return alpha
+ 
+ 
+ def _page_root(theme: dict) -> str:
+     roles = theme["roles"]
+     dark = theme["dark"]
+-    ink = _channels(roles["accent-ink"])
+-    shadow = _channels(roles["shadow"])
++
++    def channels(role: str) -> str:
++        return ", ".join(map(str, _rgb_bytes(roles[role])))
++
++    ink = channels("accent-ink")
++    shadow = channels("shadow")
++    selection = channels("text-selection-ink")
+     tokens = {
+         "bg": roles["background"],
+-        "text-selection-fill": _page_selection_fill(theme),
++        "text-selection-fill": f"rgba({selection}, {_page_selection_opacity(theme)})",
+         **{role: roles[role] for role in PAGE_ROLES},
+         "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
+         "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",
+diff --git a/swift/LoopflowDesign/Themes/README.md b/swift/LoopflowDesign/Themes/README.md
+index 431057c4b6..388dd2e94c 100644
+--- a/swift/LoopflowDesign/Themes/README.md
++++ b/swift/LoopflowDesign/Themes/README.md
+@@ -77,45 +77,34 @@ over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint default
+ to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
+ Edit both under **Selection → Row selection tint** and **Row selection opacity**.
+ 
+-Set **Selection → Text selection fill** for Desktop and Loopflow Mobile
+-inputs. **Selected text** controls the glyph color on Desktop. You can
+-also edit `~/.lf/themes/<name>` directly.
++### Text selection
++
++Set **Selection → Text selection fill** and **Selected text** in the theme
++editor or edit `~/.lf/themes/<name>` directly.
+ 
+ ```text
+ loopflow-text-selection-fill = #dce7f2
+ loopflow-text-selection-ink = #171615
+ ```
+ 
+-A selection takes the theme of the ground the text sits on:
+-
+-- **Desktop** paints solid `loopflow-text-selection-fill` (`#dce7f2`) with
+-  `loopflow-text-selection-ink` (`#171615`) glyphs. It applies the current
+-  theme, including live drafts, when the selection changes; after switching
+-  themes, reselect the text to see the new colors. Inactive windows use macOS
+-  gray, and terminal cells use `selection-background` and
+-  `selection-foreground`.
+-- **Loopflow Mobile** solves an opaque UIKit tint (`textSelectionTint`) from
+-  `loopflow-text-selection-fill` over the input’s base color (usually
+-  `loopflow-surface`, the stage for the Chat composer). UIKit draws highlights
+-  at 20% opacity in light appearance and 35% in dark. For example, `#5087be`
+-  at 20% over `#ffffff` gives the requested `#dce7f2`. Fills outside UIKit’s
+-  reachable highlight range clamp per channel to the nearest reachable color.
+-  Because UIKit draws highlights, carets, and drag handles from one tint and
+-  does not repaint selected glyphs, the caret and handles share the solved
+-  tint while selected text keeps its own color.
+-- **Review pages** use Loopflow Light or Loopflow Dark according to the
+-  document’s appearance. `scripts/theme_catalogue.py` emits `--lf-text-selection-fill`
+-  (a translucent `rgba` of `loopflow-text-selection-ink` solved over
+-  `loopflow-surface` so selections remain visible over code wells, diff rows,
+-  and note highlights) and `--lf-text-selection-ink` for `::selection` in
+-  browsers and Desktop. Repositories can override both properties in
+-  `.lf/theme.css`. On Mobile, `WKWebView` ignores CSS `::selection`, so Review
+-  pages derive their tint from the built-in page background and selection fill.
+-  WebKit uses 20% opacity in both appearances. Loopflow Dark uses extended
+-  sRGB components above white to reach its selection fill at that opacity.
++- **Desktop** paints the solid fill and ink. Reselect text after changing
++  themes or editing a draft. Inactive windows use macOS gray. Terminal cells
++  use `selection-background` and `selection-foreground`.
++- **Loopflow Mobile** uses the Machine theme’s fill. UIKit shares one tint
++  across the caret, handles and highlight. The highlight uses 20% opacity
++  in light appearance and 35% in dark. For example, `#5087be` at 20% over
++  white gives `#dce7f2`. Mobile clips each tint channel to the 0–255 range.
++  Selected text keeps its original ink.
++- **Review pages** follow the document’s Loopflow Light or Dark appearance.
++  The catalogue generator blends selection ink over `loopflow-surface` to
++  match the fill while preserving code, diff and note backgrounds. Browsers
++  and Desktop honor [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
++  On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
++  Loopflow Dark needs extended sRGB to reach its fill at that opacity.
+ 
+ Selected text needs 4.5:1 contrast on its fill (7:1 in the bundled Contrast
+ themes). Derived fills target at least 1.25:1 against `loopflow-surface`.
++Page selections need at least 1.2:1 against each background.
+ 
+ ### Retired and renamed keys
+ 
+diff --git a/swift/LoopflowDesign/Tokens/BrandColors.swift b/swift/LoopflowDesign/Tokens/BrandColors.swift
+index 9b98bab09a..feba7cde47 100644
+--- a/swift/LoopflowDesign/Tokens/BrandColors.swift
++++ b/swift/LoopflowDesign/Tokens/BrandColors.swift
+@@ -107,10 +107,12 @@ public struct LoopflowPalette: Sendable {
+     public var linkHover: Color { text }
+     public var actionInk: Color { textSecondary }
+     public var actionHover: Color { surfaceElement }
+-    /// iOS WebKit overlays the tint at 20% in both appearances. Keep extended
+-    /// sRGB here: the dark page needs components just above white before blending.
+-    public var reviewPageSelectionTint: Color {
+-        let channels = definition.background.mixedChannels(with: definition.textSelectionFill, amount: 1 / 0.20)
++
++    /// iOS WebKit ignores ::selection and blends at 20% in both appearances.
++    /// The dark page needs extended sRGB components just above white.
++    public static func reviewPageSelectionTint(for scheme: ColorScheme) -> Color {
++        let page = (scheme == .dark ? dark : light).definition
++        let channels = page.background.mixedChannels(with: page.textSelectionFill, amount: 1 / 0.20)
+         return Color(.sRGB, red: channels[0], green: channels[1], blue: channels[2])
+     }
+ 
+diff --git a/swift/LoopflowiOS/MobileReviewPage.swift b/swift/LoopflowiOS/MobileReviewPage.swift
+index 7f2056dbe1..f553be0593 100644
+--- a/swift/LoopflowiOS/MobileReviewPage.swift
++++ b/swift/LoopflowiOS/MobileReviewPage.swift
+@@ -28,8 +28,7 @@ struct MobileReviewPage: View {
+         Group {
+             if let rules {
+                 Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))
+-                    // iOS WebKit ignores ::selection. Match the document's prefers-color-scheme.
+-                    .tint((colorScheme == .dark ? LoopflowPalette.dark : .light).reviewPageSelectionTint)
++                    .tint(LoopflowPalette.reviewPageSelectionTint(for: colorScheme))
+                     .id(html)
+             } else if unavailable {
+                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")
+diff --git a/swift/LoopflowiOSTests/MachineThemeTests.swift b/swift/LoopflowiOSTests/MachineThemeTests.swift
+index c10aff8d60..641ddf941c 100644
+--- a/swift/LoopflowiOSTests/MachineThemeTests.swift
++++ b/swift/LoopflowiOSTests/MachineThemeTests.swift
+@@ -1,10 +1,10 @@
+ import CoreText
+ import Foundation
+ @testable import Loopflow
+-import WebKit
+ import SwiftUI
+ import ViewInspector
+ import UIKit
++import WebKit
+ import XCTest
+ @testable import LoopflowDesign
+ @testable import LoopflowiOS
+@@ -34,38 +34,46 @@ final class MachineThemeTests: XCTestCase {
+         XCTAssertTrue(fonts.map(\.standardizedFileURL).contains(fontURL.standardizedFileURL))
+     }
+ 
+-    func testComposerSelectionFollowsTheMachineTheme() async throws {
++    private func captureThemes() throws -> [ThemeDefinition] {
+         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
++        return [.light, .dark, terracotta]
++    }
++
++    private func themed(_ view: some View, _ theme: ThemeDefinition) -> some View {
++        view.environment(\.theme, theme).environment(\.palette, theme.palette)
++            .environment(\.colorScheme, theme.colorScheme)
++    }
++
++    func testComposerSelectionFollowsTheMachineTheme() async throws {
+         let model = SessionChatModel()
+         model.draft = "Review the changes before merging"
+         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+             loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+         let composer = ChatComposerControls(model: model, actions: actions, canSend: true, modelSwitcher: nil)
+-        func themed(_ theme: ThemeDefinition) -> some View {
+-            composer.padding().background(theme.palette.surface)
+-                .tint(theme.palette.text)
+-                .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
++        func chat(_ theme: ThemeDefinition) -> some View {
++            themed(composer.padding().background(theme.palette.surface).tint(theme.palette.text), theme)
+         }
+         func switchTheme<Content: View>(_ view: Content, in window: UIWindow) throws {
+             try XCTUnwrap(window.rootViewController as? UIHostingController<Content>).rootView = view
+         }
+-        for theme in [ThemeDefinition.light, .dark, terracotta] {
+-            let initial = theme == terracotta ? ThemeDefinition.dark : theme
+-            let image = try await capture(themed(initial), name: "selection-chat-\(theme.name)") { window in
++        let range = NSRange(location: 7, length: 11)
++        for theme in try captureThemes() {
++            // Switch from Loopflow Dark to Terracotta while the selection is active.
++            let initial: ThemeDefinition = theme.isDark ? .dark : .light
++            let image = try await capture(chat(initial), name: "selection-chat-\(theme.name)") { window in
+                 let editor = try XCTUnwrap(window.firstView(ChatComposerInputIOS.Editor.self))
+                 XCTAssertTrue(editor.becomeFirstResponder())
+-                editor.selectedRange = NSRange(location: 7, length: 11)
+-                if theme != initial { try switchTheme(themed(theme), in: window) }
+-                try await Task.sleep(for: .milliseconds(250))
++                editor.selectedRange = range
++                if theme != initial { try switchTheme(chat(theme), in: window) }
++                window.layoutIfNeeded()
+                 XCTAssertTrue(editor.isFirstResponder)
+-                XCTAssertEqual(editor.selectedRange, NSRange(location: 7, length: 11))
++                XCTAssertEqual(editor.selectedRange, range)
+             }
+             try checkSelection(image, theme: theme)
+         }
+     }
+ 
+     func testReviewSelectionFollowsThePageAppearance() async throws {
+-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+         let html = """
+         <meta name="viewport" content="width=device-width, initial-scale=1">
+         <style>
+@@ -78,11 +86,10 @@ final class MachineThemeTests: XCTestCase {
+         """
+         let page = MobileReviewPage(html: html, path: "review.html", client: try HeldServer(machineID: machineID).client(),
+                                     interaction: nil, openLink: { _ in })
+-        for theme in [ThemeDefinition.light, .dark, terracotta] {
+-            let view = page.tint(theme.palette.text)
+-                .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
++        for theme in try captureThemes() {
++            let view = themed(page.tint(theme.palette.text), theme)
+             let image = try await capture(view, name: "selection-page-\(theme.name)") { window in
+-                let browser = try await window.reviewPage()
++                let browser = try await Self.reviewPage(in: window)
+                 _ = try await browser.evaluateJavaScript("""
+                     const range = new Range()
+                     range.selectNodeContents(document.querySelector('span'))
+@@ -252,7 +259,6 @@ final class MachineThemeTests: XCTestCase {
+             ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-accent-text=ffffff\nloopflow-accent=ffffff"],
+             ["name": "Loopflow Dark", "source": "personal", "text": "broken"]
+         ])
+-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+         let root = MachineConnectionView()
+         let client = try HeldServer(machineID: machineID).client()
+         root.connection.connect(client)
+@@ -263,10 +269,7 @@ final class MachineThemeTests: XCTestCase {
+         let feed = deck.feed
+         defer { try? feed.forget() }
+         await feed.start()
+-        let clock = ContinuousClock()
+-        let deadline = clock.now + .seconds(3)
+-        while !feed.loaded && clock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+-        XCTAssertTrue(feed.loaded)
++        try await Self.until(for: .seconds(3)) { feed.loaded }
+         let sheet = MachineThemeNoticeView(notice: notice, check: root.connection.refreshTheme)
+         let labels = try sheet.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+         for problem in notice.problems {
+@@ -276,11 +279,9 @@ final class MachineThemeTests: XCTestCase {
+         }
+         let list = try deck.inspect().find(TaskListView.self).actualView()
+         let work = NavigationStack { list }
+-        for theme in [ThemeDefinition.dark, .light, terracotta] {
+-            try await capture(sheet.environment(\.theme, theme).environment(\.palette, theme.palette)
+-                .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-sheet-\(theme.name)")
+-            try await capture(work.environment(\.theme, theme).environment(\.palette, theme.palette)
+-                .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-worklist-\(theme.name)")
++        for theme in try captureThemes() {
++            try await capture(themed(sheet, theme), name: "theme-problem-sheet-\(theme.name)")
++            try await capture(themed(work, theme), name: "theme-problem-worklist-\(theme.name)")
+         }
+     }
+ }
+diff --git a/swift/LoopflowiOSTests/SessionChatTests.swift b/swift/LoopflowiOSTests/SessionChatTests.swift
+index a56c07251a..10a08cac1f 100644
+--- a/swift/LoopflowiOSTests/SessionChatTests.swift
++++ b/swift/LoopflowiOSTests/SessionChatTests.swift
+@@ -342,7 +342,7 @@ final class SessionChatTests: XCTestCase {
+                         return
+                     }
+                     guard target == live || target == retained else { return }
+-                    let page = try await window.reviewPage()
++                    let page = try await Self.reviewPage(in: window)
+                     let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
+                     XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
+                     let bridge = "window.webkit?.messageHandlers?.loopflow"
+@@ -1869,17 +1869,6 @@ final class SessionChatTests: XCTestCase {
+         }
+     }
+ 
+-    private static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+-                              _ condition: () async -> Bool) async throws {
+-        let deadline = ContinuousClock.now + limit
+-        while await !condition() {
+-            guard ContinuousClock.now < deadline else {
+-                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
+-            }
+-            try await Task.sleep(for: .milliseconds(10))
+-        }
+-    }
+-
+     private actor ControlRoute {
+         private var server: HeldServer?
+         private(set) var failed = false
+diff --git a/swift/LoopflowiOSTests/SimulatorCapture.swift b/swift/LoopflowiOSTests/SimulatorCapture.swift
+index 8662b9264a..2345c2ad3c 100644
+--- a/swift/LoopflowiOSTests/SimulatorCapture.swift
++++ b/swift/LoopflowiOSTests/SimulatorCapture.swift
+@@ -13,21 +13,27 @@ extension UIView {
+     }
+ }
+ 
+-extension UIWindow {
+-    func reviewPage() async throws -> WKWebView {
+-        func loaded() -> WKWebView? {
+-            firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
+-        }
+-        let deadline = ContinuousClock.now + .seconds(5)
+-        while loaded() == nil && ContinuousClock.now < deadline {
++@MainActor
++extension XCTestCase {
++    static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
++                      _ condition: () async -> Bool) async throws {
++        let deadline = ContinuousClock.now + limit
++        while await !condition() {
++            guard ContinuousClock.now < deadline else {
++                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
++            }
+             try await Task.sleep(for: .milliseconds(10))
+         }
++    }
++
++    static func reviewPage(in window: UIWindow) async throws -> WKWebView {
++        func loaded() -> WKWebView? {
++            window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
++        }
++        try await until { loaded() != nil }
+         return try XCTUnwrap(loaded())
+     }
+-}
+ 
+-@MainActor
+-extension XCTestCase {
+     @discardableResult
+     func capture<Content: View>(_ view: Content, name: String, width: CGFloat = 390,
+                                 interact: ((UIWindow) async throws -> Void)? = nil) async throws -> UIImage {

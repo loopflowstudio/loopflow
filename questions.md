@@ -51,3 +51,5 @@ Assumptions taken headless; each is reversible.
 7. Solve the Mobile tint against the base role under each input (surface by default, stage for the composer and model filter, background for the page, surface for New Work inside BorderedSurface). Leave secondary well tints relative to surface so selection retains a visible step as it does in page CSS.
 
 8. Use extended sRGB on Review pages only. The compiled document's tint in dark appearance is slightly above white, which the Simulator verified reaches the authored fill. Native inputs keep clamping to ensure personal theme selections cannot produce out-of-gamut carets.
+
+9. During compression, keep the UIKit and WebKit blending paths separate. Restrict the Review tint helper to the document's color scheme. The composer capture uses layoutIfNeeded() in place of a timed wait. The live switch and all six selection screenshots passed inspection on the disposable Simulator.

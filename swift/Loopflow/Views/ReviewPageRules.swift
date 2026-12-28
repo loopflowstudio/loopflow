@@ -26,10 +26,16 @@ public enum ReviewPageRules {
 /// paths on about:blank, or discards file: and javascript: clicks altogether.
 @MainActor
 public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
+#if os(macOS)
+    public typealias Browser = WebPage
+#else
+    public typealias Browser = WKWebView
+#endif
+
     private static let showFragment = "location.hash = fragment ? '#' + fragment : '';"
 
     private let path: String
-    private var arrived = false
+    private weak var page: Browser?
     public private(set) var document: URL
     private var fragment: String?
     public var openLink: @MainActor (TerminalHyperlink) -> Void
@@ -43,38 +49,41 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
     }
 
     /// A followed link can move the destination while the document is loading.
-    public func show(_ fragment: String?) -> Bool {
-        guard self.fragment != fragment else { return false }
+    public func show(_ fragment: String?) {
+        guard self.fragment != fragment else { return }
         self.fragment = fragment
-        return arrived
+        if let page { Task { await applyFragment(in: page) } }
     }
 
     public func depart(baseURL: URL?) {
-        arrived = false
+        page = nil
         document = baseURL ?? URL(string: "about:blank")!
     }
 
-    private func arrive(apply: () async -> Void) async {
+    public func arrive(in page: Browser) async {
         var applied: String?
         while applied != fragment {
             applied = fragment
-            await apply()
+            await applyFragment(in: page)
             guard !Task.isCancelled else { return }
         }
-        arrived = true
+        self.page = page
+    }
+
+    private func applyFragment(in page: Browser) async {
+        let arguments = ["fragment": fragment ?? ""]
+#if os(macOS)
+        _ = try? await page.callJavaScript(Self.showFragment, arguments: arguments, contentWorld: .page)
+#else
+        _ = try? await page.callAsyncJavaScript(Self.showFragment, arguments: arguments, in: nil, contentWorld: .page)
+#endif
     }
 
     /// replaceState moves the URL without firing hashchange. Record it before
     /// reporting so the resulting address update never writes the hash back.
     public func observe(_ url: URL?, report: (String?) -> Void) {
-        guard arrived, let url else { return }
-        let next: String?
-        if url == document {
-            next = nil
-        } else {
-            guard let anchor = url.reviewAnchor(in: document) else { return }
-            next = anchor.isEmpty ? nil : anchor.removingPercentEncoding ?? anchor
-        }
+        guard page != nil, let url, let anchor = url == document ? "" : url.reviewAnchor(in: document) else { return }
+        let next = anchor.isEmpty ? nil : anchor.removingPercentEncoding ?? anchor
         guard next != fragment else { return }
         fragment = next
         report(next)
@@ -116,14 +125,6 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 
 #if os(macOS)
 extension ReviewPageLinks: WebPage.NavigationDeciding {
-    public func arrive(in page: WebPage) async {
-        await arrive { await applyFragment(in: page) }
-    }
-
-    public func applyFragment(in page: WebPage) async {
-        _ = try? await page.callJavaScript(Self.showFragment, arguments: ["fragment": fragment ?? ""], contentWorld: .page)
-    }
-
     public func decidePolicy(for action: WebPage.NavigationAction,
                              preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         action.navigationType == .linkActivated ? activate(action.request.url) : .allow
@@ -139,12 +140,7 @@ extension ReviewPageLinks: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        Task { await arrive { await applyFragment(in: webView) } }
-    }
-
-    public func applyFragment(in webView: WKWebView) async {
-        _ = try? await webView.callAsyncJavaScript(Self.showFragment, arguments: ["fragment": fragment ?? ""],
-                                                   in: nil, contentWorld: .page)
+        Task { await arrive(in: webView) }
     }
 }
 #endif

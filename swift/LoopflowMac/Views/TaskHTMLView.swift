@@ -133,10 +133,7 @@ struct TaskHTMLView: View {
         .task(id: displayedHTML) {
             if let displayedHTML { await show(displayedHTML) }
         }
-        .onChange(of: fragment) {
-            guard let links, links.show(fragment), let page else { return }
-            Task { await links.applyFragment(in: page) }
-        }
+        .onChange(of: fragment) { links?.show(fragment) }
         .onChange(of: page?.url) {
             links?.observe(page?.url, report: fragmentChanged)
         }

@@ -572,7 +572,7 @@ struct TaskWorkspaceView: View {
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)
             },
             openPage: { path in
-                if inSheet { sheet.showReviewPage(path: path) }
+                if inSheet { sheet.push(.reviewPage(path: path)) }
                 else {
                     guard let placement = row?.workspace else {
                         feed.notices.post(Notice("No Workspace yet.", key: "review-page"))
@@ -595,9 +595,9 @@ struct TaskWorkspaceView: View {
         case .file(let path, let line):
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path, let fragment):
-            let openLink = links.reviewHandler(openPage: sheet.showReviewPage)
+            let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
             TaskFileView(client: client, task: task, path: path, review: (reviewComments, fragment, openLink, {
-                sheet.noteReviewFragment($0, path: path)
+                sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
             }))
         case .diff(let path, let line):
             TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)

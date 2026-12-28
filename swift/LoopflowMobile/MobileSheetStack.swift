@@ -31,24 +31,16 @@ public final class MobileSheetStack {
     public init() {}
 
     public func present(_ page: Page) { pages = [page] }
-    public func push(_ page: Page) { pages.append(page) }
-
-    public func showReviewPage(path: String, fragment: String? = nil) {
-        let page = Page.reviewPage(path: path, fragment: fragment)
-        if let top, top.withoutFragment == page.withoutFragment {
-            replace(top, with: page)
+    public func push(_ page: Page) {
+        if case .reviewPage = page, top?.withoutFragment == page.withoutFragment {
+            pages[pages.count - 1] = page
         } else {
-            push(page)
+            pages.append(page)
         }
     }
 
-    public func noteReviewFragment(_ fragment: String?, path: String) {
-        guard let top, top.withoutFragment == .reviewPage(path: path) else { return }
-        replace(top, with: .reviewPage(path: path, fragment: fragment))
-    }
-
     public func replace(_ page: Page, with replacement: Page) {
-        guard top == page else { return }
+        guard top?.withoutFragment == page.withoutFragment else { return }
         pages[pages.count - 1] = replacement
     }
     public func pop() { if canGoBack { pages.removeLast() } }

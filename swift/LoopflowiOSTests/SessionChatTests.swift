@@ -226,7 +226,7 @@ final class SessionChatTests: XCTestCase {
         let sibling = try link("tech-topics.html#topic:7")
         links.open(sibling)
         XCTAssertEqual(sheet.top, .fileReference(.init(path: ".lf/scratch/tech-topics.html", line: nil)))
-        let openReviewLink = links.reviewHandler(openPage: sheet.showReviewPage)
+        let openReviewLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
         openReviewLink(sibling)
         XCTAssertEqual(sheet.top, .reviewPage(path: ".lf/scratch/tech-topics.html", fragment: "topic:7"))
         openReviewLink(try link("file:///co/parser.rs#L3"))

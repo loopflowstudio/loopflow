@@ -3,7 +3,7 @@ import SwiftUI
 
 public struct PageReader<Content: View>: View {
     let load: @MainActor () async throws -> String
-    private var watch: (() throws -> ServerWatch<SubscriptionFrame<TaskFilesRevision>>)?
+    private var watch: (@MainActor () async throws -> Void)?
     let path: String
     let message: (any Error) -> String
     let content: (String, String) -> Content
@@ -18,7 +18,17 @@ public struct PageReader<Content: View>: View {
             guard file.state == .text else { throw RegistryQueryError(file.state.title) }
             return file.content ?? ""
         }, content: content)
-        watch = { try query.watchFiles(address) }
+        watch = {
+            let files = try query.watchFiles(address)
+            defer { files.cancel() }
+            var previous: String?
+            for try await frame in files.updates {
+                try Task.checkCancellation()
+                guard let stamp = frame.body?.fileStamp(for: path) else { continue }
+                if let previous, previous != stamp { attempt.wrappedValue += 1 }
+                previous = stamp
+            }
+        }
     }
 
     public init(path: String, attempt: Binding<Int>,
@@ -37,21 +47,8 @@ public struct PageReader<Content: View>: View {
                     retry: { attempt += 1 }) { html in
             content(path, html)
         }
-        .task {
-            // The first frame is a baseline. Only a rewrite of this file
-            // invalidates the reader. Keep the page if the watch goes away.
-            guard let watch = try? watch?() else { return }
-            defer { watch.cancel() }
-            var previous: String?
-            do {
-                for try await frame in watch.updates {
-                    if Task.isCancelled { return }
-                    guard let stamp = frame.body?.fileStamp(for: path) else { continue }
-                    if let previous, previous != stamp { attempt += 1 }
-                    previous = stamp
-                }
-            } catch { return }
-        }
+        // Losing the subscription leaves the last read on screen.
+        .task { try? await watch?() }
         .task(id: attempt) {
             do {
                 let html = try await load()

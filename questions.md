@@ -9,3 +9,4 @@
 7. **Unconditional rule (decided in concept review).** `ChatTurnDiffFile` rows and Mobile take `HighlightedText` even though neither has range selection today, to keep one render path.
 8. **Linked parity and offscreen selection evidence.** Kept exact decorated background checks and the 0.05 ink limit. Excluded decoration strokes from the linked ink comparison because AppKit positions them differently. The offscreen drag captures with simulated active fill are supplemental. Active-window verification stays with review.
 9. **Compression.** Both existing find callers use the same fill, so share it as a computed palette property during this pass. Keep the blank diff space because removing it could change selection and baseline behavior.
+10. **CI checkout.** Scope the filtered fetch to `rust-build`, where a 29-minute checkout exhausted the build budget. Keep full commit and tree history for migration ordering.

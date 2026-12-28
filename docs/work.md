@@ -739,11 +739,15 @@ repositories in scope, without waiting on peers. The `work.ls` server RPC
 also supports `include_ended` for Desktop and Mobile clients.
 
 ```bash
-lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON
+lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children
+lf work ls --all --json | jq '.works[] | {id, kind, short_name, title}'
 ```
 
-Each entry is a `Work` carrying optional typed modalities (`repository`,
-`tracker`, `doc`, `chat`) alongside `ended`, `rank`, and `owner`.
+Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
+`task`), optional bindings (`repository`, `tracker`, `doc`, `chat`), and `ended`,
+`rank`, and `owner`. Use `kind` to distinguish Areas from Tasks. A Task can
+have both a short name and a tracker Project link.
+
 `lf work sync-status --json` shows pending records, a frozen upload sequence if
 there is one, and the last delivery error or refusal for each channel. Both
 read this Machine's store without contacting the hub.
@@ -1250,10 +1254,12 @@ removal together after this release. Save edits with `lf work update` and
 
 ### Paths and inheritance
 
-Give Work a flat name such as `sync` to make it an area. Open siblings have
-unique names, ignoring ASCII case. A bare name looks for a direct child of the
-current Work first, then checks each ancestor up to the repository root. From
-the repository, `sync` selects a top-level `sync` before a nested one. If no
+Give Work with no tracker issue link a flat name such as `sync` to make it an
+area (Work linked as a Linear issue or Asana task stays a Task even when named).
+Open siblings have unique names, ignoring ASCII case. A bare name looks for a
+direct child of the current Work first, then checks each ancestor up to the
+repository root.
+From the repository, `sync` selects a top-level `sync` before a nested one. If no
 scope has a matching child, a bare name can select a unique match anywhere in
 the repository. A path like `platform/sync` starts at the repository. If the
 path is missing there, the current checkout's Work and its parents are also

@@ -22,28 +22,31 @@ struct SettingsProjects: Equatable {
         repositories.values.joined().first { $0.id == wave }?.name
     }
 
-    /// Open Work that groups other Work: a tracker project, or anything with children.
-    static func waves(under root: WorkId, in works: [Work]) -> [Wave] {
-        let children = Dictionary(grouping: works.filter { $0.ended == nil }, by: \.parentId)
-        func collect(_ parent: WorkId, path: [String]) -> [Wave] {
-            (children[parent] ?? []).flatMap { work -> [Wave] in
-                let path = path + [work.shortName ?? work.title]
-                let nested = collect(work.id, path: path)
-                guard work.tracker?.kind == "project" || children[work.id] != nil else { return nested }
-                return [Wave(id: work.id, name: path.joined(separator: "/"))] + nested
+    static func waves(under root: WorkId, in scopes: WorkScopes) -> [Wave] {
+        guard !scopes.subtree(of: root).isEmpty else { return [] }
+        var waves: [Wave] = []
+        func collect(_ parent: WorkId, prefix: String) {
+            for id in scopes.children[parent] ?? [] {
+                guard let work = scopes.works[id],
+                      work.kind == .area ? work.isOpen : scopes.canScope(id) else { continue }
+                let name = prefix + work.displayName
+                waves.append(Wave(id: id, name: name))
+                collect(id, prefix: name + "/")
             }
         }
-        return collect(root, path: [])
+        collect(root, prefix: "")
+        return waves
     }
 
     static func load(location: ServerLocation) async throws -> Self {
         let works = try await ServerClient.read(.workLs(), location: location).decode(WorkList.self).works
+        let scopes = WorkScopes(works: works)
         var projects = Self()
         for root in works where root.isRepository && root.ended == nil {
             // A repository planned here without a local checkout has no files to edit.
             guard let checkout = try? await ServerClient.read(.repoPath(id: root.id.rawValue), location: location)
                 .decode(String.self) else { continue }
-            projects.repositories[checkout] = waves(under: root.id, in: works)
+            projects.repositories[checkout] = waves(under: root.id, in: scopes)
         }
         return projects
     }

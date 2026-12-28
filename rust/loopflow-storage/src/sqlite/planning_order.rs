@@ -4,6 +4,7 @@
 
 use super::planning_write::{self, WriteOrigin};
 use super::tracker_actions::{self, ActionKind, ActionOwner};
+use super::work_detail::work_kind_sql;
 use super::work_records::PROJECT_DESTINATION;
 use crate::work::ancestry::{nearest_area, nearest_project_link, placement_subtree};
 use loopflow_model::plan::WorkValue as Edit;
@@ -40,7 +41,8 @@ pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
         .prepare_cached(&format!(
             "{placement} SELECT COALESCE(max(t.planning_rank)+1,0)
          FROM placement member CROSS JOIN tasks t ON t.id=member.id
-         WHERE {ORDER_MEMBER}"
+         WHERE {}",
+            order_member()
         ))?
         .query_row(params![work, provider], |row| row.get(0))?)
 }
@@ -86,8 +88,12 @@ fn enqueue_order(conn: &Connection, project: &WorkId, order: &[String]) -> Store
     Ok(())
 }
 
-const ORDER_MEMBER: &str = "t.planning_deleted_at IS NULL AND t.id<>t.repository_id
-    AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)";
+fn order_member() -> String {
+    format!(
+        "t.planning_deleted_at IS NULL AND {}='task'",
+        work_kind_sql("t")
+    )
+}
 
 /// The members in rank order, with id breaking ties.
 pub(super) fn members_in(
@@ -98,8 +104,9 @@ pub(super) fn members_in(
     let placement = placement_subtree("?1", "?2");
     let mut query = conn.prepare_cached(&format!(
         "{placement} SELECT t.id FROM placement member CROSS JOIN tasks t ON t.id=member.id
-         WHERE {ORDER_MEMBER}
+         WHERE {}
          ORDER BY t.planning_rank,t.id",
+        order_member(),
     ))?;
     let rows = query.query_map(params![work, provider], |row| row.get(0))?;
     rows.collect::<Result<_, _>>().map_err(Into::into)
@@ -248,4 +255,25 @@ fn apply_order(conn: &Connection, order: &[String], origin: WriteOrigin) -> Stor
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn personal_root_is_never_an_order_member() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        crate::test_fixture::repository(&store, "/saved/repository");
+        let conn = store.conn.lock().unwrap();
+        let member: bool = conn
+            .query_row(
+                &format!("SELECT {} FROM tasks t WHERE t.id=?1", order_member()),
+                [WorkId::personal_root()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!member);
+    }
 }

@@ -14,11 +14,20 @@ pub struct WorkList {
     pub revisions: Revisions,
 }
 
-/// Planning only. A Workspace or Run can make a node a Task in a client
-/// without changing the node itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkKind {
+    PersonalRoot,
+    Repository,
+    Area,
+    Task,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Work {
+    pub kind: WorkKind,
     pub id: WorkId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<WorkId>,
@@ -42,7 +51,7 @@ pub struct Work {
 
 impl Work {
     pub fn is_repository(&self) -> bool {
-        self.repository.is_some()
+        self.kind == WorkKind::Repository
     }
 }
 

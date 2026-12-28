@@ -412,12 +412,14 @@ struct PortfolioFixture {
         func add(_ id: String, _ title: String, to parent: String) {
             var item = nodes[0]
             item["id"] = id
+            item["kind"] = "task"
             item["parent_id"] = parent
             item["title"] = title
             nodes.append(item)
         }
         func project(_ id: String, _ name: String, _ registration: Fields, remote: String? = nil) {
             add(id, name, to: root)
+            nodes[nodes.count - 1]["kind"] = "repository"
             nodes[nodes.count - 1]["repository"] = ["remote_url": remote as Any? ?? NSNull()]
             var record = registration
             record["repository_id"] = id

@@ -6,26 +6,35 @@ import Testing
 
 @Suite("Configuration destinations")
 struct ConfigurationSettingsTests {
-    @Test func settingsOffersOpenWorkThatGroupsWorkAsWaves() throws {
-        func work(_ id: String, parent: String?, kind: String? = nil, ended: Bool = false) -> [String: Any] {
-            let tracker: Any = kind.map {
+    @Test func settingsOffersOpenAreasAndParentTasksAsWaves() throws {
+        func work(_ id: String, _ kind: WorkKind, parent: String?, trackerKind: String? = nil,
+                  ended: Bool = false) -> [String: Any] {
+            let tracker: Any = trackerKind.map {
                 ["provider": "linear", "kind": $0, "external_id": id, "identifier": NSNull(), "url": NSNull()] as [String: Any]
             } ?? NSNull()
             let end: Any = ended ? ["at": 1, "reason": "completed"] as [String: Any] : NSNull()
-            return ["id": id, "parent_id": parent ?? NSNull(), "short_name": id, "title": id, "repository": NSNull(),
-                    "tracker": tracker, "doc": NSNull(), "chat": NSNull(), "ended": end, "rank": 0, "owner": NSNull()]
+            let repository: Any = kind == .repository ? ["remote_url": NSNull()] as Any : NSNull()
+            return ["id": id, "kind": kind.rawValue, "parent_id": parent ?? NSNull(), "short_name": id,
+                    "title": id, "repository": repository, "tracker": tracker, "doc": NSNull(), "chat": NSNull(),
+                    "ended": end, "rank": 0, "owner": NSNull()]
         }
         let rows = [
-            work("repo", parent: nil),
-            work("product", parent: "repo"),
-            work("mobile", parent: "product", kind: "project"),
-            work("ship", parent: "product", kind: "issue"),
-            work("fix", parent: "repo", kind: "issue"),
-            work("retired", parent: "repo", kind: "project", ended: true),
-            work("other", parent: nil, kind: "project"),
+            work("repo", .repository, parent: nil),
+            work("product", .task, parent: "repo", trackerKind: "issue"),
+            work("mobile", .area, parent: "product", trackerKind: "project"),
+            work("ship", .task, parent: "product", trackerKind: "issue"),
+            work("release", .area, parent: "repo"),
+            work("dual", .task, parent: "repo", trackerKind: "project"),
+            work("retired", .area, parent: "repo", ended: true),
+            work("hidden", .area, parent: "retired"),
+            work("other", .area, parent: nil),
         ]
         let works = try JSONDecoder().decode([Work].self, from: JSONSerialization.data(withJSONObject: rows))
-        #expect(SettingsProjects.waves(under: WorkId("repo"), in: works).map(\.name) == ["product", "product/mobile"])
+        let scopes = WorkScopes(works: works)
+        let waves = SettingsProjects.waves(under: WorkId("repo"), in: scopes)
+        #expect(waves.map(\.name) == ["product", "product/mobile", "release"])
+        #expect(scopes.canScope(WorkId("product")))
+        #expect(!scopes.canScope(WorkId("release")))
     }
 
     @Test func checkoutScopeAndCheckedEditShareTheRustWireShape() throws {

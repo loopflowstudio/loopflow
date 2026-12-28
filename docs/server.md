@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 49 requires an exact match
-(`x-revision: 49`, `x-min-revision: 49`). Older clients receive `incompatible`.
+servers together. Protocol revision 50 requires an exact match
+(`x-revision: 50`, `x-min-revision: 50`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -237,7 +237,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 
 | Operation | What it returns or changes |
 |---|---|
-| `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
+| `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
@@ -621,6 +621,16 @@ An unknown ticket and a ticket issued to another admission both return
 `WorkExecution.primary_session_id` names the Work's saved primary Session until
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
+
+The server supplies `kind` on every Work in `work.ls` and `work.show`, including
+lineage entries. Clients reject missing or unknown kinds.
+
+| `Work.kind` | Meaning |
+|---|---|
+| `personal_root` | The `My Work` root node (`6a270ff8-8482-5c54-9ba6-23d2786d9769`). |
+| `repository` | A repository root. Only these entries carry a non-null `repository`. |
+| `area` | Named Work (`short_name` non-null) with no tracker issue link — Org Areas under `My Work` and repository Areas/Waves (local or Project-linked). |
+| `task` | Unnamed Work or Work linked as a Linear issue or Asana task (even if named or also linked to a tracker Project). |
 
 Rust formats `agent.label` as `{Harness} · {model}`. With no explicit model,
 `model` is `null` and the label is just the harness name, such as `Claude`.

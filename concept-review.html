@@ -1153,34 +1153,34 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: link-return recovery on Loopflow Mobile</h1>
 
-<p>Area: how one phone paired to one Mac recovers an unconfirmed checkpoint reply or an unsent New Work request after the Mac answers again. This is a plan review. The branch has no code yet (<code>HEAD</code> equals the base), so every excerpt below is the code as it stands and every "after" is the plan.</p>
+<p>Area: how one phone paired to one Mac recovers an unconfirmed checkpoint reply or an unsent New Work request after the Mac answers again. This is the built review, read against <code>HEAD</code> (<code>e9bef905fa</code>, two commits past the base).</p>
 
-<p><strong>Verdict:</strong> the plan's central move is right and stays. Two pieces of it were unnecessary and are now out of <code>plan.md</code>, which brings the product change to about 15 lines. Nothing here needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now has the same owners as the domain: the link tells the models it returned, and no view takes part. The product change is 12 added lines and 9 deleted across five files. No finding meets the bar for another pass.</p>
 
 <h2>Domain and code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>Match</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Match</th></tr></thead>
   <tbody>
     <tr>
       <td>The link to the Machine</td>
       <td><code>PendingChanges.link</code> and <code>linkGeneration</code>, reported by <code>RemoteMobileClient.connection()</code></td>
-      <td>One owner. It shares a type with "changes shown early", so a model that only cares about the link must take a <code>PendingChanges</code> (deferred, see below).</td>
+      <td>One owner. It still shares a type with "changes shown early", so <code>MobileSubmissions</code> takes a <code>PendingChanges</code> it never stores (deferred).</td>
     </tr>
     <tr>
       <td>The Machine answered again</td>
-      <td><code>PendingChanges.linkReturned()</code>, with no way for a model to hear it. <code>MobileDeckView</code> watches <code>link</code> through SwiftUI instead.</td>
-      <td><strong>Mismatch.</strong> A transition owned by the model is observed by a view. This is what the plan fixes with <code>whenLinkReturns</code>.</td>
+      <td><code>PendingChanges.linkReturned()</code> runs every closure given to <code>whenLinkReturns</code>, after <code>link</code> and <code>linkGeneration</code> are updated</td>
+      <td><strong>Matches now.</strong> Was a view watching <code>link</code> through SwiftUI.</td>
     </tr>
     <tr>
       <td>The app came to the foreground</td>
-      <td><code>TaskFeed.start()</code> retries saved requests; <code>MobileDeckView</code>'s <code>scenePhase</code> hook retries replies, guarded by <code>followsReady</code>.</td>
-      <td><strong>Mismatch.</strong> One event, two owners. The plan moves the reply retry into <code>start()</code> beside the request retry.</td>
+      <td><code>TaskFeed.start()</code>, run by <code>MobileDeckView</code>'s <code>.task(id: scenePhase == .active)</code>, retries both replies and requests</td>
+      <td><strong>Matches now.</strong> Was one event with two owners and a <code>followsReady</code> guard.</td>
     </tr>
     <tr>
       <td>An unconfirmed reply</td>
       <td><code>MobileReadyFeed</code> entries, retried by <code>checkPending()</code></td>
-      <td>Matches. The retry is idempotent and skips while the link is down.</td>
+      <td>Matches. The feed registers its own retry in <code>init</code>.</td>
     </tr>
     <tr>
       <td>An unsent or unconfirmed New Work request</td>
@@ -1192,188 +1192,193 @@ button.lf-mark-number {
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section; this is the first review pass and no code exists. None were added, because no finding blocks the outcome.</p>
+<p><code>plan.md</code> had no <code>## Review targets</code> section and this pass adds none. The plan's own acceptance checks, read against <code>HEAD</code>:</p>
 
-<h2>Biggest mismatch: a view hears the link return</h2>
+<table>
+  <thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td><code>MobileDeckView</code> mentions the link only to draw the connection line</td><td>Met</td><td><code>rg "checkPending|reconcile|pendingChanges\.link" swift/LoopflowiOS/MobileDeckView.swift</code> returns line 266 alone.</td></tr>
+    <tr><td>A loss and return in one turn, with no view, recovers a reply</td><td>Met</td><td><code>MobileReadyTests.linkReturnRetriesFailedReadbackWithoutAWaitingReport</code>: two reads, receipt ends recorded.</td></tr>
+    <tr><td>The same recovers a saved New Work request without sending it twice</td><td>Met</td><td><code>MobileTaskCreationTests.testLinkReturnRecoversRestoredWorkWithoutResending</code>: one request, one lookup.</td></tr>
+    <tr><td>Callbacks run once per return and never after the pairing is forgotten</td><td>Met</td><td><code>PendingChangesTests.recoveryRunsOncePerReturnUntilForget</code>: generations <code>[1, 2]</code>, nothing after <code>invalidate()</code>.</td></tr>
+    <tr><td>Foregrounding checks a saved reply without writing again</td><td>Met</td><td><code>TaskFeedTests</code> reopens the feed, calls <code>start()</code>, sees the recorded answer and zero checkpoint writes.</td></tr>
+    <tr><td><code>submissions</code> stays lazy; no <code>invalidated</code> guards on the callback</td><td>Met</td><td>Both absent from the diff below.</td></tr>
+  </tbody>
+</table>
 
-<p>The plan's fix is sound. <code>PendingChanges</code> already keeps a list of things to tell when the link changes (<code>centers</code>, for the away Notice), so a list of recovery callbacks follows a pattern the type already has. Both retries are safe to call at any time, so the callback needs no token, no ordering and no state.</p>
+<p>Tests were run by earlier steps (93 Simulator tests and the shared-model suites, per <code>.lf/scratch/qa.page.html</code>); this pass read code and logs and ran none. Wider iOS suites and the one live test that needs a built <code>lf</code> stay with CI.</p>
+
+<h2>Biggest mismatch, now closed: a view heard the link return</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>The deck owns both recovery triggers.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:151-171</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        .onChange(of: scenePhase, initial: true) { _, phase in</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            if phase == .active {</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                feed.sessionChats.setForeground(true)</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                if !followsReady { ready.checkPending() }</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>            if phase == .background {</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>                terminal.close()</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>                feed.sessionChats.setForeground(false)</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        .task(id: scenePhase == .active) {</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            if scenePhase == .active { await feed.start() } else { feed.stop() }</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        .task(id: followsReady ? connectionRetry : nil) {</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>            if followsReady { await ready.follow(client) }</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        .onChange(of: feed.pendingChanges.link) { _, link in</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>            guard link == .connected else { return }</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            ready.checkPending()</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>            feed.submissions.reconcile()</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        }</td></tr>
+    <p>The deck owned both triggers. A drop and return inside one SwiftUI update never reached <code>.onChange</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:151-171 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-single">151</td><td>        .onChange(of: scenePhase, initial: true) { _, phase in</td></tr>
+<tr class="lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-single">152</td><td>            if phase == .active {</td></tr>
+<tr class="lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-single">153</td><td>                feed.sessionChats.setForeground(true)</td></tr>
+<tr class="lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-single">154</td><td>                if !followsReady { ready.checkPending() }</td></tr>
+<tr class="lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-single">155</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-single">156</td><td>            if phase == .background {</td></tr>
+<tr class="lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-single">157</td><td>                terminal.close()</td></tr>
+<tr class="lf-code-row" data-old-line="158"><td class="lf-ln lf-ln-single">158</td><td>                feed.sessionChats.setForeground(false)</td></tr>
+<tr class="lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-single">159</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-single">160</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-single">161</td><td>        .task(id: scenePhase == .active) {</td></tr>
+<tr class="lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-single">162</td><td>            if scenePhase == .active { await feed.start() } else { feed.stop() }</td></tr>
+<tr class="lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-single">163</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-single">164</td><td>        .task(id: followsReady ? connectionRetry : nil) {</td></tr>
+<tr class="lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-single">165</td><td>            if followsReady { await ready.follow(client) }</td></tr>
+<tr class="lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-single">166</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-single">167</td><td>        .onChange(of: feed.pendingChanges.link) { _, link in</td></tr>
+<tr class="lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-single">168</td><td>            guard link == .connected else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-single">169</td><td>            ready.checkPending()</td></tr>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>            feed.submissions.reconcile()</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>        }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Each model registers once; <code>start()</code> is the one foreground entry.</p>
-    <pre><code>// PendingChanges
-public func whenLinkReturns(_ recover: @escaping @MainActor () -&gt; Void) {
-    returns.append(recover)
-}
-// linkReturned(), last line:   for recover in returns { recover() }
-// invalidate():                returns.removeAll()
-
-// MobileReadyFeed.init
-changes.whenLinkReturns { [weak self] in self?.checkPending() }
-
-// MobileSubmissions.init
-changes.whenLinkReturns { [weak self] in self?.reconcile() }
-
-// TaskFeed.start(), after reportControlLink
-ready.checkPending()</code></pre>
+    <p>The link owns the event; each model registers once.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:227-243</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-add lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    /// Run after each reconnection, even if the loss and return happen in one render pass.</td></tr>
+<tr class="lf-add lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    public func whenLinkReturns(_ recover: @escaping @MainActor () -&gt; Void) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>        recoveries.append(recover)</td></tr>
+<tr class="lf-add lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td></td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>    /// The Machine answered again.</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>    public func linkReturned() {</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        away?.cancel()</td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>        away = nil</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        guard link != .connected else { return }</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>        if link == .away {</td></tr>
+<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>            for center in centers.compactMap(\.center) { center.clear(key: Self.awayNotice) }</td></tr>
+<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        linkGeneration += 1</td></tr>
+<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>        link = .connected</td></tr>
+<tr class="lf-add lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        for recover in recoveries { recover() }</td></tr>
+<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>Where the callback fires, as the code stands:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:225-235</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    /// The Machine answered again.</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    public func linkReturned() {</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        away?.cancel()</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>        away = nil</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>        guard link != .connected else { return }</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>        if link == .away {</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>            for center in centers.compactMap(\.center) { center.clear(key: Self.awayNotice) }</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>        linkGeneration += 1</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        link = .connected</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>    }</td></tr>
+<p>The two listeners and the foreground entry:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileReadyFeed.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileReadyFeed.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -69,6 +69,7 @@ public final class MobileReadyFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="69" data-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>        self.changes = changes</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>        self.submit = submit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="71" data-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign"> </td><td>        self.read = read</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>        changes.whenLinkReturns { [weak self] in self?.checkPending() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="73"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign"> </td><td>        retryStorage()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="73" data-line="74"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="75"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileSubmissions.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileSubmissions.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -165,13 +165,14 @@ public final class MobileSubmissions {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="165"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>    private var checking: Task&lt;Void, Never&gt;?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="166"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>    private var recheck = false</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(client: any MobileTaskCreationClient, notices: NoticeCenter,</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>    public init(client: any MobileTaskCreationClient, changes: PendingChanges, notices: NoticeCenter,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="169"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign"> </td><td>                support: URL = .applicationSupportDirectory,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="170"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign"> </td><td>                refreshTasks: @escaping @MainActor () -&gt; Void) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="171"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td>        self.client = client</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="172"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign"> </td><td>        self.notices = notices</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="173"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>        self.refreshTasks = refreshTasks</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="174"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign"> </td><td>        store = MobileSubmissionStore(support: support, machineID: client.machineID)</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        changes.whenLinkReturns { [weak self] in self?.reconcile() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="176"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>        do { pending = try store.load() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="177"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>        catch {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="178"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>            storageUnavailable = true</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskListView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -40,7 +40,9 @@ final class TaskFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>        client: client, changes: pendingChanges, notices: notices</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>    ) { [weak self] in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="46"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>        Task { @MainActor [weak self] in try? await self?.observation?.refresh() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="47"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="48"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>    var search = &quot;&quot;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -154,6 +156,7 @@ final class TaskFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="156"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>    func start() async {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="157"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>        guard lifetime == .active else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="158"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>        client.reportControlLink(to: pendingChanges)</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>        ready.checkPending()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="160"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>        stop()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="161"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>        let current = generation</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="162"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>        waiting = requested ?? Perf.begin(&quot;find_work&quot;, scenario: filter.rawValue)</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -149,10 +149,7 @@ struct MobileDeckView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>            if presented { terminal.close() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>        .onChange(of: scenePhase, initial: true) { _, phase in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if phase == .active {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                feed.sessionChats.setForeground(true)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if !followsReady { ready.checkPending() }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>            if phase == .active { feed.sessionChats.setForeground(true) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="153"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>            if phase == .background {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="154"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>                terminal.close()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="155"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>                feed.sessionChats.setForeground(false)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -164,11 +161,6 @@ struct MobileDeckView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="161"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>        .task(id: followsReady ? connectionRetry : nil) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="162"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>            if followsReady { await ready.follow(client) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="163"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .onChange(of: feed.pendingChanges.link) { _, link in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard link == .connected else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            ready.checkPending()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            feed.submissions.reconcile()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="164"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>        .onDisappear {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="165"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>            terminal.close()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="166"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>            feed.stop()</td></tr>
 </tbody></table></div></div>
 
-<h2>What this review changed in the plan</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Keep submissions lazy; drop the eager instantiation</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work. Applied to <code>plan.md</code>.</em></p>
-  <p>The plan ended <code>TaskFeed.init</code> with <code>_ = submissions</code> so the request listener registers before <code>start()</code> waits on disk, and reordered a snapshot test's setup to survive that. Neither is needed. Whatever first touches <code>submissions</code>, <code>start()</code> then calls <code>submissions.reconcile()</code> after its wait, with the listener registered by then. A link return before registration loses nothing.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskListView.swift</span><span class="lf-codeblock-range">:43-45</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        Task { @MainActor [weak self] in try? await self?.observation?.refresh() }</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskListView.swift</span><span class="lf-codeblock-range">:200-204</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        submissions.reconcile()</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <p>Result: one line and one test edit removed, and <code>MobileTaskCreationTests</code> stays as written.</p>
-</div>
-  <div data-choice="f1" data-label="Keep submissions lazy; drop the eager instantiation">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">No new invalidated guards on the callback</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work. Applied to <code>plan.md</code>.</em></p>
-  <p>The plan added <code>guard !invalidated</code> to both <code>whenLinkReturns</code> and <code>linkReturned</code>, plus a test for registering after invalidation. No real path reaches either guard: <code>invalidate()</code> empties the list, <code>RemoteMobileClient.invalidate()</code> drops its <code>linkObserver</code>, and both listeners do nothing once their models are invalidated. The plan now keeps only <code>returns.removeAll()</code> and the test that a return after <code>invalidate()</code> runs nothing.</p>
-</div>
-  <div data-choice="f2" data-label="No new invalidated guards on the callback">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The Simulator demo does not tell old from new</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work. Applied to <code>plan.md</code> as wording.</em></p>
-  <p>The demo switches to the Work list so Waiting is unmounted, then restores the link. That already works on <code>main</code>: <code>MobileDeckView</code> is the paired root and stays mounted across panels.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/MachineConnectionView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MachineConnectionView.swift</span><span class="lf-codeblock-range">:78-82</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        Group {</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            if let feed = connection.feed {</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                MobileDeckView(feed: feed, machineMenu: machineMenu(for: feed))</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                    .task(id: scenePhase == .active) {</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                        if scenePhase == .active { _ = await connection.refreshTheme() }</td></tr>
-</tbody></table></div></div>
-  <p>What a person sees does not change. The check that fails before and passes after is headless: back-to-back <code>linkLost(); linkReturned()</code> with no view. The plan now calls the Simulator walk a regression walk and names the headless test as the acceptance check.</p>
-</div>
-  <div data-choice="f3" data-label="The Simulator demo does not tell old from new">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
+<p>Traced one real case end to end. A reply is answered, the write is lost, and the receipt reads "Reply unconfirmed". The socket closes: <code>RemoteMobileClient</code> calls <code>linkLost()</code>. The next call reopens it and calls <code>linkReturned()</code> inside the opening task, which runs <code>MobileReadyFeed.checkPending()</code>. That starts a read which waits on the same opening task, so it uses the new link. The receipt becomes "Recorded answer" whichever panel is showing.</p>
 
 <h2>Noun inventory</h2>
 
 <table>
-  <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
+  <thead><tr><th>Noun</th><th>Verdict at HEAD</th><th>Why</th></tr></thead>
   <tbody>
     <tr><td><code>MobileDeckView.onChange(of: link)</code></td><td>Deleted</td><td>The model hears its own transition.</td></tr>
-    <tr><td><code>scenePhase</code> <code>if !followsReady { checkPending() }</code></td><td>Deleted</td><td>Folds into <code>TaskFeed.start()</code>; the guard goes with it at the cost of one deduplicated read.</td></tr>
-    <tr><td><code>PendingChanges.whenLinkReturns</code></td><td>Survives (new)</td><td>Tested collapsing it into Observation: that fires before the value changes, needs re-arming and a task hop, and misses a loss and return inside one turn.</td></tr>
-    <tr><td><code>MobileSubmissions.init(changes:)</code></td><td>Survives (new)</td><td>Tested one registration in <code>TaskFeed</code> instead: the model tests drive both models without a <code>TaskFeed</code>, and the brief puts recovery in the models.</td></tr>
-    <tr><td><code>TaskFeed.init</code> <code>_ = submissions</code></td><td>Deleted from the plan</td><td>See f1.</td></tr>
-    <tr><td><code>invalidated</code> guards on the callback</td><td>Deleted from the plan</td><td>See f2.</td></tr>
+    <tr><td><code>scenePhase</code> <code>if !followsReady { checkPending() }</code></td><td>Deleted</td><td>Folded into <code>TaskFeed.start()</code>.</td></tr>
+    <tr><td><code>PendingChanges.whenLinkReturns</code></td><td>Survives (new)</td><td>Observation fires before the value changes and needs a task hop, so it misses a loss and return in one turn. The list is named <code>recoveries</code> in code; the plan said <code>returns</code>.</td></tr>
+    <tr><td><code>MobileSubmissions.init(changes:)</code></td><td>Survives (new)</td><td>The model tests drive it without a <code>TaskFeed</code>.</td></tr>
     <tr><td><code>ready.checkPending()</code> in views</td><td>Survives</td><td>Retries a read that failed while connected. Outside the brief; deferred.</td></tr>
   </tbody>
 </table>
 
 <h2>Deferred findings and notes</h2>
 
-<p>All recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>. None is irreversible.</p>
+<p>All under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>. None is irreversible and none blocks.</p>
 
 <ul>
-  <li><strong>The link has no type of its own</strong> (separate outcome, roughly 150 lines). <code>PendingChanges</code> holds both the early-shown changes and the link. <code>MobileSubmissions</code> will take a <code>PendingChanges</code> it never stores, only to hear the link. A split touches the client, <code>TaskFeed</code>, <code>MobileReadyFeed</code>, Desktop's <code>WorkMemoryView</code> and tests.</li>
-  <li><strong>Two names for one act</strong> (separate outcome, about ten call sites). <code>MobileReadyFeed.checkPending()</code> and <code>MobileSubmissions.reconcile()</code> are the same kick; <code>MobileSubmissions.checkPending()</code> is a private loop body with the other's name.</li>
-  <li><strong>Recovery after a read that failed while connected still depends on a view</strong> (separate outcome). <code>MobileReadyView</code> and <code>TaskWorkspaceView</code> retry when a receipt appears. The brief scopes this work to link return, and the receipt offers "Check status".</li>
-  <li><strong>Pull-to-refresh on Work retries requests but not replies</strong> (one line, separate outcome). <code>TaskFeed.refresh()</code> calls <code>submissions.reconcile()</code> only.</li>
-  <li><em>Note:</em> <code>ready.checkPending()</code> goes at the top of <code>start()</code> and <code>submissions.reconcile()</code> stays at the end. Putting both together would read better; the top placement avoids waiting on disk.</li>
-  <li><em>Note:</em> <code>link</code> starts as <code>.connected</code> before any connection opens, so the first open is not a "return" and launch needs the explicit calls in <code>start()</code>. An honest initial state would let one trigger serve both, but it changes what <code>acceptsChanges</code> and <code>isCurrent</code> mean at launch.</li>
+  <li><strong>The link has no type of its own</strong> (separate outcome, roughly 150 lines). <code>MobileSubmissions</code> takes a <code>PendingChanges</code> only to hear the link.</li>
+  <li><strong>Two names for one act</strong> (separate outcome, about ten call sites). <code>MobileReadyFeed.checkPending()</code> and <code>MobileSubmissions.reconcile()</code> are the same kick.</li>
+  <li><strong>Recovery after a read that failed while connected still depends on a view</strong> (separate outcome). The receipt also offers "Check status".</li>
+  <li><strong>Pull-to-refresh on Work retries requests but not replies</strong> (one line, separate outcome).</li>
+  <li><em>Note:</em> <code>ready.checkPending()</code> is at the top of <code>start()</code> and <code>submissions.reconcile()</code> at the end.</li>
+  <li><em>Note:</em> <code>link</code> starts as <code>.connected</code> before any connection opens, so launch needs the explicit calls in <code>start()</code>.</li>
+  <li><em>Note (new):</em> a physical phone dropping and regaining the Mac was not exercised; the callback tests stand in for it.</li>
 </ul>
 
 <h2>Open questions</h2>
 
-<p>None that block. The assumptions taken are in <code>.lf/scratch/questions.md</code>; item 4 now records that <code>submissions</code> stays lazy.</p>
+<p>None. The assumptions taken are in <code>.lf/scratch/questions.md</code>.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return","work":{"kind":"task","issue":"b8f8cf"},"steer":{"kind":"work","work_id":"b8f8cfb6-8b66-8cb0-bedb-6d646c667700"},"operations":[],"images":[],"base":"036a6ef5a5141ccd8949ff5aa88e0ef18bfdcbbf","head":"036a6ef5a5","path":".lf/scratch/concept-review.html","build_id":"e30f34a6c0b4ed80","controls":[{"kind":"choice","id":"f1","label":"Keep submissions lazy; drop the eager instantiation","reference":"`.lf/scratch/concept-review.html` § Keep submissions lazy; drop the eager instantiation: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"No new invalidated guards on the callback","reference":"`.lf/scratch/concept-review.html` § No new invalidated guards on the callback: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The Simulator demo does not tell old from new","reference":"`.lf/scratch/concept-review.html` § The Simulator demo does not tell old from new: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return","work":{"kind":"task","issue":"b8f8cf"},"steer":{"kind":"work","work_id":"b8f8cfb6-8b66-8cb0-bedb-6d646c667700"},"operations":[],"images":[],"base":"036a6ef5a5141ccd8949ff5aa88e0ef18bfdcbbf","head":"e9bef905fa","path":".lf/scratch/concept-review.html","build_id":"92fb768d592e5d09","controls":[],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

@@ -130,7 +130,7 @@ No pixel changes; `MobileDeckView` only drops two non-rendering lifecycle modifi
 
 ## Deferred findings
 
-For `ship-review`. None blocks this work.
+For `ship-review`. None blocks this work. Built concept review at `e9bef905fa` found the code matches this plan and added no review targets.
 
 - **The link has no type of its own.** `PendingChanges` owns both the changes shown early and the link to the Machine. `MobileSubmissions` takes `changes: PendingChanges` only to hear the link return and never stores it. Splitting out a link type touches `RemoteMobileClient.reportControlLink`, `TaskFeed`, `MobileReadyFeed`, Desktop's `WorkMemoryView` and their tests (roughly 150 lines). Separate outcome.
 - **Two names for one act.** `MobileReadyFeed.checkPending()` (public kick) and `MobileSubmissions.reconcile()` (public kick) do the same job, and `MobileSubmissions.checkPending()` is a private loop body with the first one's name. A rename is about ten call sites. Separate outcome.
@@ -138,4 +138,4 @@ For `ship-review`. None blocks this work.
 - **`TaskFeed.refresh()` reconciles submissions but does not check replies.** Pull-to-refresh on Work retries saved requests, not unconfirmed replies. One line if wanted.
 - **`ready.checkPending()` sits at the top of `start()`, `submissions.reconcile()` at the end.** The top placement skips the disk-restore wait; moving `reconcile()` beside it would put both foreground retries in one place. Note only.
 - **`link` starts `.connected` before any connection has opened,** so the first open is not a "return" and launch recovery needs the explicit calls in `start()`. An honest initial state would let one trigger serve both, but it changes what `acceptsChanges` and `isCurrent` mean at launch. Note only.
-
+- **No physical-phone run.** A real phone dropping and regaining the Mac was not exercised; the callback tests stand in for it. Note only.

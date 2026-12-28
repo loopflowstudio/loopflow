@@ -1,0 +1,8 @@
+<h1>QA: link-return recovery in the models (b8f8cf)</h1>
+<p>No rendered UI changed (a view lost two lifecycle hooks; models gained one callback), so no screenshots apply.</p>
+<ul>
+<li><b>iOS Simulator:</b> TaskFeedTests, MobileTaskCreationTests, SessionChatTests — 93 tests, 0 failures.</li>
+<li><b>Shared models (swift test):</b> PendingChangesTests all pass; MobileReadyTests all pass except <code>phoneReadyReceivesAndAnswersAnExactCheckpoint</code>, which needs <code>target/debug/lf</code> (not built here; environmental, untouched by this change).</li>
+<li><b>Not reached:</b> a physical phone dropping and regaining the Mac link; covered only by the callback tests.</li>
+<li><b>Fixes made:</b> none needed.</li>
+</ul>

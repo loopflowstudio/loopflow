@@ -8138,6 +8138,27 @@ fn assert_no_launch(home: &Path, repo: &Path) {
     );
 }
 
+fn live_machine_report(
+    client: &mut loopflow_execution::machine::client::Connection,
+    machine: &loopflow_model::durable::MachineId,
+) -> Value {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+
+    let fleet = client
+        .request(Operation::Read(Read::MachinesState { status: None }))
+        .unwrap()
+        .result;
+    let report = fleet["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["machine"] == machine.as_str())
+        .unwrap();
+    assert_eq!(report["reading"]["kind"], "live", "{report}");
+    report.clone()
+}
+
 #[test]
 fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     use loopflow::lf::commands::read::Read;
@@ -8187,10 +8208,11 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
             approve: false,
         })
     };
+    let machine = store.saved_local_machine().unwrap().id;
     let repositories = |change| {
         Operation::Write(Write::RepositoriesSet {
             change,
-            machine: None,
+            machine: Some(machine.clone()),
         })
     };
     fs::rename(&path, &moved).unwrap();
@@ -8209,7 +8231,12 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     );
     assert!(stderr.contains(&guidance), "{stderr}");
     assert!(!stderr.contains("git clone"), "{stderr}");
-    let data = serde_json::json!({"reason": "checkout_missing", "repository_id": repository});
+    let report = live_machine_report(&mut client, &machine);
+    let data = serde_json::json!({
+        "reason": "checkout_missing",
+        "repository_id": repository,
+        "machine_id": report["machine"],
+    });
     let refusal = |client: &mut Connection, operation: Operation| {
         let error = client
             .request(operation)
@@ -8224,11 +8251,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
         id: repository.clone(),
     });
     assert_eq!(refusal(&mut client, read), guidance);
-    let state = client
-        .request(Operation::Read(Read::MachineStateGet { status: None }))
-        .unwrap()
-        .result;
-    let row = state["repositories"]
+    let row = report["reading"]["value"]["repositories"]
         .as_array()
         .unwrap()
         .iter()
@@ -8480,9 +8503,15 @@ fn admission_refusals_survive_gateway_retries_only_while_reachable() {
         .downcast::<Error>()
         .unwrap();
     assert_eq!(missing.code, ErrorCode::NotFound, "{missing:?}");
+    let owner = plan.remote.saved_local_machine().unwrap().id;
+    let report = live_machine_report(&mut client, &owner);
     assert_eq!(
         missing.data,
-        Some(serde_json::json!({"reason": "checkout_missing", "repository_id": plan.repository}))
+        Some(serde_json::json!({
+            "reason": "checkout_missing",
+            "repository_id": plan.repository,
+            "machine_id": report["machine"],
+        }))
     );
     assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
     assert!(missing.message.contains("Locate…"));

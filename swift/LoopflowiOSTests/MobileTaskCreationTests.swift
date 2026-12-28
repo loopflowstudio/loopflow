@@ -141,7 +141,7 @@ final class MobileTaskCreationTests: XCTestCase {
         await server.refuse("Already registered")
         for path in paths {
             do {
-                try await client.reconnect(moved.id, at: path)
+                try await client.reconnect(moved.id, at: path, on: nil)
                 XCTFail("Expected a relocation refusal")
             } catch let refusal as ServerError {
                 XCTAssertEqual(refusal.message, "Already registered")
@@ -740,7 +740,7 @@ private final class CreationClient: MobileTaskCreationClient {
 
     var moveFailure: String?
 
-    func reconnect(_ repository: WorkId, at path: String) async throws {
+    func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
         if let moveFailure { throw RegistryQueryError(moveFailure) }
         repositories = repositories.map { $0.id == repository ? MobileRepository(repository, path: path) : $0 }
     }

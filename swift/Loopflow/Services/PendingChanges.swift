@@ -2,6 +2,13 @@ import Foundation
 import Observation
 
 private extension ServedWrite {
+    var launchWork: WorkId? {
+        switch self {
+        case .runContinue(let work, _, _, _, _), .workAuto(let work, true, _, _): work
+        default: nil
+        }
+    }
+
     // Complete and Reopen share a delivery order, even if the tracker label changes.
     var completionWork: WorkId? {
         switch self {
@@ -37,6 +44,8 @@ public final class PendingChanges {
 
     public private(set) var changes: [Change] = []
     public private(set) var link = Link.connected
+    /// A reopened connection can accept writes before its subscriptions catch up.
+    public private(set) var linkGeneration = 0
     /// Whether change controls are enabled: not while the Machine is away.
     public var acceptsChanges: Bool { !invalidated && link != .away }
 
@@ -71,11 +80,11 @@ public final class PendingChanges {
     }
 
     /// Preview `write` on every list now and send it under its request ID,
-    /// again while the link is lost. A refusal posts a notice and rolls back
+    /// again while the link is lost. A refusal appears inline or as a Notice and rolls back
     /// immediately unless the Machine returned a planning revision to wait for.
     @discardableResult
     public func make(_ write: ServedWrite, subject: String, verb: String, notices: NoticeCenter,
-                     show: Notice.Action? = nil,
+                     show: Notice.Action? = nil, inline refusals: LaunchRefusals? = nil,
                      answered: @escaping @MainActor () async -> Void = {},
                      refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
         guard !invalidated else { return Task {} }
@@ -107,10 +116,13 @@ public final class PendingChanges {
                 guard !invalidated else { return }
                 let failure = error as? ServerError
                 let uncertain = work != nil && (failure?.mayHaveHappened == true || error is CancellationError)
-                let text = uncertain
-                    ? "The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again."
-                    : "\(subject) couldn't be \(verb): \(message(for: error))"
-                notices.post(Notice(text, key: requestID, action: show))
+                let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
+                if shownInline != true {
+                    let text = uncertain
+                        ? "The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again."
+                        : "\(subject) couldn't be \(verb): \(message(for: error))"
+                    notices.post(Notice(text, key: requestID, action: show))
+                }
                 refused()
                 recordAnswer(failure?.revisions, for: requestID)
                 if uncertain || failure?.revisions != nil { await answered() }
@@ -118,6 +130,7 @@ public final class PendingChanges {
             }
             release(true)
             guard !invalidated else { return }
+            if let launch = write.launchWork { refusals?.dismiss(launch) }
             // An earlier answer without revisions may still be refreshing. Its
             // preview must not resurface after this newer one is covered.
             if let work, let index = changes.firstIndex(where: { $0.requestID == requestID }),
@@ -212,6 +225,7 @@ public final class PendingChanges {
         if link == .away {
             for center in centers.compactMap(\.center) { center.clear(key: Self.awayNotice) }
         }
+        linkGeneration += 1
         link = .connected
     }
 

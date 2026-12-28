@@ -192,8 +192,11 @@ final class RepositoriesStore {
         defer { continuing.remove(id) }
         do {
             try await work.transport.continueRun(id, on: report.machine)
+            work.refusals.dismiss(id)
         } catch {
-            notices.post(Notice(error.localizedDescription))
+            if !work.refusals.take(error, for: id) {
+                notices.post(Notice(error.localizedDescription))
+            }
         }
     }
 

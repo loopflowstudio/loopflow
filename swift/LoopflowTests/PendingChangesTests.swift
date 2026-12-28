@@ -417,6 +417,42 @@ struct PendingChangesTests {
         #expect(notices.current == nil)
     }
 
+    @Test(arguments: [false, true])
+    func refusedLaunchRollsBackInlineEvenWithARevision(auto: Bool) async {
+        let changes = changes()
+        let refusals = LaunchRefusals()
+        let write: ServedWrite = auto ? .workAuto(work: work, auto: true, reason: nil, machine: nil)
+                                       : .runContinue(work: work, from: "implement")
+        let error = missingCheckout(revisions: at(6))
+        changes.read("tasks", reading(5))
+        var rolledBack = false
+        var refreshed = false
+        let submit = changes.make(write, subject: "LOO-2", verb: "started", notices: notices, inline: refusals,
+                                  answered: { refreshed = true }, refused: { rolledBack = true })
+        await machine.fail(error)
+        await submit.value
+        #expect(notices.current == nil && refreshed && rolledBack)
+        #expect(changes.changes.first?.answer == at(6))
+        changes.read("tasks", reading(6))
+        #expect(changes.changes.isEmpty)
+        #expect(refusals.entries[work]?.refusal == error.checkoutRefusal)
+        let retry = changes.make(write, subject: "LOO-2", verb: "started", notices: notices, inline: refusals)
+        await machine.answer(nil)
+        await retry.value
+        #expect(refusals.entries[work]?.refusal == nil)
+    }
+
+    @Test func unknownLaunchOutcomeStillPostsANotice() async {
+        let refusals = LaunchRefusals()
+        let changes = changes()
+        let submit = changes.make(.runContinue(work: work), subject: "LOO-2", verb: "started",
+                                  notices: notices, inline: refusals)
+        await machine.fail(ServerError(code: "outcome_unknown", message: "Lost reply", data: missingCheckout().data))
+        await submit.value
+        #expect(notices.current?.text.contains("Lost reply") == true)
+        #expect(refusals.entries[work]?.refusal == nil)
+    }
+
     @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {
         let changes = changes()
         changes.read("tasks", reading(5))

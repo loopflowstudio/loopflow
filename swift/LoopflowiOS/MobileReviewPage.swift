@@ -28,8 +28,7 @@ struct MobileReviewPage: View {
         Group {
             if let rules {
                 Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))
-                    // iOS WebKit ignores ::selection. Match the document's prefers-color-scheme.
-                    .tint((colorScheme == .dark ? LoopflowPalette.dark : .light).reviewPageSelectionTint)
+                    .tint(LoopflowPalette.reviewPageSelectionTint(for: colorScheme))
                     .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")

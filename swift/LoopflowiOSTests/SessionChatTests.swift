@@ -342,7 +342,7 @@ final class SessionChatTests: XCTestCase {
                         return
                     }
                     guard target == live || target == retained else { return }
-                    let page = try await window.reviewPage()
+                    let page = try await Self.reviewPage(in: window)
                     let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
                     XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
                     let bridge = "window.webkit?.messageHandlers?.loopflow"
@@ -1866,17 +1866,6 @@ final class SessionChatTests: XCTestCase {
                          completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress {
             XCTFail("The composer loads each provider directly to preserve order.")
             return progress
-        }
-    }
-
-    private static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
-                              _ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + limit
-        while await !condition() {
-            guard ContinuousClock.now < deadline else {
-                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
-            }
-            try await Task.sleep(for: .milliseconds(10))
         }
     }
 

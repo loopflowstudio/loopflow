@@ -1,10 +1,10 @@
 import CoreText
 import Foundation
 @testable import Loopflow
-import WebKit
 import SwiftUI
 import ViewInspector
 import UIKit
+import WebKit
 import XCTest
 @testable import LoopflowDesign
 @testable import LoopflowiOS
@@ -34,38 +34,46 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertTrue(fonts.map(\.standardizedFileURL).contains(fontURL.standardizedFileURL))
     }
 
-    func testComposerSelectionFollowsTheMachineTheme() async throws {
+    private func captureThemes() throws -> [ThemeDefinition] {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        return [.light, .dark, terracotta]
+    }
+
+    private func themed(_ view: some View, _ theme: ThemeDefinition) -> some View {
+        view.environment(\.theme, theme).environment(\.palette, theme.palette)
+            .environment(\.colorScheme, theme.colorScheme)
+    }
+
+    func testComposerSelectionFollowsTheMachineTheme() async throws {
         let model = SessionChatModel()
         model.draft = "Review the changes before merging"
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
             loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
         let composer = ChatComposerControls(model: model, actions: actions, canSend: true, modelSwitcher: nil)
-        func themed(_ theme: ThemeDefinition) -> some View {
-            composer.padding().background(theme.palette.surface)
-                .tint(theme.palette.text)
-                .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+        func chat(_ theme: ThemeDefinition) -> some View {
+            themed(composer.padding().background(theme.palette.surface).tint(theme.palette.text), theme)
         }
         func switchTheme<Content: View>(_ view: Content, in window: UIWindow) throws {
             try XCTUnwrap(window.rootViewController as? UIHostingController<Content>).rootView = view
         }
-        for theme in [ThemeDefinition.light, .dark, terracotta] {
-            let initial = theme == terracotta ? ThemeDefinition.dark : theme
-            let image = try await capture(themed(initial), name: "selection-chat-\(theme.name)") { window in
+        let range = NSRange(location: 7, length: 11)
+        for theme in try captureThemes() {
+            // Switch from Loopflow Dark to Terracotta while the selection is active.
+            let initial: ThemeDefinition = theme.isDark ? .dark : .light
+            let image = try await capture(chat(initial), name: "selection-chat-\(theme.name)") { window in
                 let editor = try XCTUnwrap(window.firstView(ChatComposerInputIOS.Editor.self))
                 XCTAssertTrue(editor.becomeFirstResponder())
-                editor.selectedRange = NSRange(location: 7, length: 11)
-                if theme != initial { try switchTheme(themed(theme), in: window) }
-                try await Task.sleep(for: .milliseconds(250))
+                editor.selectedRange = range
+                if theme != initial { try switchTheme(chat(theme), in: window) }
+                window.layoutIfNeeded()
                 XCTAssertTrue(editor.isFirstResponder)
-                XCTAssertEqual(editor.selectedRange, NSRange(location: 7, length: 11))
+                XCTAssertEqual(editor.selectedRange, range)
             }
             try checkSelection(image, theme: theme)
         }
     }
 
     func testReviewSelectionFollowsThePageAppearance() async throws {
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         let html = """
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
@@ -78,11 +86,10 @@ final class MachineThemeTests: XCTestCase {
         """
         let page = MobileReviewPage(html: html, path: "review.html", client: try HeldServer(machineID: machineID).client(),
                                     interaction: nil, openLink: { _ in })
-        for theme in [ThemeDefinition.light, .dark, terracotta] {
-            let view = page.tint(theme.palette.text)
-                .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+        for theme in try captureThemes() {
+            let view = themed(page.tint(theme.palette.text), theme)
             let image = try await capture(view, name: "selection-page-\(theme.name)") { window in
-                let browser = try await window.reviewPage()
+                let browser = try await Self.reviewPage(in: window)
                 _ = try await browser.evaluateJavaScript("""
                     const range = new Range()
                     range.selectNodeContents(document.querySelector('span'))
@@ -252,7 +259,6 @@ final class MachineThemeTests: XCTestCase {
             ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-accent-text=ffffff\nloopflow-accent=ffffff"],
             ["name": "Loopflow Dark", "source": "personal", "text": "broken"]
         ])
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         let root = MachineConnectionView()
         let client = try HeldServer(machineID: machineID).client()
         root.connection.connect(client)
@@ -263,10 +269,7 @@ final class MachineThemeTests: XCTestCase {
         let feed = deck.feed
         defer { try? feed.forget() }
         await feed.start()
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(3)
-        while !feed.loaded && clock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertTrue(feed.loaded)
+        try await Self.until(for: .seconds(3)) { feed.loaded }
         let sheet = MachineThemeNoticeView(notice: notice, check: root.connection.refreshTheme)
         let labels = try sheet.inspect().findAll(ViewType.Text.self).map { try $0.string() }
         for problem in notice.problems {
@@ -276,11 +279,9 @@ final class MachineThemeTests: XCTestCase {
         }
         let list = try deck.inspect().find(TaskListView.self).actualView()
         let work = NavigationStack { list }
-        for theme in [ThemeDefinition.dark, .light, terracotta] {
-            try await capture(sheet.environment(\.theme, theme).environment(\.palette, theme.palette)
-                .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-sheet-\(theme.name)")
-            try await capture(work.environment(\.theme, theme).environment(\.palette, theme.palette)
-                .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-worklist-\(theme.name)")
+        for theme in try captureThemes() {
+            try await capture(themed(sheet, theme), name: "theme-problem-sheet-\(theme.name)")
+            try await capture(themed(work, theme), name: "theme-problem-worklist-\(theme.name)")
         }
     }
 }

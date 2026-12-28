@@ -675,11 +675,10 @@ Customize review pages for your repository without forking builtins:
 To switch to blue, set both `--lf-accent` for button and badge fills and
 `--lf-accent-ink` for links, borders, and focus rings. Note highlights use
 their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
-Text selection (`::selection`) uses `--lf-text-selection-fill` (translucent by
-default so selections stay visible over code wells, diff rows, and note
-highlights) and `--lf-text-selection-ink` in browsers and Desktop; Loopflow
-Mobile ignores CSS `::selection` and keeps the built-in Loopflow Light/Dark
-selection tint.
+In browsers and Desktop, set `--lf-text-selection-fill` and
+`--lf-text-selection-ink` for `::selection`. Keep the fill translucent so
+code, diffs and notes remain visible. Loopflow Mobile uses the built-in
+Loopflow Light or Dark selection tint.
 
 ```css
 /* .lf/theme.css */

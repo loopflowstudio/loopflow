@@ -13,21 +13,27 @@ extension UIView {
     }
 }
 
-extension UIWindow {
-    func reviewPage() async throws -> WKWebView {
-        func loaded() -> WKWebView? {
-            firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
-        }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while loaded() == nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        return try XCTUnwrap(loaded())
-    }
-}
-
 @MainActor
 extension XCTestCase {
+    static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
+                      _ condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + limit
+        while await !condition() {
+            guard ContinuousClock.now < deadline else {
+                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    static func reviewPage(in window: UIWindow) async throws -> WKWebView {
+        func loaded() -> WKWebView? {
+            window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
+        }
+        try await until { loaded() != nil }
+        return try XCTUnwrap(loaded())
+    }
+
     @discardableResult
     func capture<Content: View>(_ view: Content, name: String, width: CGFloat = 390,
                                 interact: ((UIWindow) async throws -> Void)? = nil) async throws -> UIImage {

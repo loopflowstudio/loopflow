@@ -107,10 +107,12 @@ public struct LoopflowPalette: Sendable {
     public var linkHover: Color { text }
     public var actionInk: Color { textSecondary }
     public var actionHover: Color { surfaceElement }
-    /// iOS WebKit overlays the tint at 20% in both appearances. Keep extended
-    /// sRGB here: the dark page needs components just above white before blending.
-    public var reviewPageSelectionTint: Color {
-        let channels = definition.background.mixedChannels(with: definition.textSelectionFill, amount: 1 / 0.20)
+
+    /// iOS WebKit ignores ::selection and blends at 20% in both appearances.
+    /// The dark page needs extended sRGB components just above white.
+    public static func reviewPageSelectionTint(for scheme: ColorScheme) -> Color {
+        let page = (scheme == .dark ? dark : light).definition
+        let channels = page.background.mixedChannels(with: page.textSelectionFill, amount: 1 / 0.20)
         return Color(.sRGB, red: channels[0], green: channels[1], blue: channels[2])
     }
 

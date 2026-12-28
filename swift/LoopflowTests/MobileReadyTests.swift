@@ -46,16 +46,21 @@ struct MobileReadyTests {
         let state = try #require(feed.reports[machine]?.state)
         #expect(feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work)?.id == target.id)
-        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: state.observedAt, value: state))])
-        #expect(feed.reports[machine]?.stateReach == .cached(at: state.observedAt))
+        let cachedAt = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
+        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: cachedAt, value: state))])
+        let cached = try #require(feed.reports[machine])
+        #expect(cached.stateReach == .cached(at: cachedAt))
+        #expect(cached.freshness == MachineReport.asOf(cachedAt))
+        #expect(cached.staleness == cached.freshness)
         #expect(!feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work) == nil)
 
         feed.apply([MachineReading(machine: machine, label: "Mini",
                                    reading: .unreachable(lastSeenAt: nil, reason: "offline"))])
-        #expect(feed.reports[machine]?.state == state)
-        #expect(feed.reports[machine]?.stateReach.freshness(observedAt: state.observedAt)
-            == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
+        let offline = try #require(feed.reports[machine])
+        #expect(offline.state == state)
+        #expect(offline.freshness == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
+        #expect(offline.staleness == offline.freshness)
         #expect(!feed.canReply(to: target))
 
         feed.apply([])
@@ -82,6 +87,8 @@ struct MobileReadyTests {
 
         feed.apply([try live()])
         #expect(feed.reports[target.machine]?.stateReach == .live)
+        #expect(feed.reports[target.machine]?.freshness == "live")
+        #expect(feed.reports[target.machine]?.staleness == nil)
         #expect(feed.readyTarget(for: target.work)?.id == target.id)
         #expect(feed.canReply(to: target))
     }

@@ -9,17 +9,6 @@ public struct MachineReport: Codable, Equatable, Sendable {
 
         public var isLive: Bool { self == .live }
 
-        public func freshness(observedAt: UnixSeconds?) -> String {
-            switch self {
-            case .live: "live"
-            case .cached(let at): (at ?? observedAt).map(MachineReport.asOf) ?? "awaiting report"
-            case .unreachable(let lastSeenAt, let reason):
-                [[observedAt, lastSeenAt].compactMap { $0 }.max { $0.rawValue < $1.rawValue }
-                    .map(MachineReport.asOf), "unreachable: \(reason)"]
-                    .compactMap { $0 }.joined(separator: " · ")
-            }
-        }
-
         public func cachedAt(observedAt: UnixSeconds) -> UnixSeconds? {
             switch self {
             case .live: nil
@@ -54,6 +43,20 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.label = label
         self.state = state
     }
+
+    public var freshness: String {
+        switch stateReach {
+        case .live:
+            return "live"
+        case .cached(let at):
+            return (at ?? state?.observedAt).map(Self.asOf) ?? "awaiting report"
+        case .unreachable(let lastSeenAt, let reason):
+            let latest = [state?.observedAt, lastSeenAt].compactMap { $0 }.max { $0.rawValue < $1.rawValue }
+            return [latest.map(Self.asOf), "unreachable: \(reason)"].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    public var staleness: String? { stateReach.isLive ? nil : freshness }
 
     public var cached: Self {
         guard stateReach.isLive else { return self }

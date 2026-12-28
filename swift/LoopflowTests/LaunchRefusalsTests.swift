@@ -1,6 +1,7 @@
 @testable import Loopflow
 import Foundation
 import Testing
+import ViewInspector
 @testable import LoopflowMac
 
 func missingCheckout(on machine: String? = "away", repository: WorkId = WorkId("repo_app"),
@@ -47,6 +48,23 @@ struct LaunchRefusalsTests {
         #expect(try callout(report(.removed)) != nil)
         #expect(callout(current.cached) != nil)
         #expect(callout(nil) != nil)
+    }
+
+    @Test func missingCheckoutShowsCachedTimeAndOmitsLiveStatus() throws {
+        let machines = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing).machines
+        let live = try #require(machines["away"])
+        let repo = try #require(live.state?.repositories.first?.repositoryId)
+        #expect(refusals.take(missingCheckout(repository: repo), for: work))
+        func labels(_ report: MachineReport) throws -> [String] {
+            let callout = try #require(MissingCheckoutCallout(for: work, refusals: refusals,
+                report: { _ in report }, relocate: { _, _, _ in }))
+            return try callout.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+        }
+        let staleness = try #require(live.cached.staleness)
+        #expect(try labels(live.cached).contains(staleness))
+        let liveLabels = try labels(live)
+        #expect(!liveLabels.contains("live"))
+        #expect(!liveLabels.contains(staleness))
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {

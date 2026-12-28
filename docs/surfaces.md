@@ -64,6 +64,11 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
+Desktop and Mobile list any compiled page named by a live, unanswered
+checkpoint. An amber dot appears only when the Run is **Waiting** for your
+answer on that page. The server currently sends no checkpoint page paths,
+so open **Waiting** to find decisions that need your answer.
+
 On the page:
 
 - **Highlight to comment.** Drag across any text (including across inline
@@ -558,7 +563,7 @@ workflow alongside it.
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
       newest first. Titled pages show the H1 above the filename. Untitled
-      pages show the filename. An amber dot marks an unanswered checkpoint.
+      pages show the filename.
       Pages open offline. Comments, choices and confirmed actions go to the
       page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
       On a descendant page, click **Open** in the footer to switch to the

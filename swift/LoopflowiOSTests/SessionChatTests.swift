@@ -183,7 +183,7 @@ final class SessionChatTests: XCTestCase {
         let query = fixture.client.query
         var review = await ReviewContents.load(
             machines: fixture.feed.machines.keys, isLive: fixture.feed.liveMachines.contains, local: fixture.client.machineID,
-            checkpoints: tree.reviewCheckpoints(in: root), parentName: { tree.rows[$0]?.displayName }
+            checkpoints: tree.reviewCheckpoints(in: root).pages, parentName: { tree.rows[$0]?.displayName }
         ) { machine in
             try await query.workReview(root, after: nil, on: machine)
         }

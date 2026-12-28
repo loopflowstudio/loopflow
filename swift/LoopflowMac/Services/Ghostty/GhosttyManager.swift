@@ -310,7 +310,7 @@ final class GhosttyManager: ObservableObject {
                 let request = action.action.open_url
                 let target = TerminalHyperlink.copyTarget(request.url, count: Int(request.len))
                 let link = MainActor.assumeIsolated {
-                    TerminalHyperlink(target: target, directory: view.reportedDirectory)
+                    TerminalHyperlink(target: target, directories: view.reportedDirectory.map { [$0] } ?? [])
                 }
                 Task { @MainActor [weak view] in await view?.openLink(link) }
                 return true

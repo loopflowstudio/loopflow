@@ -283,7 +283,7 @@ struct ChatTimelineRowView: View {
                 }
             }
             .foregroundStyle(palette.textSecondary)
-        case .tool(let name, let effect, let status, let subject, let input, let output, let duration):
+        case .tool(let name, let effect, let status, let subject, let input, let output, let duration, _):
             tool(item.key, presentation: ChatToolPresentation(name: name, effect: effect, status: status,
                                                              subject: subject, duration: duration),
                  input: input, output: output)

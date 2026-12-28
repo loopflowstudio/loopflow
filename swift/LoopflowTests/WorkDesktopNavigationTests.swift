@@ -395,7 +395,7 @@ struct WorkDesktopNavigationTests {
             })
             let window = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
             @MainActor func click(_ target: String) {
-                let link = TerminalHyperlink(target: target, directory: remote.value.path + "/swift")
+                let link = TerminalHyperlink(target: target, directories: [remote.value.path + "/swift"])
                 window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
             }
             for (target, path) in [("../AGENTS.md:42", "AGENTS.md"),
@@ -446,9 +446,9 @@ struct WorkDesktopNavigationTests {
             try workWindow.openFileLink(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
         try open(.init(target: "./swift"))
-        try open(TerminalHyperlink(target: "./Loopflow", directory: folder.path))
-        try open(.init(target: "..", directory: nested.path))
-        #expect(throws: RegistryQueryError.self) { try open(.init(target: "../../outside.txt", directory: folder.path)) }
+        try open(TerminalHyperlink(target: "./Loopflow", directories: [folder.path]))
+        try open(.init(target: "..", directories: [nested.path]))
+        #expect(throws: RegistryQueryError.self) { try open(.init(target: "../../outside.txt", directories: [folder.path])) }
         try open(.init(path: outside.path, line: 7))
         #expect(throws: RegistryQueryError.self) { try open(.init(target: "./escape")) }
         #expect(revealed == [folder, nested, folder, outside].map { $0.resolvingSymlinksInPath().path })

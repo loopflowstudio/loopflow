@@ -190,7 +190,7 @@ struct TerminalFeedbackTests {
         output("\u{1b}]7;file://remote.invalid/checkout/rust/\u{7}")
         #expect(view.reportedDirectory == "/checkout/rust/")
         try await eventually { opened != nil }
-        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42", directory: "/checkout/swift/"))
+        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42", directories: ["/checkout/swift/"]))
     }
 
     @Test("A mouse-reporting TUI still previews and opens OSC 8 links on bare ⌘", .requiresDisplay)

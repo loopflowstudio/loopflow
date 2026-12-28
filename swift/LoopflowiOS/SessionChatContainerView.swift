@@ -134,12 +134,12 @@ struct SessionFileReferenceView: View {
             let changes = try await client.query.workChanges(work: WorkId(task.id), machine: machine)
             guard !Task.isCancelled else { return }
             func changed(_ path: String) -> Bool { changes.files.contains { $0.path == path } }
-            let primaryChanged = changed(reference.path)
-            let path = primaryChanged ? reference.path : try await reference.resolvedPath {
-                try await client.file(task: task.id, path: $0, maxBytes: 0).state
+            let path = try await reference.resolvedPath {
+                if changed($0) { return false }
+                return try await client.file(task: task.id, path: $0, maxBytes: 0).state == .missing
             }
             guard !Task.isCancelled else { return }
-            let showDiff = path == reference.path ? primaryChanged : changed(path)
+            let showDiff = changed(path)
             sheet.replace(.fileReference(reference),
                           with: showDiff ? .diff(path: path, line: reference.line) : .file(path: path, line: reference.line))
         } catch {

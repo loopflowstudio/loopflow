@@ -1513,7 +1513,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func showLinkTarget(_ target: String?) {
-        hoveredLink = target.map { ($0, TerminalHyperlink(target: $0, directory: reportedDirectory).refusal) }
+        hoveredLink = target.map { ($0, TerminalHyperlink(target: $0, directories: reportedDirectory.map { [$0] } ?? []).refusal) }
         updateTerminalCursor()
     }
 

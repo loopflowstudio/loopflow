@@ -74,7 +74,7 @@ struct ChatTimelineProjection {
             init?(_ item: ChatItem) {
                 switch item.content {
                 case .thought: self = .thought
-                case .tool(_, let effect, .completed, _, _, _, _):
+                case .tool(_, let effect, .completed, _, _, _, _, _):
                     switch effect {
                     case .reads: self = .read
                     case .runs: self = .command
@@ -115,7 +115,7 @@ struct ChatTimelineProjection {
         private static func coveredSeconds(in items: [ChatItem]) -> TimeInterval? {
             var spans: [(start: Date, length: TimeInterval)] = []
             for item in items {
-                guard case .tool(_, _, _, _, _, _, let duration?) = item.content,
+                guard case .tool(_, _, _, _, _, _, let duration?, _) = item.content,
                       let at = item.at,
                       let start = ChatTimestampFormatter.recordedDate(at) else { return nil }
                 spans.append((start, duration / .seconds(1)))
@@ -282,7 +282,7 @@ struct ChatTimelineProjection {
 
 private extension ChatItem {
     var isReadWithoutSubject: Bool {
-        if case .tool(_, .reads, _, nil, _, _, _) = content { return true }
+        if case .tool(_, .reads, _, nil, _, _, _, _) = content { return true }
         return false
     }
 }

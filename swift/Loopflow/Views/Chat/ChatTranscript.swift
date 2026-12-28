@@ -14,6 +14,26 @@ public struct ChatTranscript: Equatable, Sendable {
         self.turns = turns
     }
 
+    /// Chat links see earlier tools only. Terminal links use the whole loaded window.
+    public func toolWorkingDirectories(before key: ChatItemKey? = nil, limit: Int = 8) -> [String] {
+        guard limit > 0 else { return [] }
+        var directories: [String] = []
+        var collecting = key == nil
+        for turn in turns.reversed() {
+            for item in turn.items.reversed() {
+                if !collecting {
+                    collecting = item.key == key
+                    continue
+                }
+                guard case .tool(_, _, _, _, _, _, _, let directory?) = item.content,
+                      !directories.contains(directory) else { continue }
+                directories.append(directory)
+                if directories.count == limit { return directories }
+            }
+        }
+        return directories
+    }
+
     /// The bounded suffix after an exact key, or nil when the window doesn't
     /// contain that key. An empty suffix is evidence that nothing was appended.
     func turns(after key: ChatItemKey) -> [(state: ChatTurn.State, items: ArraySlice<ChatItem>)]? {
@@ -86,7 +106,7 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
         case message(body: ChatText)
         case thought(body: ChatText)
         case tool(name: String, effect: ToolEffect, status: ToolStatus, subject: TranscriptToolSubject? = nil,
-                  input: ChatText?, output: ChatText?, duration: Duration?)
+                  input: ChatText?, output: ChatText?, duration: Duration?, workingDirectory: String? = nil)
         case omittedRecord(reason: String, sourceBytes: UInt64)
     }
 

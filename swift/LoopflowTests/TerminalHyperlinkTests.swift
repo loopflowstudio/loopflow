@@ -209,7 +209,7 @@ struct TerminalHyperlinkTests {
     }
 
     private func reference(_ target: String, from directory: String? = "/work/task/swift") -> CheckoutFileReference? {
-        guard case .file(let file) = TerminalHyperlink(target: target, directory: directory) else {
+        guard case .file(let file) = TerminalHyperlink(target: target, directories: directory.map { [$0] } ?? []) else {
             Issue.record("Expected a terminal file link for \(target)")
             return nil
         }
@@ -220,13 +220,13 @@ struct TerminalHyperlinkTests {
         let path = "Loopflow/Foo.swift"
         let target = "./" + path + ":42"
         #expect(reference(target, from: "/work/task/swift/./") ==
-            .init(path: "swift/" + path, fallback: path, line: 42))
-        for directory in [nil, "", "swift", "/work/task", "/work/task/", "/work/task-old/swift",
+            .init(path: "swift/" + path, fallbacks: [path], line: 42))
+        for directory in [nil, "", "~", "/work/task", "/work/task/", "/work/task-old/swift",
                           "/work/task/../other", "/work/task/bad\0name", "/work/task/\u{202e}swift"] {
             #expect(reference(target, from: directory) == .init(path: path, line: 42))
         }
         for target in ["/work/task/file:9", "file:///outside", "https://example.com"] {
-            #expect(TerminalHyperlink(target: target, directory: "/work/task/swift") == TerminalHyperlink(target: target))
+            #expect(TerminalHyperlink(target: target, directories: ["/work/task/swift"]) == TerminalHyperlink(target: target))
         }
         #expect(reference("/outside") == nil)
     }
@@ -234,7 +234,7 @@ struct TerminalHyperlinkTests {
     @Test func terminalParentSegmentsStayInsideTheCheckout() {
         #expect(reference("../AGENTS.md:12") == .init(path: "AGENTS.md", line: 12))
         #expect(reference("Loopflow/../Package.swift:4") ==
-            .init(path: "swift/Package.swift", fallback: "Package.swift", line: 4))
+            .init(path: "swift/Package.swift", fallbacks: ["Package.swift"], line: 4))
         #expect(reference("swift/../AGENTS.md", from: "/work/task") == .init(path: "AGENTS.md"))
         #expect(reference("..", from: "/work/task/swift/Loopflow") == .init(path: "swift"))
         for target in ["..", "../../outside.txt", "../../task/AGENTS.md"] {
@@ -246,30 +246,60 @@ struct TerminalHyperlinkTests {
     }
 
     @Test func parentSegmentsRequireARelativeTerminalPathAndReportedDirectory() throws {
-        for directory in [nil, "", "swift", "/work/task/bad\0name"] {
-            #expect(TerminalHyperlink(target: "../file", directory: directory).refusal != nil)
+        for directory in [nil, "", "~", "/work/task/bad\0name"] {
+            #expect(TerminalHyperlink(target: "../file", directories: directory.map { [$0] } ?? []).refusal != nil)
         }
         for target in ["/work/task/swift/../file", "file:///work/task/swift/../file"] {
-            #expect(TerminalHyperlink(target: target, directory: "/work/task/swift").refusal != nil)
+            #expect(TerminalHyperlink(target: target, directories: ["/work/task/swift"]).refusal != nil)
         }
         let url = try #require(URL(string: "../file"))
         #expect(TerminalHyperlink(url: url).refusal != nil)
+    }
+
+    @Test func orderedDirectoriesResolveAllRelativeLinkForms() async throws {
+        let bases = ["swift", "/repo/swift/.", "/repo", "rust", "../outside", "/repo/bad\u{202e}"]
+        let url = try #require(URL(string: "./README.md#L4"))
+        for link in [TerminalHyperlink(target: "./README.md:4", directories: bases),
+                     TerminalHyperlink(url: url, directories: bases),
+                     TerminalHyperlink(path: "README.md", line: 4, directories: bases)] {
+            guard case .file(let file) = link else {
+                Issue.record("Expected a relative file")
+                continue
+            }
+            let reference = try #require(file.reference(in: "/repo/"))
+            #expect(reference == .init(path: "swift/README.md", fallbacks: ["README.md", "rust/README.md"], line: 4))
+            var probes: [String] = []
+            let selected = await reference.resolvedPath {
+                probes.append($0)
+                return $0 != "README.md"
+            }
+            #expect(selected == "README.md")
+            #expect(probes == ["swift/README.md", "README.md"])
+        }
+        #expect(reference("../AGENTS.md:12", from: "swift") == .init(path: "AGENTS.md", line: 12))
+        #expect(reference("../../escape", from: "swift") == nil)
     }
 
     @Test func onlyMissingFilesFallBackToTheCheckoutRoot() async {
         let single = CheckoutFileReference(path: "README.md")
         let chosen = await single.resolvedPath { _ in
             Issue.record("Unexpected file read")
-            return .missing
+            return true
         }
         #expect(chosen == single.path)
-        let reference = CheckoutFileReference(path: "swift/README.md", fallback: "README.md")
-        for state in [TaskFileState.text, .truncated, .binary, .unsupportedEncoding, .missing] {
-            let path = await reference.resolvedPath { _ in state }
-            #expect(path == (state == .missing ? "README.md" : "swift/README.md"))
+        let reference = CheckoutFileReference(path: "swift/README.md", fallbacks: ["rust/README.md", "README.md"])
+        var probes: [String] = []
+        let fallback = await reference.resolvedPath {
+            probes.append($0)
+            return true
         }
+        #expect(fallback == "README.md")
+        #expect(probes == ["swift/README.md", "rust/README.md"])
         await #expect(throws: RegistryQueryError.self) {
-            try await reference.resolvedPath { _ in throw RegistryQueryError("Machine unavailable") }
+            try await reference.resolvedPath {
+                if $0 == reference.path { return true }
+                throw RegistryQueryError("Machine unavailable")
+            }
         }
     }
 

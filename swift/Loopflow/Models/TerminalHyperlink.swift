@@ -17,15 +17,19 @@ public enum TerminalHyperlink: Equatable, Sendable {
         public let path: String
         public let host: String?
         public let line: Int?
-        var directory: String?
+        var directories: [String] = []
 
         public func reference(in checkout: String) -> CheckoutFileReference? {
-            let direct = checkoutRelativePath(path, in: checkout)
-            guard let directory, let nested = checkoutRelativePath(directory + "/" + path, in: checkout),
-                  nested != direct else {
-                return direct.map { CheckoutFileReference(path: $0, line: line) }
+            var candidates: [String] = []
+            func append(_ target: String) {
+                if let relative = checkoutRelativePath(target, in: checkout), !candidates.contains(relative) {
+                    candidates.append(relative)
+                }
             }
-            return CheckoutFileReference(path: nested, fallback: direct, line: line)
+            for directory in directories { append(directory + "/" + path) }
+            append(path)
+            guard let first = candidates.first else { return nil }
+            return CheckoutFileReference(path: first, fallbacks: Array(candidates.dropFirst()), line: line)
         }
     }
 
@@ -86,11 +90,11 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.
-    public init(url: URL) {
+    public init(url: URL, directories: [String] = []) {
         if url.scheme != nil {
             self.init(target: url.absoluteString)
         } else if let path = url.absoluteString.removingPercentEncoding, !path.isEmpty,
-                  !Self.hasUnsafeCharacters(path), let link = Self.rawFileLink(path) {
+                  !Self.hasUnsafeCharacters(path), let link = Self.rawFileLink(path, directories: directories) {
             self = link
         } else {
             self = .refused("Invalid link.")
@@ -98,7 +102,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     /// A printed path or tool reference already separated from its line number.
-    public init(path: String, line: Int?) {
+    public init(path: String, line: Int?, directories: [String] = []) {
         guard !Self.hasUnsafeCharacters(path) else {
             self = .refused("Invalid link.")
             return
@@ -107,7 +111,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Use a positive line and column in a file link.")
             return
         }
-        self = Self.fileLink(path: path, host: nil, line: line)
+        self = Self.fileLink(path: path, host: nil, line: line, directories: directories)
     }
 
     /// Resolve a Chat #number in the repository of the Workspace’s GitHub PR.
@@ -123,17 +127,16 @@ public enum TerminalHyperlink: Equatable, Sendable {
             .appending(path: "pull/\(number)"))
     }
 
-    public init(target: String?, directory: String? = nil) {
+    public init(target: String?, directories: [String] = []) {
         guard let target, !target.isEmpty, !Self.hasUnsafeCharacters(target) else {
             self = .refused("Invalid link.")
             return
         }
-        let base = directory.flatMap { $0.hasPrefix("/") && !Self.hasUnsafeCharacters($0) ? $0 : nil }
-        self = Self.rawFileLink(target, directory: base) ?? Self.urlLink(target)
+        self = Self.rawFileLink(target, directories: directories) ?? Self.urlLink(target)
     }
 
     // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
-    private static func rawFileLink(_ target: String, directory: String? = nil) -> Self? {
+    private static func rawFileLink(_ target: String, directories: [String] = []) -> Self? {
         let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
         var path = parts[0]
         var position: [Substring] = []
@@ -148,7 +151,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
             && (path.contains("/") || path.contains("."))
         guard absolute || relative else { return nil }
         return fileLink(path: String(path), host: nil, fragment: parts.dropFirst().first.map(String.init),
-                        position: position, directory: relative ? directory : nil)
+                        position: position, directories: directories)
     }
 
     private static func urlLink(_ target: String) -> Self {
@@ -192,7 +195,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     public static func copyDirectory(_ bytes: UnsafePointer<CChar>?) -> String? {
-        guard let bytes, let path = String(validatingCString: bytes), !path.isEmpty else { return nil }
+        guard let bytes, let path = String(validatingCString: bytes), path.hasPrefix("/") else { return nil }
         return path
     }
 
@@ -215,7 +218,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     private static func fileLink(path: String, host: String?, fragment: String?,
-                                 position: [Substring] = [], directory: String? = nil) -> Self {
+                                 position: [Substring] = [], directories: [String] = []) -> Self {
         let line: Int?
         if let fragment {
             guard position.isEmpty else { return .refused("Use either :line or #L in a file link.") }
@@ -230,18 +233,21 @@ public enum TerminalHyperlink: Equatable, Sendable {
             }
             line = numbers.first
         }
-        return fileLink(path: path, host: host, line: line, directory: directory)
+        return fileLink(path: path, host: host, line: line, directories: directories)
     }
 
-    private static func fileLink(path: String, host: String?, line: Int?, directory: String? = nil) -> Self {
+    private static func fileLink(path: String, host: String?, line: Int?, directories: [String] = []) -> Self {
         let components = path.split(separator: "/")
         guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
             return .refused("Invalid file link.")
         }
-        guard directory != nil || !components.contains("..") else {
+        let directories = path.hasPrefix("/") ? [] : directories.filter {
+            !$0.isEmpty && !$0.hasPrefix("~") && !hasUnsafeCharacters($0)
+        }
+        guard !directories.isEmpty || !components.contains("..") else {
             return .refused("File links need a path without parent-directory segments.")
         }
-        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line, directory: directory))
+        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line, directories: directories))
     }
 
     private static func parseNumber(_ text: Substring) -> Int? {
@@ -262,23 +268,27 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 }
 
-/// A terminal may print a path relative to its prompt or to the checkout (e.g. git diff).
+/// Ordered checkout paths for a single file link.
 public struct CheckoutFileReference: Hashable, Sendable {
     public let path: String
-    public let fallback: String?
+    public let fallbacks: [String]
     public let line: Int?
 
-    public init(path: String, fallback: String? = nil, line: Int? = nil) {
+    public init(path: String, fallbacks: [String] = [], line: Int? = nil) {
         self.path = path
-        self.fallback = fallback
+        self.fallbacks = fallbacks
         self.line = line
     }
 
     public nonisolated(nonsending) func resolvedPath(
-        state: (String) async throws -> TaskFileState
+        isMissing: (String) async throws -> Bool
     ) async rethrows -> String {
-        guard let fallback, try await state(path) == .missing else { return path }
-        return fallback
+        var candidate = path
+        for next in fallbacks {
+            guard try await isMissing(candidate) else { break }
+            candidate = next
+        }
+        return candidate
     }
 }
 

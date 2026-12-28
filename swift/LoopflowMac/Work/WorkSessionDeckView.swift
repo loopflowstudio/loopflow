@@ -429,6 +429,7 @@ private struct WorkSessionPane: View {
 
     private var address: Address { presentation.address }
     private var remote: Bool { address.machine != window.store.localMachineId }
+    private var reviewComments: ReviewComments? { work.map { deck.reviewQueues[$0] } }
 
     private func switchMode(_ mode: SessionChatStateStore.Mode) {
         if mode == .chat { cancelInsertion() }
@@ -482,13 +483,11 @@ private struct WorkSessionPane: View {
                         HarnessModelSwitchFeedback(model: model).padding(.horizontal, Spacing.paneInset)
                     }
                     terminal()
-                    if let work, !deck.reviewQueues[work].items.isEmpty {
+                    if let comments = reviewComments, !comments.items.isEmpty {
                         let blocked = deck.waitingInTerminal(for: address) != nil
-                        QueuedNotesLine(comments: deck.reviewQueues[work], place: .terminal,
-                            action: .init("Insert", enabled: insertion == nil && !blocked,
-                                          help: blocked ? "Answer the terminal prompt first" : nil) {
-                                insertNotes(deck.reviewQueues[work])
-                            })
+                        QueuedNotesLine.terminal(comments) { insertNotes(comments) }
+                            .disabled(blocked || insertion != nil)
+                            .help(blocked ? "Answer the terminal prompt first" : "Insert")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Spacing.paneInset)
                             .padding(.bottom, Spacing.xs)
@@ -633,10 +632,9 @@ private struct WorkSessionPane: View {
         })
     }
 
-    private func attachImage(for transcript: SessionTranscriptStore?) -> SessionChatActions.AttachImage {
+    private func attachImage(in directory: String?) -> SessionChatActions.AttachImage {
         let query = deck.query
         let key = presentation.key
-        let directory = localDirectory
         return { payload in
             if let directory {
                 guard localDirectory == directory else {
@@ -644,7 +642,7 @@ private struct WorkSessionPane: View {
                 }
                 return try await payload.save(in: directory)
             }
-            guard transcript?.model.awaitingFirstLive == nil else {
+            guard presentation.transcript?.model.awaitingFirstLive == nil else {
                 throw RegistryQueryError("Wait for the Machine to wake before attaching images.")
             }
             return try await payload.upload(session: key.sessionId, task: key.task, machine: key.machineId, using: query)
@@ -675,7 +673,7 @@ private struct WorkSessionPane: View {
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
             openLink: openLink,
-            reviewComments: work.map { deck.reviewQueues[$0] },
+            reviewComments: reviewComments,
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
@@ -719,7 +717,7 @@ private struct WorkSessionPane: View {
                 }
             },
             completionCheckout: checkout,
-            attachImage: attachImage(for: transcript),
+            attachImage: attachImage(in: directory),
             runShell: runShell,
             shellUnavailable: remote
                 ? "Shell commands run locally. This Session is on \(window.store.machineName(address.machine))."
@@ -788,15 +786,21 @@ private struct WorkSessionPane: View {
 
     private func insertNotes(_ comments: ReviewComments) {
         guard insertion == nil else { return }
+        let terminal = address.terminal
+        guard let surface = deck.surfaces.surfaceIncarnation(for: terminal) else {
+            message = "Wait for the terminal to open before inserting notes."
+            return
+        }
         message = nil
         insertion = Task {
             defer { if !Task.isCancelled { insertion = nil } }
             do {
-                let images = try await comments.savedImages(using: attachImage(for: presentation.transcript))
+                let images = try await comments.savedImages(using: attachImage(in: localDirectory))
                 guard !Task.isCancelled, deck.mode(for: address) == .tui,
                       deck.waitingInTerminal(for: address) == nil else { return }
                 try comments.insert { note in
-                    try deck.surfaces.paste(ReviewComment.line(note, images: images), into: address.terminal)
+                    let line = ReviewComment.line(note, images: images)
+                    try deck.surfaces.insertText(line, terminal: terminal, surface: surface)
                     return true
                 }
                 focus(true)

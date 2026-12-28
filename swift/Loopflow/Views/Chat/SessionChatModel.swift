@@ -773,16 +773,13 @@ public final class SessionChatModel {
         let id = draftID ?? UUID().uuidString
         let original = composerDraft
         var draft = original
-        if let comments, !comments.composites.isEmpty {
+        if let comments, comments.hasComposites {
             savingReviewID = id
             defer { if savingReviewID == id { savingReviewID = nil } }
             do {
                 let images = try await comments.savedImages(using: attachImage)
                 guard savingReviewID == id else { return }
-                guard original == composerDraft else {
-                    imageError = "Draft changed while saving images. Check the message and send again."
-                    return
-                }
+                guard original == composerDraft else { throw ReviewComments.draftChanged }
                 draft.attachments.append(contentsOf: images)
             } catch {
                 if savingReviewID == id && !Task.isCancelled { imageError = error.localizedDescription }

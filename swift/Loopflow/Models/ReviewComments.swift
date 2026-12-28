@@ -185,6 +185,7 @@ public final class ReviewComments {
         pageStates.sorted { $0.key < $1.key }.map(\.value)
     }
 
+    var hasComposites: Bool { pageStates.values.contains { !$0.composites.isEmpty } }
     var composites: [PageComposite] { orderedPages.flatMap(\.composites) }
 
     public func select(path: String, side: ReviewSelection.Side, revision: String, line: Int, extend: Bool) {
@@ -233,6 +234,8 @@ public final class ReviewComments {
         }
     }
 
+    static let draftChanged = RegistryQueryError("Draft changed while saving images. Check the message and send again.")
+
     public func savedImages(using save: SessionChatActions.AttachImage?) async throws -> [ChatAttachment] {
         try Task.checkCancellation()
         let images = composites
@@ -243,9 +246,7 @@ public final class ReviewComments {
         for image in images {
             saved.append(try await save(.data(image.data, suggestedName: image.name)))
             try Task.checkCancellation()
-            guard items == original else {
-                throw RegistryQueryError("Draft changed while saving images. Check the message and send again.")
-            }
+            guard items == original else { throw Self.draftChanged }
         }
         return saved
     }

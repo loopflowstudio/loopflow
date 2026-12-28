@@ -2,45 +2,30 @@ import LoopflowDesign
 import SwiftUI
 
 extension PageReader {
-    public func withQueuedNotes(_ comments: ReviewComments, destination: String?,
-                                action: QueuedNotesLine.Action?) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+    public func withQueuedNotes(_ comments: ReviewComments, reviewing work: WorkId, owner: WorkId,
+                                title: String?, open: @escaping (WorkId) -> Void, showChat: (() -> Void)? = nil) -> some View {
+        let ownPage = owner == work
+        let action: (() -> Void)? = ownPage ? showChat : { open(owner) }
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
             self
             if let action {
-                QueuedNotesLine(comments: comments, place: .page(path: path, destination: destination), action: action)
+                QueuedNotesLine(title: ownPage ? "Chat" : "Open", message: {
+                    QueuedNotesLine.sentence(count: comments.queued(onPage: path), destination: ownPage ? nil : title)
+                }, action: action)
             }
         }
     }
 }
 
 public struct QueuedNotesLine: View {
-    public enum Place {
-        case page(path: String, destination: String?)
-        case terminal
-    }
+    let title: String
+    let message: () -> String?
+    let action: () -> Void
 
-    public struct Action {
-        let title: String
-        let enabled: Bool
-        let help: String?
-        let run: () -> Void
-
-        public init(_ title: String, enabled: Bool = true, help: String? = nil, run: @escaping () -> Void) {
-            self.title = title
-            self.enabled = enabled
-            self.help = help
-            self.run = run
-        }
-    }
-
-    let comments: ReviewComments
-    let place: Place
-    let action: Action
-
-    public init(comments: ReviewComments, place: Place, action: Action) {
-        self.comments = comments
-        self.place = place
-        self.action = action
+    public static func terminal(_ comments: ReviewComments, insert: @escaping () -> Void) -> some View {
+        QueuedNotesLine(title: "Insert", message: {
+            countLabel(comments.items.count).map { "\($0) ready for your next message" }
+        }, action: insert)
     }
 
     static func countLabel(_ count: Int) -> String? {
@@ -48,35 +33,21 @@ public struct QueuedNotesLine: View {
         return count == 1 ? "1 note" : "\(count) notes"
     }
 
-    static func sentence(count: Int, place: Place) -> String? {
+    static func sentence(count: Int, destination: String?) -> String? {
         guard let notes = countLabel(count) else { return nil }
-        switch place {
-        case .terminal:
-            return "\(notes) ready for your next message"
-        case .page(_, let destination):
-            let verb = count == 1 ? "goes" : "go"
-            let message = "\(notes) \(verb) with your next message"
-            guard let destination, !destination.isEmpty else { return message }
-            return "\(message) in \(destination)"
-        }
-    }
-
-    private var count: Int {
-        switch place {
-        case .page(let path, _): comments.queued(onPage: path)
-        case .terminal: comments.items.count
-        }
+        let verb = count == 1 ? "goes" : "go"
+        let message = "\(notes) \(verb) with your next message"
+        guard let destination, !destination.isEmpty else { return message }
+        return "\(message) in \(destination)"
     }
 
     public var body: some View {
-        if let message = Self.sentence(count: count, place: place) {
+        if let message = message() {
             HStack(spacing: Spacing.xs) {
                 MetaText(message).monospacedDigit().lineLimit(2)
-                Button(action.title, action: action.run)
+                Button(title, action: action)
                     .buttonStyle(LoopflowButtonStyle(.quiet))
                     .fixedSize()
-                    .disabled(!action.enabled)
-                    .help(action.help ?? action.title)
             }
         }
     }

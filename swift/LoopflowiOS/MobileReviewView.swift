@@ -144,8 +144,8 @@ struct MobileReviewView: View {
                         target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
                     })
                 }
-                .withQueuedNotes(comments, destination: owner == work ? nil : (feed.workTitle(owner) ?? listed?.workTitle),
-                                 action: owner == work ? .init("Chat", run: showChat) : .init("Open") { open(owner) })
+                .withQueuedNotes(comments, reviewing: work, owner: owner,
+                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)
                 .id(pageID)
             } else {
                 StateView("This page is no longer available")

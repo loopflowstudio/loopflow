@@ -182,13 +182,11 @@ struct WorkReviewTests {
     }
 
     @Test func queuedNotesNameTheDestinationWhenKnown() {
-        func sentence(_ count: Int, _ title: String?) -> String? {
-            QueuedNotesLine.sentence(count: count, place: .page(path: "notes.html", destination: title))
-        }
-        #expect(sentence(0, "Wire server") == nil)
-        #expect(sentence(1, "Wire server") == "1 note goes with your next message in Wire server")
-        #expect(sentence(2, "") == "2 notes go with your next message")
-        #expect(sentence(1, nil) == "1 note goes with your next message")
+        #expect(QueuedNotesLine.sentence(count: 0, destination: "Wire server") == nil)
+        #expect(QueuedNotesLine.sentence(count: 1, destination: "Wire server") ==
+                "1 note goes with your next message in Wire server")
+        #expect(QueuedNotesLine.sentence(count: 2, destination: "") == "2 notes go with your next message")
+        #expect(QueuedNotesLine.sentence(count: 1, destination: nil) == "1 note goes with your next message")
     }
 
     @Test func terminalInsertsOnlyIntoAReadyPrompt() async throws {
@@ -239,17 +237,21 @@ struct WorkReviewTests {
                 return host.axElement("Insert")?.value(forKey: "accessibilityEnabled") as? Bool == true
             }
             let pool = deck.surfaces
-            #expect(throws: RegistryQueryError.self) { try pool.paste("bad\u{9b}", into: terminal) }
+            let incarnation = try #require(pool.surfaceIncarnation(for: terminal))
+            #expect(throws: RegistryQueryError.self) {
+                try pool.insertText("bad\u{9b}", terminal: terminal, surface: incarnation)
+            }
             #expect(throws: RegistryQueryError.self) {
                 try pool.insertText("wrong", terminal: terminal, surface: "replaced")
             }
             let range = NSRange(location: 0, length: 0)
             view.setMarkedText("に", selectedRange: range, replacementRange: range)
-            #expect(throws: RegistryQueryError.self) { try pool.paste("busy", into: terminal) }
+            #expect(throws: RegistryQueryError.self) {
+                try pool.insertText("busy", terminal: terminal, surface: incarnation)
+            }
             view.setMarkedText("", selectedRange: range, replacementRange: range)
             try await host.pressAX("Insert")
             try await waitForTerminal(view) { terminalViewport(view).contains("Check retry") }
-            let incarnation = try #require(pool.surfaceIncarnation(for: terminal))
             try pool.insertText("again", terminal: terminal, surface: incarnation)
             try await waitForTerminalLine("Check retry again", in: view)
             #expect(comments.items.isEmpty)
@@ -261,7 +263,7 @@ struct WorkReviewTests {
 
     @Test func terminalCountsBothPageAndChangesNotes() throws {
         let comments = ReviewComments()
-        let line = QueuedNotesLine(comments: comments, place: .terminal, action: .init("Insert") {})
+        let line = QueuedNotesLine.terminal(comments) {}
         #expect((try? line.inspect().find(button: "Insert")) == nil)
         comments.syncPage(path: "page.html", buildID: "1", state: .null, items: ["Check retry"])
         _ = try line.inspect().find(text: "1 note ready for your next message")

@@ -356,25 +356,22 @@ final class SessionChatTests: XCTestCase {
                     let bridge = "window.webkit?.messageHandlers?.loopflow"
                     let registered = try await page.evaluateJavaScript("Boolean(\(bridge))")
                     XCTAssertEqual(registered as? Bool, target == live)
-                    if own {
-                        let items = scene == "own" ? ["Check retry"] : ["Check retry", "Keep draft"]
-                        _ = try await page.callAsyncJavaScript("""
-                            await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:items})
-                            """, arguments: ["items": items], in: nil, contentWorld: .page)
-                        XCTAssertEqual(comments.items.count, items.count)
-                        let label = scene == "own" ? "1 note goes" : "2 notes go"
-                        _ = try review.detail(target).inspect().find(text: "\(label) with your next message")
-                        return
+                    if !own {
+                        try await Self.clickLink("notes.txt", in: page)
+                        let refusal = target == live ? "Open this page’s Work to view files."
+                            : ReviewLanding.filesUnavailable
+                        try await Self.until { feed.notices.current?.text == refusal }
                     }
-                    try await Self.clickLink("notes.txt", in: page)
-                    let refusal = target == live ? "Open this page’s Work to view files."
-                        : ReviewLanding.filesUnavailable
-                    try await Self.until { feed.notices.current?.text == refusal }
-                    if target == live {
-                        _ = try await page.callAsyncJavaScript("""
-                            await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:['Check retry']})
-                            """, arguments: [:], in: nil, contentWorld: .page)
-                        XCTAssertEqual(comments.items.count, 1)
+                    guard target == live else { return }
+                    let items = scene == "own-plural" ? ["Check retry", "Keep draft"] : ["Check retry"]
+                    _ = try await page.callAsyncJavaScript("""
+                        await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:items})
+                        """, arguments: ["items": items], in: nil, contentWorld: .page)
+                    XCTAssertEqual(comments.items.count, items.count)
+                    if own {
+                        let label = items.count == 1 ? "1 note goes" : "2 notes go"
+                        _ = try review.detail(target).inspect().find(text: "\(label) with your next message")
+                    } else {
                         XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
                         _ = try await page.evaluateJavaScript("document.links[0].click()")
                         try await Self.until { feed.notices.current?.text == "github.com/team/repo/pull/42" }

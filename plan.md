@@ -31,10 +31,12 @@ Acceptance requires all of:
 2. Hosted `MobileReviewView` test against an **unlisted** compiled page (`sibling.html` in `HeldServer`, omitted from `work.review`'s `pages` list so only `reviewOwner` supplies the owner) verifies:
    - Before `linkLost()`: `WKWebView` loads `sibling.html`.
    - After `feed.pendingChanges.linkLost()`: the hosted view still shows the `WKWebView` (same `WKWebView` object identity via `===`, proving no teardown / scroll loss) and does not show `"This page is no longer available"`. (This assertion fails on `main`.)
-   - While still disconnected, a fresh `MobileReviewView` targeting `sibling.html` shows `"This page is no longer available"` (new lookups stay live-only).
+   - While still disconnected, a fresh `detail(_:)` for `sibling.html` shows `"This page is no longer available"` (new lookups stay live-only).
    - After `linkReturned()` + `feed.refresh()` with the workspace still active, the same `WKWebView` remains mounted.
 3. Existing un-hosted `review.detail(target).inspect()` tests (`testRepositoryReviewOpensTheWorkWithItsQueuedNote`) pass unchanged.
 4. Rendered Simulator PNGs of the disconnected and reconnected linked page are inspected across **Loopflow Light**, **Loopflow Dark**, and **Terracotta**.
+
+**Test adjustment.** A newly mounted Review while offline has no initial list answer, so it cannot reach page selection. The test checks a fresh detail directly. The hosted reader follows a link from study.html, scrolls 320 points, loses the fixture transport and reconnects to a replacement HeldServer. This drives the real link callbacks. The focused run selected `testLinkedReviewKeepsItsPlaceAcrossReconnect`, `testReviewPageForgetsAnOwnerConfirmedGone` and `testRepositoryReviewOpensTheWorkWithItsQueuedNote`.
 
 ## Noun inventory
 
@@ -143,15 +145,7 @@ ReviewPageOwner(resolved: listed?.work ?? feed.tree?.reviewOwner(of: address, in
 
 ## Passes
 
-Single end-to-end pass (small, indivisible change; riskiest verification first):
-
-1. **Wrapper + wiring (`swift/LoopflowiOS/MobileReviewView.swift`).** Add `ReviewPageOwner` with `static func owner(resolved:held:confirmed:)` and `.onChange(of: owner, initial: true) { _, next in held = next }`. Wire into `MobileReviewView.detail(_:)` under `.id(pageID)`.
-2. **Fixture + tests (`swift/LoopflowiOSTests/TaskFeedTests.swift`, `swift/LoopflowiOSTests/SessionChatTests.swift`).**
-   - Add unlisted `sibling.html` to `HeldServer`'s `workspace.file.read` (not in `work.review` `pages`).
-   - Add the pure sequence test for `ReviewPageOwner.owner(resolved:held:confirmed:)` described under acceptance check 1.
-   - Add hosted `MobileReviewView` link-drop test on `sibling.html` asserting same `WKWebView` object (`===`) across `linkLost()` and reconnect, and that a fresh view offline shows `"This page is no longer available"`. Do not add a fixture path that ends a Workspace mid-test; the sequence test covers confirmed-gone.
-   - Capture Simulator screenshots of the disconnected and reconnected linked page across **Loopflow Light**, **Loopflow Dark**, and **Terracotta** via `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/SessionChatTests`, and inspect every PNG directly.
-3. **Docs (`docs/surfaces.md`) — edited.** Updated **Read while disconnected** (`docs/surfaces.md:1703-1708`) to note that an open Review page (listed or linked) stays at its scroll position while new `.html` links show **This page is no longer available** until a live reading returns.
+Built in `3bf3a2be64` with docs in `d7bf982d87`. Three focused SessionChatTests passed. All six `.lf/scratch/screenshots/review-{disconnected,reconnected}-*.png` captures show Reply 5 first at the same scroll offset. Offline, both existing Retry callouts appear.
 
 ## Visual Intent
 
@@ -166,5 +160,5 @@ From concept-review (plan stage, 2026-12-28; page at `.lf/scratch/concept-review
 
 1. **Mobile and Desktop disagree on linked lookups while disconnected.** Desktop `WorkReviewView.linkedOwner` resolves from the cached Workspace, so a new page link opens offline and the reader reports the failed read. Mobile keeps `reviewOwner` live-only per the Task brief. Matching Desktop would make the hold unnecessary. Constraint kept; challenge recorded. Cost if taken later: one function, two tests (`WorkScopesTests.swift:243`, `TaskFeedTests.swift:896`).
 2. **Tapping a new page link mid-drop loses the page being read**, shows copy that is untrue of an unchecked page, and offers only **All** as the way back (questions.md 3). Separate Task, small.
-3. **Stacked callouts** (questions.md 4): decide from the Simulator capture.
+3. **Stacked callouts** (questions.md 4). Confirmed in all three themes. A separate change should consolidate the two Retry actions for listed and linked pages.
 4. Notes, no real case found: a Machine removed from the tree while its page is open holds the page until the reader closes; a listed page whose owner is outside the live tree would flash unavailable on reconnect until the Review reload lands.

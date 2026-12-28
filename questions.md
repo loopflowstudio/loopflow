@@ -32,5 +32,15 @@ Left open:
    copy, so none is added.
 4. **Stacked callouts.** During a real link drop `reload()` bumps `pageAttempt`,
    so `ReadingView` may show "Page unavailable" under the Review-level "Review
-   unavailable on …". Listed pages already do this. Decide from the Simulator
-   capture whether it warrants a follow-up Task.
+   unavailable on …". All three themes showed both Retry buttons.
+   Recommend a separate fix across listed and linked pages. Both notices
+   clear on reconnect.
+
+Implementation choices:
+
+- A brand-new Review has no list answer while disconnected. Check the new
+  lookup with a fresh `review.detail(selection.target)` outside the mounted
+  state. The open reader test uses a real in-page click and closes the
+  fixture transport so that both Review and page reads experience the outage.
+- Use only the three relevant SessionChatTests selectors on the disposable
+  Simulator. Reuse its window for both screenshots to preserve reader state.

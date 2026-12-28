@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 49 limits workspace.files.find to matching paths and truncation state.
-    public static let revision = 49
-    public static let minRevision = 49
+    /// Revision 50 requires a planning kind on every Work.
+    public static let revision = 50
+    public static let minRevision = 50
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

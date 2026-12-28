@@ -66,17 +66,13 @@ public struct WorkScopes: Equatable, Sendable {
         self.roots = roots
         self.children = children
         self.openChildren = openChildren
-        if roots.count == 1, let id = roots.first, let root = byID[id],
-           root.parentId == nil, !root.isRepository, let projects = children[id] {
-            personalRoot = id
-            topLevel = projects
-        } else {
-            personalRoot = nil
-            topLevel = roots
+        let personal = roots.first { byID[$0]?.kind == .personalRoot }
+        personalRoot = personal
+        topLevel = roots.flatMap { id in
+            id == personal ? children[id, default: []] : [id]
         }
 
         // Each ID has one parent. Cycles have no root and stay outside the catalog.
-        let personal = personalRoot
         var nodes: [Node] = []
         var indices: [WorkId: Int] = [:]
         nodes.reserveCapacity(byID.count)

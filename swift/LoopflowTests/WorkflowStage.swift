@@ -43,6 +43,7 @@ enum WorkflowStage: String, Sendable {
                 : String(format: "00000000-0000-4000-8000-%012d", index + 1)
             node["parent_id"] = nodes[parent]["id"]
             node["title"] = title
+            node["kind"] = repository ? "repository" : (group ? "area" : "task")
             node["rank"] = index
             node["short_name"] = NSNull()
             if group || repository { node["short_name"] = title.lowercased().replacingOccurrences(of: " ", with: "-") }

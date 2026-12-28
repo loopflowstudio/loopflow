@@ -5,6 +5,20 @@ import Loopflow
 @testable import LoopflowMobile
 
 struct WorkScopesTests {
+    @Test func onlyPersonalRootIsReplacedByItsChildren() throws {
+        let works = try PortfolioFixture(largeCatalog: false) { records in
+            records[2]["parent_id"] = NSNull()
+        }.list.works
+        let empty = WorkScopes(works: [works[0]])
+        #expect(empty.personalRoot == works[0].id)
+        #expect(empty.topLevel.isEmpty)
+        let mixed = WorkScopes(works: [works[0], works[1], works[3]])
+        #expect(mixed.topLevel == [works[1].id, works[3].id])
+        let area = WorkScopes(works: [works[2], works[4]])
+        #expect(area.personalRoot == nil)
+        #expect(area.topLevel == [works[2].id])
+    }
+
     @Test func stackStartsAtRepositoryAndRestoresAnEmptiedScope() throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
             records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
@@ -78,6 +92,7 @@ struct WorkScopesTests {
             project["parent_id"] = works[1]["id"]
             works.append(project)
             var child = works[0]
+            child["kind"] = "task"
             child["id"] = "subtask"
             child["parent_id"] = works[3]["id"]
             works.append(child)

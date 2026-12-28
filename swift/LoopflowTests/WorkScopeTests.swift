@@ -188,6 +188,7 @@ struct WorkScopeTests {
             empty["id"] = "empty"
             empty["short_name"] = "empty"
             var tracker = try #require(records[3]["tracker"] as? [String: Any])
+            records[2]["kind"] = "task"
             records[2]["tracker"] = tracker
             tracker["kind"] = "project"
             empty["tracker"] = tracker

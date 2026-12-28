@@ -27,7 +27,7 @@ Migration-only pieces: none. No storage, wire DTO, or serialized format stores `
 
 - **Canonical type:** `TerminalHyperlink` in `swift/Loopflow/Models/TerminalHyperlink.swift` (`urlLink(_:)` constructs `.web(url)` for `http`/`https` and `.mail(url)` for `mailto`).
 - **Consumers updated:**
-  - `swift/Loopflow/Models/TerminalHyperlink.swift` — split enum case; emit `.web(url)` and `.mail(url)` in `urlLink(_:)`; simplify `webURL` to match `.web` only (no host check); match `.web` cleanly in `init(pullRequest:beside:)`.
+  - `swift/Loopflow/Models/TerminalHyperlink.swift` — split enum case; emit `.web(url)` and `.mail(url)` in `urlLink(_:)`; simplify `webURL` to match `.web` only (no host check). `init(pullRequest:beside:)` keeps reading `.webURL` and needs no edit.
   - `swift/LoopflowMobile/SessionLinks.swift` — handle `.web(let url)` and `.mail(let url)` separately in `MobileLinks.open(_:)` via a shared `confirmLeave(_:named:)` notice helper; replace `destination(_:)` with `webDestination(_:)` (dropping the `mailto` scheme check).
   - `swift/LoopflowMac/Work/WorkWindow.swift` — match `case (.web(let url), _), (.mail(let url), _):` in `openLink(_:files:)`, preserving `NSWorkspace.shared.open(url)` and the `"No app could open the link."` refusal notice.
 - **Consumers unchanged (keep using `.webURL`):**
@@ -70,4 +70,13 @@ Migration-only pieces: none. No storage, wire DTO, or serialized format stores `
 3. Update `swift/LoopflowMac/Work/WorkWindow.swift`:
    - Match `case (.web(let url), _), (.mail(let url), _):` in `openLink(_:files:)`.
 4. Update `.defaultApp(` expectations in `TerminalHyperlinkTests.swift`, `TerminalFeedbackTests.swift`, `SessionChatViewTests.swift`, and `WorkReviewTests.swift` to `.web(` / `.mail(`.
+   - Rename `mailOpensInTheDefaultAppButHasNoWebURL` in `TerminalHyperlinkTests.swift` (for example `mailLinksAreNotWebLinks`) and expect `.mail(url)`; the "default app" noun leaves test names with the case.
 5. Run the headless acceptance check (`scripts/test_desktop.sh --filter "TerminalHyperlinkTests|SessionLinksTests|SessionChatViewTests|WorkReviewTests"` and `uv run python scripts/check_swift_multiplatform_boundaries.py`), and verify `rg -n "\.defaultApp\(" swift/` is empty.
+
+## Deferred findings
+
+Plan review (concept-review, before code): the split matches the domain and no finding blocks it. For `ship-review`:
+
+- **Note, separate outcome (small):** the iPhone "Open link" Notice names a mail link by its recipient path only, so `mailto:team@example.com?cc=…&body=…` shows `team@example.com` and hides the rest. Existing behavior, pinned by `SessionLinksTests.confirmationNamesTheDestinationAndKeepsTheFullURL`; the mail app still shows the draft before anything sends. After the split this is a one-line change in the `.mail` arm if it is ever wanted.
+- **Note, no action:** `.web(URL)` and `.mail(URL)` are public cases, so a caller can build one around an unvalidated URL (tests do). `webDestination` keeps its `absoluteString` fallback for that reason. Making the payload a validated type would be more machinery than six readers justify.
+- **Passed over:** formatting the mail destination with `url.path(percentEncoded: false)` instead of `URLComponents`. It returns the same text on macOS 26, but the package also targets iOS 18 and no test runs there; `URLComponents.path` is the behavior already shipped.

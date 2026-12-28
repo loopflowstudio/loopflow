@@ -739,11 +739,24 @@ repositories in scope, without waiting on peers. The `work.ls` server RPC
 also supports `include_ended` for Desktop and Mobile clients.
 
 ```bash
-lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON
+lf work ls --all --depth 3 --json | jq '.works[] | {id, kind, short_name, title}'
 ```
 
-Each entry is a `Work` carrying optional typed modalities (`repository`,
-`tracker`, `doc`, `chat`) alongside `ended`, `rank`, and `owner`.
+```json
+{"id":"6a270ff8-8482-5c54-9ba6-23d2786d9769","kind":"personal_root","short_name":null,"title":"My Work"}
+{"id":"repo_00000000000000000000000000000002","kind":"repository","short_name":"studio","title":"Studio"}
+{"id":"00000000-0000-4000-8000-000000000003","kind":"area","short_name":"delivery","title":"Delivery"}
+{"id":"00000000-0000-4000-8000-000000000004","kind":"task","short_name":"record-run","title":"Record one Run"}
+```
+
+Pass `--work <selector>` and `--depth 1` to scope the JSON to one Work and its
+open direct children. Each entry is a `Work` carrying a required `kind`
+(`personal_root`, `repository`, `area`, or `task`), optional typed modalities
+(`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`.
+Named Work with no tracker issue link has `kind: "area"` (covering Org Areas
+under `My Work` and repository areas/Waves, with or without a tracker Project).
+Work linked as a Linear issue or Asana task stays `kind: "task"` even when it
+also has a `short_name` or a linked Project.
 `lf work sync-status --json` shows pending records, a frozen upload sequence if
 there is one, and the last delivery error or refusal for each channel. Both
 read this Machine's store without contacting the hub.
@@ -1250,9 +1263,11 @@ removal together after this release. Save edits with `lf work update` and
 
 ### Paths and inheritance
 
-Give Work a flat name such as `sync` to make it an area. Open siblings have
-unique names, ignoring ASCII case. A bare name looks for a direct child of the
-current Work first, then checks each ancestor up to the repository root. From
+Give Work with no tracker issue link a flat name such as `sync` to make it an
+area (Work linked as a Linear issue or Asana task stays a Task even when named).
+Open siblings have unique names, ignoring ASCII case. A bare name looks for a
+direct child of the current Work first, then checks each ancestor up to the
+repository root. From
 the repository, `sync` selects a top-level `sync` before a nested one. If no
 scope has a matching child, a bare name can select a unique match anywhere in
 the repository. A path like `platform/sync` starts at the repository. If the

@@ -1273,10 +1273,13 @@ check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 
 **Project & Wave Config** holds agent overrides, Context, Git & Release, and
-Machine placement. Pick a repository or Area from your Work tree (`work.ls`) in
-**Applies to**, or use **Choose Checkout…** to select another directory. Every
-edit saves to your personal `.lf/config.local.yaml` (the repository section for
-a checkout, or the Wave section when viewing a Wave). Desktop shows committed
+Machine placement. Pick a repository or Wave from your Work tree (`work.ls`) in
+**Applies to**, or use **Choose Checkout…** to select another directory. Under
+**Waves**, Settings lists every open Area under the selected repository
+(including childless local Areas and linked tracker Projects) alongside open
+parent Work with open children, omitting childless Tasks and anything under an
+ended parent. Every edit saves to your personal `.lf/config.local.yaml` (the
+repository section for a checkout, or the Wave section when viewing a Wave). Desktop shows committed
 defaults from `.lf/config.yaml` alongside your local overrides. To change a
 shared default, edit the file and commit the change in Git.
 Saving the first setting creates `.lf/config.local.yaml`, and **Open file…**

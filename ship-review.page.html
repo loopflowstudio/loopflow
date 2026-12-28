@@ -1,0 +1,165 @@
+<h1>Ship review: theme text-selection colors on Review pages and Loopflow Mobile</h1>
+
+<p>Branch <code>jack-heart/ebdbd0-apply-theme-text</code> at <code>77a6bb5be5</code> · PR #2346 (open, CI in progress). Follows up Desktop <code>TextSelectionPainter</code> (PR #2339) so text selection follows one rule everywhere Loopflow draws selectable text: <strong>a selection takes the theme of the ground the text sits on.</strong></p>
+
+<h2>What changes</h2>
+
+<ul>
+  <li><strong>Review pages (browsers &amp; Desktop):</strong> <code>::selection</code> reads generated <code>--lf-text-selection-fill</code> (translucent <code>rgba</code> solved from <code>text-selection-ink</code> over <code>surface</code>) and <code>--lf-text-selection-ink</code>. Prose, inline code, code wells, note underlines, and added/removed diff rows stay readable under selection. Repositories can override both properties in <code>.lf/theme.css</code>.</li>
+  <li><strong>Loopflow Mobile inputs:</strong> <code>.textSelectionTint(on:)</code> applies UIKit's solved tint directly to each text input (<code>InputField</code>, Chat composer on <code>\.stage</code>, Chat inline fields, New Work editor, Machine address, Terminal reply) so neighboring action buttons keep their own color. Switching Machine themes updates an active selection live.</li>
+  <li><strong>Loopflow Mobile Review pages:</strong> iOS WebKit ignores CSS <code>::selection</code>, so <code>MobileReviewPage</code> tints <code>WKWebView</code> from <code>LoopflowPalette.reviewPageSelectionTint(for: colorScheme)</code>. A Review page shows the same Loopflow Light or Dark highlight in a browser, Desktop, and Mobile regardless of the Machine theme around it.</li>
+  <li><strong>Desktop:</strong> Unchanged. <code>TextSelectionPainter</code> still paints solid fills; docs now record all three surfaces together.</li>
+</ul>
+
+<p>Try it on this page in a browser, or run the iOS Simulator selection suite:</p>
+<pre><code>lf page build .lf/scratch/ship-review.page.html &amp;&amp; lf page show .lf/scratch/ship-review.html
+uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests</code></pre>
+
+<h3>Rendered QA captures</h3>
+
+<p>Inspected across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+<ul>
+  <li><strong>Pane alignment &amp; layout:</strong> Chat composer input well, <code>+</code> attachment button, and send <code>↑</code> button align inside the bordered <code>stage</code> container on <code>surface</code> with even margins and no clipping; Review page prose, code wells, diff gutters, and action buttons align cleanly.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> Scoping <code>.textSelectionTint(on:)</code> to inputs leaves composer <code>+</code> and send controls in their theme chrome; Review page <code>Mark</code>, <code>Comments</code>, and <code>Copy reply</code> controls, note underlines (<code>.lf-hl</code>), and added/removed diff tints stay intact through the translucent highlight.</li>
+  <li><strong>Theme-of-ground hierarchy:</strong> In Terracotta, the Chat composer selects in warm terracotta brown with <code>#C49281</code> handles while the Review page beside it stays neutral Loopflow Dark grey <code>(90, 92, 95)</code>. Loopflow Dark selects in <code>#5A5C5F</code> and Loopflow Light in <code>#E5E5E2</code> across both surfaces.</li>
+  <li><strong>No leaked internals:</strong> Verified zero internal IDs (UUIDs, work IDs, machine IDs) or raw host filesystem paths in any rendered capture.</li>
+</ul>
+
+<h4>Review page in Chrome (Light &amp; Dark)</h4>
+<p>
+  <img src="screenshots/review-page-light.png" alt="Compiled Review page in Loopflow Light with selected prose, note underline, inline code, code well, and added/removed diff rows">
+  <img src="screenshots/review-page-dark.png" alt="Compiled Review page in Loopflow Dark with selected prose, note underline, inline code, code well, and added/removed diff rows">
+</p>
+
+<h4>Mobile Chat composer (Dark, Light, Terracotta)</h4>
+<p>
+  <img src="screenshots/selection-chat-dark.png" alt="Loopflow Mobile Chat composer in Loopflow Dark with neutral grey text selection and handles">
+  <img src="screenshots/selection-chat-light.png" alt="Loopflow Mobile Chat composer in Loopflow Light with warm pale grey text selection and handles">
+  <img src="screenshots/selection-chat-terracotta.png" alt="Loopflow Mobile Chat composer in Terracotta with warm terracotta selection fill and handles">
+</p>
+
+<h4>Mobile Review page (Dark, Light, Terracotta phone)</h4>
+<p>
+  <img src="screenshots/selection-page-dark.png" alt="Loopflow Mobile Review page in Loopflow Dark with neutral grey selection">
+  <img src="screenshots/selection-page-light.png" alt="Loopflow Mobile Review page in Loopflow Light with pale grey selection">
+  <img src="screenshots/selection-page-terracotta.png" alt="Loopflow Mobile Review page with Terracotta on the phone staying in Loopflow Dark neutral grey selection">
+</p>
+
+<h2>How it works</h2>
+
+<p>One theme role (<code>text-selection-fill</code> / <code>text-selection-ink</code>) projects onto three new rendering paths without adding theme keys or wire fields. Select a node to inspect its diff and contract.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="catalogue" title="Theme roles &amp; color math" kicker="ThemeRGB" delta="unclamped channels + clamp" diff="changed">Source fill &amp; ink roles plus shared interpolation math.</lf-node>
+      <lf-node key="page-css" title="Review page CSS" kicker="theme_catalogue.py" delta="rgba fill + ::selection" diff="changed">Browsers &amp; Desktop TaskHTMLView.</lf-node>
+      <lf-node key="mobile-inputs" title="Mobile text inputs" kicker="UIKit tint" delta="textSelectionTint(on:)" diff="added">Composer, New Work, Terminal, Chat fields, InputField.</lf-node>
+      <lf-node key="mobile-page" title="Mobile Review page" kicker="iOS WKWebView" delta="reviewPageSelectionTint(for:)" diff="added">Document appearance in extended sRGB.</lf-node>
+      <lf-tier label="Source">catalogue</lf-tier>
+      <lf-tier label="Surfaces">page-css mobile-inputs mobile-page</lf-tier>
+      <lf-edge from="catalogue" to="page-css" diff="changed"></lf-edge>
+      <lf-edge from="catalogue" to="mobile-inputs" diff="added"></lf-edge>
+      <lf-edge from="catalogue" to="mobile-page" diff="added"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:catalogue">
+      <h3>Theme roles &amp; shared contracts</h3>
+      <table>
+        <thead><tr><th>Surface / Symbol</th><th>Contract</th></tr></thead>
+        <tbody>
+          <tr><td><code>--lf-text-selection-fill</code>, <code>--lf-text-selection-ink</code></td><td>Generated in <code>page/theme.css</code>; overridable per repo in <code>.lf/theme.css</code> (browsers &amp; Desktop).</td></tr>
+          <tr><td><code>ThemeRGB.mixedChannels(with:amount:)</code></td><td>Unclamped linear channel extrapolation; <code>ThemeRGB.mixed</code> clamps to 0–255 sRGB.</td></tr>
+          <tr><td><code>PaletteDefinition.textSelectionTint(on:)</code></td><td>Solves UIKit tint at measured 0.20 (light) / 0.35 (dark) alpha over the input ground, clamping unreachable channels.</td></tr>
+          <tr><td><code>View.textSelectionTint(on:)</code></td><td>iOS-only modifier (no-op on macOS); defaults to <code>\.surface</code>, Chat composer &amp; stage fields pass <code>\.stage</code>.</td></tr>
+          <tr><td><code>LoopflowPalette.reviewPageSelectionTint(for:)</code></td><td>Solves iOS WebKit tint at 0.20 alpha over the document's Loopflow Light or Dark background in extended sRGB.</td></tr>
+        </tbody>
+      </table>
+      <lf-diff path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift">
+        <lf-note line="36">Unclamped channel math lets iOS WebKit ask for extended sRGB above 1.0 while native inputs stay clamped via <code>mixed</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:page-css">
+      <h3>Review page CSS</h3>
+      <p><code>scripts/theme_catalogue.py</code> projects the authored fill onto the <code>surface → text-selection-ink</code> line to pick one translucent opacity per mode (<code>0.116</code> Light, <code>0.213</code> Dark) and validates ≥ 4.5:1 text contrast and ≥ 1.2:1 selection step across every page ground including status/diff fills.</p>
+      <lf-diff path="scripts/theme_catalogue.py" lines="435-486">
+        <lf-note line="449">Rejects any theme whose translucent projection drifts more than 3/255 from the authored fill or drops below contrast thresholds.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-definitions/src/builtins/page/theme.css"></lf-diff>
+      <lf-diff path="rust/loopflow-definitions/src/builtins/page/base.css"></lf-diff>
+    </section>
+
+    <section data-panel="node:mobile-inputs">
+      <h3>Mobile text inputs</h3>
+      <p>Applied directly to <code>InputField</code> and eight raw <code>TextField</code> / <code>TextEditor</code> / UIKit editor sites across <code>ChatComposerInputIOS</code>, <code>ChatPageCard</code>, <code>ChatReadingControls</code>, <code>ChatTurnDiffCard</code>, <code>HarnessModelSwitcherView</code>, <code>MachineConnectionView</code>, <code>MobileNewTaskView</code>, and <code>TerminalView</code> so toolbar and action buttons retain the view's accent tint.</p>
+      <lf-diff path="swift/LoopflowDesign/Controls/Controls.swift">
+        <lf-note line="221">Compiles to <code>self</code> off iOS so Desktop <code>TextSelectionPainter</code> behavior is untouched.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="134-145">
+        <lf-note line="141">UIKit's measured overlay opacity is 20% in light appearance and 35% in dark; extrapolating by <code>1 / alpha</code> lands within 0/255 on all reachable bundled themes.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:mobile-page">
+      <h3>Mobile Review page</h3>
+      <p>Because iOS 26.5 <code>WKWebView</code> ignores CSS <code>::selection</code> and composites <code>tintColor</code> at 20% even in dark mode, <code>MobileReviewPage</code> passes the document's <code>colorScheme</code> (never the Machine palette) to <code>reviewPageSelectionTint(for:)</code>.</p>
+      <lf-diff path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="110-120">
+        <lf-note line="115">Dark pages need channels just above 1.0 in extended sRGB to reach <code>#5A5C5F</code> over <code>#2B2D30</code> at 20% opacity.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowiOS/MobileReviewPage.swift"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Translucent page fill vs. solid fill:</strong> Using translucent <code>rgba(ink, a)</code> on Review pages keeps code wells, note underlines, and diff row tints visible and avoids Loopflow Light's solid <code>#e5e5e2</code> dropping to 1.01:1 on added diff rows.</li>
+  <li><strong>Document appearance vs. Machine theme on Mobile pages:</strong> Review pages always render Loopflow Light or Dark HTML, so tinting from the Machine theme would blend two palettes (e.g., Terracotta over neutral dark grey). Reading <code>colorScheme</code> keeps page highlights consistent across browser, Desktop, and Mobile.</li>
+  <li><strong>Carets share the selection hue on Mobile:</strong> UIKit draws caret, handles, and highlight from one <code>tintColor</code>. Solving from <code>textSelectionFill</code> honors explicit theme hues at the cost of quieter carets (e.g., Loopflow Light <code>#7D7D6E</code>) rather than forcing neutral text color and ignoring fill hues.</li>
+  <li><strong>Extended sRGB scoped to Review pages only:</strong> Native inputs clamp to 0–255 sRGB (verified with Contrast Light clipping to black) so personal themes cannot produce out-of-gamut carets; only dark Review pages use extended sRGB, guarded by pixel assertions in <code>MachineThemeTests</code>.</li>
+  <li><strong>Security:</strong> Styling and color-math tokens only; no auth, credential forwarding, outbound data, or storage surfaces changed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Fixed broken path in <code>.lf/scratch/tour.yaml</code> (<code>rust/loopflow-execution/src/builtins/page/</code> → <code>rust/loopflow-definitions/src/builtins/page/</code>). No tracked code changes were required; PR #2346 stays at <code>77a6bb5be5</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Mobile text inputs have no single selection-tint owner (plus .searchable bars)" recommendation="File Task">
+  <p>Eight raw <code>TextField</code> / <code>TextEditor</code> sites bypass <code>InputField</code> and restate their ground beside the line that paints it, and no test fails when a new Mobile field omits <code>.textSelectionTint</code>. Two <code>.searchable</code> bars (<code>TaskListView</code>, <code>MobileRepositoryPicker</code>) also keep the navigation tint because scoping tint to the navigation bar recolors toolbar buttons.</p>
+  <p>Bundle into one follow-up Task: either extend <code>InputField</code> (vertical axis + bare style) and fold the callsites in, or add a <code>DesignDisciplineTests</code> rule, and decide how to style the two <code>.searchable</code> bars.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Give Mobile text inputs a single selection-tint owner"}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Loopflow Light #e5e5e2 drops to 1.01:1 on Desktop code wells and diff rows" recommendation="File Task">
+  <p>Desktop's <code>TextSelectionPainter</code> paints solid <code>textSelectionFill</code>. Loopflow Light's <code>#e5e5e2</code> is 1.01:1 on an added diff row and 1.14:1 in a code well. Left untouched here so handwritten theme values and Desktop behavior did not move.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Improve Loopflow Light text selection contrast on Desktop code and diff rows"}'>File Task</button></p>
+</lf-component>
+
+<ul>
+  <li><strong>Dropped:</strong> Dark Review page body selection differs by 4–7 RGB steps between browsers (<code>(86, 87, 88)</code>, solved over <code>surface</code>) and Mobile (<code>(90, 92, 95)</code>, solved over <code>background</code>) — imperceptible outside a color picker.</li>
+  <li><strong>Dropped:</strong> Dark Mobile Review page tint uses extended sRGB slightly above white (rendering white handles) to hit <code>#5A5C5F</code> at WebKit's 20% opacity — guarded by <code>testReviewSelectionFollowsThePageAppearance</code> if a future iOS changes WebKit's blending.</li>
+  <li><strong>Dropped:</strong> Carets and handles on Mobile adopt the solved selection hue (<code>questions.md</code> #3) — already challenged and kept to honor explicit fill colors; reversible.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Mobile input ownership">
+  <p>1. How should the follow-up prevent future Mobile inputs from dropping <code>.textSelectionTint</code>?</p>
+  <button data-value="inputfield">Extend InputField (vertical + bare style) and fold raw fields in</button>
+  <button data-value="lint">Add a DesignDisciplineTests source rule only</button>
+  <button data-value="drop">Drop — keep the convention in DESIGN.md</button>
+</div>
+
+<div data-choice="q2" data-label="2. Loopflow Light Desktop fill">
+  <p>2. Should Desktop address Loopflow Light's <code>#e5e5e2</code> collision on code wells and diff rows?</p>
+  <button data-value="file">File Task to adjust Loopflow Light or Desktop selection fill</button>
+  <button data-value="keep">Keep #e5e5e2 as authored</button>
+</div>

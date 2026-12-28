@@ -8,7 +8,7 @@ first:
     why: Shared Mobile selection modifier
   - path: scripts/theme_catalogue.py
     why: Emits page selection CSS variables
-  - path: rust/loopflow-execution/src/builtins/page/
+  - path: rust/loopflow-definitions/src/builtins/page/
     why: Review page ::selection styles
   - path: swift/LoopflowiOS/
     why: Mobile inputs and review page apply it

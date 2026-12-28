@@ -11,6 +11,7 @@ struct MobileReviewPage: View {
     let client: RemoteMobileClient
     let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
     let openLink: @MainActor (TerminalHyperlink) -> Void
+    var fragmentChanged: @MainActor (String?) -> Void = { _ in }
 
     @State private var rules: WKContentRuleList?
     @State private var unavailable = false
@@ -25,8 +26,7 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(html: html, rules: rules, path: path, fragment: fragment, interaction: interaction, openLink: openLink,
-                        state: interaction?.comments.savedPageState(path: path), operation: runOperation)
+                Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))
                     .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")
@@ -75,46 +75,40 @@ struct MobileReviewPage: View {
     }
 
     private struct Browser: UIViewRepresentable {
-        let html: String
+        let page: MobileReviewPage
         let rules: WKContentRuleList
-        let path: String
-        let fragment: String?
-        let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
-        let openLink: @MainActor (TerminalHyperlink) -> Void
         let state: JSONValue?
-        let operation: @MainActor ([String: Any]) async -> [String: Any]
 
-        func makeCoordinator() -> Coordinator {
-            let bridge = interaction.map {
-                ReviewPageBridge(comments: $0.comments, path: path, html: html, readImage: $0.readImage)
-            }
-            let links = ReviewPageLinks(path: path, baseURL: nil, fragment: fragment, openLink: openLink)
-            return Coordinator(bridge: bridge, links: links, operation: operation)
-        }
+        func makeCoordinator() -> Coordinator { Coordinator(page: page) }
 
         func makeUIView(context: Context) -> WKWebView {
+            let coordinator = context.coordinator
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
-            context.coordinator.links.install(in: configuration.userContentController)
-            if context.coordinator.bridge != nil, html.contains(ReviewPageBridge.stamp) {
-                configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page,
+            coordinator.links.install(in: configuration.userContentController)
+            if coordinator.bridge != nil {
+                configuration.userContentController.addScriptMessageHandler(coordinator, contentWorld: .page,
                                                                             name: ReviewPageBridge.handlerName)
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
-            view.navigationDelegate = context.coordinator.links
-            context.coordinator.state = state
-            view.loadHTMLString(html, baseURL: nil)
+            view.navigationDelegate = coordinator.links
+            coordinator.state = state
+            coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in
+                MainActor.assumeIsolated {
+                    guard let coordinator else { return }
+                    coordinator.links.observe(view.url, report: coordinator.page.fragmentChanged)
+                }
+            }
+            view.loadHTMLString(page.html, baseURL: nil)
             return view
         }
 
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
-            coordinator.links.openLink = openLink
-            if coordinator.links.fragment != fragment {
-                coordinator.links.fragment = fragment
-                if !view.isLoading { coordinator.links.applyFragment(in: view) }
-            }
+            coordinator.page = page
+            coordinator.links.openLink = page.openLink
+            coordinator.links.show(page.fragment)
             if coordinator.state != state {
                 coordinator.state = state
                 view.callAsyncJavaScript(ReviewPageBridge.applyState,
@@ -124,17 +118,22 @@ struct MobileReviewPage: View {
         }
     }
 
-    private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
+    @MainActor private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
         let bridge: ReviewPageBridge?
         let links: ReviewPageLinks
-        let operation: @MainActor ([String: Any]) async -> [String: Any]
+        var urlObservation: NSKeyValueObservation?
+        var page: MobileReviewPage
         var state: JSONValue?
 
-        init(bridge: ReviewPageBridge?, links: ReviewPageLinks,
-             operation: @escaping @MainActor ([String: Any]) async -> [String: Any]) {
-            self.bridge = bridge
-            self.links = links
-            self.operation = operation
+        init(page: MobileReviewPage) {
+            self.page = page
+            links = ReviewPageLinks(path: page.path, baseURL: nil, fragment: page.fragment, openLink: page.openLink)
+            if let interaction = page.interaction, page.html.contains(ReviewPageBridge.stamp) {
+                bridge = ReviewPageBridge(comments: interaction.comments, path: page.path, html: page.html,
+                                          readImage: interaction.readImage)
+            } else {
+                bridge = nil
+            }
         }
 
         func userContentController(_ userContentController: WKUserContentController,
@@ -143,7 +142,7 @@ struct MobileReviewPage: View {
                 return (NSNull(), nil)
             }
             if payload["type"] as? String == "operation" {
-                return (await operation(payload), nil)
+                return (await page.runOperation(payload), nil)
             }
             return (await bridge.reply(to: payload), nil)
         }

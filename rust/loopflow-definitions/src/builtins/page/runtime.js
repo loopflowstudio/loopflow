@@ -172,11 +172,16 @@
     return mainEl;
   }
 
-  function revealElement(target) {
+  function panelKeysFor(target) {
     const keys = [];
     for (let scope = panelScope(target); scope !== mainEl; scope = panelScope(scope.parentElement)) {
       keys.unshift(scope.getAttribute("data-panel"));
     }
+    return keys;
+  }
+
+  function revealElement(target) {
+    const keys = panelKeysFor(target);
     if (keys.length) selectPanels(keys);
   }
 
@@ -195,12 +200,13 @@
       element,
       keys: element.getAttribute("data-show").trim().split(/\s+/),
     }));
-    const active = new Map();
+    const active = new Map(defaults);
+    const isActive = (key) => active.get(groupOf(key)) === key;
+
     function apply(keys) {
       for (const key of keys) {
         if (panels.has(key)) active.set(groupOf(key), key);
       }
-      const isActive = (key) => active.get(groupOf(key)) === key;
       for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
       for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
       redrawMaps();
@@ -238,7 +244,22 @@
     }
 
     function applyHash() {
-      apply([...defaults.values(), ...window.location.hash.slice(1).split("&")]);
+      const hash = window.location.hash.slice(1);
+      const keys = hash.split("&").filter((key) => panels.has(key));
+      if (!hash || keys.length) return apply([...defaults.values(), ...keys]);
+
+      // An anchor changes only the panels that hide its target.
+      let id = hash;
+      try {
+        id = decodeURIComponent(hash);
+      } catch (_) {
+        // A malformed escape can still be part of a literal ID.
+      }
+      const target = document.getElementById(id);
+      const enclosing = target ? panelKeysFor(target) : [];
+      const hidden = !enclosing.every(isActive);
+      apply(enclosing);
+      if (hidden) target.scrollIntoView();
     }
     window.addEventListener("hashchange", applyHash);
     applyHash();

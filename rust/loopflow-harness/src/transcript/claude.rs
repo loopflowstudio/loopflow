@@ -76,13 +76,14 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                         Some("thinking") => {
                             turns.thought(id, block["thinking"].as_str().unwrap_or(""))
                         }
-                        Some("tool_use") => turns.tool_as(
+                        Some("tool_use") => turns.tool(
                             block["id"].as_str(),
                             block["name"].as_str(),
                             block["input"].clone(),
-                            super::tool_effect(block["name"].as_str().unwrap_or("unknown")),
-                            None,
-                            row["cwd"].as_str(),
+                            super::ToolContext {
+                                cwd: row["cwd"].as_str(),
+                                ..Default::default()
+                            },
                         ),
                         _ => {}
                     }

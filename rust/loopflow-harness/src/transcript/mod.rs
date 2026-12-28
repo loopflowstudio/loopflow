@@ -812,23 +812,17 @@ fn shell_script(command: &Value) -> Option<&str> {
         };
     }
     let script = command.as_str()?.trim_start();
-    for prefix in [
-        "bash -lc ",
-        "bash -c ",
-        "sh -lc ",
-        "sh -c ",
-        "zsh -lc ",
-        "zsh -c ",
-    ] {
-        if let Some(inner) = script.strip_prefix(prefix) {
+    let mut words = script.splitn(3, ' ');
+    match (words.next(), words.next(), words.next()) {
+        (Some("bash" | "sh" | "zsh"), Some("-lc" | "-c"), Some(inner)) => {
             let inner = inner.trim();
-            let quote = inner.chars().next()?;
-            if matches!(quote, '\'' | '"') {
-                return inner.strip_prefix(quote)?.strip_suffix(quote);
+            match inner.chars().next()? {
+                quote @ ('\'' | '"') => inner[1..].strip_suffix(quote),
+                _ => Some(script),
             }
         }
+        _ => Some(script),
     }
-    Some(script)
 }
 
 fn valid_directory(path: &str) -> bool {
@@ -893,7 +887,6 @@ fn tool_metadata(
 
     let parsed;
     let input = match input {
-        Value::Object(_) => input,
         Value::String(text) if text.trim_start().starts_with('{') => {
             parsed = serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
             &parsed
@@ -926,7 +919,12 @@ fn tool_metadata(
     let query = || field(Query, QUERY_SUBJECT_KEYS);
     let url = || field(Url, URL_SUBJECT_KEYS);
     let subject = match effect {
-        TranscriptToolEffect::Runs => field(Command, COMMAND_SUBJECT_KEYS),
+        TranscriptToolEffect::Runs => {
+            return (
+                field(Command, COMMAND_SUBJECT_KEYS),
+                tool_working_directory(input, cwd),
+            );
+        }
         TranscriptToolEffect::Reads => query().or_else(url).or_else(file),
         TranscriptToolEffect::Edits => file(),
         _ if name.starts_with("mcp__") => file()
@@ -935,12 +933,14 @@ fn tool_metadata(
             .or_else(|| field(Query, ENTITY_SUBJECT_KEYS)),
         _ => None,
     };
-    let directory = if effect == TranscriptToolEffect::Runs {
-        tool_working_directory(input, cwd)
-    } else {
-        None
-    };
-    (subject, directory)
+    (subject, None)
+}
+
+#[derive(Default)]
+struct ToolContext<'a> {
+    effect: Option<TranscriptToolEffect>,
+    projection: Option<&'a Value>,
+    cwd: Option<&'a str>,
 }
 
 /// How a tool's duration is known when its result arrives.
@@ -1192,29 +1192,21 @@ impl Turns {
         }
     }
 
-    fn tool(&mut self, id: Option<&str>, name: Option<&str>, input: Value) {
-        self.tool_as(
-            id,
-            name,
-            input,
-            tool_effect(name.unwrap_or("unknown")),
-            None,
-            None,
-        );
-    }
-
-    fn tool_as(
+    fn tool(
         &mut self,
         id: Option<&str>,
         name: Option<&str>,
         input: Value,
-        effect: TranscriptToolEffect,
-        subject_input: Option<&Value>,
-        cwd: Option<&str>,
+        context: ToolContext<'_>,
     ) {
         let name = name.unwrap_or("unknown");
-        let (subject, working_directory) =
-            tool_metadata(name, effect, subject_input.unwrap_or(&input), cwd);
+        let effect = context.effect.unwrap_or_else(|| tool_effect(name));
+        let (subject, working_directory) = tool_metadata(
+            name,
+            effect,
+            context.projection.unwrap_or(&input),
+            context.cwd,
+        );
         let mut located = self.locate(Some(TurnItem::Agent(ConversationItem::Tool {
             id: id.unwrap_or_default().to_owned(),
             name: name.to_owned(),

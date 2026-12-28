@@ -143,7 +143,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
-    private static func rawFileLink(_ target: String, directories: [String] = []) -> Self? {
+    private static func rawFileLink(_ target: String, directories: [String]) -> Self? {
         let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
         var path = parts[0]
         var position: [Substring] = []
@@ -243,7 +243,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
         return fileLink(path: path, host: host, line: line, directories: directories)
     }
 
-    private static func fileLink(path: String, host: String?, line: Int?, directories: [String] = []) -> Self {
+    private static func fileLink(path: String, host: String?, line: Int?, directories: [String]) -> Self {
         let components = path.split(separator: "/")
         guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
             return .refused("Invalid file link.")

@@ -3,6 +3,11 @@ import Loopflow
 import Testing
 
 struct SessionTranscriptWindowTests {
+    @Test func onlyEightDistinctToolDirectoriesAreProbed() {
+        let transcript = transcriptWithDirectories("a", "b", "c", "d", "e", "f", "g", "h", "i", "h")
+        #expect(transcript.toolWorkingDirectories() == ["h", "i", "g", "f", "e", "d", "c", "b"])
+    }
+
     @Test func recordedDirectoriesFollowTheClickedItemAcrossPages() throws {
         var window = SessionTranscriptWindow()
         window.replaceTail(try page(before: "older", turns: [turn([
@@ -16,7 +21,6 @@ struct SessionTranscriptWindowTests {
         #expect(transcript.toolWorkingDirectories(before: chatKey(4)) == ["rust", "swift"])
         #expect(transcript.toolWorkingDirectories(before: chatKey(5)) == ["swift", "rust"])
         #expect(transcript.toolWorkingDirectories() == ["/repo", "swift", "rust"])
-        #expect(transcript.toolWorkingDirectories(limit: 2) == ["/repo", "swift"])
         #expect(transcript.toolWorkingDirectories(before: chatKey(99)).isEmpty)
     }
 

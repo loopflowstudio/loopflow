@@ -15,21 +15,19 @@ public struct ChatTranscript: Equatable, Sendable {
     }
 
     /// Chat links see earlier tools only. Terminal links use the whole loaded window.
-    public func toolWorkingDirectories(before key: ChatItemKey? = nil, limit: Int = 8) -> [String] {
-        guard limit > 0 else { return [] }
+    public func toolWorkingDirectories(before key: ChatItemKey? = nil) -> [String] {
+        let items = turns.reversed().lazy.map { $0.items.reversed() }.joined()
         var directories: [String] = []
         var collecting = key == nil
-        for turn in turns.reversed() {
-            for item in turn.items.reversed() {
-                if !collecting {
-                    collecting = item.key == key
-                    continue
-                }
-                guard case .tool(_, _, _, _, _, _, _, let directory?) = item.content,
-                      !directories.contains(directory) else { continue }
-                directories.append(directory)
-                if directories.count == limit { return directories }
+        for item in items {
+            if !collecting {
+                collecting = item.key == key
+                continue
             }
+            guard case .tool(_, _, _, _, _, _, _, let directory?) = item.content,
+                  !directories.contains(directory) else { continue }
+            directories.append(directory)
+            if directories.count == 8 { break }
         }
         return directories
     }

@@ -1098,41 +1098,24 @@ Desktop’s bottom Notice bar.
 **Brief** resolves relative paths from the checkout root. **Review** pages use
 the page’s directory.
 
-In local and remote **Session** panes (**Chat** and **TUI** — live, ended,
-headless, Work, or unbound), relative paths resolve against the working
-directories recorded on tool calls in the loaded transcript window, most recent
-first (up to 8 distinct directories), before falling back to any OSC 7
-directory in TUI and then the checkout root. For example, after an agent runs
-`cd swift && swift test` (or a tool call with an explicit `workdir` or `cwd`
-set to `swift`), clicking `./Package.swift:4`, `Loopflow/Foo.swift:2`, or
-`../AGENTS.md:12` in Chat — or **⌘-clicking** it in TUI — opens
-`swift/Package.swift:4`, `swift/Loopflow/Foo.swift:2`, or `AGENTS.md:12` in
-**Companion → Files** (and reveals local subdirectory folders in Finder). If a
-directory is outside the checkout or the file is missing there, Loopflow tries
-the next earlier directory and then the checkout root, so checkout-relative
-output such as `git diff --stat` still opens.
+After `cd swift && swift test`, click `./Package.swift:4` in **Chat** or
+⌘-click it in **TUI** to open `swift/Package.swift` at line 4. From the same
+directory, `../AGENTS.md:12` opens `AGENTS.md` at line 12.
 
-- **Precedence by recency.** Only recorded working directories participate: a
-  later command recorded back at the checkout root (such as a Codex `workdir`
-  or Claude record `cwd`) outranks an older subdirectory when two files share a
-  name (for example, `README.md` vs. `swift/README.md`). Commands that record
-  no directory contribute nothing to the order.
-- **Per-turn scope in Chat.** Prose references, Markdown links, and file tool
-  chips in Chat use only tool-call directories recorded before that item, so
-  scrolling back to an earlier turn resolves against that turn’s subdirectory
-  rather than a later one. Raw tool output blocks remain plain text.
-- **What is tracked.** Loopflow reads explicit working-directory arguments
-  (`workdir`, `cwd`, `Cwd`, `working_directory`, `workingDirectory`), Claude’s
-  recorded turn `cwd`, and a single leading literal `cd <dir>` (`&&` or `;`).
-  Non-literal targets (`$VAR`, `~`, `-`, globs), chained or later `cd`
-  commands, and tool calls older than the loaded transcript window fall back to
-  earlier recorded directories or the checkout root. External terminals
-  (`lf open` in Rex, Ghostty, cmux, or tmux) keep their own OSC 7 directory.
+On local and remote Machines, Session links try up to eight distinct
+[tool working directories](telemetry.md#live-bounded-transcripts) from the
+loaded transcript, newest first. Chat uses only tools before the clicked
+message or file chip. Raw tool output in Chat stays plain text.
 
-**Shell** panes (**⌘J**) use the last working directory reported via OSC 7 and
-fall back to the checkout root. From `swift/`, ⌘-click `./Package.swift:4` to
-open `swift/Package.swift` at line 4, or `../AGENTS.md:12` to open `AGENTS.md`
-at line 12.
+If a directory is outside the checkout or the file is missing, Loopflow tries
+the next directory, then the terminal’s OSC 7 directory in TUI, then the
+checkout root. A tool recorded at the root takes its place in that order.
+For example, after a command recorded back at the root, `README.md` opens
+the root copy even if `swift/README.md` also exists. A command with no
+recorded directory leaves the order unchanged.
+
+**Shell** panes (**⌘J**) try the OSC 7 directory, then the checkout root.
+External terminals opened with `lf open` keep their own OSC 7 directory.
 
 Only relative paths in a **Session** or **Shell** pane with a recorded
 directory can use `..`. From any starting point, the path must never step above
@@ -1739,16 +1722,10 @@ steering and switching Work preserve the terminal grid on your Machine.
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
   | File outside the checkout, `..` without a recorded Session or Shell directory, `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
-  **Brief** resolves relative paths from the checkout root. **Review** pages
-  use the page’s directory. Session **Chat** and raw Session terminals try
-  tool-call working directories recorded in the loaded transcript window (most
-  recent first, and only earlier items in Chat), then any OSC 7 directory in
-  the raw terminal, and then the checkout root if a directory is outside the
-  checkout or the file is missing there. **Companion → Shell** tries the
-  working directory reported via OSC 7, then the checkout root. Only relative
-  paths in a Session or Shell with a recorded directory can use `..`, and they
-  must stay inside the checkout. See
-  [link examples and precedence](#links-in-chat-and-terminal-panes).
+  Session Chat and raw terminals use the same recorded tool directories as
+  Desktop. **Companion → Shell** tries the OSC 7 directory, then the checkout
+  root. **Brief** uses the checkout root and **Review** uses the page’s
+  directory. See [link examples and precedence](#links-in-chat-and-terminal-panes).
 
   Include a slash in plain terminal output (`./AGENTS.md:12`). Markdown and
   OSC 8 links also accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and

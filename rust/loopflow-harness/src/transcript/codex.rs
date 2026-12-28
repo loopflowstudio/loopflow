@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 use super::live::{TurnState, TurnUsage};
 use loopflow_model::contract::TranscriptToolEffect;
 
-use super::{text_of, tool_effect, RequestSource, Row, ToolTiming, Turns};
+use super::{text_of, RequestSource, Row, ToolTiming, Turns};
 
 /// Turns are marked by `task_started`, `task_complete` and `turn_aborted`
 /// events and named by their `turn_id`. `token_count` reports the
@@ -189,24 +189,23 @@ fn item(turns: &mut Turns, row: &Value) {
             item["call_id"].as_str(),
             item["name"].as_str(),
             Value::String(item["arguments"].as_str().unwrap_or_default().to_owned()),
+            Default::default(),
         ),
         Some("custom_tool_call") => {
             let input = item["input"].as_str().unwrap_or_default();
             let name = item["name"].as_str();
             // Code mode routes every call through `exec`. A script that applies a
             // patch changes files and stays visible in Essential activity.
-            let effect = if name == Some("exec") && input.contains("tools.apply_patch") {
-                TranscriptToolEffect::Edits
-            } else {
-                tool_effect(name.unwrap_or("unknown"))
-            };
-            turns.tool_as(
+            let effect = (name == Some("exec") && input.contains("tools.apply_patch"))
+                .then_some(TranscriptToolEffect::Edits);
+            turns.tool(
                 item["call_id"].as_str(),
                 name,
                 Value::String(input.to_owned()),
-                effect,
-                None,
-                None,
+                super::ToolContext {
+                    effect,
+                    ..Default::default()
+                },
             );
         }
         Some("function_call_output" | "custom_tool_call_output") => {

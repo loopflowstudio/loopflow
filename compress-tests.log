@@ -1,0 +1,39 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 06:09:45.995.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 06:09:45.996.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 06:09:45.996.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 06:09:45.996.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatPageCardTests started.
+◇ Test nativeMarksShareOneAttachmentWithTheCardAndKeepNumberingAfterSend() started.
+✔ Test nativeMarksShareOneAttachmentWithTheCardAndKeepNumberingAfterSend() passed after 0.011 seconds.
+◇ Test failedOrSupersededUploadsKeepTheLatestReviewAndDraft() started.
+✔ Test failedOrSupersededUploadsKeepTheLatestReviewAndDraft() passed after 0.001 seconds.
+✔ Suite ChatPageCardTests passed after 0.012 seconds.
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test reviewNotesFollowWorkUntilThePairingIsInvalidated() started.
+✔ Test reviewNotesFollowWorkUntilThePairingIsInvalidated() passed after 0.001 seconds.
+◇ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() started.
+✔ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() passed after 0.744 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.746 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() started.
+✔ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() passed after 0.187 seconds.
+◇ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() started.
+✔ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() passed after 0.055 seconds.
+◇ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() started.
+✔ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() passed after 0.023 seconds.
+✔ Suite WorkCompanionTests passed after 0.266 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+◇ Test case passing 1 argument fromWave → true to reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+◇ Test case passing 1 argument fromWave → false to reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:) with 2 test cases passed after 0.650 seconds.
+◇ Test twoReviewPagesShareMarksAndAnswersUntilSend() started.
+✔ Test twoReviewPagesShareMarksAndAnswersUntilSend() passed after 0.602 seconds.
+✔ Suite WorkReviewTests passed after 1.253 seconds.
+✔ Test run with 9 tests in 4 suites passed after 2.279 seconds.

@@ -1,97 +1,127 @@
 # One Review queue per Work for the whole app
 
-Task b8225d. Follow-up to #2344 ship-review f1 (choice 1a). Indivisible change, one PR, `desktop` flow.
+Task `b8225d` — follow-up to PR #2344 (`7f137d`, ship-review f1 choice 1a). Indivisible change, one PR, `desktop` flow.
 
-## Problem (observed at 2c9ab2734d)
+Earlier PRs checked: `#2338` introduced `ReviewQueues` per window on Desktop and per pairing on Mobile; `#2344` moved sent-note state onto `ReviewComments` and added `Submission.review` (weak), identity `Equatable` on `ReviewComments`, and `including:` parameters only because `WorkSessionDeckStore.reviewQueues` was per-window while `SessionTranscriptRegistry` shared `SessionChatModel` process-wide. This change removes that mismatch and its plumbing.
 
-- Desktop makes one `ReviewQueues` per window (`WorkSessionDeckStore.reviewQueues`, `WorkSessionDeckView.swift:23`). Chat is not per window: `SessionTranscriptRegistry` hands every window the same `SessionChatModel`, so a Chat draft typed in one window shows in the other.
-- So a note pinned in window A is invisible in window B, while the Chat it will ride on is shared. Either window can send that Chat; only one drains its notes.
-- #2344 papered over the mismatch: `Submission.review` is a weak link back to "the queue this submission drew from", `ReviewComments` is `Equatable` by identity only so `Submission` can stay `Equatable`, and every send path threads `including: ReviewComments?`.
-- Mobile already has one queue set per pairing (`TaskFeed.reviewQueues`); it only carries the same plumbing.
+## Outcome & demo
 
-## What to build
+Every window on Desktop shares one in-memory `ReviewComments` queue per Work, matching the process-wide scope of `SessionTranscriptRegistry` (and on Mobile, `SessionChats` owns the per-pairing `ReviewQueues` alongside the Chat streams). Pin a line note, mark a compiled page, or select diff lines in any window and every open window on that Work shows the same pending tint, `ReviewList` count, Chat annex, Steer count line, and TUI **Insert** footer. Sending from any window drains the shared queue and tints every window after confirmation; closing a window loses nothing; relaunching Desktop clears all pending notes and sent tints.
 
-A Work has one Review queue in the app. Pin a note, mark a page, or select lines in any window and every window on that Work shows it: the Changes tint, the `ReviewList` count, the Chat annex, the Steer count line, the TUI **Insert** footer. Whichever window sends takes the notes; sent tints appear in all of them. Closing a window loses nothing. Relaunch still clears everything.
+- **Headless acceptance check:** in `WorkCompanionTests` / `WorkReviewTests`, open two `WorkWindow`s on one `WorkStore` pointing at the same Work, pin a diff line note through window A, assert window B's Changes view, Steer count line, and shared `SessionChatModel` all observe it, send through window B's `SessionChatModel` (and verify a second case with two live `TaskHTMLView` WebViews on one review page converging through the existing bridge), and assert both windows clear the pending note and show the sent tint on confirmation.
+- **Manual Dev build demo:** open one Task in two Desktop windows (`⌘N`). In window A open Changes, click a line, write a note, **Pin note**. Window B's Chat shows the note above its composer and its Changes shows the tint. Send from B: both windows clear the pending note and show `Sent HH:MM` after confirmation. Close B; A keeps the tint.
 
-The in-progress note (selected lines plus the text being typed) lives on the same object and becomes shared too, the same way a Chat draft is.
+## Noun inventory
 
-## Demo
+| Noun | Disposition | Reason / target |
+|---|---|---|
+| `ReviewQueues` | **survives** | Map `[WorkId: ReviewComments]`; moves from `WorkSessionDeckStore` to `SessionTranscriptRegistry` (Desktop) and from `TaskFeed` to `SessionChats` (Mobile). |
+| `ReviewComments` | **survives** | Per-Work pending notes, line selection/draft, page state/composites, and `ReviewDelivery` sent tints. Drops `: Equatable` and identity `==`. |
+| `ReviewDelivery` | **survives** | Tracks `id`, `route` (`.message`/`.terminal`), `notes`, and confirmed `at: Date?` on `ReviewComments`. |
+| `SessionTranscriptRegistry.reviewQueues` | **survives** (moved) | Process-wide owner on Desktop; inherits `.shared` vs private directory isolation automatically. |
+| `SessionChats.reviewQueues` | **survives** (moved) | Per-pairing owner on Mobile (`TaskFeed.reviewQueues` forwards to it; `SessionChats.invalidate()` resets it). |
+| `SessionChatModel.review` | **survives** (replaces plumbing) | `public let review: ReviewComments?`, bound once at `init(review:)` (`nil` for unbound Sessions and Mobile Machine previews). |
+| `WorkWindow.reviewComments(for:)` | **survives** (single lookup) | Resolves `store.projection.workID(for:)` into `deck.transcripts.reviewQueues` for Review, Changes, Steer, and TUI Insert. |
+| `WorkSessionDeckStore.reviewQueues` | **deleted** | Per-window queue store that caused the mismatch with process-wide Chat models. |
+| `SessionChatModel.Submission.review` | **deleted** | Weak back-pointer per submission; `SessionChatModel` now owns its single `review: ReviewComments?`. |
+| `ReviewComments: Equatable` (`===`) | **deleted** | Only existed so `Submission` could synthesize `Equatable` while holding `weak var review`. |
+| `including: ReviewComments?` on `SessionChatModel.{canSubmit,submit}` & `WorkComposer.{canSubmit,submit}` | **deleted** | `SessionChatModel` reads `self.review`; `WorkComposer(selection:)` resolves `window.reviewComments(for: selection)` at call time. |
+| `SessionChatActions.reviewComments` | **deleted** | Chat views (`ChatComposerView`, `ChatComposerInput{Mac,IOS}`, `SessionChatView` page & diff cards) read `model.review`. |
+| `SessionChatContainerView.reviewComments` | **deleted** | iOS container no longer threads the queue into `SessionChatActions`; `stream.model.review` carries it. |
+| `WorkSteerInputRow.comments` | **deleted** | Row calls `composer.canSubmit(in: window)` and `composer.submit(to: window, target: delivery:)`. |
+| `WorkSessionPane.reviewComments` | **deleted** | TUI Insert footer reads `window.reviewComments(for: selection)` directly. |
+| `WorkComposer` `[weak comments]` capture | **deleted** | `forgetReview` captures `comments` strongly (DAG: `WorkComposer -> ReviewComments`, no back-edge). |
+| `WorkSessionDeckStore.init(transcripts: = .shared)` default | **deleted** | A deck built without a registry silently joined the app-wide one; `transcripts:` is now required, so tests name `store.transcripts`. |
+| `query:` on `WorkStore.window` | **never added** | Test-only production parameter; the required `transcripts:` argument gives the same isolation. |
+| `LoopflowScriptMessageHandler.lastState` / `MobileReviewPage.Coordinator` echo guard | **not in this Work** | Fixes a single-window typing race that exists on `main`; see `## Deferred findings`. |
 
-Open one Task in two Desktop windows (`⌘N`, navigate both to it). In window A open Changes, click a line, write a note, **Pin note**. Window B's Chat already shows the note above its composer and its Changes shows the tint. Send from B: both windows clear the pending note and both show the sent tint after the Machine confirms. Close B; A keeps the tint.
+Migration-only pieces: **none** (in-memory Swift state only; no SQLite migration, wire DTO change, or on-disk format change).
 
-## Data structures
+## Source of truth & affected surfaces
 
-```swift
-// Loopflow/Models/ReviewComments.swift
-@MainActor public final class ReviewQueues {          // unchanged shape: [WorkId: ReviewComments]
-    public subscript(work: WorkId) -> ReviewComments
-}
-@MainActor @Observable public final class ReviewComments { … }   // no Equatable
+- **Desktop source of truth:** `SessionTranscriptRegistry.reviewQueues` (`swift/LoopflowMac/SessionTranscriptStore.swift`). `WorkStore` already selects `SessionTranscriptRegistry.shared` for `DesktopPaths.homeDirectory` and a private `SessionTranscriptRegistry(directory:)` for test directories. Make `WorkStore.transcripts` internal (`let`) and delete the `= .shared` default on `WorkSessionDeckStore.init(query:transcripts:)`, so a test deck with a custom query must name `store.transcripts` and cannot join `SessionTranscriptRegistry.shared` by omission. `WorkStore.window(for:deck:)` keeps its signature.
+- **Mobile source of truth:** `SessionChats.reviewQueues` (`swift/LoopflowMobile/SessionTranscriptStream.swift`). `SessionChats.stream(for:task:)` builds `SessionTranscriptStream` -> `SessionChatModel(review: reviewQueues[WorkId(task)])`; `SessionChats.preview(for:on:)` passes `review: nil`. `SessionChats.invalidate()` invalidates all streams (calling `model.resetComposer()` to forget unconfirmed deliveries) and replaces `reviewQueues = ReviewQueues()`. `TaskFeed.reviewQueues` forwards `sessionChats.reviewQueues`.
+- **Desktop consumers:**
+  - `SessionTranscriptRegistry.open(_:query:)` -> `SessionTranscriptStore.init` -> `SessionChatModel(review: key.task.map { reviewQueues[WorkId($0)] })`. (`key.task` comes from `projection.work(for: address)`, which matches `projection.workID(for:)` for every selection showing a Chat; binding an unbound Session changes `key.task` from `nil` to `work.rawValue`, opening a new `SessionTranscriptStore` bound to `reviewQueues[work]`.)
+  - `SessionChatView` (`pageCard`, `ChatTurnDiffCard`), `ChatComposerView` (annex text + marked composites), `ChatComposerInputMac`, `ChatComposerInputIOS`: all read `model.review` and call `model.canSubmit` / `model.submit(delivery:attachImage:using:)`.
+  - `WorkDetailView` (`WorkChangesView`): reads `window.deck.transcripts.reviewQueues[work]`.
+  - `WorkReviewView` (`ReviewList`, `TaskHTMLBridge`, `withQueuedNotes`): reads `window.deck.transcripts.reviewQueues` and `[owner]`.
+  - `WorkSessionComposerView` / `WorkComposer`: `WorkWindow.composer(for: selection)` creates `WorkComposer(selection: selection)`. `WorkSessionComposerView` reads `window.reviewComments(for: selection)` for the count line; `WorkComposer.canSubmit(in:)` and `submit(to:target:delivery:)` resolve `window.reviewComments(for: selection)` at call time (picking up newly bound Sessions automatically).
+  - `WorkSessionDeckView` (`WorkSessionPane` TUI **Insert** footer): reads `window.reviewComments(for: selection)`.
+  - `TaskHTMLView` (`swift/LoopflowMac/Views/TaskHTMLView.swift`) and `MobileReviewPage` (`swift/LoopflowiOS/MobileReviewPage.swift`): unchanged. Two WebViews on one page already converge through the existing `.onChange(of: savedPageState)` / `updateUIView` push.
+- **Absent & error states:**
+  - Unbound Session / Workspace / Portfolio: `model.review == nil` and `window.reviewComments(for:) == nil`; no note annex, no page cards, no turn-diff noting, no Steer count line.
+  - Mobile Machine-routed preview (`SessionChats.preview`): `model.review == nil`; `showsComposer` is already `false`.
+  - Mobile pairing invalidated/forgotten: `SessionChats.invalidate()` clears `reviewQueues`; old streams have `resetComposer()` called and hold no live transport.
+  - Refused Steer / Chat send: `ReviewComments.forget(id)` drops the delivery; definite refusal returns text to draft (unchanged); Steer's 32 KiB limit and marked-screenshot refusal fire before draining (unchanged).
+  - Invalid page composite on `sync`: `ReviewPageBridge.reply` returns `["error": ...]` without calling `syncPage`, so neither window's stored state is corrupted.
 
-// LoopflowMac/SessionTranscriptStore.swift
-final class SessionTranscriptRegistry {
-    let reviewQueues = ReviewQueues()                 // the process-wide home
-}
+## Boundaries & security
 
-// Loopflow/Views/Chat/SessionChatModel.swift
-public final class SessionChatModel {
-    public let review: ReviewComments?                // this Session's Work queue; nil when unbound
-    public init(review: ReviewComments? = nil)
-    struct Submission { id, delivery, draft, state }  // no queue link
-}
-```
+- **Lifetime & memory:** `ReviewQueues` lives until process exit (Desktop) or pairing invalidation (Mobile) with no eviction. Heavy contents are pending marked-image PNG `PageComposite`s (each capped at `ChatImagePayload.remoteByteLimit`); they clear on send or page clear.
+- **Two-WebView convergence (probed in `rust/loopflow-definitions/src/builtins/page/runtime.js`):**
+  - `window.__lfDesktopApplyState(loaded)` calls `applyState(loaded)` -> updates `syncedImageIds = imageMarkIds()` -> calls `refresh(false)` without calling `saveState()`. Peer WebViews therefore converge in 1 hop with zero echo loop.
+  - The originating WebView also receives its own state back, as it does on `main` with one window. That echo can race a fast typist in a `data-question` textarea (`runtime.js:940`); it is not caused by sharing queues and is deferred.
+  - Image composites survive peer text edits because `applyState` syncs `syncedImageIds` on the peer, so a peer text edit omits `composites` and `ReviewComments.syncPage` retains `previous.composites`; a peer image-mark edit changes `imageMarkIds()`, re-renders all marks on that image, and replaces `composites`.
+- **Security & privacy:** No auth, secret, network/outbound data, untrusted-input parsing, or storage boundary changes (`lf security-review` not required).
 
-The registry already is the process-wide object every deck receives, already swaps to a private instance for a non-home directory (test isolation), and is where each model is built — so it owns the queues rather than a second singleton travelling beside it. `open(_:query:)` builds the model with `key.task.map { reviewQueues[WorkId($0)] }`.
+## What goes
 
-A Chat pane's queue was the *selection's* Work; the model's queue is the *Session's* Work (`key.task`, from `projection.work(for:)`). These agree for every selection that shows a Chat: `.work(id)` lists only `states[id]` Sessions, `.session` and `.workspace` resolve through the same `sessionWork` map, and unbound Sessions have neither.
+- `WorkSessionDeckStore.reviewQueues` (`WorkSessionDeckView.swift`).
+- `SessionChatModel.Submission.review` and its `review:` initializer argument (`SessionChatModel.swift`).
+- `ReviewComments: Equatable` and `static func ==` (`ReviewComments.swift`).
+- `including:` parameter on `SessionChatModel.canSubmit`, `SessionChatModel.submit`, `WorkComposer.canSubmit`, `WorkComposer.submit`.
+- `SessionChatActions.reviewComments` (`SessionChatView.swift`), `SessionChatContainerView.reviewComments` (`SessionChatContainerView.swift`), `WorkSteerInputRow.comments` (`WorkSessionComposerView.swift`), `WorkSessionPane.reviewComments` (`WorkSessionDeckView.swift`).
+- `[weak comments]` capture in `WorkComposer.submit` (`WorkSessionComposerView.swift`).
+- Test `sharedChatKeepsEachWindowsDeliveriesSeparate` (`swift/LoopflowTests/WorkCompanionTests.swift:494`) — pins the removed per-window behavior.
+- Outdated wording: `"per Work and window"` in `docs/view-ontology.md:166` and `"review comments"` under `WorkSessionDeckStore` in `swift/README.md:34`.
+- **Exclusions:** No persistence of Review queues across quit; no queue eviction on Work completion; Steer *text* drafts remain per-window (`WorkWindow.composers`); `ReviewComments.selection` and `.draft` remain on `ReviewComments` (shared across windows like Chat drafts).
 
-## Key functions
+## Passes
 
-- `SessionChatModel.canSubmit` / `submit(delivery:attachImage:using:)` read `self.review`. `confirm`/`forget` call `review?.confirm(id)` / `review?.forget(id)`; both are already no-ops for an id with no delivery.
-- Chat views read `model.review` (`ChatComposerView`, `ChatComposerInput{Mac,IOS}`, `SessionChatView` page and diff cards).
-- `WorkWindow.reviewComments(for: ViewAddress.Place) -> ReviewComments?` is the one Desktop lookup for Review, Changes, the Steer count line and TUI Insert: `store.projection.workID(for:)` into `deck.transcripts.reviewQueues`.
-- `WorkWindow.composer(for:)` builds `WorkComposer(selection:)`, so `submit(to:target:delivery:)` and `canSubmit(in:)` resolve the queue through that lookup at call time (a Session's Work can change when it is bound). `forgetReview` captures the queue strongly.
-- Mobile: `SessionChats` owns `reviewQueues` and builds each Work-routed stream's model with its queue; `TaskFeed.reviewQueues` forwards to it. Machine-routed previews get nil.
-
-## Constraints
-
-- No persistence. Queues and tints still die with the process.
-- No eviction. A queue now lives until quit instead of until its window closes; pending marked screenshots are the only heavy contents and leave on send.
-- Steer *text* drafts stay per window (`WorkComposer`); only the notes they carry are shared.
-- Two live WebViews on one review page share one page state. `TaskHTMLView` already re-applies `savedPageState` on change (`:140`), which is what makes a mark in A appear in B; it must settle, not echo.
-
-## Delete — do not maintain
-
-- `WorkSessionDeckStore.reviewQueues`.
-- `Submission.review` and its comment; the `review:` argument when building a `Submission`.
-- `ReviewComments: Equatable` and its `==`.
-- `including:` on `SessionChatModel.submit`/`canSubmit` and `WorkComposer.submit`/`canSubmit`; `SessionChatActions.reviewComments`; `SessionChatView(reviewComments:)`; `SessionChatContainerView.reviewComments`; `WorkSteerInputRow.comments`; `WorkSessionPane.reviewComments`.
-- `[weak comments]` in `WorkComposer`.
-- Test `sharedChatKeepsEachWindowsDeliveriesSeparate` (`WorkCompanionTests.swift:494`) — it pins the behavior being removed.
-- "per Work and window" in `docs/view-ontology.md:166`.
-
-Must survive: `ReviewDelivery` routes and confirm-on-receipt, refusal returning notes to the draft, the 32 KiB and marked-screenshot refusals on Steer, re-anchoring after **Refresh changes**.
-
-## Slices (riskiest first)
-
-1. Registry owns the queues; decks, Review, Changes, Steer and Insert read through `WorkWindow.reviewComments(for:)`. Two-window test: pin in one `WorkWindow`, read it from a second on the same `WorkStore`.
-2. Same review page open in two windows: marks made in one appear in the other and neither sync drops the other's notes or composites. Fix the bridge if it echoes.
-3. `SessionChatModel(review:)`; drop `including:`, `Submission.review`, `Equatable`, `SessionChatActions.reviewComments`. Mobile `SessionChats` owns the queues.
-4. `WorkComposer` drops `including:` and the weak capture.
-5. Docs: `docs/view-ontology.md:166`; one sentence in `docs/surfaces.md` Changes (~`:531`) that notes show in every window on the Work.
-
-## Verify
-
-```bash
-uv run python scripts/test.py --list   # must select swift and ios; run those two suites
-grep -rn 'including: *comments\|weak var review\|ReviewQueues()' swift --include='*.swift'
-```
-
-Both suites pass (the touched files are `WorkCompanionTests`, `WorkReviewTests`, `DesktopCheckpointSteerTests`, `SessionChatModelTests`, `ChatPageCardTests`, `SessionTranscriptStoreTests`, and iOS `SessionChatTests`, `TaskFeedTests`); the grep prints only `SessionTranscriptRegistry`, `SessionChats`, and standalone `ReviewList` test fixtures. New tests: a note pinned through one window is sent by the other and tints both; `dismiss` and `resetComposer` forget the delivery on the model's own queue; a registry for a non-home directory has its own queues.
+1. **Process-wide Desktop queues & test isolation.**
+   - Add `let reviewQueues = ReviewQueues()` to `SessionTranscriptRegistry`; remove `WorkSessionDeckStore.reviewQueues`.
+   - Make `WorkStore.transcripts` internal and delete the `= .shared` default on `WorkSessionDeckStore.init`; every test deck passes `transcripts: store.transcripts` (or its own `SessionTranscriptRegistry(directory:)`).
+   - Add `WorkWindow.reviewComments(for:)` and route `WorkDetailView`, `WorkReviewView`, `WorkSessionDeckView`, and `WorkSessionComposerView` through `deck.transcripts.reviewQueues` / `window.reviewComments(for:)`.
+   - Update existing test call sites (`WorkReviewTests`, `DesktopCheckpointSteerTests`, `WorkDesktopTests`, `WorkCompanionTests`, `OffscreenSnapshotHarnessTests`, `WorkDesktopNavigationTests`, `WorkDesktopTerminalTests`) and add a two-window test proving a note pinned in window A appears in window B and that non-home directories get isolated registries/queues.
+2. **Two WebViews on one review page converge (test only).**
+   - Add a headless two-WebView test in `WorkReviewTests` opening the same compiled page in two windows: verify a mark/note in window A appears in window B, a peer note in B preserves A's image composite, and draining/sending clears drafts in both WebViews. No bridge change. If this test cannot pass without suppressing the self-echo, bring the deferred guard back into this pass and say why in the PR.
+3. **Bind `SessionChatModel` & `WorkComposer` directly to their queue; align Mobile.**
+   - Add `public let review: ReviewComments?` and `init(review: ReviewComments? = nil)` to `SessionChatModel`; pass `key.task.map { reviewQueues[WorkId($0)] }` from `SessionTranscriptRegistry.open(_:query:)`.
+   - Drop `Submission.review`, `ReviewComments: Equatable`, `including:` on `SessionChatModel.{canSubmit,submit}`, `SessionChatActions.reviewComments`, and `SessionChatContainerView.reviewComments`; update `ChatComposerView`, `ChatComposerInput{Mac,IOS}`, and `SessionChatView` to read `model.review`.
+   - Move `reviewQueues` onto `SessionChats` (reset on `invalidate()`), forward `TaskFeed.reviewQueues`, and pass `reviewQueues[WorkId(task)]` for Work streams / `nil` for Machine previews.
+   - Give `WorkComposer` `let selection: ViewAddress.Place` (built in `WorkWindow.composer(for:)`), drop `including:`, `WorkSteerInputRow.comments`, and `[weak comments]`.
+   - Replace `sharedChatKeepsEachWindowsDeliveriesSeparate` with tests covering: two windows pinning in A and sending from B (both tint), `dismiss` and `resetComposer` forgetting deliveries on `model.review`, and Mobile `SessionChats.invalidate()` clearing queues.
+4. **Docs, focused checks & visual verification.**
+   - Updated in `write-docs`: `docs/surfaces.md`, `docs/view-ontology.md`, `swift/README.md`. Remaining doc comment: `ReviewComments.swift`.
+   - Verify with grep that `including: *comments`, `weak var review`, and stray `ReviewQueues()` are gone (remaining `ReviewQueues()` only in `SessionTranscriptRegistry`, `SessionChats`, and standalone `ReviewList` tests).
+   - Run `uv run python scripts/test.py --list` (selecting `swift` and `ios`) and run both suites, plus `uv run python scripts/loopflow-dev.py screenshots` and inspect affected PNGs.
 
 ## Visual Intent
 
-- **Chrome budget.** No chrome added, folded or removed. Composer stays in its 72–76 pt resting height; the Steer count line and Chat annex are unchanged.
-- **Hierarchy.** Unchanged. The only visible difference is that an existing tint, count or annex line appears in a second window.
-- **Surfaces and themes.** Existing `MetaText`, `QueuedNotesLine`, `DiffSurface` tints. No new primitive, no color change.
-- **Visual verification.** `uv run python scripts/loopflow-dev.py screenshots`; inspect the Changes sent-tint, Steer-with-queued-note and `ChatTurnDiffCard` captures in Loopflow Dark, Loopflow Light and Terracotta and confirm they match `main`. Run the two-window demo on the Dev build.
+- **Chrome budget.** Zero chrome added, folded, or removed. `WindowHeader` and `PaneHeader` geometry is untouched; the resting 2-row Chat composer stays in `72–76 pt`, unmounted under TUI; the Steer count line and Chat annex keep their exact slots.
+- **Hierarchy.** Unchanged (`Heading > Content > Control/Metadata` and `sidebarFirstControl.minY == topRowStage.minY` untouched). The only user-visible change is that existing pending/sent tints, counts, and annex lines appear across all windows open on the same Work.
+- **Surfaces and themes.** Reuses existing `LoopflowDesign` primitives (`MetaText`, `QueuedNotesLine`, `DiffSurface` tints, `Composer`) with no new tokens, colors, or controls across all 24 bundled themes.
+- **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots` (and Mobile review capture in `SessionChatTests`) and inspect the Changes sent-tint, Steer-with-queued-note (`work-area`), Review queued-count, and `ChatTurnDiffCard` PNGs across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` to confirm visual parity with `main`.
+
+## Review targets
+
+Set by concept-review on the plan (no code yet). The built review marks each met or unmet.
+
+1. Two windows on one Work: a note pinned in A shows in B's Changes tint, Steer count line and Chat annex; sending from B clears both and tints both after confirmation; closing B leaves A's tint.
+2. `WorkSessionDeckStore.init` has no default registry and `WorkStore.window` has no `query:` parameter.
+3. `including:` on `SessionChatModel.{canSubmit,submit}`, `weak var review`, `ReviewComments: Equatable`, and `SessionChatActions.reviewComments` are gone.
+4. `ReviewQueues()` is constructed only in `SessionTranscriptRegistry`, `SessionChats`, and standalone `ReviewList` tests.
+5. Two WebViews on one compiled page converge with no bridge change: a mark in A shows in B, and a send clears both.
+6. Mobile: `TaskFeed` stores no queue of its own and `SessionChats.invalidate()` empties them.
+7. An unbound Session's model has `review == nil` and shows no annex.
+
+## Deferred findings
+
+For `ship-review`. None blocks this Work.
+
+- **WebView self-echo guard (separate outcome, ~40 lines + a typing test on both platforms).** `.onChange(of: savedPageState)` in `TaskHTMLView` and `updateUIView` in `MobileReviewPage` apply a page's own `sync` back to it, which can set a `data-question` textarea back by one keystroke. Present on `main` with one window; found by reading `runtime.js`, not observed. Fix sketch: track the last state synced from or applied to each WebView and skip `applyState` when equal.
+- **Owner name (challenged constraint).** `SessionTranscriptRegistry` now owns Work Review queues as well as drafts, mode and tail caches. `WorkStore.reviewQueues` was tested and rejected: the registry builds each `SessionChatModel`, so the queue would be passed into `open(_:query:)` at three call sites and bound by the first opener, restoring two lifetimes. A rename (~40 references) is worth it only if a third non-transcript thing lands there.
+- **Mirrored note draft (note).** `ReviewComments.selection` and `.draft` are shared, so a half-typed note shows in every window on the Work and clicking another line in one window clears it in all.
+- **Mixed page builds (note, speculative).** For up to the 800 ms rewrite debounce, two windows can show different builds of one page; the older one can write back marks that `pageReady` dropped. Both settle on the new build. No real case found.
+- **No eviction (note).** A completed Work's sent tints stay in memory until Desktop quits.

@@ -2,14 +2,16 @@
 
 Assumptions taken headless; each is reversible.
 
-1. **Owned by the registry, not a sibling singleton.** The brief says "beside `SessionTranscriptRegistry`". The plan puts `reviewQueues` *on* the registry because the registry builds each Chat model and must hand it its queue, and it already carries the home-vs-test-directory split. A separate `ReviewQueues.shared` would need the same split and a second injection path. Say so if a peer object is wanted.
+1. **Owned by the registry, not a sibling singleton.** The brief says "beside `SessionTranscriptRegistry`". The plan puts `reviewQueues` *on* `SessionTranscriptRegistry` (Desktop) and `SessionChats` (Mobile) because each already constructs `SessionChatModel` and already carries directory/pairing isolation. A peer `ReviewQueues.shared` singleton would duplicate that isolation and require a second injection path.
 
 2. **The in-progress note is shared too.** `ReviewComments.selection` and `.draft` sit on the queue, so line selection and half-typed note text mirror across windows, like a Chat draft. Keeping them per window would mean splitting them off `ReviewComments`; not planned.
 
-3. **Queues are never evicted.** They used to die with their window; now with the process. Sent tints therefore outlive a closed window, which the docs line "Relaunching Desktop clears all tints" already describes. No eviction for ended Work is planned.
+3. **Queues are never evicted on Desktop.** They used to die with their window; now with the process (and on Mobile, on pairing `invalidate()`). Sent tints therefore outlive a closed window, matching `"Relaunching Desktop clears all tints"` in `docs/surfaces.md`. Pending marked-image PNGs are the only heavy contents and clear on send.
 
-4. **Chat queue = the Session's Work.** Today a Chat pane uses the selected Work's queue. The plan binds the model to `key.task`. Reading `WorkTreeProjection`, these are the same Work for every selection that shows a Chat. If a Session can be listed under two Works' states, `sessionWork` keeps the last one and that is the queue it gets.
+4. **Chat queue = the Session's Work (`key.task`).** Today a Chat pane uses the selected Work's queue. The plan binds `SessionChatModel.review` to `key.task` (`projection.work(for:)`). These agree for every selection that shows a Chat (`.work(id)`, `.session`, `.workspace`), and binding an unbound Session changes `key.task` from `nil` to `work.rawValue`, opening a new `SessionTranscriptStore` with that Work's queue.
 
-5. **Steer text drafts stay per window.** Only notes are unified. Two windows can each hold a different Steer draft for the same Work and whichever sends first takes the notes.
+5. **Steer text drafts stay per window.** Only Review notes are unified. Two windows can each hold a different Steer draft for the same Work (`WorkWindow.composers`) and whichever sends first drains the shared notes.
 
-6. **Two WebViews on one review page.** Untested today because queues were per window. Slice 2 exists to find out whether the existing `savedPageState` re-apply settles or echoes, and whether composites survive a peer's sync.
+6. **Two WebViews on one review page (probed, guard deferred).** Reading `rust/loopflow-definitions/src/builtins/page/runtime.js` showed that peer WebViews converge without looping: `__lfDesktopApplyState` never calls `saveState()`, and `applyState` updates `syncedImageIds` so peer text edits preserve composites. A page also receives its own `sync` back, which can race keystrokes in `data-question` textareas. That race exists on `main` with one window, so concept-review moved the `lastState` guard to `## Deferred findings`; this Work keeps only the two-WebView convergence test.
+
+7. **Test isolation by a required registry.** Several tests build `WorkSessionDeckStore(query: query)`, which defaulted to `SessionTranscriptRegistry.shared`. With queues on the registry those parallel tests would share Review notes. Concept-review replaced the planned `query:` parameter on `WorkStore.window` (test-only in production) with deleting the default: `transcripts:` is required and tests pass `store.transcripts`.

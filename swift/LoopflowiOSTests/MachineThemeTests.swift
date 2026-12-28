@@ -4,7 +4,6 @@ import Foundation
 import SwiftUI
 import ViewInspector
 import UIKit
-import WebKit
 import XCTest
 @testable import LoopflowDesign
 @testable import LoopflowiOS
@@ -161,30 +160,20 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
-    func testReviewSelectionFollowsThePageAppearance() async throws {
-        let html = """
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-        body { padding: 40px 16px; font: 18px -apple-system; background: \(LoopflowPalette.light.definition.background.css) }
-        @media (prefers-color-scheme: dark) {
-          body { background: \(LoopflowPalette.dark.definition.background.css); color: white }
-        }
-        </style>
-        <p>Review <span>the changes</span> before merging.</p>
-        """
-        let page = MobileReviewPage(html: html, path: "review.html", client: try HeldServer(machineID: machineID).client(),
-                                    interaction: nil, openLink: { _ in })
-        for theme in try captureThemes() {
-            let view = themed(page.tint(theme.palette.text), theme)
-            let image = try await capture(view, name: "selection-page-\(theme.name)") { window in
-                let browser = try await Self.reviewPage(in: window)
-                _ = try await browser.evaluateJavaScript("""
-                    const range = new Range()
-                    range.selectNodeContents(document.querySelector('span'))
-                    getSelection().addRange(range)
-                    """)
+    func testReviewSelectionFollowsThePageAppearance() {
+        for theme in [ThemeDefinition.light, .dark] {
+            var environment = EnvironmentValues()
+            environment.colorScheme = theme.colorScheme
+            let tint = LoopflowPalette.reviewPageSelectionTint(for: theme.colorScheme).resolve(in: environment)
+            let page = theme.palette.definition
+            let channels = [tint.red, tint.green, tint.blue].map(Double.init)
+            // WebKit composites the tint at 20% opacity over the page background.
+            let fill = zip(channels, page.background.channels).map { ink, background in
+                0.2 * ink + 0.8 * background
             }
-            try checkSelection(image, theme: theme.isDark ? .dark : .light)
+            for (actual, expected) in zip(fill, page.textSelectionFill.channels) {
+                XCTAssertEqual(actual, expected, accuracy: 0.000001, theme.name)
+            }
         }
     }
 

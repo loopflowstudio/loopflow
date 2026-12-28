@@ -1,0 +1,295 @@
+<h1>Ship review: one Review queue per Work</h1>
+
+<p>Task <code>b8225d</code> (PR #2350, <code>ab13130f7c</code> over <code>2c9ab2734d</code>). Moves
+<code>ReviewQueues</code> out of per-window Desktop state (<code>WorkSessionDeckStore</code>) and onto
+process-wide <code>SessionTranscriptRegistry</code> on Desktop and per-pairing <code>SessionChats</code> on
+Mobile. Reading order: <code>.lf/scratch/tour.yaml</code>.</p>
+
+<section data-region="person">
+<h2>What changes for the person</h2>
+
+<p>Review notes now belong to the Work, not the window. Open the same Task in two Desktop windows
+(<code>⌘N</code>) and pin a diff line note or mark a review page in window A: window B shows the same
+line tint in Changes, count in Review and Steer, <strong>Insert</strong> footer in TUI, and annex above
+Chat. Sending from either window drains the shared queue and tints both windows once confirmed; closing
+a window keeps its notes and tints until Desktop quits. On Mobile, every view within a pairing shares
+the same queue and resets when the pairing is invalidated.</p>
+
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  swift test --package-path swift --filter windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer &lt; /dev/null</code></pre>
+
+<pre><code>◇ Suite WorkCompanionTests started.
+◇ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() started.
+✔ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() passed after 0.048 seconds.</code></pre>
+
+<p><strong>Manual check (not run headlessly):</strong> open one Task in two Dev-build Desktop windows
+(<code>⌘N</code>), pin a diff note in window A, confirm it appears above window B's Chat composer, send
+from B, confirm both windows tint on confirmation, close B, and verify A keeps the tint.</p>
+</section>
+
+<section data-region="visuals">
+<h2>Rendered UI verification</h2>
+
+<p>Re-rendered offscreen captures at <code>ab13130f7c</code> with
+<code>uv run python scripts/loopflow-dev.py screenshots</code> and inspected across
+<strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> <code>WindowHeader</code> breadcrumbs, <code>PaneHeader</code> tabs,
+  and bottom Steer / Chat / TUI bars stay aligned on 6pt gutters with no clipping or vertical drift.</li>
+  <li><strong><code>LoopflowDesign</code> styling:</strong> <code>DiffSurface</code> pending/sent tints,
+  <code>QueuedNotesLine</code> footers (Review <strong>Open</strong> and TUI <strong>Insert</strong>),
+  <code>MetaText</code> Steer note count, and Chat annex render with existing theme tokens across all
+  three themes.</li>
+  <li><strong>Hierarchy &amp; hygiene:</strong> resting Chat composer stays compact and unmounted under TUI;
+  zero leaked internal Work/Session IDs or absolute local paths appear on any surface.</li>
+</ul>
+
+<div role="tablist" aria-label="Theme">
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</div>
+
+<section data-panel="theme:dark">
+  <h3>Loopflow Dark</h3>
+  <figure>
+    <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png" alt="Desktop Chat receipt and Changes sent tint in Loopflow Dark">
+    <figcaption>Changes sent tint alongside Chat receipt and checkpoint prompt.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-review-wide-loopflow-dark.png" alt="Desktop Review list count and QueuedNotesLine footer in Loopflow Dark">
+    <figcaption>Review list count (<code>2 notes</code>) and <code>QueuedNotesLine</code> footer.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-area-wide-loopflow-dark.png" alt="Desktop Steer composer queued note count in Loopflow Dark">
+    <figcaption>Steer composer <code>1 note goes with your next message</code> count line.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-tui-queued-notes-wide-loopflow-dark.png" alt="Desktop TUI Insert footer and tinted Changes diff in Loopflow Dark">
+    <figcaption>TUI pane with <strong>Insert</strong> footer and tinted Changes diff.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile-pinned-diff-compact-loopflow-dark.png" alt="Mobile Chat turn diff with sent and pending note tints in Loopflow Dark">
+    <figcaption>Mobile Chat turn diff showing sent and pending note tints plus composer annex.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:light">
+  <h3>Loopflow Light</h3>
+  <figure>
+    <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png" alt="Desktop Chat receipt and Changes sent tint in Loopflow Light">
+    <figcaption>Changes sent tint alongside Chat receipt and checkpoint prompt.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-review-wide-loopflow-light.png" alt="Desktop Review list count and QueuedNotesLine footer in Loopflow Light">
+    <figcaption>Review list count and <code>QueuedNotesLine</code> footer.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-area-wide-loopflow-light.png" alt="Desktop Steer composer queued note count in Loopflow Light">
+    <figcaption>Steer composer queued note count line.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-tui-queued-notes-wide-loopflow-light.png" alt="Desktop TUI Insert footer and tinted Changes diff in Loopflow Light">
+    <figcaption>TUI pane with <strong>Insert</strong> footer and tinted Changes diff.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile-pinned-diff-compact-loopflow-light.png" alt="Mobile Chat turn diff with sent and pending note tints in Loopflow Light">
+    <figcaption>Mobile Chat turn diff showing sent and pending note tints plus composer annex.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:terracotta">
+  <h3>Terracotta (non-default bundled theme)</h3>
+  <figure>
+    <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png" alt="Desktop Chat receipt and Changes sent tint in Terracotta">
+    <figcaption>Changes sent tint alongside Chat receipt and checkpoint prompt.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-review-wide-terracotta.png" alt="Desktop Review list count and QueuedNotesLine footer in Terracotta">
+    <figcaption>Review list count and <code>QueuedNotesLine</code> footer.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-area-wide-terracotta.png" alt="Desktop Steer composer queued note count in Terracotta">
+    <figcaption>Steer composer queued note count line.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-tui-queued-notes-wide-terracotta.png" alt="Desktop TUI Insert footer and tinted Changes diff in Terracotta">
+    <figcaption>TUI pane with <strong>Insert</strong> footer and tinted Changes diff.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile-pinned-diff-compact-terracotta.png" alt="Mobile Chat turn diff with sent and pending note tints in Terracotta">
+    <figcaption>Mobile Chat turn diff showing sent and pending note tints plus composer annex.</figcaption>
+  </figure>
+</section>
+</section>
+
+<section data-region="how">
+<h2>How it works</h2>
+
+<p>Previously, <code>SessionChatModel</code> was shared across windows while <code>ReviewQueues</code>
+lived on each window's <code>WorkSessionDeckStore</code>. Every send had to pass
+<code>including: ReviewComments?</code> and every <code>Submission</code> held a <code>weak var review</code>
+back-pointer (requiring identity <code>Equatable</code> on <code>ReviewComments</code>). Now the transcript
+owner holds <code>ReviewQueues</code> and binds <code>SessionChatModel.review</code> once at construction.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="desktop-owner" title="SessionTranscriptRegistry" kicker="Desktop process" diff="changed">Owns <code>reviewQueues</code> beside transcript stores; directory-isolated in tests.</lf-node>
+      <lf-node key="mobile-owner" title="SessionChats" kicker="Mobile pairing" diff="changed">Owns <code>reviewQueues</code> beside streams; resets on <code>invalidate()</code>.</lf-node>
+      <lf-node key="queue" title="ReviewQueues" kicker="In-memory map" diff="changed">One <code>ReviewComments</code> per <code>WorkId</code>; drops <code>Equatable</code>.</lf-node>
+      <lf-node key="chat-model" title="SessionChatModel" kicker="Shared Swift" diff="changed">Holds <code>let review: ReviewComments?</code>; drops <code>including:</code> and <code>Submission.review</code>.</lf-node>
+      <lf-node key="desktop-views" title="Desktop views" kicker="Changes · Review · Steer · TUI" diff="changed">Reads <code>deck.transcripts.reviewQueues[work]</code> or <code>window.reviewComments(for:)</code>.</lf-node>
+      <lf-node key="mobile-views" title="Mobile views" kicker="TaskFeed · Chat · Review" diff="changed"><code>TaskFeed.reviewQueues</code> forwards to <code>sessionChats</code>; Chat reads <code>model.review</code>.</lf-node>
+
+      <lf-tier label="Owners">desktop-owner mobile-owner</lf-tier>
+      <lf-tier label="Queue">queue</lf-tier>
+      <lf-tier label="Consumers">chat-model desktop-views mobile-views</lf-tier>
+
+      <lf-edge from="desktop-owner" to="queue" diff="changed"/>
+      <lf-edge from="mobile-owner" to="queue" diff="changed"/>
+      <lf-edge from="queue" to="chat-model" diff="changed"/>
+      <lf-edge from="queue" to="desktop-views" diff="changed"/>
+      <lf-edge from="queue" to="mobile-views" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:desktop-owner">
+      <h3>Desktop owner: <code>SessionTranscriptRegistry</code></h3>
+      <p><code>WorkStore</code> selects <code>SessionTranscriptRegistry.shared</code> for production and a
+      private directory-scoped registry for tests. Deleting the <code>= .shared</code> default on
+      <code>WorkSessionDeckStore.init</code> ensures test decks cannot silently share process-wide queues.</p>
+      <lf-diff path="swift/LoopflowMac/SessionTranscriptStore.swift">
+        <lf-note line="40">Process-wide owner on Desktop; inherits directory isolation in tests.</lf-note>
+        <lf-note line="76">Unbound Sessions have <code>key.task == nil</code>, so <code>model.review</code> is <code>nil</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="1-30">
+        <lf-note line="24">No default registry: callers must pass <code>store.transcripts</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:mobile-owner">
+      <h3>Mobile owner: <code>SessionChats</code></h3>
+      <p>Work-routed streams bind <code>reviewQueues[WorkId(task)]</code>; Machine-routed previews pass
+      <code>nil</code>. Pairing invalidation empties the queues alongside stream teardown.</p>
+      <lf-diff path="swift/LoopflowMobile/SessionTranscriptStream.swift">
+        <lf-note line="344">Per-pairing owner; <code>TaskFeed.reviewQueues</code> computes through this.</lf-note>
+        <lf-note line="433">Pairing invalidation clears queues and calls <code>resetComposer()</code> on old streams.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:queue">
+      <h3>Queue model: <code>ReviewQueues</code> &amp; <code>ReviewComments</code></h3>
+      <p>In-memory Swift state only (no SQLite migration, wire DTO, or disk format change). Dropping
+      <code>Submission.review</code> removes the only reason <code>ReviewComments</code> conformed to
+      identity <code>Equatable</code>.</p>
+      <lf-diff path="swift/Loopflow/Models/ReviewComments.swift"></lf-diff>
+    </section>
+
+    <section data-panel="node:chat-model">
+      <h3>Chat model: <code>SessionChatModel</code></h3>
+      <p>Chat reads its bound <code>review</code> queue directly for annex visibility, <code>canSubmit</code>,
+      draining on send, confirmation, dismiss, and <code>resetComposer()</code>.</p>
+      <lf-component name="before-after">
+        <div slot="before">
+          <p><strong>Base:</strong> caller supplies the queue per call; submission holds a weak back-pointer.</p>
+          <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" rev="base" lines="54-60"></lf-file>
+          <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" rev="base" lines="768-775"></lf-file>
+        </div>
+        <div slot="after">
+          <p><strong>HEAD:</strong> bound once at <code>init(review:)</code>; <code>submit</code> needs no queue parameter.</p>
+          <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="178-180"></lf-file>
+          <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="768-774"></lf-file>
+        </div>
+      </lf-component>
+    </section>
+
+    <section data-panel="node:desktop-views">
+      <h3>Desktop consumers</h3>
+      <p>Steer and TUI Insert resolve the queue dynamically via <code>window.reviewComments(for:)</code> so a
+      newly bound Session picks up its Work's queue immediately. Review and Changes index
+      <code>window.deck.transcripts.reviewQueues[work]</code> directly because Review displays descendant
+      Works' pages.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="108-155">
+        <lf-note line="115">Resolves the Work's queue at send time; strong capture in <code>forgetReview</code> has no cycle.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:mobile-views">
+      <h3>Mobile consumers</h3>
+      <p><code>TaskFeed.reviewQueues</code> forwards to <code>sessionChats.reviewQueues</code>;
+      <code>SessionChatContainerView</code> and <code>SessionChatActions</code> drop their redundant
+      <code>reviewComments</code> properties because Chat views read <code>model.review</code>.</p>
+      <lf-diff path="swift/LoopflowiOS/TaskListView.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowiOS/SessionChatContainerView.swift"></lf-diff>
+    </section>
+  </div>
+</div>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Owned by the transcript registry, not <code>WorkStore</code> or a sibling singleton:</strong>
+  <code>SessionTranscriptRegistry</code> already constructs every <code>SessionChatModel</code> and already
+  carries test-directory isolation. Putting queues on <code>WorkStore</code> would require threading them
+  into <code>open(_:query:)</code> across call sites and binding on first opener; a separate
+  <code>ReviewQueues.shared</code> singleton would duplicate directory isolation.</li>
+  <li><strong>Line selection and half-typed note mirror across windows (intentional):</strong>
+  <code>ReviewComments.selection</code> and <code>.draft</code> stay on the shared queue, matching shared
+  Chat drafts and documented in <code>docs/surfaces.md</code>. Steer <em>text</em> drafts remain per-window
+  (<code>WorkWindow.composers</code>).</li>
+  <li><strong>No Desktop queue eviction:</strong> sent tints outlive closed windows and clear on Desktop
+  relaunch (matching <code>docs/surfaces.md</code>). Marked-image PNG composites are the only heavy items
+  and clear on send or page clear.</li>
+  <li><strong>Two WebViews on one review page converge with zero bridge changes:</strong>
+  <code>__lfDesktopApplyState</code> updates <code>syncedImageIds</code> and refreshes without re-calling
+  <code>saveState()</code>, so peer WebViews converge in one hop and preserve image composites across peer
+  text edits. Verified by <code>twoReviewPagesShareMarksAndAnswersUntilSend</code>.</li>
+  <li><strong>Security &amp; contracts:</strong> pure in-memory Swift refactor; no auth, secret, network,
+  storage, or wire DTO changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is
+  needed.</li>
+</ul>
+</section>
+
+<section data-region="findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Guard review WebViews against applying their own sync echo" recommendation="File Task">
+  <p><code>.onChange(of: savedPageState)</code> in <code>swift/LoopflowMac/Views/TaskHTMLView.swift</code>
+  and <code>updateUIView</code> in <code>swift/LoopflowiOS/MobileReviewPage.swift</code> push a page's own
+  <code>sync</code> state back into the originating WebView. On fast typing inside a
+  <code>data-question</code> textarea (<code>runtime.js</code>), that echo can reset the textarea back one
+  keystroke. Pre-existing on <code>main</code> with one window; found by inspecting <code>runtime.js</code>,
+  not observed in QA. Fix is ~40 lines plus a typing test on macOS and iOS (track last synced/applied state
+  per WebView and skip <code>__lfDesktopApplyState</code> when equal).</p>
+  <p><button data-lf='{"kind":"work.create","title":"Guard review WebViews against self-echo on sync"}'>File Task now</button></p>
+</lf-component>
+
+<div data-choice="q1" data-label="1. WebView self-echo guard">
+  <p>How should we handle the pre-existing WebView self-echo race in <code>TaskHTMLView</code> / <code>MobileReviewPage</code>?</p>
+  <button data-value="1a">1a — File follow-up Task (recommended)</button>
+  <button data-value="1b">1b — Drop until observed</button>
+</div>
+
+<h3>Clear drops</h3>
+<ul>
+  <li><strong>Rename <code>SessionTranscriptRegistry</code>:</strong> ~40 mechanical references; only worth
+  doing if a third non-transcript concern lands there.</li>
+  <li><strong>Fold <code>window.reviewComments(for:)</code> and <code>reviewQueues[work]</code>:</strong>
+  Review displays descendant Works' pages and indexes by page owner, not window selection.</li>
+  <li><strong>Split per-window line selection / note draft off <code>ReviewComments</code>:</strong>
+  mirroring across windows matches Chat drafts and is documented in <code>docs/surfaces.md</code>; reversible
+  if distracting.</li>
+  <li><strong>Add a rendered <code>WorkChangesView</code> check for window B in
+  <code>WorkCompanionTests</code>:</strong> <code>WorkChangesView.comments</code> is a direct computed forward
+  to <code>window.deck.transcripts.reviewQueues[work]</code>, and Steer count, Chat annex, and drain-at-send
+  are already view-inspected.</li>
+  <li><strong>Evict completed Work queues / guard 800 ms mixed page builds:</strong> speculative; sent tints
+  are small metadata cleared on relaunch and mixed builds converge after the debounce.</li>
+</ul>
+</section>

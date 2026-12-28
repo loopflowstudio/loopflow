@@ -8,8 +8,10 @@ first:
     why: Mobile equivalent on SessionChats
   - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
     why: chat binds to the Work's queue
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: two-window sharing and isolation tests
   - path: swift/LoopflowTests/WorkReviewTests.swift
-    why: cross-window sharing tests
+    why: two-WebView convergence test
 hide:
   - path: swift/LoopflowTests/
     why: fixture plumbing for the required registry

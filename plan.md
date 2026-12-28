@@ -111,13 +111,15 @@ Pass 2 complete in `c63c8e38f` — Swift revision 50, typed Work, scope and Sett
 
 ## Review targets
 
-Set by the plan-stage concept review; the built review checks each against the diff.
+Built concept review at `c63c8e38f`: all five met, none open.
 
-1. The classification rule is written once. `grep -n "short_name IS NULL OR\|short_name IS NOT NULL AND .*external_issue_id IS NULL" rust/loopflow-storage/src/sqlite/{planning_order,planning_write,work_records,usage_rollups}.rs` finds nothing at the four routed sites, `work_detail.rs` holds one `CASE`, and `WorkEntity::read` contains no `short_name` / `external_issue_id` branching.
-2. `My Work` reads as `personal_root`, and a storage test shows it is not an order member and not in the usage ranking after the move off `repository_id`.
-3. Swift never infers kind: `grep -rn 'tracker?.kind == "project"' swift` is empty, and `WorkScopes.init` has no `!root.isRepository, let projects = children[id]` guess.
-4. `SettingsProjects.waves` offers a childless local Area and a parent Task with an open child, omits a childless Task, and offers nothing beneath an ended parent.
-5. Decoding a `Work` without `kind`, or with an unknown `kind`, fails in Rust and in Swift.
+1. Rule written once — met (routed-site grep empty; one `CASE` at `work_detail.rs:142`).
+2. `My Work` is `personal_root`, outside order members and usage ranking — met (`personal_root_is_never_an_order_member`, `work_kind_drives_order_and_usage_…` pass locally).
+3. Swift never infers kind — met (both greps empty).
+4. Settings Waves list — met by reading `settingsOffersOpenAreasAndParentTasksAsWaves`; CI runs it.
+5. Missing or unknown `kind` fails decoding — Rust met; Swift met by reading (`check` omits each key, `workRejectsUnknownKind`); CI runs it.
+
+Deferred to CI: every SwiftPM test (local Swift 6.1.2 cannot load the 6.2 manifest).
 
 ## Deferred findings
 
@@ -128,3 +130,6 @@ For `ship-review`. None blocks this outcome.
 - **Three more classifiers stay inline:** `work_tree.rs:named_address` (still reads leaving `repository_id`), `work_records.rs:1456`, `execution/config.rs:945`. Each is repository / `My Work` / named and could read `work_kind_sql` or `Work.kind`. Separate outcome, small; LOO-1279 will touch the `repository_id` ones anyway.
 - **Settings lists parent Tasks under the heading "Waves".** The live store has 59 open unnamed parents with open children against 33 named Areas, so the section is mostly parent Tasks named by slash-joined titles. This is existing behaviour and matches the settled scope rule (any open Work with open children); the heading and the long names are a Settings copy/design question, not a `kind` question. Challenge to recorded direction, not acted on.
 - **Wire cost vs. use.** After PR #2289 the only Swift readers of `kind` are `personalRoot` detection and the Settings `.area` test. Both could be met without a wire field (`shortName != nil`, a mirrored root ID constant). The field stays because the Task brief asks for it and shared predicates travel on the wire; revision bumps are routine (49 so far, `MIN_REVISION == REVISION`).
+- **Tracker Task parent is now strictly a Task (behaviour change, untested edges).** Old `TASK_PARENT` returned `My Work` for a repository row and a dangling parent ID; the `kind='task'` subquery returns NULL for both. Intended by the rule; no test pins either edge.
+- **`queue_creation` keeps an inline unnamed-unlinked-Task predicate** (`w.id<>w.repository_id AND w.short_name IS NULL AND w.external_issue_id IS NULL`) on leaving `repository_id`. Narrower than `kind='task'`; goes with the other inline classifiers.
+- **`SettingsProjects.waves` repeats the caller's `ended == nil` check on the repository.** Nit; the `subtree(of:)` half of that guard stops a cyclic root from recursing.

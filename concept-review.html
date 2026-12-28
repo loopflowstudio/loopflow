@@ -1143,148 +1143,179 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: Work kind on the wire</h1>
-<p>Area: how Rust storage, the <code>Work</code> wire object, and Desktop/Mobile decide what a Work item <em>is</em>, for one laptop running Loopflow Desktop against its own Machine store (2,743 Work rows, 16 repositories, 33 named Areas). Reviewed at plan stage: the branch has no code yet, so every excerpt below is the code as it stands and every "after" is proposed.</p>
+<p>Area: how Rust storage, the <code>Work</code> wire object, and Desktop/Mobile decide what a Work item <em>is</em>, for one laptop running Loopflow Desktop against its own Machine store (2,743 Work rows, 16 repositories, 33 named Areas). Built review at <code>c63c8e38f</code>: Rust landed in <code>a85bafada</code>, Swift in <code>c63c8e38f</code>.</p>
 
 <section data-region="summary">
 <h2>Where it lands</h2>
-<p>The plan is sound to build after three fixes, all applied to <code>.lf/scratch/plan.md</code>. No question needs an answer before <code>implement</code>.</p>
+<p><strong>Advance.</strong> All five review targets hold against the diff. The code now states the classification once and both languages read it. Nothing found blocks the outcome; three small new notes join the deferred list for <code>ship-review</code>.</p>
 <ul>
-<li><strong>The rule was about to be written three times.</strong> Two SQL boolean helpers plus a Rust recompute in <code>WorkEntity::read</code>. Now one SQL <code>CASE</code>.</li>
-<li><strong><code>My Work</code> would have become a Task in ordering and usage ranking.</strong> Its <code>sync_channel</code> is NULL; the old predicate dropped it by NULL accident.</li>
-<li><strong>The premise in the Task brief is gone.</strong> <code>WorkTreeProjection.isScope</code> was deleted by PR #2289. <code>kind</code> now has two Swift readers, neither of them the scope picker. The plan already knew this; the page records what the field is still for.</li>
+<li><strong>Run here:</strong> four focused storage tests (order membership, usage ranking, lineage kinds, personal-root upgrade) pass at HEAD.</li>
+<li><strong>Not run here:</strong> SwiftPM tests. Local Swift is 6.1.2 and the manifest needs 6.2, so the Swift targets below are met by reading the code and tests, and are confirmed only when CI runs them.</li>
 </ul>
 </section>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>In code today</th><th>Match?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Match?</th></tr></thead>
 <tbody>
-<tr><td><strong>Repository</strong></td><td><code>w.id IS w.sync_channel</code> in <code>WORK_FACETS</code>; <code>t.id&lt;&gt;t.repository_id</code> at the predicate sites; <code>repository != nil</code> in Swift</td><td>Matches. The two columns are equal on every live row. <code>repository_id</code> is leaving (LOO-1279).</td></tr>
-<tr><td><strong>My Work</strong> (personal root)</td><td>Fixed ID in Rust. Swift guesses: the only root, not a repository, has children.</td><td>Mismatch in Swift. An empty <code>My Work</code>, or one beside an orphan root, shows as a row.</td></tr>
-<tr><td><strong>Area / Wave</strong> ("Work with a flat <code>short_name</code>", glossary)</td><td>Settings: <code>tracker?.kind == "project" || has children</code>. Rust: <code>short_name IS NOT NULL</code> in ~10 places, <code>short_name IS NOT NULL AND external_issue_id IS NULL</code> in four.</td><td>Mismatch. Settings never sees a childless local Area. Rust has two rules that differ only for a named issue (zero live rows).</td></tr>
-<tr><td><strong>Task</strong></td><td>Everything else, restated inline at four sites as <code>short_name IS NULL OR external_issue_id IS NOT NULL</code></td><td>Matches, four times over.</td></tr>
-<tr><td><strong>Scope / branch</strong> (open Work with open children)</td><td><code>WorkScopes.canScope</code></td><td>Matches, single owner since PR #2289. Not a kind, and the plan rightly leaves it structural.</td></tr>
+<tr><td><strong>My Work</strong> (personal root)</td><td>Arm 1 of <code>work_kind_sql</code>; Swift reads <code>kind == .personalRoot</code></td><td>Matches. The structural guess in <code>WorkScopes.init</code> is gone; an empty <code>My Work</code> no longer becomes a row.</td></tr>
+<tr><td><strong>Repository</strong></td><td>Arm 2 (<code>id IS sync_channel</code>); <code>is_repository()</code> / <code>isRepository</code> read <code>kind</code>; storage derives the <code>repository</code> payload from it</td><td>Matches. Still two wire fields for one fact (deferred).</td></tr>
+<tr><td><strong>Area / Wave</strong></td><td>Arm 3 (named, no tracker issue link). Settings tests <code>kind == .area</code>.</td><td>Matches the amended glossary. Four older Rust sites still say "any named Work" (deferred; zero live rows differ).</td></tr>
+<tr><td><strong>Task</strong></td><td>The <code>ELSE</code> arm. Order members, tracker Task parentage, and usage ranking all compare <code>work_kind_sql(..)='task'</code>.</td><td>Matches, once.</td></tr>
+<tr><td><strong>Scope / branch</strong> (open Work with open children)</td><td><code>WorkScopes.canScope</code>, untouched</td><td>Matches. Structure, not kind, as recorded direction requires.</td></tr>
 </tbody>
 </table>
-<p><code>kind</code> is identity (what a row is). Scope is structure (what a row currently holds). The Task brief asked one field to answer both; the plan keeps them apart, and that is the right cut. Settings wants the union: Work you can address by name, or Work others inherit from.</p>
+<p><code>kind</code> is identity (what a row is). Scope is structure (what a row currently holds). Settings takes the union: Work addressable by name, or Work others inherit from.</p>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<table>
+<thead><tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Rule written once</td><td>Met</td><td>The grep over the four routed files is empty; <code>work_detail.rs:142</code> holds the only <code>CASE</code>; <code>WorkEntity::read</code> parses the string through <code>WorkKind</code>'s own deserializer with no column branching.</td></tr>
+<tr><td>2. <code>My Work</code> is <code>personal_root</code>, not an order member, not ranked for usage</td><td>Met</td><td><code>personal_root_is_never_an_order_member</code> passes. The usage test gives every <code>tasks</code> row a rollup (root, repository, Area included) and asserts <code>work_count == 2</code>. Lineage test asserts <code>[PersonalRoot, Area, Repository, Area, Area]</code>.</td></tr>
+<tr><td>3. Swift never infers kind</td><td>Met</td><td><code>tracker?.kind == "project"</code> and the <code>!root.isRepository, let projects</code> guess are both absent from <code>swift/</code>.</td></tr>
+<tr><td>4. Settings Waves list</td><td>Met by reading; CI confirms</td><td><code>settingsOffersOpenAreasAndParentTasksAsWaves</code> expects <code>["product", "product/mobile", "release"]</code>: a parent Task, a nested Area, a childless local Area; omits childless Tasks <code>ship</code> and <code>dual</code>, ended <code>retired</code>, and <code>hidden</code> beneath it.</td></tr>
+<tr><td>5. Missing or unknown <code>kind</code> fails to decode</td><td>Rust met; Swift met by reading</td><td>Rust: <code>contract_work_round_trips_and_requires_keys</code> removes the key, then sets <code>"unknown"</code>. Swift: the fixture <code>check</code> helper omits every key in turn; <code>workRejectsUnknownKind</code> sends <code>"project"</code>.</td></tr>
+</tbody>
+</table>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: one rule, about to have three homes</h2>
-<p>These four sites restate the Task rule today. The plan's first draft replaced them with <code>work_is_task_sql</code> and <code>work_is_area_sql</code>, then computed <code>kind</code> a third way in Rust from row facets.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:89-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>const ORDER_MEMBER: &amp;str = &quot;t.planning_deleted_at IS NULL AND t.id&lt;&gt;t.repository_id</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)&quot;;</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_write.rs</span><span class="lf-codeblock-range">:30-34</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>// Released tracker adapters project the area separately from Task parentage.</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>const TASK_PARENT: &amp;str = &quot;CASE WHEN t.parent_task_id&lt;&gt;t.repository_id AND NOT EXISTS(</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        AND parent.short_name IS NOT NULL AND parent.external_issue_id IS NULL)</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    THEN t.parent_task_id END&quot;;</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/usage_rollups.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/usage_rollups.rs</span><span class="lf-codeblock-range">:884-886</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>            CROSS JOIN tasks t ON t.id=u.work_id</td></tr>
-<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>            WHERE t.id&lt;&gt;t.repository_id</td></tr>
-<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>              AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)</td></tr>
-</tbody></table></div></div>
+<h2>Biggest mismatch, now closed: one rule had four homes</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Wire projection today: a repository boolean, nothing else about kind.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_detail.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_detail.rs</span><span class="lf-codeblock-range">:136-146</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>// A retirement from the tracker is an abandonment when no explicit end is stored.</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>const WORK_FACETS: &amp;str = &quot;w.id IS w.sync_channel,w.remote_url,</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    CASE</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        WHEN w.superseded_by_id IS NOT NULL THEN &#39;superseded&#39;</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        WHEN w.abandoned_at IS NOT NULL THEN &#39;abandoned&#39;</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        WHEN w.planning_completed_at IS NOT NULL THEN &#39;completed&#39;</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        WHEN w.planning_deleted_at IS NOT NULL THEN &#39;abandoned&#39;</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    END,</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at),w.planning_deleted_at,</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>             w.updated_at,w.created_at),</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    w.planning_rank&quot;;</td></tr>
+<p>Each site restated the Task rule, and <code>My Work</code> stayed out only because <code>id&lt;&gt;repository_id</code> is NULL for it.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:89-90 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="89"><td class="lf-ln lf-ln-single">89</td><td>const ORDER_MEMBER: &amp;str = &quot;t.planning_deleted_at IS NULL AND t.id&lt;&gt;t.repository_id</td></tr>
+<tr class="lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-single">90</td><td>    AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)&quot;;</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/usage_rollups.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/usage_rollups.rs</span><span class="lf-codeblock-range">:883-887 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="883"><td class="lf-ln lf-ln-single">883</td><td>            SELECT u.work_id,{ROLLUP_USAGE} FROM window u</td></tr>
+<tr class="lf-code-row" data-old-line="884"><td class="lf-ln lf-ln-single">884</td><td>            CROSS JOIN tasks t ON t.id=u.work_id</td></tr>
+<tr class="lf-code-row" data-old-line="885"><td class="lf-ln lf-ln-single">885</td><td>            WHERE t.id&lt;&gt;t.repository_id</td></tr>
+<tr class="lf-code-row" data-old-line="886"><td class="lf-ln lf-ln-single">886</td><td>              AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)</td></tr>
+<tr class="lf-code-row" data-old-line="887"><td class="lf-ln lf-ln-single">887</td><td>            GROUP BY u.work_id</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><em>Proposed, not yet written.</em> One expression; <code>WORK_FACETS</code> selects it, <code>WorkEntity::read</code> parses it, the four sites compare it.</p>
-<pre><code>pub(super) fn work_kind_sql(w: &amp;str) -&gt; String {
-    format!(
-        "CASE WHEN {w}.id='{root}' THEN 'personal_root'
-              WHEN {w}.id IS {w}.sync_channel THEN 'repository'
-              WHEN {w}.short_name IS NOT NULL
-                   AND {w}.external_issue_id IS NULL THEN 'area'
-              ELSE 'task' END",
-        root = WorkId::PERSONAL_ROOT_ID
-    )
-}
-
-// planning_order.rs
-// WHERE t.planning_deleted_at IS NULL AND {kind}='task'</code></pre>
+<p>One expression. The wire projection selects it and the sites compare it.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_detail.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_detail.rs</span><span class="lf-codeblock-range">:138-146</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>pub(super) fn work_kind_sql(alias: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    format!(</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        &quot;CASE WHEN {alias}.id=&#39;{}&#39; THEN &#39;personal_root&#39;</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>              WHEN {alias}.id IS {alias}.sync_channel THEN &#39;repository&#39;</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>              WHEN {alias}.short_name IS NOT NULL AND {alias}.external_issue_id IS NULL THEN &#39;area&#39;</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>              ELSE &#39;task&#39; END&quot;,</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        WorkId::PERSONAL_ROOT_ID</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>}</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:91-96</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>fn order_member() -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    format!(</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        &quot;t.planning_deleted_at IS NULL AND {}=&#39;task&#39;&quot;,</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        work_kind_sql(&quot;t&quot;)</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
-<h3>Why arm order matters: the NULL row</h3>
-<pre><code>$ sqlite3 -readonly ~/.lf/loopflow.db   (read-only)
-My Work:  repository_id IS NULL = 1   sync_channel IS NULL = 1   short_name IS NULL = 1
-rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
-<p><code>t.id&lt;&gt;t.repository_id</code> is NULL for <code>My Work</code>, so it falls out of order members and usage ranking without anyone having said so. Swapping to <code>NOT (t.id IS t.sync_channel)</code>, as the draft implied, makes that true and admits <code>My Work</code> as an unnamed Task. With the root arm first, <code>='task'</code> excludes it on purpose. The plan now asks for a test of exactly this.</p>
-</section>
-
-<section data-region="swift">
-<h2>Swift: two guesses that the field retires</h2>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Services/SettingsProjects.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/SettingsProjects.swift</span><span class="lf-codeblock-range">:25-37</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    /// Open Work that groups other Work: a tracker project, or anything with children.</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    static func waves(under root: WorkId, in works: [Work]) -&gt; [Wave] {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        let children = Dictionary(grouping: works.filter { $0.ended == nil }, by: \.parentId)</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        func collect(_ parent: WorkId, path: [String]) -&gt; [Wave] {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            (children[parent] ?? []).flatMap { work -&gt; [Wave] in</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                let path = path + [work.shortName ?? work.title]</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                let nested = collect(work.id, path: path)</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                guard work.tracker?.kind == &quot;project&quot; || children[work.id] != nil else { return nested }</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>                return [Wave(id: work.id, name: path.joined(separator: &quot;/&quot;))] + nested</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        return collect(root, path: [])</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    }</td></tr>
+<h3>Settings stops guessing</h3>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Services/SettingsProjects.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/SettingsProjects.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -22,28 +22,31 @@ struct SettingsProjects: Equatable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>        repositories.values.joined().first { $0.id == wave }?.name</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Open Work that groups other Work: a tracker project, or anything with children.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    static func waves(under root: WorkId, in works: [Work]) -&gt; [Wave] {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let children = Dictionary(grouping: works.filter { $0.ended == nil }, by: \.parentId)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        func collect(_ parent: WorkId, path: [String]) -&gt; [Wave] {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (children[parent] ?? []).flatMap { work -&gt; [Wave] in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let path = path + [work.shortName ?? work.title]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let nested = collect(work.id, path: path)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                guard work.tracker?.kind == &quot;project&quot; || children[work.id] != nil else { return nested }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                return [Wave(id: work.id, name: path.joined(separator: &quot;/&quot;))] + nested</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>    static func waves(under root: WorkId, in scopes: WorkScopes) -&gt; [Wave] {</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>        guard !scopes.subtree(of: root).isEmpty, scopes.works[root]?.ended == nil else { return [] }</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>        var waves: [Wave] = []</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>        func collect(_ parent: WorkId, prefix: String) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>            for id in scopes.children[parent] ?? [] {</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>                guard let work = scopes.works[id], scopes.isOpenWork(work),</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>                      work.kind == .area || scopes.canScope(id) else { continue }</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>                let name = prefix + work.displayName</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>                waves.append(Wave(id: id, name: name))</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>                collect(id, prefix: name + &quot;/&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="35"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="36"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return collect(root, path: [])</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>        collect(root, prefix: &quot;&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>        return waves</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="39"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="40"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="39" data-line="41"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>    static func load(location: ServerLocation) async throws -&gt; Self {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="42"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>        let works = try await ServerClient.read(.workLs(), location: location).decode(WorkList.self).works</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>        let scopes = WorkScopes(works: works)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="44"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>        var projects = Self()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="45"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td>        for root in works where root.isRepository &amp;&amp; root.ended == nil {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="43" data-line="46"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>            // A repository planned here without a local checkout has no files to edit.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="47"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>            guard let checkout = try? await ServerClient.read(.repoPath(id: root.id.rawValue), location: location)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="48"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>                .decode(String.self) else { continue }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            projects.repositories[checkout] = waves(under: root.id, in: works)</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>            projects.repositories[checkout] = waves(under: root.id, in: scopes)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="50"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="51"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>        return projects</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="52"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Someone with <code>.lf/wave/release/config.yaml</code> and no open Work under <code>release</code> opens Settings &rarr; Project &amp; Wave Config &rarr; Applies to, and <code>release</code> is not there. After: it is, because <code>kind == .area</code>. The plan now also says the rewrite walks <code>scopes.children</code>, stops at ended Work, and keeps slash-joined names, since <code>WorkScopes.Node.descendants</code> is file-private and the existing test expects <code>product/mobile</code>.</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/WorkScopes.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/WorkScopes.swift</span><span class="lf-codeblock-range">:69-76</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        if roots.count == 1, let id = roots.first, let root = byID[id],</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>           root.parentId == nil, !root.isRepository, let projects = children[id] {</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            personalRoot = id</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            topLevel = projects</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            personalRoot = nil</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            topLevel = roots</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        }</td></tr>
+<p>Someone with <code>.lf/wave/release/config.yaml</code> and no open Work under <code>release</code> opens Settings, Project &amp; Wave Config, Applies to, and <code>release</code> is now listed.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/WorkScopes.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/WorkScopes.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -66,17 +66,13 @@ public struct WorkScopes: Equatable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="66"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>        self.roots = roots</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>        self.children = children</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>        self.openChildren = openChildren</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if roots.count == 1, let id = roots.first, let root = byID[id],</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>           root.parentId == nil, !root.isRepository, let projects = children[id] {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            personalRoot = id</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            topLevel = projects</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            personalRoot = nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            topLevel = roots</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>        let personal = roots.first { byID[$0]?.kind == .personalRoot }</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>        personalRoot = personal</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>        topLevel = roots.flatMap { id in</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>            id == personal ? children[id, default: []] : [id]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="73"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="77" data-line="74"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="75"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>        // Each ID has one parent. Cycles have no root and stay outside the catalog.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let personal = personalRoot</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="76"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>        var nodes: [Node] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="77"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td>        var indices: [WorkId: Int] = [:]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="78"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>        nodes.reserveCapacity(byID.count)</td></tr>
 </tbody></table></div></div>
-<p>After: <code>personalRoot</code> is the root whose kind says so, and <code>topLevel</code> swaps it for its children. The plan's draft said only "check <code>root.kind</code>"; it now pins what happens with an empty root and with a second root.</p>
-</section>
-
-<section data-region="targets">
-<h2>Review targets</h2>
-<p><code>plan.md</code> had none. Five are now recorded for the built review: the rule is written once; <code>My Work</code> is <code>personal_root</code> and not an order member; Swift never infers kind; Settings offers a childless Area and a parent Task with an open child, not a childless Task, nothing under an ended parent; a missing or unknown <code>kind</code> fails to decode in both languages. All unmet, as nothing is built.</p>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another pass. New in this review: n1 to n3. The rest carry over from the plan-stage review unchanged.</p>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="n1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One SQL CASE instead of two helpers and a Rust recompute</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Tracker Task parent is now strictly a Task</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Reversible. Cost: none beyond the draft; it removes the "kind iff repository" invariant as something to guard, because storage derives <code>repository</code> from <code>kind</code>.</p>
+<p><em>Note, this work, behaviour change.</em> The old <code>TASK_PARENT</code> returned any parent that was not the row's own repository and not a named Area. That included <code>My Work</code> for a repository row, and a parent ID whose row no longer exists. The new subquery returns the parent only when its kind is <code>task</code>, so both cases read as no Task parent. Trackers have no notion of either, so this is the rule the old comment described. No test pins the two edge cases.</p>
 </div>
-  <div data-choice="f1" data-label="One SQL CASE instead of two helpers and a Rust recompute">
+  <div data-choice="n1" data-label="Tracker Task parent is now strictly a Task">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1292,15 +1323,15 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="n2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">My Work must not become a Task when the predicate leaves repository_id</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">queue_creation still spells out an unnamed, unlinked Task inline</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan as arm order plus a storage test. Without it, <code>My Work</code> enters tracker order writes and the usage ranking.</p>
+<p><em>Separate outcome, small.</em> <code>work_records.rs</code> <code>queue_creation</code> keeps <code>w.id&lt;&gt;w.repository_id AND w.short_name IS NULL AND w.external_issue_id IS NULL</code>. It is narrower than <code>kind='task'</code> (it also excludes linked issues), and it reads the leaving <code>repository_id</code>. Belongs with the other inline classifiers LOO-1279 will touch.</p>
 </div>
-  <div data-choice="f2" data-label="My Work must not become a Task when the predicate leaves repository_id">
+  <div data-choice="n2" data-label="queue_creation still spells out an unnamed, unlinked Task inline">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1308,15 +1339,15 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f3">
+<div class="lf-decision" data-decision-id="n3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Glossary says Area is any named Work; kind says named and not an issue</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">waves() re-checks that the repository is open</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The plan now amends the glossary row by one clause. The alternative, <code>area = short_name IS NOT NULL</code>, matches <code>nearest_area</code> and <code>named_address</code> but stops the four order sites from being <code>kind='task'</code>. Live store: 33 named Work, none issue-linked, so either choice shows the same thing today. Reversible: <code>kind</code> is computed, never stored.</p>
+<p><em>Nit for <code>ship-review</code>.</em> <code>SettingsProjects.load</code> already filters <code>root.ended == nil</code>; the guard in <code>waves(under:in:)</code> repeats it. The <code>subtree(of:)</code> half of the guard is doing real work: it keeps a repository caught in a parent cycle from recursing forever.</p>
 </div>
-  <div data-choice="f3" data-label="Glossary says Area is any named Work; kind says named and not an issue">
+  <div data-choice="n3" data-label="waves() re-checks that the repository is open">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1330,7 +1361,7 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome.</em> <code>kind: "repository"</code> and <code>repository: {remote_url}</code> must agree. One field could carry it. About 32 non-test call sites and another wire revision. The server cannot disagree with itself after f1; a hand-built fixture still can.</p>
+<p><em>Separate outcome.</em> About 32 non-test call sites and another wire revision. The server derives one from the other, so it cannot disagree with itself; a hand-built fixture still can.</p>
 </div>
   <div data-choice="f4" data-label="kind and repository are one fact in two wire fields">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1342,29 +1373,13 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Named issue is a Task in four places and an area in four others</span>
+    <span class="lf-decision-title">Named issue is a Task in kind and an area at four older sites</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, speculative.</em> <code>ORDER_MEMBER</code> ranks it; <code>TASK_VISIBLE</code> hides it; memory <code>owner_kind</code> calls it <code>"wave"</code>. <code>ops/tracker.rs:334</code> can create one; the live store has none. Revisit when a real row exists.</p>
+<p><em>Note, speculative.</em> <code>nearest_area</code>, <code>named_address</code>, memory <code>owner_kind</code>, and <code>scope_defaults.rs</code> treat any named Work as an area; <code>TASK_VISIBLE</code> hides it from Task lists while order membership ranks it. Zero live rows. Revisit when one exists.</p>
 </div>
-  <div data-choice="f5" data-label="Named issue is a Task in four places and an area in four others">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Three more classifiers stay inline</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> <code>work_tree.rs:named_address</code> (still on leaving <code>repository_id</code>), <code>work_records.rs:1456</code>, <code>execution/config.rs:945</code>. Each sorts repository / My Work / named. LOO-1279 has to touch the first two anyway.</p>
-</div>
-  <div data-choice="f6" data-label="Three more classifiers stay inline">
+  <div data-choice="f5" data-label="Named issue is a Task in kind and an area at four older sites">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1378,7 +1393,7 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Challenge to recorded direction, not acted on.</em> The live store has 59 open unnamed parents with open children against 33 named Areas, so the section is mostly parent Tasks named by slash-joined titles. Existing behaviour, consistent with the settled scope rule. A copy and design question for Settings (Desktop flow, with screenshots), not a kind question.</p>
+<p><em>Challenge to recorded direction, not acted on.</em> 59 open unnamed parents with open children against 33 named Areas on the live store, so the section is mostly parent Tasks named by slash-joined titles. Existing behaviour. A Settings copy and design question for the Desktop flow, with screenshots.</p>
 </div>
   <div data-choice="f7" data-label="Settings lists parent Tasks under the heading Waves">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1394,7 +1409,7 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> After PR #2289, <code>kind</code> is read for <code>personalRoot</code> and for the Settings Area test. Both could be met without it (<code>shortName != nil</code>; a mirrored root ID). It stays because the brief asks for it and the repository rule is that shared predicates travel on the wire. Revision bumps are routine here (49 so far).</p>
+<p><em>Note.</em> <code>personalRoot</code> detection and the Settings Area test. It stays because the brief asks for it and shared predicates travel on the wire.</p>
 </div>
   <div data-choice="f8" data-label="The wire field has two Swift readers">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1405,7 +1420,7 @@ rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
 
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/c8fc5e-expose-work-kind","work":{"kind":"task","issue":"c8fc5e"},"steer":{"kind":"work","work_id":"c8fc5e5e-6e47-8bb3-8c24-5a186c667700"},"operations":[],"images":[],"base":"caad76234676a8c4a3f1585bccc6267d248ae7ad","head":"caad76234","path":".lf/scratch/concept-review.html","build_id":"79b8bed75a2501fe","controls":[{"kind":"choice","id":"f1","label":"One SQL CASE instead of two helpers and a Rust recompute","reference":"`.lf/scratch/concept-review.html` § One SQL CASE instead of two helpers and a Rust recompute: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"My Work must not become a Task when the predicate leaves repository_id","reference":"`.lf/scratch/concept-review.html` § My Work must not become a Task when the predicate leaves repository_id: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Glossary says Area is any named Work; kind says named and not an issue","reference":"`.lf/scratch/concept-review.html` § Glossary says Area is any named Work; kind says named and not an issue: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"kind and repository are one fact in two wire fields","reference":"`.lf/scratch/concept-review.html` § kind and repository are one fact in two wire fields: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Named issue is a Task in four places and an area in four others","reference":"`.lf/scratch/concept-review.html` § Named issue is a Task in four places and an area in four others: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Three more classifiers stay inline","reference":"`.lf/scratch/concept-review.html` § Three more classifiers stay inline: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Settings lists parent Tasks under the heading Waves","reference":"`.lf/scratch/concept-review.html` § Settings lists parent Tasks under the heading Waves: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"The wire field has two Swift readers","reference":"`.lf/scratch/concept-review.html` § The wire field has two Swift readers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":49,"min_revision":49}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/c8fc5e-expose-work-kind","work":{"kind":"task","issue":"c8fc5e"},"steer":{"kind":"work","work_id":"c8fc5e5e-6e47-8bb3-8c24-5a186c667700"},"operations":[],"images":[],"base":"caad76234676a8c4a3f1585bccc6267d248ae7ad","head":"c63c8e38f","path":".lf/scratch/concept-review.html","build_id":"9878d57a8359f2e9","controls":[{"kind":"choice","id":"n1","label":"Tracker Task parent is now strictly a Task","reference":"`.lf/scratch/concept-review.html` § Tracker Task parent is now strictly a Task: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n2","label":"queue_creation still spells out an unnamed, unlinked Task inline","reference":"`.lf/scratch/concept-review.html` § queue_creation still spells out an unnamed, unlinked Task inline: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n3","label":"waves() re-checks that the repository is open","reference":"`.lf/scratch/concept-review.html` § waves() re-checks that the repository is open: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"kind and repository are one fact in two wire fields","reference":"`.lf/scratch/concept-review.html` § kind and repository are one fact in two wire fields: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Named issue is a Task in kind and an area at four older sites","reference":"`.lf/scratch/concept-review.html` § Named issue is a Task in kind and an area at four older sites: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Settings lists parent Tasks under the heading Waves","reference":"`.lf/scratch/concept-review.html` § Settings lists parent Tasks under the heading Waves: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"The wire field has two Swift readers","reference":"`.lf/scratch/concept-review.html` § The wire field has two Swift readers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":49,"min_revision":49}}</script>
 <script>
 (function () {
   "use strict";

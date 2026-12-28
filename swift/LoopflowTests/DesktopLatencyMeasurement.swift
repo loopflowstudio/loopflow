@@ -202,13 +202,13 @@ final class DesktopLatencyMeasurement {
         let selection = ViewAddress.Place.work(trial.work)
         let composer = workWindow.composer(for: selection)
         try #require(workWindow.store.projection.chatSessions(for: selection).isEmpty)
+        let target = WorkSteerTarget(.session(sessionId: trial.session), title: "Desktop benchmark Session", machine: trial.machine)
         _ = window.measureFrame {
             workWindow.navigate(to: .init(place: selection), focus: .composer)
-            composer.edit("Desktop benchmark steer", to: .init(.session(sessionId: trial.session),
-                title: "Desktop benchmark Session", machine: trial.machine))
+            composer.edit("Desktop benchmark steer", to: target)
         }
         try await measureReply("steer", window: window) {
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
         } sending: {
             composer.busy
         } accepted: {

@@ -1447,31 +1447,26 @@ final class SessionChatTests: XCTestCase {
         let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
         let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
             work: try XCTUnwrap(feed.ready.reports[target.machine]?.state?.works.first { $0.workId == row.id }))
+        let detail = waiting.detail(entry)
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         let themes = [ThemeDefinition.light, .dark, terracotta]
 
         feed.pendingChanges.linkLost()
         XCTAssertNil(feed.ready.readyTarget(for: row.id))
-        let offline = try waiting.detail(entry).inspect()
+        let offline = try detail.inspect()
         XCTAssertTrue(try offline.find(button: "Publish for review").isDisabled())
         XCTAssertTrue(try offline.find(button: "Keep open").isDisabled())
         XCTAssertNoThrow(try offline.find(text: "Waiting for a live Machine report."))
         for theme in themes {
-            let list = waiting
-                .environment(\.theme, theme).environment(\.palette, theme.palette)
-                .environment(\.colorScheme, theme.colorScheme)
-            try await capture(list, name: "offline-waiting-list-\(theme.name)")
-            let detail = NavigationStack { waiting.detail(entry) }
-                .environment(\.theme, theme).environment(\.palette, theme.palette)
-                .environment(\.colorScheme, theme.colorScheme)
-            try await capture(detail, name: "offline-waiting-detail-\(theme.name)")
+            try await capture(waiting.scene(theme), name: "offline-waiting-list-\(theme.name)")
+            try await capture(NavigationStack { detail }.scene(theme), name: "offline-waiting-detail-\(theme.name)")
         }
 
         feed.pendingChanges.linkReturned()
-        XCTAssertTrue(try waiting.detail(entry).inspect().find(button: "Publish for review").isDisabled())
+        XCTAssertTrue(try detail.inspect().find(button: "Publish for review").isDisabled())
         await fixture.server.showQuestion(on: 3)
         try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
-        try waiting.detail(entry).inspect().find(button: "Publish for review").tap()
+        try detail.inspect().find(button: "Publish for review").tap()
         try await Self.until { feed.ready.receipt(for: target)?.canSubmit == true }
         feed.pendingChanges.linkLost()
         fixture.root.deck.select(MobileTask(row))
@@ -2100,7 +2095,7 @@ final class SessionChatTests: XCTestCase {
     }
 }
 
-private extension MobileDeckView {
+private extension View {
     func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
         environment(\.scenePhase, phase).environment(\.theme, theme)
             .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)

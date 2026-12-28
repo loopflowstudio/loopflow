@@ -307,8 +307,8 @@ $ cd /Users/you/src/payments-api && lf repo --relocate repo_30115cfb3a8ecb514940
 $ lf run LOO-12
 ```
 
-Reconnect on the Machine that runs the Work. Loopflow needs the main Git
-checkout at the saved path. An empty folder or linked worktree counts as
+Reconnect on the Machine that runs the Work. Loopflow needs a readable main
+Git checkout at the saved path. An empty folder or linked worktree counts as
 missing.
 
 - If the error lists matching folders under `repo_root` (default `~/src`),
@@ -319,6 +319,23 @@ missing.
   [Mobile’s New Work](surfaces.md#loopflow-mobile).
 - If the moved folder isn’t listed, choose **Locate…** in Desktop. You can
   also run `lf repo --relocate <repo-id>` from any moved checkout.
+- For an unreadable checkout (`Checkout unreadable at <path>.`), the refusal
+  names the OS error (such as `Permission denied` or
+  `Too many levels of symbolic links`) and skips scanning `repo_root`. Fix the
+  permissions or symlink loop (on macOS, also check
+  [macOS file access](#macos-file-access)), or run
+  `lf repo --relocate <repo-id>` from another checkout. Unlike a removed
+  registration, making the saved path readable again restores it on the next
+  reading without relocating:
+
+  ```text
+  $ lf run LOO-12
+  Checkout unreadable at /Users/you/src/payments. Permission denied (os error 13). Fix the path or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from another checkout.
+
+  $ chmod u+rx /Users/you/src/payments
+  $ lf run LOO-12
+  ```
+
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.
 - For a deleted checkout, run the suggested `git clone` command if available.
@@ -327,8 +344,8 @@ missing.
 - To forget the registration instead, choose **Remove** on the missing row.
   Files and folders at the saved path stay in place.
 
-After reconnecting, repeat the action that failed. Loopflow won’t start a
-Run, turn on Auto, or submit a checkpoint answer automatically.
+After fixing or reconnecting, repeat the action that failed. Loopflow won’t
+start a Run, turn on Auto, or submit a checkpoint answer automatically.
 
 See [Missing or removed checkout](server.md#missing-or-removed-checkout) for
 the server wire error and receipt rules.

@@ -513,8 +513,8 @@ or end and replays with an existing receipt skip the check.
 
 The owning Machine needs a registered Git main checkout for `run.admit`,
 `run.continue`, `work.create`, turning Auto on, and answering a waiting
-checkpoint. If the saved path no longer resolves to a main Git checkout
-or the registration was removed, the Machine refuses
+checkpoint. If the saved path no longer resolves to a main Git checkout,
+cannot be read, or the registration was removed, the Machine refuses
 before launching a carrier or writing a Workspace, Run, receipt, or Auto mark.
 Admission never clones.
 
@@ -523,6 +523,28 @@ has code `not_found`, `data.reason` set to `checkout_missing`,
 `data.repository_id`, and `data.machine_id`. The Machine that refused the
 action sends its own ID, or `null` if it cannot read its saved identity.
 Older revision-49 peers may omit `machine_id`.
+
+When an I/O error prevents resolving the saved path or inspecting `.git`
+(such as `EACCES` or a symlink loop), the refusal uses the same `not_found`
+code and `data.reason: "checkout_missing"`. Its `message` opens with the
+same `Checkout unreadable at <path>.` sentence as `machine.state`, appends
+the OS error, skips scanning `repo_root`, and omits **Locate…** and
+`git clone` guidance:
+
+```json
+{
+  "type": "error",
+  "id": "run-1",
+  "code": "not_found",
+  "message": "Checkout unreadable at /Users/you/src/payments. Permission denied (os error 13). Fix the path or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from another checkout.",
+  "data": {
+    "reason": "checkout_missing",
+    "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+    "machine_id": "home_00000000000000000000000000000001"
+  },
+  "revisions": null
+}
+```
 
 Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
 When the Machine finds a moved checkout under `repo_root`, the message lists
@@ -534,7 +556,7 @@ that Machine ID and a live `found_at` path to `repositories.set` with
 guidance without offering Reconnect. A null target selects the gateway.
 Use `work.show` for the remote URL.
 
-Reconnect the checkout before retrying the refused action. For `work.create`
+Fix or reconnect the checkout before retrying the refused action. For `work.create`
 and `run.admit`, retry a definite refusal with a new `creation_id`.
 If a retry of `run.admit` already has a receipt and the checkout is unusable,
 the Machine returns `outcome_unknown`. Inspect the receipt with `creation.get`
@@ -933,8 +955,10 @@ report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
 | Forgotten | `not_selected` | `false` | `Removed from Repositories (<path>).` |
 | Deleted temporary checkout (either mode) | `temporary` | `false` | `Temporary checkout at <path> is gone.` |
 
-Starting a Run against a removed registration still returns a
-[`checkout_missing` error](#missing-or-removed-checkout).
+Starting a Run against a removed or unreadable registration still returns a
+[`checkout_missing` error](#missing-or-removed-checkout); even when manual
+mode hides the reason behind `Not in the manual list (<path>).`, the refusal
+opens with `Checkout unreadable at <path>.`.
 
 See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set_relocate.json),
 [local add request](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set.json)

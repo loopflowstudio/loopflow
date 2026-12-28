@@ -6223,7 +6223,8 @@
                           "subject": {
                             "kind": "command",
                             "text": "cargo test"
-                          }
+                          },
+                          "working_directory": "/repo/swift"
                         },
                         "key": {
                           "part_ordinal": 0,
@@ -6250,7 +6251,8 @@
                           "subject": {
                             "kind": "url",
                             "text": "https://example.com/retry"
-                          }
+                          },
+                          "working_directory": null
                         },
                         "key": {
                           "part_ordinal": 0,
@@ -17553,6 +17555,12 @@
                   "type": "null"
                 }
               ]
+            },
+            "working_directory": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -17560,6 +17568,7 @@
             "name",
             "status",
             "subject",
+            "working_directory",
             "input",
             "output",
             "effect",
@@ -22098,8 +22107,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 51,
-  "x-revision": 51,
+  "x-min-revision": 52,
+  "x-revision": 52,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

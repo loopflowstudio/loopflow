@@ -4,7 +4,7 @@ use super::{
     assemble, chunk, item_text, text_chunk, Cursor, CursorExpired, PageRequest, RawTranscriptPage,
     Seal, SourceStamp, TextLengths,
 };
-use crate::transcript::{tool_effect, tool_subject, BuiltTurn, Position, Turn, TurnItem, Turns};
+use crate::transcript::{tool_effect, tool_metadata, BuiltTurn, Position, Turn, TurnItem, Turns};
 use anyhow::Result;
 use loopflow_model::chat::types::ConversationItem;
 use loopflow_model::contract::{TranscriptItemChunk, TranscriptWindow};
@@ -45,9 +45,10 @@ pub fn read_turns(
                     Some(TurnItem::Agent(ConversationItem::Tool { name, input, .. })) => {
                         located.output = Some(located.position);
                         located.effect = tool_effect(name);
-                        located.subject = input
-                            .as_ref()
-                            .and_then(|input| tool_subject(name, located.effect, input));
+                        if let Some(input) = input {
+                            (located.subject, located.working_directory) =
+                                tool_metadata(name, located.effect, input, None);
+                        }
                     }
                     _ => {}
                 }

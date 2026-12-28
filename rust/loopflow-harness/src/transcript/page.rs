@@ -354,6 +354,7 @@ fn render_item(
                 name: label(name),
                 status: *status,
                 subject: item.subject.clone(),
+                working_directory: item.working_directory.clone(),
                 input: input
                     .as_ref()
                     .map(|value| text(&as_text(value), item.position, Field::Input)),

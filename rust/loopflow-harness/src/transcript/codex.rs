@@ -206,6 +206,7 @@ fn item(turns: &mut Turns, row: &Value) {
                 Value::String(input.to_owned()),
                 effect,
                 None,
+                None,
             );
         }
         Some("function_call_output" | "custom_tool_call_output") => {

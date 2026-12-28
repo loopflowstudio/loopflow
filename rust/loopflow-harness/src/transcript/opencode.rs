@@ -271,6 +271,7 @@ fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Proje
                     projection
                         .and_then(|_| state.get("subject_input"))
                         .filter(|input| !input.is_null()),
+                    None,
                 );
                 let timing = ToolTiming::Measured(tool_duration_ms(part));
                 let exit_code = state["metadata"]["metadata"]["exit"]

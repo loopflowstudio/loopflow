@@ -112,3 +112,477 @@ SwiftEmitModule normal arm64 Emitting\ module\ for\ Loopflow (in target 'Loopflo
 EmitSwiftModule normal arm64 (in target 'Loopflow' from project 'LoopflowMobile')
     cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
     
+
+SwiftDriverJobDiscovery normal arm64 Emitting module for Loopflow (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftDriver\ Compilation\ Requirements Loopflow normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name Loopflow -Onone -enforce-exclusivity\=checked @/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow.SwiftFileList -DDEBUG -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk -target arm64-apple-ios18.0-simulator -g -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -index-store-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -F /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -c -j16 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/SDKStatCaches.noindex/iphonesimulator26.2-23C53-dc75598d0054f22ec865fa860f139d727d00a8b37fbd7999ea79df8ebc024bf0.sdkstatcache -output-file-map /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow-OutputFileMap.json -use-frontend-parseable-output -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -sdk-module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -serialize-diagnostics -emit-dependencies -emit-module -emit-module-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow.swiftmodule -validate-clang-modules-once -clang-build-session-file /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex/Session.modulevalidation -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/swift-overrides.hmap -emit-const-values -Xfrontend -const-gather-protocols-file -Xfrontend /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow_const_extract_protocols.json -Xcc -iquote -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-generated-files.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-own-target-headers.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-all-non-framework-target-headers.hmap -Xcc -ivfsoverlay -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowMobile-ee9288129aac5c0203bffcb45906cad7-VFS-iphonesimulator/all-product-headers.yaml -Xcc -iquote -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-project-headers.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/include -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/DerivedSources-normal/arm64 -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/DerivedSources/arm64 -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow-Swift.h -working-directory /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift -experimental-emit-module-separately -disable-cmo
+
+SwiftCompile normal arm64 Compiling\ ChatReadingControls.swift,\ ChatTimelineRowViews.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatReadingControls.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatReadingControls.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ MissingCheckoutCallout.swift,\ Notice.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/MissingCheckoutCallout.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/Notice.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/MissingCheckoutCallout.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/Notice.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ LandedDetail.swift,\ MarkdownBlocks.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/LandedDetail.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/MarkdownBlocks.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/LandedDetail.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/MarkdownBlocks.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ ChatLiveTailRow.swift,\ ChatPageCard.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatLiveTailRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatPageCard.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatLiveTailRow.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatPageCard.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ ChatTurnDiffCard.swift,\ HarnessModelSwitcherView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ChatLiveTailRow.swift, ChatPageCard.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ReadingView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/ReadingView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/ReadingView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling MissingCheckoutCallout.swift, Notice.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ChatComposerInputIOS.swift,\ ChatComposerView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatComposerView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/ChatComposerView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ReadingView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ServerProtocol.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerProtocol.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerProtocol.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerProtocol.swift:373:14: warning: case is already handled by previous patterns; consider removing it
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+SwiftDriverJobDiscovery normal arm64 Compiling LandedDetail.swift, MarkdownBlocks.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ NoticePresentation.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/NoticePresentation.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/NoticePresentation.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ServerProtocol.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ServerLink.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerLink.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerLink.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+
+SwiftDriverJobDiscovery normal arm64 Compiling NoticePresentation.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ServerMessageOrder.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerMessageOrder.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/ServerMessageOrder.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ServerLink.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ TaskRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Design/TaskRow.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Design/TaskRow.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ServerMessageOrder.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ SessionChatView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/SessionChatView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/Chat/SessionChatView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ChatTurnDiffCard.swift, HarnessModelSwitcherView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ProofOfWorkStrip.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/ProofOfWorkStrip.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/ProofOfWorkStrip.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling TaskRow.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ WorkContract.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Models/Contract/WorkContract.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Models/Contract/WorkContract.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ChatComposerInputIOS.swift, ChatComposerView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ WorkflowHistory.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/WorkflowHistory.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/WorkflowHistory.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ProofOfWorkStrip.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ WorkScopes.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Models/WorkScopes.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Models/WorkScopes.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ChatReadingControls.swift, ChatTimelineRowViews.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ReviewList.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/ReviewList.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Views/ReviewList.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling WorkContract.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ WorkTransport.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/WorkTransport.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/WorkTransport.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling WorkScopes.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ WorkLink.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Models/WorkLink.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Models/WorkLink.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling WorkflowHistory.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ RegistryQuery.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/RegistryQuery.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/Loopflow/Services/RegistryQuery.swift (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling WorkTransport.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling ReviewList.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling WorkLink.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling RegistryQuery.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling SessionChatView.swift (in target 'Loopflow' from project 'LoopflowMobile')
+
+SwiftDriver\ Compilation Loopflow normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Loopflow' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    builtin-Swift-Compilation -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name Loopflow -Onone -enforce-exclusivity\=checked @/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow.SwiftFileList -DDEBUG -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk -target arm64-apple-ios18.0-simulator -g -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -index-store-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -F /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -c -j16 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/SDKStatCaches.noindex/iphonesimulator26.2-23C53-dc75598d0054f22ec865fa860f139d727d00a8b37fbd7999ea79df8ebc024bf0.sdkstatcache -output-file-map /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow-OutputFileMap.json -use-frontend-parseable-output -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -sdk-module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -serialize-diagnostics -emit-dependencies -emit-module -emit-module-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow.swiftmodule -validate-clang-modules-once -clang-build-session-file /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex/Session.modulevalidation -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/swift-overrides.hmap -emit-const-values -Xfrontend -const-gather-protocols-file -Xfrontend /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow_const_extract_protocols.json -Xcc -iquote -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-generated-files.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-own-target-headers.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-all-non-framework-target-headers.hmap -Xcc -ivfsoverlay -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowMobile-ee9288129aac5c0203bffcb45906cad7-VFS-iphonesimulator/all-product-headers.yaml -Xcc -iquote -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Loopflow-project-headers.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/include -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/DerivedSources-normal/arm64 -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/DerivedSources/arm64 -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/Loopflow.build/Objects-normal/arm64/Loopflow-Swift.h -working-directory /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift -experimental-emit-module-separately -disable-cmo
+
+ProcessInfoPlistFile /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowDesign.framework/Info.plist /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/empty-LoopflowDesign.plist (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    builtin-infoPlistUtility /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/empty-LoopflowDesign.plist -producttype com.apple.product-type.framework -expandbuildsettings -format binary -platform iphonesimulator -o /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowDesign.framework/Info.plist
+
+SwiftCompile normal arm64 Compiling\ BrandColors.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/BrandColors.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/BrandColors.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ GhosttyThemeMapping.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ ThemeFile.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeFile.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeFile.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+CpResource /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowDesign.framework/Themes /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Themes (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Themes /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowDesign.framework
+
+SwiftDriverJobDiscovery normal arm64 Compiling BrandColors.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ThemeDefinition.swift,\ ThemeLibrary.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeDefinition.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeLibrary.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeDefinition.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeLibrary.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ WorkSummaryRow.swift,\ WorkTone.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/WorkSummaryRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/WorkTone.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/WorkSummaryRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/WorkTone.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 Compiling\ RepositoryCard.swift,\ RepositoryRow.swift,\ RexIconButton.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RepositoryCard.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RepositoryRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/RexIconButton.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RepositoryCard.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RepositoryRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/RexIconButton.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling GhosttyThemeMapping.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ StateView.swift,\ StatusDot.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/StateView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/StatusDot.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/StateView.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/StatusDot.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ThemeFile.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ DesignSystem.swift,\ DiffSurface.swift,\ GhosttyThemeOverlay.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/DesignSystem.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/DiffSurface.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/GhosttyThemeOverlay.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/DesignSystem.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/DiffSurface.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/GhosttyThemeOverlay.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling WorkSummaryRow.swift, WorkTone.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ Composer.swift,\ Controls.swift,\ DataTable.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/Composer.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/Controls.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/DataTable.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/Composer.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/Controls.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/DataTable.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling RepositoryCard.swift, RepositoryRow.swift, RexIconButton.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ AgentsDrawer.swift,\ BorderedSurface.swift,\ CheckpointCard.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/AgentsDrawer.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/BorderedSurface.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/CheckpointCard.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/AgentsDrawer.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/BorderedSurface.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/CheckpointCard.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling StateView.swift, StatusDot.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ModeStrip.swift,\ MonogramTile.swift,\ PaletteShell.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/ModeStrip.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/MonogramTile.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Layers/PaletteShell.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/ModeStrip.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/MonogramTile.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Layers/PaletteShell.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ThemeDefinition.swift, ThemeLibrary.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ Pane.swift,\ PaneHeader.swift,\ PlaceTitle.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/Pane.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/PaneHeader.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/PlaceTitle.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/Pane.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/PaneHeader.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/PlaceTitle.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling DesignSystem.swift, DiffSurface.swift, GhosttyThemeOverlay.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ Chip.swift,\ CodeSurface.swift,\ CodeSyntaxHighlighter.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/Chip.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/CodeSurface.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/CodeSyntaxHighlighter.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/Chip.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/CodeSurface.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/CodeSyntaxHighlighter.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling AgentsDrawer.swift, BorderedSurface.swift, CheckpointCard.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ WindowScaffold.swift,\ WorkRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/WindowScaffold.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/WorkRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/WindowScaffold.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/WorkRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling Composer.swift, Controls.swift, DataTable.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ UsageButterfly.swift,\ WindowHeader.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/UsageButterfly.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/WindowHeader.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/UsageButterfly.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/WindowHeader.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling ModeStrip.swift, MonogramTile.swift, PaletteShell.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ StudioLayout.swift,\ ThemeChoice.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/StudioLayout.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeChoice.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Frame/StudioLayout.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Tokens/ThemeChoice.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling Pane.swift, PaneHeader.swift, PlaceTitle.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ RowChrome.swift,\ RowLabel.swift,\ RunRail.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RowChrome.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RowLabel.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RunRail.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RowChrome.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RowLabel.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/RunRail.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling Chip.swift, CodeSurface.swift, CodeSyntaxHighlighter.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ ScopeHeader.swift,\ SettingRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/ScopeHeader.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/SettingRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/ScopeHeader.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/SettingRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling WindowScaffold.swift, WorkRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftCompile normal arm64 Compiling\ InlineCallout.swift,\ LoopflowButtonStyle.swift,\ MetaLine.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/InlineCallout.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/MetaLine.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Signals/InlineCallout.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftCompile normal arm64 /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/LoopflowDesign/Data/MetaLine.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    
+
+SwiftDriverJobDiscovery normal arm64 Compiling RowChrome.swift, RowLabel.swift, RunRail.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling StudioLayout.swift, ThemeChoice.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling ScopeHeader.swift, SettingRow.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling UsageButterfly.swift, WindowHeader.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftDriverJobDiscovery normal arm64 Compiling InlineCallout.swift, LoopflowButtonStyle.swift, MetaLine.swift (in target 'LoopflowDesign' from project 'LoopflowMobile')
+
+SwiftDriver\ Compilation LoopflowDesign normal arm64 com.apple.xcode.tools.swift.compiler (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    builtin-Swift-Compilation -- /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name LoopflowDesign -Onone -enforce-exclusivity\=checked @/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign.SwiftFileList -DDEBUG -enable-experimental-feature DebugDescriptionMacro -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk -target arm64-apple-ios18.0-simulator -g -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -Xfrontend -serialize-debugging-options -enable-testing -index-store-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Index.noindex/DataStore -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -swift-version 6 -I /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -F /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -c -j16 -enable-batch-mode -incremental -Xcc -ivfsstatcache -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/SDKStatCaches.noindex/iphonesimulator26.2-23C53-dc75598d0054f22ec865fa860f139d727d00a8b37fbd7999ea79df8ebc024bf0.sdkstatcache -output-file-map /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign-OutputFileMap.json -use-frontend-parseable-output -save-temps -no-color-diagnostics -explicit-module-build -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules -clang-scanner-module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -sdk-module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex -serialize-diagnostics -emit-dependencies -emit-module -emit-module-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign.swiftmodule -validate-clang-modules-once -clang-build-session-file /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/ModuleCache.noindex/Session.modulevalidation -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/swift-overrides.hmap -emit-const-values -Xfrontend -const-gather-protocols-file -Xfrontend /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign_const_extract_protocols.json -Xcc -iquote -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/LoopflowDesign-generated-files.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/LoopflowDesign-own-target-headers.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/LoopflowDesign-all-non-framework-target-headers.hmap -Xcc -ivfsoverlay -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowMobile-ee9288129aac5c0203bffcb45906cad7-VFS-iphonesimulator/all-product-headers.yaml -Xcc -iquote -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/LoopflowDesign-project-headers.hmap -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/include -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/DerivedSources-normal/arm64 -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/DerivedSources/arm64 -Xcc -I/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/DerivedSources -Xcc -DDEBUG\=1 -emit-objc-header -emit-objc-header-path /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign-Swift.h -working-directory /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift -experimental-emit-module-separately -disable-cmo
+
+Ld /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowDesign.framework/LoopflowDesign normal (in target 'LoopflowDesign' from project 'LoopflowMobile')
+    cd /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios18.0-simulator -dynamiclib -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk -O0 -L/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -F/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator -filelist /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign.LinkFileList -install_name @rpath/LoopflowDesign.framework/LoopflowDesign -Xlinker -rpath -Xlinker /usr/lib/swift -Xlinker -rpath -Xlinker @executable_path/Frameworks -dead_strip -Xlinker -object_path_lto -Xlinker /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign.swiftmodule @/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Intermediates.noindex/LoopflowMobile.build/Debug-iphonesimulator/LoopflowDesign.build/Objects-normal/arm64/LoopflowDesign-linker-args.resp -Xlinker -no_adhoc_codesign -compatibility_version 1 -current_version 1 -o /Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowDesign.framework/LoopflowDesign

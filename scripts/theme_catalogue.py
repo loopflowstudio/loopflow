@@ -54,6 +54,7 @@ WEBSITE_ROLES = [
 ]
 
 PAGE_ROLES = [
+    "text-selection-ink",
     "surface", "surface-muted", "surface-element", "border", "border-strong",
     "text", "text-secondary", "text-tertiary",
     "accent", "accent-hover", "accent-text", "accent-ink",
@@ -428,17 +429,49 @@ def website(light: dict) -> str:
     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
 
 
+def _channels(color: str) -> str:
+    return ", ".join(map(str, bytes.fromhex(color.removeprefix("#"))))
+
+
+def _page_selection_fill(theme: dict) -> str:
+    roles = theme["roles"]
+    surface = roles["surface"]
+    ink = roles["text-selection-ink"]
+    fill = roles["text-selection-fill"]
+
+    # Project the solid fill onto the surface-to-ink line. One opacity keeps
+    # the selection visible even on diff rows close to the solid fill.
+    direction = [i - s for i, s in zip(rgb(ink), rgb(surface))]
+    offset = [f - s for f, s in zip(rgb(fill), rgb(surface))]
+    length_squared = sum(d * d for d in direction)
+    if not length_squared:
+        raise ValueError(f"{theme['name']} selection ink matches the surface")
+    alpha = round(sum(d * o for d, o in zip(direction, offset)) / length_squared, 3)
+    actual = mix(surface, ink, alpha)
+    error = max(abs(a - f) for a, f in zip(bytes.fromhex(actual[1:]), bytes.fromhex(fill[1:])))
+    if not 0 < alpha < 1 or error > 3:
+        raise ValueError(
+            f"{theme['name']} selection overlay gives {actual} on surface, expected {fill}"
+        )
+
+    for ground in (
+        "background", "surface", "surface-muted", "surface-element",
+        "working-fill", "warning-fill", "failure-fill", "success-fill",
+    ):
+        selected = mix(roles[ground], ink, alpha)
+        if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
+            raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
+    return f"rgba({_channels(ink)}, {alpha})"
+
+
 def _page_root(theme: dict) -> str:
     roles = theme["roles"]
     dark = theme["dark"]
-
-    def channels(role: str) -> str:
-        return ", ".join(str(v) for v in bytes.fromhex(roles[role].removeprefix("#")))
-
-    ink = channels("accent-ink")
-    shadow = channels("shadow")
+    ink = _channels(roles["accent-ink"])
+    shadow = _channels(roles["shadow"])
     tokens = {
         "bg": roles["background"],
+        "text-selection-fill": _page_selection_fill(theme),
         **{role: roles[role] for role in PAGE_ROLES},
         "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
         "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",

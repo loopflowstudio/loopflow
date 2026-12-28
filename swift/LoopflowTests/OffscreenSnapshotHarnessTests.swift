@@ -1327,7 +1327,7 @@ final class WorkWindowSnapshotFixture {
         let presentation = deck.presentation(for: session, reading: nil, in: projection)
         let chat = try #require(presentation?.transcript?.model)
         await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
-        try #require(deck.transcripts.sentLineNotes(for: work).count == 1)
+        try #require(comments.sent.count == 1)
     }
 
     // Unmounting the last host marks cached transcripts stale. Each capture

@@ -139,7 +139,17 @@ struct PageComposite {
     let data: Data
 }
 
-/// Each window or feed shares one queue per Work across Review, Changes, Chat and TUI.
+public struct ReviewDelivery: Identifiable, Equatable, Sendable {
+    public enum Route: Sendable { case message, terminal }
+    public typealias SentNote = (note: ReviewComment, route: Route, at: Date)
+
+    public let id: String
+    public let route: Route
+    public let notes: [ReviewComment]
+    public fileprivate(set) var at: Date?
+}
+
+/// Each window or feed shares one queue per Work across Review, Changes, Chat, Steer and TUI.
 /// Only the contents need observation, so a row can look up its queue during rendering.
 @MainActor
 public final class ReviewQueues {
@@ -160,6 +170,15 @@ public final class ReviewComments {
     public init() {}
 
     public var items: [ReviewComment] = []
+    public private(set) var deliveries: [ReviewDelivery] = []
+
+    public var sent: [ReviewDelivery.SentNote] {
+        deliveries.flatMap { delivery -> [ReviewDelivery.SentNote] in
+            guard let at = delivery.at else { return [] }
+            return delivery.notes.map { ($0, delivery.route, at) }
+        }
+    }
+
     public var selection: ReviewSelection? { didSet { if oldValue != selection { draft = "" } } }
     public var draft = ""
 
@@ -251,11 +270,26 @@ public final class ReviewComments {
         return saved
     }
 
-    public func insert(into conversation: (String) throws -> Bool) rethrows {
+    public func insert(as id: String = UUID().uuidString, route: ReviewDelivery.Route,
+                       into conversation: (String) throws -> Bool) rethrows {
         guard !items.isEmpty else { return }
         guard try conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }
+        let notes = items.filter { $0.original != nil }
         items.removeAll()
         pageStates = pageStates.compactMapValues(Self.sentPageState)
+        if !notes.isEmpty {
+            // A successful paste is final. Messages wait for a Machine receipt.
+            deliveries.append(ReviewDelivery(id: id, route: route, notes: notes, at: route == .terminal ? .now : nil))
+        }
+    }
+
+    public func confirm(_ id: String, at date: Date = .now) {
+        guard let index = deliveries.lastIndex(where: { $0.id == id }), deliveries[index].at == nil else { return }
+        deliveries[index].at = date
+    }
+
+    public func forget(_ id: String) {
+        deliveries.removeAll { $0.id == id }
     }
 
     /// Keep numbering across rounds, and show already reported operations on remount.

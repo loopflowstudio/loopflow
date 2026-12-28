@@ -62,7 +62,7 @@ struct ChatTurnDiffTests {
         let comments = ReviewComments()
         comments.select(path: file.path, side: .new, revision: "head", line: 7, extend: false)
         let palette = LoopflowPalette.dark
-        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, sent: [], canNote: false)
+        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: false)
             .environment(\.palette, palette).inspect()
         for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
             let text = try view.find(text: "let scope = \"\(word) scope\"").attributedString()
@@ -81,17 +81,25 @@ struct ChatTurnDiffTests {
         chat.apply(.available(ChatTranscript(source: .read)))
         await chat.submit(including: comments) { body, _, _ in
             #expect(body.contains("`main.swift:L7-8` (after, head) Use one scope"))
-            #expect(chat.sentLineNotes.isEmpty)
+            #expect(comments.sent.isEmpty)
             throw URLError(.networkConnectionLost)
         }
         #expect(comments.items.isEmpty)
-        #expect(chat.sentLineNotes.isEmpty)
+        #expect(comments.sent.isEmpty)
         let pending = try #require(chat.submissions.last)
         chat.apply(.init(steerID: "stored", sentence: "Saved"), forRequest: pending.id)
-        #expect(chat.sentLineNotes.first?.0.original == selection)
-        let sent = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments,
-                                    sent: chat.sentLineNotes, canNote: false)
+        #expect(comments.sent.first?.note.original == selection)
+        let sent = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: false)
         _ = try sent.inspect().find(text: "Use one scope")
+        let at = try #require(comments.sent.first?.at)
+        _ = try sent.inspect().find(text: "Sent \(at.formatted(date: .omitted, time: .shortened))")
+
+        comments.selection = selection
+        comments.draft = "Terminal note"
+        comments.pin(in: file)
+        comments.insert(route: .terminal) { _ in true }
+        let inserted = try #require(comments.sent.last?.at)
+        _ = try sent.inspect().find(text: "Inserted \(inserted.formatted(date: .omitted, time: .shortened))")
     }
 
     @Test func extendingAcrossSidesOrRevisionsStartsANewRange() {
@@ -119,7 +127,7 @@ struct ChatTurnDiffTests {
 
         """).files.first)
         #expect(file.rows.dropFirst().map(\.text) == file.lines.map(\.text))
-        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: nil, sent: [], canNote: false)
+        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: nil, canNote: false)
             .inspect()
         for line in ["old \(tail)", "new \(tail)"] {
             let code = try view.find(text: line.prefix(1_000) + " …")

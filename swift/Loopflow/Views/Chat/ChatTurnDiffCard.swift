@@ -14,7 +14,6 @@ struct ChatTurnDiffCard: View {
     let read: ReadPatch?
     let fork: Fork?
     let comments: ReviewComments?
-    let model: SessionChatModel
     let canNote: Bool
     let willToggleDisclosure: (Bool) -> Void
 
@@ -88,7 +87,7 @@ struct ChatTurnDiffCard: View {
             }
             ForEach(patch.diff.files.prefix(fileLimit), id: \.path) { file in
                 ChatTurnDiffFile(file: file, before: patch.snapshot.baseCommit, after: patch.snapshot.headCommit,
-                                 comments: comments, sent: model.sentLineNotes, canNote: canNote)
+                                 comments: comments, canNote: canNote)
             }
             if patch.diff.files.count > fileLimit {
                 Button("Show more files") { fileLimit += 12 }.buttonStyle(LoopflowButtonStyle())
@@ -144,7 +143,6 @@ struct ChatTurnDiffFile: View {
     let before: String
     let after: String?
     let comments: ReviewComments?
-    let sent: [(ReviewComment, Date)]
     let canNote: Bool
 
     @Environment(\.palette) private var palette
@@ -160,7 +158,8 @@ struct ChatTurnDiffFile: View {
             if file.blocks.isEmpty { Text(file.status == .binary ? "Binary file" : "No text hunks") }
             VStack(alignment: .leading, spacing: 0) {
                 let rows = file.rows
-                let ranges = (comments?.noteRanges ?? []) + sent.compactMap { $0.0.original }
+                let sent = comments?.sent ?? []
+                let ranges = (comments?.noteRanges ?? []) + sent.compactMap { $0.note.original }
                 ForEach(rows.prefix(rowLimit).indices, id: \.self) { index in
                     let row = rows[index]
                     if row.isHunk {
@@ -168,7 +167,7 @@ struct ChatTurnDiffFile: View {
                             .font(Typography.mono)
                             .padding(.vertical, Spacing.xxs)
                     } else {
-                        diffLine(row, ranges: ranges)
+                        diffLine(row, ranges: ranges, sent: sent)
                     }
                 }
                 if rows.count > rowLimit {
@@ -205,7 +204,8 @@ struct ChatTurnDiffFile: View {
         }
     }
 
-    @ViewBuilder private func diffLine(_ line: DiffSurface.Row, ranges: [ReviewSelection]) -> some View {
+    @ViewBuilder private func diffLine(_ line: DiffSurface.Row, ranges: [ReviewSelection],
+                                       sent: [ReviewDelivery.SentNote]) -> some View {
         let anchor = DiffLineAnchor(line, path: file.path, oldPath: file.oldPath, before: before, after: after)
         let row = lineLabel(line, selected: anchor?.isCovered(by: ranges) == true)
 
@@ -237,8 +237,9 @@ struct ChatTurnDiffFile: View {
                 }
                 .padding(Spacing.sm)
             }
-            ForEach(sent.filter { $0.0.original.map(anchor.ends) == true }, id: \.0.id) { note, date in
-                noteText(note, status: "Sent \(date.formatted(date: .omitted, time: .shortened))")
+            ForEach(sent.filter { $0.note.original.map(anchor.ends) == true }, id: \.note.id) { note, route, date in
+                let verb = route == .terminal ? "Inserted" : "Sent"
+                noteText(note, status: "\(verb) \(date.formatted(date: .omitted, time: .shortened))")
                     .padding(Spacing.sm)
             }
         }

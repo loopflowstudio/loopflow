@@ -299,10 +299,10 @@ struct WorkReviewTests {
         comments.syncPage(path: "a", buildID: "1", state: state, items: ["#2"],
                           composites: [.init(name: "marked.png", data: Data([1]))])
         let original = comments.items
-        comments.insert { _ in false }
+        comments.insert(route: .terminal) { _ in false }
         #expect(comments.items == original)
         #expect(throws: RegistryQueryError.self) {
-            try comments.insert { _ in throw RegistryQueryError("Paused") }
+            try comments.insert(route: .terminal) { _ in throw RegistryQueryError("Paused") }
         }
         #expect(comments.items == original)
         #expect(comments.savedPageState(path: "a") == state)
@@ -319,9 +319,10 @@ struct WorkReviewTests {
         #expect(comments.composites.count == 1)
 
         let images = try await comments.savedImages { _ in .image(path: "marked.png", byteCount: 1) }
-        comments.insert { note in ReviewComment.line(note, images: images) == "marked.png #2 " }
+        comments.insert(route: .terminal) { note in ReviewComment.line(note, images: images) == "marked.png #2 " }
         #expect(comments.items.isEmpty)
         #expect(comments.composites.isEmpty)
+        #expect(comments.deliveries.isEmpty)
         #expect(comments.savedPageState(path: "a") == .object(["nextMark": .integer(3)]))
     }
 
@@ -368,7 +369,7 @@ struct WorkReviewTests {
                 #expect(host.axElement("1 note goes with your next message") == nil)
                 #expect(host.axElement("Open") == nil)
             }
-            workWindow.deck.reviewQueues[page.workId].insert { $0.contains("Check retry") }
+            workWindow.deck.reviewQueues[page.workId].insert(route: .terminal) { $0.contains("Check retry") }
             try await host.waitForAX(metadata)
             #expect(host.axElement(message) == nil)
             #expect(host.axElement("Open") == nil)

@@ -24,3 +24,5 @@
 ## Rust implementation
 
 5. The server examples in work_detail.json and work_tree_result.json describe a named record-run with no tracker link, so they use area. The separate contract_work.json example has a Linear issue link and uses task.
+
+6. Settings builds WorkScopes once per work.ls response and passes it to waves(under:in:) for every checkout to avoid rebuilding the same index.

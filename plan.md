@@ -96,7 +96,7 @@ Every `tasks` row is classified strictly from its own columns (`id`, `sync_chann
 
 ## Passes
 
-Pass 1 complete in `a85bafada` — shared SQL classification, Rust DTO and revision 50 fixtures/schema. Model, storage (including query plans), server schema and wire tests passed. Built CLI returned all four kinds across 909 Work and five typed lineage entries for c8fc5e. Swift still needs revision 50 in Pass 2. Cargo exposes dto_fixtures under `--test integration`.
+Pass 1 complete in `a85bafada` — shared SQL classification, Rust DTO and revision 50 fixtures/schema. Model, storage (including query plans), server schema and wire tests passed. Built CLI returned all four kinds across 909 Work and five typed lineage entries for c8fc5e. Cargo exposes dto_fixtures under `--test integration`.
 
 ## Docs updated (`write-docs`)
 
@@ -107,13 +107,7 @@ Pass 1 complete in `a85bafada` — shared SQL classification, Rust DTO and revis
 - `rust/loopflow/src/server/README.md`
 - `release/unreleased/work-kind-wire.md`
 
-### Pass 2: Swift `WorkKind` mirror, `WorkScopes` + `SettingsProjects` routing, and tests
-
-1. Add `WorkKind` and required `kind: WorkKind` to `swift/Loopflow/Models/Contract/WorkContract.swift` (with `isRepository` checking `kind == .repository`) and bump `ServerProtocol.revision` / `minRevision` to `50`.
-2. Update `swift/Loopflow/Models/WorkScopes.swift` so `personalRoot` is the root whose `kind == .personalRoot` and `topLevel` swaps that root for its children (an empty `My Work`, or `My Work` beside an orphan root, never shows as a row) while keeping `canScope` strictly open-children-driven (`work.isRepository || openChildCount(id) > 0`).
-3. Rewrite `SettingsProjects.waves(under:in:)` in `swift/LoopflowMac/Services/SettingsProjects.swift` to recurse over `WorkScopes(works: works).children`, stop at ended Work, and include Work where `work.kind == .area || scopes.canScope(id)`, named by the slash-joined `displayName` path.
-4. Update Swift/iOS test builders (`ConfigurationSettingsTests.swift`, `ContractFixtureTests.swift`, `WorkPortfolioTests.swift`, `WorkflowStage.swift`, `WorkSearchProjectionTests.swift`, `WorkScopesTests.swift`, `TaskFeedTests.swift`) and add assertions for childless local Areas, parent Tasks with open children, empty `My Work` root, and strict missing/unknown `kind` rejection.
-5. Run focused Swift tests (`ContractFixtureTests`, `ConfigurationSettingsTests`, `WorkScopesTests`, `WorkScopeTests`, `ServerProtocolTests`), `scripts/check_architecture.py`, and `scripts/check_repo_rules.py`.
+Pass 2 complete in `c63c8e38f` — Swift revision 50, typed Work, scope and Settings routing. Architecture and repo checks, Swift parsing and standalone Swift fixture checks passed. Focused SwiftPM tests deferred to CI because local Swift 6.1.2 cannot load the 6.2 manifest.
 
 ## Review targets
 

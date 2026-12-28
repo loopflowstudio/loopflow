@@ -136,6 +136,7 @@ struct TerminalView: View {
             }
             .accessibilityLabel(showingKeys ? "Hide keys" : "Arrow and menu keys")
             TextField("Reply", text: draft, axis: .vertical)
+                .textSelectionTint()
                 .lineLimit(1...6)
                 .font(Typography.text)
                 .focused($replying)

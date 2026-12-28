@@ -13,6 +13,7 @@ struct MobileReviewPage: View {
     let openLink: @MainActor (TerminalHyperlink) -> Void
     var fragmentChanged: @MainActor (String?) -> Void = { _ in }
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var rules: WKContentRuleList?
     @State private var unavailable = false
     @State private var confirmation: Confirmation?
@@ -27,6 +28,7 @@ struct MobileReviewPage: View {
         Group {
             if let rules {
                 Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))
+                    .tint(LoopflowPalette.reviewPageSelectionTint(for: colorScheme))
                     .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")

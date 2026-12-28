@@ -1182,7 +1182,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     // Add a repository theme and a custom component override.
     fs::create_dir_all(repo.path().join(".lf/components/callout")).unwrap();
-    let theme_override = ":root { --lf-accent: #123456; }\n";
+    let theme_override = ":root { --lf-text-selection-fill: #123456; }\n";
     fs::write(repo.path().join(".lf/theme.css"), theme_override).unwrap();
     fs::write(
         repo.path().join(".lf/components/callout/template.html"),
@@ -1316,6 +1316,9 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     );
 
     // Theme, component override, and builtin decision component.
+    assert!(html.contains(
+        "::selection {\n  background: var(--lf-text-selection-fill);\n  color: var(--lf-text-selection-ink);"
+    ));
     assert!(
         html.contains(&format!("{PAGE_DEFAULT_THEME_CSS}{theme_override}")),
         "expected .lf/theme.css after the built-in theme"

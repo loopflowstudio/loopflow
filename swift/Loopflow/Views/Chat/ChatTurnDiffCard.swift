@@ -195,6 +195,7 @@ struct ChatTurnDiffFile: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: "\(selection.path):\(selection.range)").font(Typography.mono)
             TextField("Note for your next message", text: $comments.draft, axis: .vertical)
+                .textSelectionTint(on: \.stage)
                 .font(Typography.text)
             HStack {
                 Button("Pin note") { comments.pin(in: file) }

@@ -192,14 +192,6 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(review.next?.workId, landing.id)
     }
 
-    private static func reviewPage(in window: UIWindow) async throws -> WKWebView {
-        func loaded() -> WKWebView? {
-            window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
-        }
-        try await until { loaded() != nil }
-        return try XCTUnwrap(loaded())
-    }
-
     private static func clickLink(_ href: String, in page: WKWebView) async throws {
         _ = try await page.callAsyncJavaScript("""
             const link = document.createElement("a");
@@ -1874,17 +1866,6 @@ final class SessionChatTests: XCTestCase {
                          completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress {
             XCTFail("The composer loads each provider directly to preserve order.")
             return progress
-        }
-    }
-
-    private static func until(for limit: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line,
-                              _ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + limit
-        while await !condition() {
-            guard ContinuousClock.now < deadline else {
-                return XCTFail("Condition did not hold within \(limit)", file: file, line: line)
-            }
-            try await Task.sleep(for: .milliseconds(10))
         }
     }
 

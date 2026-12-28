@@ -77,22 +77,34 @@ over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint default
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Edit both under **Selection → Row selection tint** and **Row selection opacity**.
 
-For a solid highlight in Desktop fields, editors, and selectable text, set
-**Selection → Text selection fill** and **Selected text** or edit
-`~/.lf/themes/<name>`.
+### Text selection
+
+Set **Selection → Text selection fill** and **Selected text** in the theme
+editor or edit `~/.lf/themes/<name>` directly.
 
 ```text
 loopflow-text-selection-fill = #dce7f2
 loopflow-text-selection-ink = #171615
 ```
 
-Desktop applies the current theme, including live drafts, when the selection
-changes. After switching themes, reselect the text to see the new colors.
-Inactive windows use macOS gray, terminal cells use `selection-background`
-and `selection-foreground`, and Loopflow Mobile uses its tint.
+- **Desktop** paints the solid fill and ink. Reselect text after changing
+  themes or editing a draft. Inactive windows use macOS gray. Terminal cells
+  use `selection-background` and `selection-foreground`.
+- **Loopflow Mobile** uses the Machine theme’s fill. UIKit shares one tint
+  across the caret, handles and highlight. The highlight uses 20% opacity
+  in light appearance and 35% in dark. For example, `#5087be` at 20% over
+  white gives `#dce7f2`. Mobile clips each tint channel to the 0–255 range.
+  Selected text keeps its original ink.
+- **Review pages** follow the document’s Loopflow Light or Dark appearance.
+  The catalogue generator blends selection ink over `loopflow-surface` to
+  match the fill while preserving code, diff and note backgrounds. Browsers
+  and Desktop honor [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
+  On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
+  Loopflow Dark needs extended sRGB to reach its fill at that opacity.
 
 Selected text needs 4.5:1 contrast on its fill (7:1 in the bundled Contrast
 themes). Derived fills target at least 1.25:1 against `loopflow-surface`.
+Page selections need at least 1.2:1 against each background.
 
 ### Retired and renamed keys
 

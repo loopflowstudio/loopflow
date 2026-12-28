@@ -60,6 +60,7 @@ struct ChatFindBar: View {
                         }
                     })
             TextField("Find in transcript", text: query)
+            .textSelectionTint()
             .textFieldStyle(.plain)
             .focused($focused)
             .onKeyPress(keys: [.return]) { key in
@@ -130,6 +131,7 @@ struct ChatCommandList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             TextField("Find a Chat command", text: $query)
+                .textSelectionTint()
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .onChange(of: query) { _, _ in index = 0 }

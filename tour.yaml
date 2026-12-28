@@ -1,0 +1,19 @@
+at: 77a6bb5be5655b001f08e1539b21603bb09b2379
+first:
+  - path: swift/LoopflowDesign/Themes/README.md
+    why: The rule — selection takes the theme of its ground
+  - path: swift/LoopflowDesign/Tokens/BrandColors.swift
+    why: Solves selection tint from theme fill
+  - path: swift/LoopflowDesign/Controls/Controls.swift
+    why: Shared Mobile selection modifier
+  - path: scripts/theme_catalogue.py
+    why: Emits page selection CSS variables
+  - path: rust/loopflow-execution/src/builtins/page/
+    why: Review page ::selection styles
+  - path: swift/LoopflowiOS/
+    why: Mobile inputs and review page apply it
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: Pixel and tint tests on Simulator
+hide:
+  - path: swift/Loopflow/Views/Chat/
+    why: One-line modifier callsites

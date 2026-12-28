@@ -310,6 +310,70 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNil(try? own.detail(target).inspect().find(button: "Chat"))
     }
 
+    func testReviewPageForgetsAnOwnerConfirmedGone() {
+        let work = WorkId("study")
+        let live = reviewPageOwner(resolved: work, held: nil, machineIsLive: true)
+        XCTAssertEqual(live, work)
+        let offline = reviewPageOwner(resolved: nil, held: live, machineIsLive: false)
+        XCTAssertEqual(offline, work)
+        let gone = reviewPageOwner(resolved: nil, held: offline, machineIsLive: true)
+        XCTAssertNil(gone)
+        XCTAssertNil(reviewPageOwner(resolved: nil, held: gone, machineIsLive: false))
+    }
+
+    @Observable fileprivate final class ReviewSelection {
+        var target: ViewAddress.Target = .review
+    }
+
+    func testLinkedReviewKeepsItsPlaceAcrossReconnect() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let route = ControlRoute()
+            let fixture = try await Fixture(route: route)
+            defer { fixture.forget() }
+            let feed = fixture.feed
+            let placement = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace)
+            let machine = placement.machine
+            @Bindable var selection = ReviewSelection()
+            selection.target = .page(machineId: machine, workspace: placement.workspace.id, path: "study.html")
+            let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
+                                    openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
+            let review = MobileReviewView(feed: feed, work: WorkId(HeldServer.repository), title: "fixture",
+                                          target: $selection.target, connectionRetry: 0, openWork: { _ in },
+                                          showChat: {}, links: links)
+            let view = review.background(theme.palette.stage).scene(theme)
+            try await capture(view, name: "review-reconnected-\(theme.name)", width: 375) { window in
+                let study = try await Self.reviewPage(in: window)
+                try await Self.clickLink("sibling.html", in: study)
+                try await Self.until { study.window == nil }
+                let page = try await Self.reviewPage(in: window)
+                let heading = try await page.evaluateJavaScript("document.querySelector('h1').textContent")
+                XCTAssertEqual(heading as? String, "Delivery checks")
+                _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
+                try await Self.until { page.scrollView.contentOffset.y > 300 }
+                let offset = page.scrollView.contentOffset.y
+                let height = page.bounds.height
+
+                await route.point(to: nil)
+                await fixture.server.close()
+                try await Self.until { await route.failed && feed.liveMachines.isEmpty && page.bounds.height < height }
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
+                try await self.capture(window, name: "review-disconnected-\(theme.name)")
+
+                // A fresh reader for that same link cannot borrow the mounted reader's owner.
+                _ = try review.detail(selection.target).inspect().find(text: "This page is no longer available")
+
+                let returned = try HeldServer(machineID: machine, placement: (machine, Fixture.checkout))
+                await route.point(to: returned)
+                await feed.refresh()
+                try await Self.until { await !returned.fileReads.isEmpty && page.bounds.height == height }
+                XCTAssertTrue(window.firstView(WKWebView.self) === page)
+                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
+            }
+        }
+    }
+
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

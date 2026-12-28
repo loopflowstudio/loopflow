@@ -289,13 +289,12 @@ final class WorkStore {
     }
 
     private func releaseEnded(at revisions: Revisions?) {
-        guard let revisions, !pendingEnded.isEmpty else { return }
-        var pending = pendingEnded
-        let changed = pending.release { entry in
+        guard let revisions else { return }
+        let remaining = pendingEnded.releasing { entry in
             guard case .answered(let answer) = entry.phase else { return false }
             return revisions.covers(answer)
         }
-        if changed { pendingEnded = pending }
+        if let remaining { pendingEnded = remaining }
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
@@ -665,9 +664,7 @@ final class WorkStore {
     }
 
     private func releaseAttendance(in reading: WorkTreeProjection) {
-        guard !pendingAttendance.isEmpty else { return }
-        var pending = pendingAttendance
-        let changed = pending.release { entry in
+        let remaining = pendingAttendance.releasing { entry in
             entry.value.machines.contains { id in
                 // Binding MachineReport across the state read crashes Swift 6.2.3's -O CopyPropagation pass.
                 guard reading.machines[id]?.stateReach.isLive == true else { return false }
@@ -680,7 +677,7 @@ final class WorkStore {
                 }
             }
         }
-        if changed { pendingAttendance = pending }
+        if let remaining { pendingAttendance = remaining }
     }
 
     private func rebuildProjection() async {

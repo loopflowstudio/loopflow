@@ -15,7 +15,6 @@ struct RevisionFencedWrites<Key: Hashable, Value> {
     }
 
     private(set) var entries: [Key: Entry] = [:]
-    var isEmpty: Bool { entries.isEmpty }
     subscript(key: Key) -> Entry? { entries[key] }
 
     mutating func begin(_ key: Key, _ value: Value, requestID: String) -> Entry? {
@@ -45,9 +44,12 @@ struct RevisionFencedWrites<Key: Hashable, Value> {
         entries[key] = previous
     }
 
-    mutating func release(where caughtUp: (Entry) -> Bool) -> Bool {
-        let count = entries.count
-        for (key, entry) in entries where caughtUp(entry) { entries[key] = nil }
-        return entries.count != count
+    /// Return nil when nothing changed so WorkStore can skip notifying observers.
+    func releasing(where caughtUp: (Entry) -> Bool) -> Self? {
+        var remaining = self
+        for (key, entry) in entries where caughtUp(entry) {
+            remaining.entries[key] = nil
+        }
+        return remaining.entries.count == entries.count ? nil : remaining
     }
 }

@@ -7,27 +7,15 @@ import Testing
 
 @MainActor
 struct WorkStoreTests {
-    @Test func revisionFenceReleasesOnlyCoveredAnswers() {
+    @Test func releasingWritesOnlyPublishesChanges() throws {
         var writes = RevisionFencedWrites<String, Bool>()
-        let answer = Revisions(["planning": 2])
-        let previous = writes.begin("work", true, requestID: "first")
-        #expect(previous == nil)
-        #expect(writes["work"]?.isSending == true)
-        writes.answer("work", requestID: "first", true, at: answer)
-        let replaced = writes.begin("work", false, requestID: "second")
-        writes.restore(replaced, for: "work", requestID: "second")
-        #expect(writes["work"]?.value == true)
-        #expect(writes["work"]?.phase == .answered(answer))
+        writes.hold("answered", true, at: Revisions(["planning": 2]))
+        _ = writes.begin("sending", false, requestID: "first")
 
-        func release(at reading: Revisions) -> Bool {
-            writes.release { entry in
-                guard case .answered(let revisions) = entry.phase else { return false }
-                return reading.covers(revisions)
-            }
-        }
-        #expect(!release(at: Revisions(["planning": 1])))
-        #expect(release(at: Revisions(["planning": 3])))
-        #expect(writes.isEmpty)
+        #expect(writes.releasing { _ in false } == nil)
+        let remaining = try #require(writes.releasing { !$0.isSending })
+        #expect(remaining["answered"] == nil)
+        #expect(remaining["sending"]?.value == false)
     }
 
     @Test func supersededRequestsCannotChangeTheLatestWrite() {
@@ -46,10 +34,10 @@ struct WorkStoreTests {
         for revisions in [nil, Revisions([:])] {
             writes.hold("work", true, at: Revisions(["planning": 2]))
             writes.hold("work", false, at: revisions)
-            #expect(writes.isEmpty)
+            #expect(writes["work"] == nil)
             _ = writes.begin("work", true, requestID: "first")
             writes.answer("work", requestID: "first", true, at: revisions)
-            #expect(writes.isEmpty)
+            #expect(writes["work"] == nil)
         }
     }
 

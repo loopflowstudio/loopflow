@@ -1,0 +1,107 @@
+<h1>Ship review: keep an open linked Review page through a link drop on Mobile</h1>
+
+<p>Task <code>5e2ca1</code> (follow-up from <code>62c95d</code> / PR #2353) · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2363">#2363</a> · <code>HEAD</code> at <code>65c0163388</code> · Tour at <code>.lf/scratch/tour.yaml</code>.</p>
+
+<p><strong>Recommendation: advance.</strong> The change delivers the scoped outcome cleanly in one view helper and one pure rule, Simulator captures pass and were verified across Loopflow Light, Loopflow Dark, and Terracotta, and no open finding blocks merge.</p>
+
+<h2>What changes</h2>
+
+<p>On Loopflow Mobile, opening an unlisted sibling compiled <code>.html</code> page via an in-page link in <strong>Companion → Review</strong> and losing connection to its Machine no longer replaces the reader with <strong>This page is no longer available</strong> or resets scroll position. The same <code>WKWebView</code> stays mounted at its scroll offset under the existing <strong>Review unavailable on …</strong> callout and clears cleanly on reconnect. Following a <em>new</em> unlisted <code>.html</code> link while disconnected still shows <strong>This page is no longer available</strong> until a live reading returns.</p>
+
+<pre><code>uv run python scripts/test_ios.py --screenshots \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testLinkedReviewKeepsItsPlaceAcrossReconnect</code></pre>
+
+<lf-diff path="docs/surfaces.md" lines="1700-1711">
+<lf-note line="1705">Documents both sides of the rule: open pages keep their place across drops, while new unlisted links wait for reconnect.</lf-note>
+</lf-diff>
+
+<h3>Rendered Simulator captures (Light, Dark, Terracotta)</h3>
+
+<p>Verified in <strong>Loopflow Light</strong>, <strong>Loopflow Dark</strong>, and <strong>Terracotta</strong> (non-default bundled theme) across both disconnected and reconnected captures from <code>.lf/scratch/compress-ios.log</code>:</p>
+<ul>
+<li><strong>Pane alignment &amp; scroll position:</strong> all six captures keep <em>"Reply 5 arrived once after the phone reconnected."</em> pinned at the top of the <code>WKWebView</code> viewport across disconnect and reconnect (same <code>WKWebView</code> instance, 320pt scroll offset preserved).</li>
+<li><strong>Control styling &amp; hierarchy:</strong> zero new chrome added. Reconnected views render only the quiet <code>&lt; All 3</code> back row above the page content on each theme's stage surface; disconnected views stack the existing <code>Design/</code> <code>InlineCallout</code> cards without tearing down the reader.</li>
+<li><strong>No leaked internal IDs or raw paths:</strong> Machine renders by label (<code>studio</code>, not a <code>home_…</code> ID); no Work UUIDs, Workspace IDs, or filesystem paths appear. The pre-existing reader-level <strong>Page unavailable</strong> callout still surfaces a raw monospace transport sentence (tracked in finding 2 below).</li>
+</ul>
+
+<p><strong>Disconnected</strong> (Light · Dark · Terracotta):</p>
+<p>
+<img src="screenshots/review-disconnected-Loopflow-Light.png" alt="Open linked Review page held while disconnected in Loopflow Light" width="250">
+<img src="screenshots/review-disconnected-Loopflow-Dark.png" alt="Open linked Review page held while disconnected in Loopflow Dark" width="250">
+<img src="screenshots/review-disconnected-Terracotta.png" alt="Open linked Review page held while disconnected in Terracotta" width="250">
+</p>
+
+<p><strong>Reconnected</strong> (Light · Dark · Terracotta):</p>
+<p>
+<img src="screenshots/review-reconnected-Loopflow-Light.png" alt="Open linked Review page after reconnect in Loopflow Light" width="250">
+<img src="screenshots/review-reconnected-Loopflow-Dark.png" alt="Open linked Review page after reconnect in Loopflow Dark" width="250">
+<img src="screenshots/review-reconnected-Terracotta.png" alt="Open linked Review page after reconnect in Terracotta" width="250">
+</p>
+
+<h2>How it works</h2>
+
+<p>Previously, <code>MobileReviewView.detail(_:)</code> required a live <code>resolved</code> owner in its outer <code>if let</code>, so a drop emptied <code>MobileWorkTree.reviewOwner</code> and unmounted <code>PageReader</code>. Now <code>detail(_:)</code> hands the resolved owner and per-Machine liveness (<code>feed.liveMachines.contains(machine)</code>) to a private <code>ReviewPageOwner</code> scoped to <code>.id(pageID)</code>.</p>
+
+<table>
+<thead><tr><th><code>resolved</code></th><th><code>machineIsLive</code></th><th><code>held</code></th><th>Result &amp; next <code>held</code></th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>WorkId</code></td><td>any</td><td>any</td><td><code>resolved</code></td><td>Live lookup or page list confirms owner (updates if owner changes).</td></tr>
+<tr><td><code>nil</code></td><td><code>false</code></td><td><code>WorkId</code></td><td><code>held</code></td><td>Machine unconfirmed while reader is open; keep <code>PageReader</code> mounted.</td></tr>
+<tr><td><code>nil</code></td><td><code>false</code></td><td><code>nil</code></td><td><code>nil</code></td><td>New unlisted lookup while disconnected; stays live-only.</td></tr>
+<tr><td><code>nil</code></td><td><code>true</code></td><td>any</td><td><code>nil</code></td><td>Live Machine confirms page gone; clears <code>held</code> so a later drop cannot resurrect it.</td></tr>
+</tbody>
+</table>
+
+<lf-diff path="swift/LoopflowiOS/MobileReviewView.swift" lines="121-155">
+<lf-note line="129">Reads <code>feed.liveMachines.contains(machine)</code> so a peer Machine going silent while another stays live holds its open page the same way.</lf-note>
+<lf-note line="151">View identity on <code>pageID</code> drops <code>@State held</code> automatically when navigating away or closing the reader.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/MobileReviewView.swift" lines="192-218">
+<lf-note line="210">Syncing <code>held</code> from the computed <code>owner</code> clears it when <code>machineIsLive</code> confirms <code>nil</code>.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>View-scoped <code>@State</code> over a feed cache or hold timer:</strong> zero new state on <code>TaskFeed</code>, zero timers, and automatic teardown on navigation. Trade-off: navigating away and returning to an unlisted page while still offline starts a fresh reader and shows <strong>This page is no longer available</strong> until reconnect.</li>
+<li><strong>Kept <code>MobileWorkTree.reviewOwner</code> live-only:</strong> follows the Task brief rather than matching Desktop's cached-Workspace lookup in <code>WorkReviewView.linkedOwner</code> (see choice 1 below).</li>
+<li><strong>Security &amp; contracts:</strong> no changes to auth, credentials, transport, outbound data, wire DTOs, or untrusted HTML/link handling. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+<li>Updated PR <a href="https://github.com/loopflowstudio/loopflow/pull/2363">#2363</a>'s <em>Limits and checks</em> section to replace the stale "Not yet run" bullet with the actual Simulator run (<code>SessionChatTests</code> passed; six captures inspected across Light, Dark, and Terracotta). No code or commit changes were needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="c1" title="1. Mobile vs Desktop disagreement on offline linked-page lookups" recommendation="Drop">
+<p>Desktop's <code>WorkReviewView.linkedOwner</code> resolves from the cached Workspace, so a new sibling link opens offline and the reader reports the failed read. Mobile keeps <code>MobileWorkTree.reviewOwner</code> live-only per the Task brief. Matching Desktop would delete <code>ReviewPageOwner</code> (one function plus two tests: <code>swift/LoopflowTests/WorkScopesTests.swift</code> and <code>swift/LoopflowiOSTests/TaskFeedTests.swift</code>) and would also eliminate the offline link-tap copy mismatch in choice 2.</p>
+<lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="169-175"></lf-file>
+<div data-choice="c1" data-label="1. Mobile vs Desktop offline linked-page lookups">
+  <button data-value="1a">1a. Drop — keep Mobile reviewOwner live-only (Recommended)</button>
+  <button data-value="1b">1b. File Task — resolve Mobile linked owners from cached Workspaces to match Desktop and delete ReviewPageOwner</button>
+</div>
+</lf-component>
+
+<lf-component name="decision" id="c2" title="2. Polish disconnected Review reader on Mobile: stacked outage callouts and mid-drop link taps" recommendation="File Task">
+<p>Two small UX rough edges in <code>MobileReviewView</code> / <code>PageReader</code> share the same disconnected-reader surface:</p>
+<ul>
+<li><strong>Stacked outage callouts (listed and linked pages, pre-existing):</strong> as seen in all three disconnected screenshots above, <strong>Review unavailable on studio</strong> and <strong>Page unavailable</strong> both render with separate <strong>Retry</strong> buttons, and the lower card exposes a raw monospace transport string (<code>Server disconnected; refresh state before retrying a command</code>).</li>
+<li><strong>Tapping an unlisted sibling link mid-drop (applies if 1a stands):</strong> replaces the held page with <strong>This page is no longer available</strong> (untrue of an unchecked page), leaving only <code>&lt; All</code> to exit and losing the page's scroll offset.</li>
+</ul>
+<div data-choice="c2" data-label="2. Disconnected Mobile Review callouts and offline link taps">
+  <button data-value="2a">2a. File one bundled Task — consolidate stacked outage callouts/copy and handle mid-drop unlisted link taps (Recommended)</button>
+  <button data-value="2b">2b. File Task for stacked outage callouts only (use this if picking 1b, or to leave offline link-tap behavior as documented)</button>
+  <button data-value="2c">2c. Drop both</button>
+</div>
+<p><button data-lf='{"kind":"work.create","title":"Polish disconnected Review reader callouts and offline link taps on Mobile","request":"Consolidate the stacked Review unavailable and Page unavailable Retry callouts on Mobile Review (replacing the raw monospace transport error string) across listed and linked pages, and avoid losing the held page or showing misleading unavailable copy when tapping an unlisted sibling .html link while disconnected."}'>File bundled Task</button></p>
+</lf-component>
+
+<p><strong>Clear drops:</strong></p>
+<ul>
+<li><em>Hosted two-Machine outage test for the peer-Machine case</em> — dropped; <code>reviewPageOwner(resolved:held:machineIsLive:)</code> and <code>feed.liveMachines.contains(machine)</code> already cover the rule without a two-server Simulator harness.</li>
+<li><em>Speculative edge notes from concept-review (Machine removed from tree while page open; listed page whose owner is outside the live tree flashing on reconnect)</em> — dropped; no real server path produces either today.</li>
+</ul>

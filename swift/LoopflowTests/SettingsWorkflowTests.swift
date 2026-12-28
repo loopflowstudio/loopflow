@@ -53,14 +53,39 @@ struct SettingsWorkflowTests {
         _ = try window.inspect().find(ThemeChooser.self)
     }
 
-    @Test func codeEditorUsesMonoWithoutSpellingCorrection() throws {
+    @Test func codeEditorUsesMonoWithoutSpellingCorrectionOrSubstitutions() throws {
         LoopflowDesign.bootstrapLoopflowApp()
-        let host = OffscreenSnapshot.host(InputField.code("Agents", text: .constant("agents:\n  - codex")),
-                                          size: CGSize(width: 280, height: 65), theme: .dark, density: .compact)
+        let defaults = UserDefaults.standard
+        let domain = UserDefaults.argumentDomain
+        let previous = defaults.volatileDomain(forName: domain)
+        var enabled = previous
+        enabled["NSAutomaticQuoteSubstitutionEnabled"] = true
+        enabled["NSAutomaticDashSubstitutionEnabled"] = true
+        enabled["NSAutomaticTextReplacementEnabled"] = true
+        defaults.setVolatileDomain(enabled, forName: domain)
+        defer { defaults.setVolatileDomain(previous, forName: domain) }
+
+        var yaml = "agents:\n  - codex"
+        let fields = VStack(spacing: 0) {
+            InputField("Note", text: .constant("Prose"), lines: .editor)
+            InputField.code("Agents", text: Binding(get: { yaml }, set: { yaml = $0 }))
+        }
+        let host = OffscreenSnapshot.host(fields, size: CGSize(width: 280, height: 130), theme: .dark, density: .compact)
         host.layoutSubtreeIfNeeded()
-        let editor = try #require(host.firstDescendant(ofType: NSTextView.self))
+        let editor = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string.hasPrefix("agents:") })
         #expect(editor.font?.fontName == Typography.monoFace)
         #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
+        #expect(!editor.isAutomaticDashSubstitutionEnabled)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
+        let args = #"args: ["--fast"]"#
+        editor.insertText(args, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        #expect(yaml == args)
+
+        let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Prose" })
+        #expect(prose.isAutomaticQuoteSubstitutionEnabled)
+        #expect(prose.isAutomaticDashSubstitutionEnabled)
+        #expect(prose.isAutomaticTextReplacementEnabled)
     }
 
     @Test func appSearchFindsLocalPreferencesWithoutWaitingForTheCatalog() throws {

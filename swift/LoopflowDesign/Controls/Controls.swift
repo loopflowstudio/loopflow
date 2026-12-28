@@ -342,10 +342,12 @@ public struct InputField: View {
     public static func code(_ label: String, text: Binding<String>) -> some View {
         var field = InputField(label, text: text, lines: .editor)
         field.role = .code
-        return field.autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
+        let editor = field.autocorrectionDisabled()
+        #if os(macOS)
+        return editor.background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
+        #else
+        return editor.textInputAutocapitalization(.never)
+        #endif
     }
 
     public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {

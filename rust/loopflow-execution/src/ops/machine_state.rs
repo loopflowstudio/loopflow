@@ -103,17 +103,21 @@ pub(crate) fn repository_registrations(
         .iter()
         .map(|plan| {
             let path = &plan.path;
-            let removed = plan.removed_at.is_some();
-            let checkout = checkouts
-                .entry((path, removed))
-                .or_insert_with(|| location::observe_checkout(path, removed));
-            let (standing, sentence) = match &plan.selected_instead {
-                Some(id) => (
+            let checkout = plan.removed_at.is_none().then(|| {
+                checkouts
+                    .entry(path)
+                    .or_insert_with(|| location::observe_checkout(path))
+            });
+            let launchable = checkout
+                .as_ref()
+                .is_some_and(|c| matches!(c.live, Ok(Some(_))));
+            let (standing, sentence) = match (&plan.selected_instead, checkout) {
+                (Some(id), _) => (
                     EarlierId,
                     format!("Earlier ID at {path}. Checkout selects {id}."),
                 ),
-                None if removed => (NotSelected, location::removed_sentence(path)),
-                None => {
+                (None, None) => (NotSelected, location::removed_sentence(path)),
+                (None, Some(checkout)) => {
                     registered.insert(PathBuf::from(path));
                     if let Some(canonical) = &checkout.canonical {
                         registered.insert(canonical.clone());
@@ -125,7 +129,7 @@ pub(crate) fn repository_registrations(
                 repository_id: plan.id.clone(),
                 path: path.clone(),
                 standing,
-                launchable: matches!(checkout.live, Ok(Some(_))),
+                launchable,
                 found_at: Vec::new(),
                 sentence,
             }
@@ -149,7 +153,7 @@ pub(crate) fn repository_registrations(
     {
         if let Some(paths) = found.get(&row.path) {
             row.found_at.clone_from(paths);
-            row.sentence = location::missing_sentence(&row.path, paths);
+            row.sentence.push_str(&location::found_at_suffix(paths));
         }
     }
     Ok(rows)
@@ -180,11 +184,8 @@ fn checkout_standing(
         }
         _ => {}
     }
-    match &checkout.live {
-        Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
-        Ok(None) => (CheckoutMissing, location::missing_sentence(path, &[])),
-        Err(_) => (Current, format!("Checkout unreadable at {path}.")),
-    }
+    let standing = if missing { CheckoutMissing } else { Current };
+    (standing, checkout.sentence(path))
 }
 
 /// The inventory needs execution without observing every checkout and the disk.
@@ -578,6 +579,54 @@ mod tests {
     }
 
     #[test]
+    fn registration_launchability_reports_unreadable_checkout_on_both_launch_paths() {
+        use crate::engine::{Error, ErrorCode};
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
+        use std::fs;
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let _lock = crate::journal::test_env_lock();
+        let home = SessionHome::new();
+        let Some(root) = persistent_home() else {
+            return;
+        };
+        let store = open(&home.path().join("db")).unwrap();
+        let path = root.path().join("app");
+        let saved = path.to_str().unwrap();
+        let id = repository(&store, saved);
+        let check = |error: std::io::Error| {
+            let rows = repository_registrations(&store, home.path()).unwrap();
+            let row = &rows[0];
+            assert_eq!(row.standing, RegistrationStanding::Current);
+            assert!(!row.launchable);
+            assert_eq!(row.sentence, format!("Checkout unreadable at {saved}."));
+            for refusal in [
+                location::require_checkout(&store, &id).unwrap_err(),
+                location::checkout_of(&store, &id, Some(saved)).unwrap_err(),
+            ] {
+                let refusal = refusal.downcast::<Error>().unwrap();
+                assert_eq!(refusal.code, ErrorCode::NotFound);
+                assert_eq!(refusal.data.unwrap()["reason"], "checkout_missing");
+                assert_eq!(refusal.message, format!(
+                    "{} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout.", row.sentence
+                ));
+            }
+        };
+        symlink(&path, &path).unwrap();
+        check(path.canonicalize().unwrap_err());
+        fs::remove_file(&path).unwrap();
+        main_checkout(&path);
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        if let Err(error) = fs::metadata(path.join(".git")) {
+            assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+            check(error);
+        }
+        fs::set_permissions(&path, permissions).unwrap();
+        assert!(location::require_checkout(&store, &id).is_ok());
+    }
+
+    #[test]
     fn empty_manual_list_reports_moved_and_deleted_temporary_checkouts() {
         use loopflow_model::durable::RepositoryId;
         use loopflow_storage::test_fixture::{open, persistent_home, repository};
@@ -870,12 +919,7 @@ mod tests {
         let path = alias.to_str().unwrap();
         let canonical = checkout.canonicalize().unwrap();
         let standing = |manual, roots: TemporaryRoots| {
-            checkout_standing(
-                path,
-                &location::observe_checkout(path, false),
-                manual,
-                &roots,
-            )
+            checkout_standing(path, &location::observe_checkout(path), manual, &roots)
         };
         let manual = BTreeSet::from([canonical.clone()]);
         assert_eq!(

@@ -33,17 +33,25 @@ enum GhosttyThemeMapping {
         return fill
     }
 
-    private static func textSelectionFill(for palette: PaletteDefinition) -> ThemeRGB {
+    private static func textSelectionFill(for palette: PaletteDefinition, ink: ThemeRGB?) -> ThemeRGB {
         let stage = palette.stage
-        let grounds = palette.textSelectionGrounds.map(\.rgb)
-        let ratio = PaletteDefinition.textSelectionVisibility
-        let highlight = stage.mixed(with: stage.contrastingText, amount: 0.18)
-        if grounds.allSatisfy({ highlight.contrast($0) >= ratio }) { return highlight }
-        return stage.readable(on: grounds, dark: stage.prefersLightText, ratio: ratio)
+        let end = stage.contrastingText
+        var candidate = palette
+        // Prefer the usual 18% highlight. Back off for legibility on diff words
+        // before trying stronger fills for grounds with too little contrast.
+        for percent in (1...18).reversed() + (19...100) {
+            candidate.textSelectionFill = stage.mixed(with: end, amount: Double(percent) / 100)
+            candidate.textSelectionInk = ink ?? candidate.textSelectionFill.contrastingText
+            if candidate.textSelectionContrasts.allSatisfy({ $0.ink.contrast($0.base) >= $0.ratio }) {
+                return candidate.textSelectionFill
+            }
+        }
+        return stage.mixed(with: end, amount: 0.18)
     }
 
     static func palette(
-        background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool, roles: RoleOverrides
+        background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool,
+        roles: RoleOverrides, rowOpacity: Double?
     ) -> PaletteDefinition {
         let textEnd = base.contrastingText
         let lightInk = textEnd.hex != 0
@@ -113,7 +121,7 @@ enum GhosttyThemeMapping {
             accent: accent, accentHover: accentHover, accentPressed: accentPressed, accentInk: accentInk,
             accentText: accentText, emphasisInk: text,
             textSelectionFill: stage, textSelectionInk: text,
-            shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
+            shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: rowOpacity ?? opacity),
             workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
             availableTone: tone(indexed[5]),
             failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary),
@@ -132,10 +140,13 @@ enum GhosttyThemeMapping {
         if roles[\.diffRemoved] == nil {
             palette.diffRemoved = diffFill(seed: indexed[1], stage: palette.stage, inks: inks)
         }
-        if roles[\.textSelectionFill] == nil { palette.textSelectionFill = textSelectionFill(for: palette) }
+        if roles[\.textSelectionFill] == nil {
+            palette.textSelectionFill = textSelectionFill(for: palette, ink: roles[\.textSelectionInk])
+        }
         if roles[\.textSelectionInk] == nil {
-            let fill = palette.textSelectionFill
-            palette.textSelectionInk = palette.text.readable(on: [fill], dark: fill.prefersLightText)
+            palette.textSelectionInk = palette.text.readable(
+                on: palette.selectedTextBackgrounds, dark: palette.textSelectionFill.prefersLightText
+            )
         }
         return palette
     }

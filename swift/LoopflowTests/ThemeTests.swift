@@ -123,7 +123,25 @@ struct ThemeTests {
         #expect(dark.surface.hex == 0x323437)
         #expect(dark.accent.hex == 0x8A3A44)
         #expect(dark.emphasisInk.hex == 0xEBA8AC)
-        #expect(dark.textSelectionFill.hex == 0x5A5C5F)
+        #expect(dark.textSelectionFill.hex == 0x4E5052)
+    }
+
+    @Test func selectionUsesTheLeastOpacityThatRecreatesTheStageFill() {
+        var colors = LoopflowPalette.light.definition
+        colors.textSelectionFill = ThemeRGB(0xCCD4DC)
+        let paint = colors.textSelectionPaint
+        #expect(paint.rgb == ThemeRGB(0x002850))
+        #expect(abs(paint.opacity - 0.2) < 1e-12)
+        #expect(paint.over(colors.stage) == colors.textSelectionFill)
+        #expect(paint.over(colors.diffAdded) == ThemeRGB(0x84B99B))
+
+        colors.textSelectionFill = colors.stage
+        #expect(colors.textSelectionPaint.opacity == 0)
+        #expect(colors.textSelectionPaint.over(colors.diffRemoved) == colors.diffRemoved)
+
+        let dark = LoopflowPalette.dark.definition
+        #expect(abs(dark.textSelectionPaint.opacity - 1.0 / 6) < 1e-12)
+        #expect(dark.textSelectionPaint.rgb == ThemeRGB(0xFDFFFC))
     }
 
     @Test func mobileSelectionRecreatesReachableFillsAndClipsAtBlack() throws {
@@ -146,10 +164,11 @@ struct ThemeTests {
                         "\(theme.name) on \(ground.css)")
             }
         }
-        // Terracotta Light needs negative green and blue even over a well.
         let warm = terracottaLight.palette.definition
-        #expect(warm.textSelectionTint(on: warm.well(on: warm.stage)) == ThemeRGB(0x1D0000))
-        #expect(warm.textSelectionTint(on: warm.well(on: warm.background)) == ThemeRGB(0x150000))
+        for ground in [warm.background, warm.stageWell, warm.well(on: warm.background)] {
+            #expect(warm.mobileTextSelection(on: ground) == warm.textSelectionFill)
+        }
+        #expect(warm.mobileTextSelection(on: warm.stage) == ThemeRGB(0xD8C2BA))
         let contrast = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast Light" }).palette.definition
         #expect(contrast.textSelectionTint(on: contrast.surface) == ThemeRGB(0))
     }
@@ -238,8 +257,8 @@ struct ThemeTests {
         #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
         store.editTheme { palette, _ in palette.diffRemoved = palette.text }
         #expect(!store.canApply)
-        #expect(store.draftErrors.count == 1)
-        #expect(store.draftErrors.first?.contains("contrast on Removed") == true)
+        #expect(store.draftErrors.contains { $0.contains("contrast on Removed") })
+        #expect(store.draftErrors.contains { $0.contains("text selection on removed word requires 1.2:1") })
     }
 
     @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {
@@ -577,16 +596,18 @@ struct ThemeTests {
         let file = try imported("""
         background=FFFFFF
         foreground=171615
-        loopflow-text-selection-fill=#123456
-        loopflow-text-selection-ink=#FFF0D0
+        loopflow-surface=#FFFFFF
+        loopflow-text-selection-fill=#CCD4DC
+        loopflow-text-selection-ink=#171615
         """)
         let view = NSTextView()
         view.string = "Select me"
         view.selectedTextAttributes = [.backgroundColor: NSColor.black]
         withExtendedLifetime(TextSelectionPainter { file.theme.palette }) {
             view.setSelectedRange(NSRange(location: 0, length: 6))
-            #expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == ThemeRGB(0x123456).nsColor)
-            #expect(view.selectedTextAttributes[.foregroundColor] as? NSColor == ThemeRGB(0xFFF0D0).nsColor)
+            let paint = ThemeRGB(0x002850).nsColor.withAlphaComponent(0.2)
+            #expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == paint)
+            #expect(view.selectedTextAttributes[.foregroundColor] as? NSColor == ThemeRGB(0x171615).nsColor)
         }
 
         view.selectedTextAttributes = [.backgroundColor: NSColor.black]
@@ -607,7 +628,7 @@ struct ThemeTests {
         try withExtendedLifetime(TextSelectionPainter { palette }) {
             try #require(window.makeFirstResponder(field))
             let editor = try #require(field.currentEditor() as? NSTextView)
-            #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == palette.definition.textSelectionFill.nsColor)
+            #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == palette.definition.textSelectionPaint.nsColor)
             #expect(editor.selectedTextAttributes[.foregroundColor] as? NSColor == palette.definition.textSelectionInk.nsColor)
         }
     }
@@ -617,20 +638,26 @@ struct ThemeTests {
         let original = store.selectedTheme.palette.definition.textSelectionFill
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xE5E5E2) }
         #expect(!store.canApply)
-        let grounds = ["desk", "unfocused stage", "code well", "request tint"]
-        let errors = store.draftErrors
-        #expect(errors.count == grounds.count)
-        for ground in grounds {
-            #expect(errors.contains { $0.contains("text selection on \(ground) requires 1.25:1") })
-        }
+        #expect(store.draftErrors.contains { $0.contains("Mobile text selection on stage code well requires 1.25:1") })
 
-        // The stage and surface share white, but need distinct editor messages.
-        store.editTheme { palette, _ in palette.textSelectionFill = palette.stage }
-        let whiteErrors = store.draftErrors
-        #expect(whiteErrors.contains { $0.contains("text selection on stage ") })
-        #expect(whiteErrors.contains { $0.contains("text selection on surface ") })
+        store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xF0F0ED) }
+        let errors = store.draftErrors
+        for ground in ["desk", "stage", "unfocused stage", "surface", "code well", "request tint"] {
+            #expect(errors.contains { $0.contains("App text selection on \(ground) requires 1.25:1") })
+        }
+        for tint in ["added word", "removed word", "note line on stage", "cursor row on unfocused stage"] {
+            #expect(errors.contains { $0.contains("text selection on \(tint) requires 1.2:1") })
+        }
         store.editTheme { palette, _ in palette.textSelectionFill = original }
         #expect(store.canApply)
+    }
+
+    @Test func selectedTextMustReadOnChangedWordsEvenWhenItReadsOnStage() {
+        let store = AppearanceStore(paths: .temporary(), systemDark: true)
+        store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0x5A5C5F) }
+        #expect(!store.canApply)
+        #expect(store.draftErrors.contains { $0.contains("selected text on added word requires 4.5:1") })
+        #expect(!store.draftErrors.contains { $0.contains("selected text on stage ") })
     }
 
     @Test func unreadableTextSelectionBlocksApply() {
@@ -792,7 +819,13 @@ struct ThemeTests {
         let desk = try imported(source).theme.palette.definition.textSelectionFill
         let adjusted = try imported(source + "\nloopflow-desk=\(desk.css)").theme.palette.definition
         #expect(adjusted.desk == desk)
-        #expect(adjusted.textSelectionFill.contrast(desk) >= PaletteDefinition.textSelectionVisibility)
+        #expect(adjusted.textSelectionPaint.over(desk).contrast(desk) >= 1.25)
+
+        let cursor = try imported(source + "\nloopflow-selection-opacity=0.42").theme.palette.definition
+        let row = cursor.selectionFill.over(cursor.stageUnfocused)
+        let selected = cursor.textSelectionPaint.over(row)
+        #expect(cursor.text.contrast(selected) < 4.5)
+        #expect(cursor.textSelectionInk.contrast(selected) >= 4.5)
 
         let darkFill = try imported(source + "\nloopflow-text-selection-fill=#171615").theme.palette.definition
         #expect(darkFill.textSelectionFill == ThemeRGB(0x171615))

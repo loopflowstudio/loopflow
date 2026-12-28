@@ -9,6 +9,10 @@ extension ThemeRGB {
     }
 }
 
+extension ThemePaint {
+    var nsColor: NSColor { rgb.nsColor.withAlphaComponent(opacity) }
+}
+
 #if GHOSTTY_ENABLED
 import GhosttyKit
 

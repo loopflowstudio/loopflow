@@ -253,13 +253,14 @@ struct ChatTurnDiffFile: View {
     }
 
     private func lineLabel(_ line: DiffSurface.Row, selected: Bool) -> some View {
-        let paint = palette.diffLine(cut(line), selected: selected)
+        let row = cut(line)
+        let paint = palette.diffLine(row, selected: selected)
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: paint.marker)
                 .accessibilityHidden(true)
-            paint.code
+            (paint.highlightedCode ?? row.plainCode)
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

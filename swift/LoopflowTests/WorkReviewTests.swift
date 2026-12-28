@@ -78,12 +78,12 @@ struct WorkReviewTests {
             let checkpoints = store.projection.reviewCheckpoints(in: wave)
             var review = await store.review(wave, after: nil, checkpoints: checkpoints)
             #expect(review.pages.map(\.address.machine) == [peer, local])
-            #expect(review.pages.map(\.waiting) == [false, true])
             #expect(review.pages.map(\.title) == [nil, "Review everywhere"])
             #expect(review.pages.last?.workTitle == "Record the run")
             #expect(review.selection(.review, wide: false) == nil)
             #expect(review.selection(.review, wide: true) == review.pages.first?.id)
             let row = try #require(review.pages.last)
+            #expect(checkpoints.map(\.id) == [row.id])
             let link = Target.page(machineId: local, workspace: nil, path: row.path, fragment: "Links")
             let selected = review.selection(link, wide: false)
             #expect(selected == .page(machineId: local, workspace: row.address.workspace, path: row.path, fragment: "Links"))
@@ -106,8 +106,7 @@ struct WorkReviewTests {
             #expect(review.landed.map(\.row.number) == [42, 41])
             #expect(review.next == nil)
             // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
-            #expect(review.pages.map(\.address.machine) == [local])
-            #expect(review.pages.first?.waiting == true)
+            #expect(review.pages.map(\.id) == [row.id])
         }
     }
 
@@ -137,6 +136,30 @@ struct WorkReviewTests {
             partial.apply(failure, appending: false)
             #expect(Set(partial.unavailableMachines) == [peer, local])
             #expect(partial.landed.map(\.row) == first.landed)
+        }
+    }
+
+    @Test func answeringClearsWaitingEvenWhenReviewReloadFails() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let task = try #require(workWindow.companionWork)
+            let stop = try #require(store.projection.answeringCheckpoint(for: task))
+            workWindow.showCompanion(.review)
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
+            defer { window.contentView = nil }
+
+            @MainActor func pageValue() async throws -> String {
+                let row = try await host.waitForAX("Review everywhere")
+                return try #require(row.value(forKey: "accessibilityValue") as? String)
+            }
+
+            #expect(try await pageValue().contains("Waiting"))
+            await transport.onReview { _, _, _ in throw RegistryQueryError("Unavailable") }
+            _ = try await transport.reply("keep", to: stop, requestID: UUID().uuidString)
+            try await host.waitForAX("Some pages and PR details may be missing.")
+            #expect(try await !pageValue().contains("Waiting"))
         }
     }
 
@@ -397,10 +420,11 @@ struct WorkReviewTests {
     func pageAnnouncesStatusAndMetadataOnce(waiting: Bool, machine: String, value: String) async throws {
         let page = ReviewPageItem(address: .init(workspace: CompanionFixture.workspace, machine: "desk"),
                                   path: "notes.html", work: CompanionFixture.work, workTitle: "",
-                                  title: nil, branch: "", modified: nil, waiting: waiting)
+                                  title: nil, branch: "", modified: nil)
         let queues = ReviewQueues()
-        let list = ReviewList(pages: [page], queues: queues, groups: .init([], ended: { _ in nil }, next: nil),
-                              selected: nil, machineName: { _ in machine }, select: { _ in },
+        let list = ReviewList(pages: [page], waiting: waiting ? [page.id] : [], queues: queues,
+                              groups: .init([], ended: { _ in nil }, next: nil), selected: nil,
+                              machineName: { _ in machine }, select: { _ in },
                               complete: { _ in nil }, earlier: nil, loading: false)
         let (window, host) = CompanionFixture.mount(list)
         defer { window.contentView = nil }

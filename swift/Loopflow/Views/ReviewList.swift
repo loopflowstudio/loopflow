@@ -9,7 +9,6 @@ public struct ReviewPageItem: Identifiable, Sendable {
     public let title: String?
     public let branch: String
     public let modified: UnixSeconds?
-    public internal(set) var waiting: Bool
 
     public static func isCompiledPath(_ path: String) -> Bool {
         path.hasSuffix(".html") && !path.hasSuffix(".page.html")
@@ -113,6 +112,7 @@ public struct ReviewGroups {
 
 public struct ReviewList: View {
     private let pages: [ReviewPageItem]
+    private let waiting: Set<ViewAddress.Target>
     private let queues: ReviewQueues
     private let groups: ReviewGroups
     private let complete: (WorkId) -> (() -> Void)?
@@ -122,10 +122,12 @@ public struct ReviewList: View {
     private let earlier: (() -> Void)?
     private let loading: Bool
 
-    public init(pages: [ReviewPageItem], queues: ReviewQueues, groups: ReviewGroups, selected: ViewAddress.Target?,
+    public init(pages: [ReviewPageItem], waiting: Set<ViewAddress.Target>, queues: ReviewQueues,
+                groups: ReviewGroups, selected: ViewAddress.Target?,
                 machineName: @escaping (String) -> String, select: @escaping (ViewAddress.Target) -> Void,
                 complete: @escaping (WorkId) -> (() -> Void)?, earlier: (() -> Void)?, loading: Bool) {
         self.pages = pages
+        self.waiting = waiting
         self.queues = queues
         self.groups = groups
         self.complete = complete
@@ -142,7 +144,7 @@ public struct ReviewList: View {
                 if !pages.isEmpty {
                     SectionHeading("Review pages").padding(Spacing.sm)
                     ForEach(pages) { page in
-                        PageRow(page: page, comments: queues[page.work],
+                        PageRow(page: page, waiting: waiting.contains(page.id), comments: queues[page.work],
                                 machine: machineName(page.address.machine), selected: page.id == selected,
                                 select: { select(page.id) })
                     }
@@ -187,6 +189,7 @@ public struct ReviewList: View {
 
 private struct PageRow: View {
     let page: ReviewPageItem
+    let waiting: Bool
     let comments: ReviewComments
     let machine: String
     let selected: Bool
@@ -196,15 +199,15 @@ private struct PageRow: View {
         let filename = (page.path as NSString).lastPathComponent
         let subtitle = MetaLine.plainText([page.title == nil ? nil : filename, page.workTitle, machine, page.branch])
         let notes = QueuedNotesLine.countLabel(comments.queued(onPage: page.path))
-        let value = MetaLine.plainText([notes.map { "\($0) queued" }, page.waiting ? "Waiting" : nil, subtitle])
+        let value = MetaLine.plainText([notes.map { "\($0) queued" }, waiting ? "Waiting" : nil, subtitle])
         RowChrome(selected: selected, select: select) {
             RowLabel(page.title ?? filename, subtitle: subtitle, trailing: {
                 if let notes {
                     MetaText(notes).monospacedDigit().fixedSize().accessibilityHidden(true)
                 }
-                if page.waiting { StatusDot(.filled(.warning)) }
+                if waiting { StatusDot(.filled(.warning)) }
             })
-            .accessibilityValue(value, isEnabled: notes != nil || page.waiting)
+            .accessibilityValue(value, isEnabled: notes != nil || waiting)
             .help(MetaLine.plainText([machine, page.branch, page.path]))
         }
     }

@@ -80,40 +80,45 @@ Edit both under **Selection → Row selection tint** and **Row selection opacity
 ### Text selection
 
 Edit **Selection → Text selection fill** and **Selected text** in the theme
-editor or in `~/.lf/themes/<name>`. This blue selection reaches 1.50:1 on
-white in Loopflow Light.
+editor or in `~/.lf/themes/<name>`. Omit either key to let Loopflow fit that
+color to the rest of the theme.
 
 ```text
 loopflow-text-selection-fill = #ccd4dc
 loopflow-text-selection-ink = #171615
 ```
 
-- **Desktop** paints the solid fill and ink. Reselect text after changing
-  themes or editing a draft. Inactive windows use macOS gray. Because the fill
-  is opaque, a selection can still blend into diff word highlights or tinted
-  callout backgrounds. Terminal cells use `selection-background` and
-  `selection-foreground`.
-- **Loopflow Mobile** uses the Machine theme’s fill. UIKit shares one tint
-  across the caret, handles and highlight. The highlight uses 20% opacity
-  in light appearance and 35% in dark. For example, `#002850` at 20% over
-  white gives `#ccd4dc`. Mobile clips each tint channel to the 0–255 range.
-  Selected text keeps its original ink.
-- **Review pages** follow the document’s Loopflow Light or Dark appearance.
-  The catalogue generator blends selection ink over `loopflow-surface` to
-  match the fill while preserving code, diff and note backgrounds. Browsers
-  and Desktop honor [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
-  On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
-  Loopflow Dark needs extended sRGB to reach its fill at that opacity.
+**Desktop** uses the lowest opacity that reproduces the fill on the stage.
+In Loopflow Light, the example paints `#002850` at 20%, giving `#ccd4dc` on
+white and deepening added words from `#a5ddae` to `#84b99b`. macOS can round
+each channel by one step. In **Changes**, diff colors and notes show through.
+Markdown inline code and find highlights in Markdown and Chat tool output
+still lose their backgrounds inside a selection.
 
-The fill needs 1.25:1 contrast against the desk, stage, unfocused stage,
-surface, code well and request tint. The editor names each background that
-fails and disables **Apply**. Selected text needs 4.5:1 contrast on the fill
-(7:1 in the bundled Contrast themes). Page selections need 1.2:1 against each
-background.
+Reselect text after changing themes or editing a draft. Inactive windows use
+macOS gray. Terminal cells use `selection-background` and `selection-foreground`.
 
-Omit `loopflow-text-selection-fill` to derive the fill after applying your
-other colors. Omit `loopflow-text-selection-ink` to adapt the text color to
-the resulting fill, including one you set explicitly.
+**Mobile** derives a tint for each input field to match the fill, clipping
+channels to 0–255. UIKit uses this tint for the caret, handles, and highlight.
+Highlight opacity is 20% in light appearance and 35% in dark. Selected text
+keeps its original ink.
+
+**Review pages** use Desktop’s calculation over `loopflow-surface` in the
+document’s Loopflow Light or Dark appearance. Browsers and Desktop honor
+[repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
+On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
+
+The editor names failing backgrounds and disables **Apply**. Contrast is
+measured after blending.
+
+| Background | Selection against background | Text on selection |
+| --- | --- | --- |
+| Desktop desk, stage, unfocused stage, surface, code well, request tint | 1.25:1 | 4.5:1 |
+| Desktop changed words, added and removed lines, notes, and cursor rows on either stage | 1.2:1 | 4.5:1 |
+| Mobile background, surface, and code wells on stage and background | 1.25:1 | Original ink |
+| Review page backgrounds | 1.2:1 | 4.5:1 |
+
+The bundled Contrast themes require 7:1 for selected text on Desktop.
 
 ### Retired and renamed keys
 

@@ -10,11 +10,30 @@ def test_committed_themes_equal_a_fresh_run() -> None:
     assert theme_catalogue.check() == []
 
 
-def test_generated_selection_moves_when_the_desk_matches_the_fill() -> None:
-    spec = next(family["light"] for family in theme_catalogue.FAMILIES if family["family"] == "Contrast")
+def test_generated_selection_is_visible_over_a_desk_matching_the_original_fill() -> None:
+    spec = next(
+        family["light"] for family in theme_catalogue.FAMILIES if family["family"] == "Contrast"
+    )
     desk = theme_catalogue.generate(spec, dark=False)["roles"]["text-selection-fill"]
     roles = theme_catalogue.generate({**spec, "desk": desk}, dark=False)["roles"]
-    assert theme_catalogue.cr(roles["text-selection-fill"], desk) >= 1.25
+    paint, alpha = theme_catalogue._selection_paint(roles["surface"], roles["text-selection-fill"])
+    assert theme_catalogue.cr(theme_catalogue.mix(desk, paint, alpha), desk) >= 1.25
+
+
+def test_generated_selection_keeps_diff_words_visible_and_readable() -> None:
+    for theme in theme_catalogue.catalogue():
+        roles = theme["roles"]
+        stage = roles["background" if theme["dark"] else "surface"]
+        fill = roles["text-selection-fill"]
+        paint, alpha = theme_catalogue._selection_paint(stage, fill)
+        assert 0 < alpha < 1
+        assert theme_catalogue.mix(stage, paint, alpha) == fill
+        minimum = 7 if theme["name"].startswith("Contrast") else 4.5
+        for word in ("diff-added", "diff-removed"):
+            selected = theme_catalogue.mix(roles[word], paint, alpha)
+            assert theme_catalogue.cr(roles[word], selected) >= 1.2, theme["name"]
+            ink = roles["text-selection-ink"]
+            assert theme_catalogue.cr(ink, selected) >= minimum + 0.02, theme["name"]
 
 
 def test_prototype_sidebar_selection_keeps_both_inks_readable() -> None:
@@ -51,11 +70,7 @@ def test_review_page_contrast() -> None:
         selection_fill = tokens["text-selection-fill"]
         selection_ink = tokens["text-selection-ink"]
         assert selection_ink == theme["roles"]["text-selection-ink"]
-        actual = _over(selection_fill, tokens["surface"])
-        expected = theme["roles"]["text-selection-fill"]
-        assert theme_catalogue.rgb(actual) == pytest.approx(
-            theme_catalogue.rgb(expected), abs=3 / 255
-        )
+        assert _over(selection_fill, tokens["surface"]) == theme["roles"]["text-selection-fill"]
 
         def check_selection(ground: str) -> None:
             selected = _over(selection_fill, ground)
@@ -79,17 +94,19 @@ def test_review_page_contrast() -> None:
             check(f"{status}-ink", f"{status}-fill")
 
 
-@pytest.mark.parametrize(
-    ("fill", "failure"),
-    [("#dce7f2", "expected #dce7f2"), ("#fafafa", "contrast"), ("#333231", "contrast")],
-)
-def test_page_generation_rejects_inaccurate_or_unreadable_selection(
-    fill: str, failure: str
-) -> None:
+@pytest.mark.parametrize("fill", ["#dce7f2", "#a18a15"])
+def test_page_selection_reproduces_colored_fills_exactly(fill: str) -> None:
+    light = theme_catalogue.read_theme(theme_catalogue.CATALOGUE / "Loopflow Light")
+    light["roles"]["text-selection-fill"] = fill
+    assert _over(theme_catalogue._page_selection(light), light["roles"]["surface"]) == fill
+
+
+@pytest.mark.parametrize("fill", ["#fafafa", "#333231", "#ffffff"])
+def test_page_generation_rejects_unreadable_selection(fill: str) -> None:
     light, dark = (
         theme_catalogue.read_theme(theme_catalogue.CATALOGUE / name)
         for name in theme_catalogue.HANDWRITTEN
     )
     light["roles"]["text-selection-fill"] = fill
-    with pytest.raises(ValueError, match=failure):
+    with pytest.raises(ValueError, match="contrast"):
         theme_catalogue.page_theme(light, dark)

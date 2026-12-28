@@ -307,8 +307,8 @@ $ cd /Users/you/src/payments-api && lf repo --relocate repo_30115cfb3a8ecb514940
 $ lf run LOO-12
 ```
 
-Reconnect on the Machine that runs the Work. Loopflow needs the main Git
-checkout at the saved path. An empty folder or linked worktree counts as
+Reconnect on the Machine that runs the Work. Loopflow needs a readable main
+Git checkout at the saved path. An empty folder or linked worktree counts as
 missing.
 
 - If the error lists matching folders under `repo_root` (default `~/src`),
@@ -319,6 +319,11 @@ missing.
   [Mobile’s New Work](surfaces.md#loopflow-mobile).
 - If the moved folder isn’t listed, choose **Locate…** in Desktop. You can
   also run `lf repo --relocate <repo-id>` from any moved checkout.
+- If the error starts with `Checkout unreadable at <path>.`, use the OS error
+  to fix permissions or a symlink loop. On macOS, check
+  [file access](#macos-file-access). Loopflow recognizes the checkout as soon
+  as it can read it again. To use another checkout, run
+  `lf repo --relocate <repo-id>` there.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.
 - For a deleted checkout, run the suggested `git clone` command if available.
@@ -327,8 +332,8 @@ missing.
 - To forget the registration instead, choose **Remove** on the missing row.
   Files and folders at the saved path stay in place.
 
-After reconnecting, repeat the action that failed. Loopflow won’t start a
-Run, turn on Auto, or submit a checkpoint answer automatically.
+After fixing or reconnecting, repeat the action that failed. Loopflow won’t
+start a Run, turn on Auto, or submit a checkpoint answer automatically.
 
 See [Missing or removed checkout](server.md#missing-or-removed-checkout) for
 the server wire error and receipt rules.

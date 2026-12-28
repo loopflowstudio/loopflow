@@ -39,9 +39,6 @@ struct LaunchRefusalsTests {
         let current = try report(.current)
         let repo = try #require(current.state?.repositories.first?.repositoryId)
         #expect(refusals.take(missingCheckout(repository: repo), for: work))
-        func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
-            MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
-        }
         #expect(callout(current) == nil)
         #expect(try callout(report(.temporary)) == nil)
         #expect(try callout(report(.unreadable)) != nil)
@@ -56,15 +53,18 @@ struct LaunchRefusalsTests {
         let repo = try #require(live.state?.repositories.first?.repositoryId)
         #expect(refusals.take(missingCheckout(repository: repo), for: work))
         func labels(_ report: MachineReport) throws -> [String] {
-            let callout = try #require(MissingCheckoutCallout(for: work, refusals: refusals,
-                report: { _ in report }, relocate: { _, _, _ in }))
-            return try callout.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+            let view = try #require(callout(report))
+            return try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
         }
-        let staleness = try #require(live.cached.staleness)
-        #expect(try labels(live.cached).contains(staleness))
+        let cached = live.cached
+        #expect(try labels(cached).contains(cached.freshness))
         let liveLabels = try labels(live)
         #expect(!liveLabels.contains("live"))
-        #expect(!liveLabels.contains(staleness))
+        #expect(!liveLabels.contains(cached.freshness))
+    }
+
+    private func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
+        MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {

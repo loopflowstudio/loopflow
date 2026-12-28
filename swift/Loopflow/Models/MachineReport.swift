@@ -44,19 +44,20 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.state = state
     }
 
-    public var freshness: String {
+    public var freshness: String { staleness ?? "live" }
+
+    public var staleness: String? {
         switch stateReach {
         case .live:
-            return "live"
+            return nil
         case .cached(let at):
             return (at ?? state?.observedAt).map(Self.asOf) ?? "awaiting report"
         case .unreachable(let lastSeenAt, let reason):
             let latest = [state?.observedAt, lastSeenAt].compactMap { $0 }.max { $0.rawValue < $1.rawValue }
-            return [latest.map(Self.asOf), "unreachable: \(reason)"].compactMap { $0 }.joined(separator: " · ")
+            let message = "unreachable: \(reason)"
+            return latest.map { "\(Self.asOf($0)) · \(message)" } ?? message
         }
     }
-
-    public var staleness: String? { stateReach.isLive ? nil : freshness }
 
     public var cached: Self {
         guard stateReach.isLive else { return self }

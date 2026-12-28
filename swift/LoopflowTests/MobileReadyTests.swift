@@ -50,8 +50,7 @@ struct MobileReadyTests {
         feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: cachedAt, value: state))])
         let cached = try #require(feed.reports[machine])
         #expect(cached.stateReach == .cached(at: cachedAt))
-        #expect(cached.freshness == MachineReport.asOf(cachedAt))
-        #expect(cached.staleness == cached.freshness)
+        #expect(cached.staleness == MachineReport.asOf(cachedAt))
         #expect(!feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work) == nil)
 
@@ -59,8 +58,7 @@ struct MobileReadyTests {
                                    reading: .unreachable(lastSeenAt: nil, reason: "offline"))])
         let offline = try #require(feed.reports[machine])
         #expect(offline.state == state)
-        #expect(offline.freshness == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
-        #expect(offline.staleness == offline.freshness)
+        #expect(offline.staleness == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
         #expect(!feed.canReply(to: target))
 
         feed.apply([])
@@ -86,9 +84,10 @@ struct MobileReadyTests {
         #expect(!feed.canReply(to: target))
 
         feed.apply([try live()])
-        #expect(feed.reports[target.machine]?.stateReach == .live)
-        #expect(feed.reports[target.machine]?.freshness == "live")
-        #expect(feed.reports[target.machine]?.staleness == nil)
+        let report = try #require(feed.reports[target.machine])
+        #expect(report.stateReach == .live)
+        #expect(report.freshness == "live")
+        #expect(report.staleness == nil)
         #expect(feed.readyTarget(for: target.work)?.id == target.id)
         #expect(feed.canReply(to: target))
     }

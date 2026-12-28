@@ -263,9 +263,11 @@ struct WorkReviewTests {
         hosting.rootView = page(second, fragment: "end")
         let rewritten = try await host.waitForReviewPage(title: "Second #end")
         #expect(web.title == "First")
-        _ = try await rewritten.takeSnapshot(configuration: nil)
-        let restored = try await rewritten.evaluateJavaScript("scrollY")
-        #expect(restored as? Int == 400)
+        // The title changes on hash arrival. Scroll restoration follows in a separate WebKit call.
+        try await eventually("restored scroll position", timeout: .seconds(5)) {
+            let restored = try await rewritten.evaluateJavaScript("scrollY")
+            return restored as? Int == 400
+        }
         _ = try await rewritten.evaluateJavaScript("location.hash = ''")
         try await eventually("hash cleared") { reports == ["end", nil] }
     }

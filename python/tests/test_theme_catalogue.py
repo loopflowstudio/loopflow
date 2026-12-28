@@ -1,3 +1,4 @@
+import json
 import re
 
 from scripts import theme_catalogue
@@ -5,6 +6,17 @@ from scripts import theme_catalogue
 
 def test_committed_themes_equal_a_fresh_run() -> None:
     assert theme_catalogue.check() == []
+
+
+def test_prototype_sidebar_selection_keeps_both_inks_readable() -> None:
+    script = theme_catalogue.PROTOTYPE.read_text()
+    themes = json.loads(script.split("var THEMES = ", 1)[1].strip().removesuffix(";"))
+    for name, tokens in themes.items():
+        selected = theme_catalogue.mix(
+            tokens["surface-muted"], tokens["selection-fill"], float(tokens["selection-opacity"])
+        )
+        for ink in ("text", "text-secondary"):
+            assert theme_catalogue.cr(tokens[ink], selected) >= 4.5, (name, ink)
 
 
 def _over(rgba: str, background: str) -> str:

@@ -21,9 +21,8 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var accentInk: ThemeRGB
     public var accentText: ThemeRGB
     public var emphasisInk: ThemeRGB
-    public var workSelectedFill: ThemeRGB
-    public var workSelectedText: ThemeRGB
-    public var workSelectedSecondaryText: ThemeRGB
+    public var textSelectionFill: ThemeRGB
+    public var textSelectionInk: ThemeRGB
     public var shadow: ThemeRGB
     public var selectionFill: ThemePaint
     public var workingTone: ThemeTone
@@ -85,8 +84,8 @@ public struct LoopflowPalette: Sendable {
     public var accentInk: Color { definition.accentInk.color }
     public var accentText: Color { definition.accentText.color }
     public var emphasisInk: Color { definition.emphasisInk.color }
-    public var workSelectedFill: Color { definition.workSelectedFill.color }
-    public var workSelectedText: Color { definition.workSelectedText.color }
+    public var textSelectionFill: Color { definition.textSelectionFill.color }
+    public var textSelectionInk: Color { definition.textSelectionInk.color }
     public var shadow: Color { definition.shadow.color }
     public var workingTone: ThemeTone { definition.workingTone }
     public var warningTone: ThemeTone { definition.warningTone }
@@ -168,7 +167,7 @@ extension PaletteDefinition {
         for opacity in [Self.wellOpacity, Self.requestOpacity] {
             check("inset text", textTertiary, on: stage.mixed(with: text, amount: opacity))
         }
-        check("selected text", workSelectedText, on: workSelectedFill)
+        check("selected text", textSelectionInk, on: textSelectionFill)
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)

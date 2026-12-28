@@ -17,14 +17,13 @@ var THEMES = {
 "accent": "#8b1e2d",
 "accent-text": "#ffffff",
 "keyboard-focus": "#8b1e2d",
-"work-selected-fill": "#e5e5e2",
-"work-selected-text": "#171615",
-"work-selected-secondary": "#565551",
+"selection-fill": "#171615",
 "working": "#3d5a78",
 "waiting": "#7a5200",
 "available": "#6f3340",
 "failure": "#b3261e",
-"success": "#2c6b3f"
+"success": "#2c6b3f",
+"selection-opacity": "0.13"
 },
 "Loopflow Dark": {
 "_mode": "dark",
@@ -43,14 +42,13 @@ var THEMES = {
 "accent": "#8a3a44",
 "accent-text": "#faf8f5",
 "keyboard-focus": "#eba8ac",
-"work-selected-fill": "#5a5c5f",
-"work-selected-text": "#f5f1ea",
-"work-selected-secondary": "#e2dcd5",
+"selection-fill": "#f5f1ea",
 "working": "#adbcca",
 "waiting": "#dab979",
 "available": "#dfabcd",
 "failure": "#f6a493",
-"success": "#90cfa2"
+"success": "#90cfa2",
+"selection-opacity": "0.12"
 },
 "Arcade": {
 "_mode": "dark",
@@ -69,14 +67,13 @@ var THEMES = {
 "accent": "#ff53c6",
 "accent-text": "#160c2b",
 "keyboard-focus": "#5ce9f0",
-"work-selected-fill": "#423860",
-"work-selected-text": "#ebe4fa",
-"work-selected-secondary": "#c9c2db",
+"selection-fill": "#ebe4fa",
 "working": "#b5bcdb",
 "waiting": "#d8bf00",
 "available": "#ff8dd7",
 "failure": "#ff8e80",
-"success": "#65db7c"
+"success": "#65db7c",
+"selection-opacity": "0.12"
 },
 "Arcade Day": {
 "_mode": "light",
@@ -95,14 +92,13 @@ var THEMES = {
 "accent": "#cc0085",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#0057b1",
-"work-selected-fill": "#beb9c7",
-"work-selected-text": "#25194b",
-"work-selected-secondary": "#443964",
+"selection-fill": "#25194b",
 "working": "#57637e",
 "waiting": "#8b5800",
 "available": "#a42c71",
 "failure": "#b02b27",
-"success": "#00781d"
+"success": "#00781d",
+"selection-opacity": "0.13"
 },
 "Contrast": {
 "_mode": "dark",
@@ -121,14 +117,13 @@ var THEMES = {
 "accent": "#debb19",
 "accent-text": "#000000",
 "keyboard-focus": "#ffdc4c",
-"work-selected-fill": "#46393d",
-"work-selected-text": "#ffffff",
-"work-selected-secondary": "#dad7d8",
+"selection-fill": "#ffffff",
 "working": "#abc0db",
 "waiting": "#e1b850",
 "available": "#eea1e6",
 "failure": "#ffa297",
-"success": "#80d58d"
+"success": "#80d58d",
+"selection-opacity": "0.12"
 },
 "Contrast Light": {
 "_mode": "light",
@@ -147,14 +142,13 @@ var THEMES = {
 "accent": "#0040a0",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#00399a",
-"work-selected-fill": "#9a8a8f",
-"work-selected-text": "#000000",
-"work-selected-secondary": "#000000",
+"selection-fill": "#000000",
 "working": "#3e4d5f",
 "waiting": "#674500",
 "available": "#743170",
 "failure": "#882c27",
-"success": "#00581f"
+"success": "#00581f",
+"selection-opacity": "0.13"
 },
 "Fig": {
 "_mode": "dark",
@@ -173,14 +167,13 @@ var THEMES = {
 "accent": "#add658",
 "accent-text": "#301525",
 "keyboard-focus": "#b6da70",
-"work-selected-fill": "#644054",
-"work-selected-text": "#f2e3eb",
-"work-selected-secondary": "#d6c2cd",
+"selection-fill": "#f2e3eb",
 "working": "#aebfd7",
 "waiting": "#dbba66",
 "available": "#f6a0c1",
 "failure": "#fda297",
-"success": "#9fce85"
+"success": "#9fce85",
+"selection-opacity": "0.12"
 },
 "Fig Leaf": {
 "_mode": "light",
@@ -199,14 +192,13 @@ var THEMES = {
 "accent": "#882d67",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#842a64",
-"work-selected-fill": "#b4bda6",
-"work-selected-text": "#401931",
-"work-selected-secondary": "#573a48",
+"selection-fill": "#401931",
 "working": "#53657b",
 "waiting": "#805d00",
 "available": "#964267",
 "failure": "#9c443c",
-"success": "#427124"
+"success": "#427124",
+"selection-opacity": "0.13"
 },
 "Fjord": {
 "_mode": "dark",
@@ -225,14 +217,13 @@ var THEMES = {
 "accent": "#72bed1",
 "accent-text": "#212b37",
 "keyboard-focus": "#7fcbde",
-"work-selected-fill": "#4c5b6d",
-"work-selected-text": "#e0e9f0",
-"work-selected-secondary": "#c8d2da",
+"selection-fill": "#e0e9f0",
 "working": "#aec1ce",
 "waiting": "#d3bb82",
 "available": "#dcabd6",
 "failure": "#edaaa2",
-"success": "#9bcca1"
+"success": "#9bcca1",
+"selection-opacity": "0.12"
 },
 "Fjord Light": {
 "_mode": "light",
@@ -251,14 +242,13 @@ var THEMES = {
 "accent": "#0e6978",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#076675",
-"work-selected-fill": "#adbac4",
-"work-selected-text": "#243142",
-"work-selected-secondary": "#3e4a5a",
+"selection-fill": "#243142",
 "working": "#536674",
 "waiting": "#79601b",
 "available": "#804f7c",
 "failure": "#904e47",
-"success": "#3b6f44"
+"success": "#3b6f44",
+"selection-opacity": "0.13"
 },
 "Folio": {
 "_mode": "light",
@@ -277,14 +267,13 @@ var THEMES = {
 "accent": "#b6351b",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#ab331c",
-"work-selected-fill": "#c0bcad",
-"work-selected-text": "#1a1813",
-"work-selected-secondary": "#3b3932",
+"selection-fill": "#1a1813",
 "working": "#52657d",
 "waiting": "#845c00",
 "available": "#8e4088",
 "failure": "#a43b35",
-"success": "#0c7730"
+"success": "#0c7730",
+"selection-opacity": "0.13"
 },
 "Folio Night": {
 "_mode": "dark",
@@ -303,14 +292,13 @@ var THEMES = {
 "accent": "#c03f26",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#f68770",
-"work-selected-fill": "#434034",
-"work-selected-text": "#e7e5da",
-"work-selected-secondary": "#c6c4b9",
+"selection-fill": "#e7e5da",
 "working": "#abc0db",
 "waiting": "#e1b850",
 "available": "#ed9ee5",
 "failure": "#ff9c90",
-"success": "#80d58d"
+"success": "#80d58d",
+"selection-opacity": "0.12"
 },
 "Graphite": {
 "_mode": "dark",
@@ -329,14 +317,13 @@ var THEMES = {
 "accent": "#2e70d0",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#8bb9fd",
-"work-selected-fill": "#504246",
-"work-selected-text": "#e1e1e1",
-"work-selected-secondary": "#c4c1c2",
+"selection-fill": "#e1e1e1",
 "working": "#b5bfcb",
 "waiting": "#cebc92",
 "available": "#d5b0d0",
 "failure": "#ff978b",
-"success": "#a4c9a8"
+"success": "#a4c9a8",
+"selection-opacity": "0.12"
 },
 "Graphite Light": {
 "_mode": "light",
@@ -355,14 +342,13 @@ var THEMES = {
 "accent": "#085dc7",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#1659b5",
-"work-selected-fill": "#cbbabf",
-"work-selected-text": "#1b1b1b",
-"work-selected-secondary": "#3e3b3c",
+"selection-fill": "#1b1b1b",
 "working": "#5a6471",
 "waiting": "#746131",
 "available": "#7a5476",
 "failure": "#af2c28",
-"success": "#476e4c"
+"success": "#476e4c",
+"selection-opacity": "0.13"
 },
 "Moss": {
 "_mode": "dark",
@@ -381,14 +367,13 @@ var THEMES = {
 "accent": "#ded66a",
 "accent-text": "#202916",
 "keyboard-focus": "#ddd674",
-"work-selected-fill": "#4d593f",
-"work-selected-text": "#e0e4ce",
-"work-selected-secondary": "#c7ccb6",
+"selection-fill": "#e0e4ce",
 "working": "#afbfd5",
 "waiting": "#d2bd70",
 "available": "#e3a6dd",
 "failure": "#f8a59b",
-"success": "#a2cd8b"
+"success": "#a2cd8b",
+"selection-opacity": "0.12"
 },
 "Moss Light": {
 "_mode": "light",
@@ -407,14 +392,13 @@ var THEMES = {
 "accent": "#455f1a",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#405a13",
-"work-selected-fill": "#b4b79c",
-"work-selected-text": "#252f19",
-"work-selected-secondary": "#414933",
+"selection-fill": "#252f19",
 "working": "#526379",
 "waiting": "#7d5d00",
 "available": "#884783",
 "failure": "#9c443c",
-"success": "#406d22"
+"success": "#406d22",
+"selection-opacity": "0.13"
 },
 "Signal": {
 "_mode": "dark",
@@ -433,14 +417,13 @@ var THEMES = {
 "accent": "#8957cf",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#c5a2ff",
-"work-selected-fill": "#4c5463",
-"work-selected-text": "#dadee6",
-"work-selected-secondary": "#c4c8d1",
+"selection-fill": "#dadee6",
 "working": "#abc0db",
 "waiting": "#dcbc33",
 "available": "#f398eb",
 "failure": "#ff9588",
-"success": "#87d576"
+"success": "#87d576",
+"selection-opacity": "0.12"
 },
 "Signal Light": {
 "_mode": "light",
@@ -459,14 +442,13 @@ var THEMES = {
 "accent": "#7935c6",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#7233bb",
-"work-selected-fill": "#b8c0cd",
-"work-selected-text": "#212730",
-"work-selected-secondary": "#3f464f",
+"selection-fill": "#212730",
 "working": "#52657d",
 "waiting": "#945200",
 "available": "#953490",
 "failure": "#b02b27",
-"success": "#007a11"
+"success": "#007a11",
+"selection-opacity": "0.13"
 },
 "Sorbet": {
 "_mode": "dark",
@@ -485,14 +467,13 @@ var THEMES = {
 "accent": "#efa3c7",
 "accent-text": "#1f1e31",
 "keyboard-focus": "#efa3c7",
-"work-selected-fill": "#4c4b65",
-"work-selected-text": "#e2e3f5",
-"work-selected-secondary": "#c4c5d8",
+"selection-fill": "#e2e3f5",
 "working": "#b3bed5",
 "waiting": "#d9ba70",
 "available": "#eda4cc",
 "failure": "#f8a59b",
-"success": "#91d099"
+"success": "#91d099",
+"selection-opacity": "0.12"
 },
 "Sorbet Day": {
 "_mode": "light",
@@ -511,14 +492,13 @@ var THEMES = {
 "accent": "#a53c75",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#9e366f",
-"work-selected-fill": "#bdb9c6",
-"work-selected-text": "#2b2a46",
-"work-selected-secondary": "#484760",
+"selection-fill": "#2b2a46",
 "working": "#57637e",
 "waiting": "#825c00",
 "available": "#954074",
 "failure": "#a04038",
-"success": "#1d7535"
+"success": "#1d7535",
+"selection-opacity": "0.13"
 },
 "Tannin": {
 "_mode": "dark",
@@ -537,14 +517,13 @@ var THEMES = {
 "accent": "#da8844",
 "accent-text": "#28221b",
 "keyboard-focus": "#eaa76b",
-"work-selected-fill": "#5a4f43",
-"work-selected-text": "#e5dac1",
-"work-selected-secondary": "#cdc2ae",
+"selection-fill": "#e5dac1",
 "working": "#aac2ce",
 "waiting": "#d8ba79",
 "available": "#eda6c1",
 "failure": "#f2a89e",
-"success": "#b0c888"
+"success": "#b0c888",
+"selection-opacity": "0.12"
 },
 "Tannin Light": {
 "_mode": "light",
@@ -563,14 +542,13 @@ var THEMES = {
 "accent": "#a24e10",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#91450d",
-"work-selected-fill": "#c0b49a",
-"work-selected-text": "#392a1e",
-"work-selected-secondary": "#524536",
+"selection-fill": "#392a1e",
 "working": "#4e6673",
 "waiting": "#815c0a",
 "available": "#8f4966",
 "failure": "#944b43",
-"success": "#546a26"
+"success": "#546a26",
+"selection-opacity": "0.13"
 },
 "Terracotta": {
 "_mode": "dark",
@@ -589,14 +567,13 @@ var THEMES = {
 "accent": "#84a1f0",
 "accent-text": "#391e16",
 "keyboard-focus": "#a2bcff",
-"work-selected-fill": "#6f4b40",
-"work-selected-text": "#efe2d8",
-"work-selected-secondary": "#d5c5bb",
+"selection-fill": "#efe2d8",
 "working": "#a9c2d1",
 "waiting": "#d9ba70",
 "available": "#e3a6dd",
 "failure": "#f7a3a5",
-"success": "#91d099"
+"success": "#91d099",
+"selection-opacity": "0.12"
 },
 "Terracotta Light": {
 "_mode": "light",
@@ -615,13 +592,12 @@ var THEMES = {
 "accent": "#2b4ea7",
 "accent-text": "#fbfaf8",
 "keyboard-focus": "#2648a1",
-"work-selected-fill": "#c9ae9f",
-"work-selected-text": "#43251a",
-"work-selected-secondary": "#5c3f34",
+"selection-fill": "#43251a",
 "working": "#4b6576",
 "waiting": "#7e5c00",
 "available": "#884783",
 "failure": "#9c4249",
-"success": "#256f36"
+"success": "#256f36",
+"selection-opacity": "0.13"
 }
 };

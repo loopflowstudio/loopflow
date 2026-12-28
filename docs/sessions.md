@@ -394,7 +394,7 @@ lf restart --on claude -a codex                                  # switch every 
 
 ```console
 $ lf -b restart session_21fe… -a pi:anthropic/claude-sonnet-4-6
-session_21fe…  Fix paging: switched live, same process
+session_21fe…  Fix paging: switched live to Pi · anthropic/claude-sonnet-4-6, same process
 
 $ lf -b restart session_675c… -a claude:sonnet
 session_675c…  CI under five: continues on Claude · sonnet after its turn

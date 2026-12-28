@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use loopflow_harness::{HarnessKind, ModelSwitchCapability};
+use loopflow_harness::{named_model, HarnessKind, ModelSwitchCapability};
 use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
 use loopflow_model::id::{AgentProcessId, LfSessionId};
 use loopflow_storage::session::TurnRoute;
@@ -108,16 +108,15 @@ fn switch_locked(
             store.sqlite.clear_session_move(id, &pending)?;
         }
     }
-    let model = match outcome {
-        AlreadyActive => session.model,
-        _ => target.model.clone(),
-    };
+    let agent = target.harness.named_model(match outcome {
+        AlreadyActive => session.model.as_deref(),
+        _ => target.model.as_deref(),
+    });
     Ok(SessionSwitchResult {
         session_id: id.clone(),
         outcome,
-        harness: target.harness.as_str().into(),
-        model,
-        receipt: Some(outcome.receipt(target)),
+        receipt: Some(outcome.receipt(&agent.label)),
+        agent: Some(agent),
     })
 }
 
@@ -143,13 +142,15 @@ pub async fn fresh_thread(
     )
     .await?;
     let outcome = SessionSwitchOutcome::UpdatedForNextStart;
-    let harness = next.provider.unwrap_or_default();
+    let agent = next
+        .provider
+        .as_deref()
+        .and_then(|harness| named_model(harness, next.model.as_deref()));
     Ok(SessionSwitchResult {
         session_id: id.clone(),
         outcome,
-        receipt: Some(outcome.receipt(&harness)),
-        harness,
-        model: next.model,
+        receipt: agent.as_ref().map(|agent| outcome.receipt(&agent.label)),
+        agent,
     })
 }
 

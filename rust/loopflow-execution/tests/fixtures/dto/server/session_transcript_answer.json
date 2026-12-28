@@ -9,8 +9,12 @@
       "title": "Retained",
       "skill": null,
       "ended_at": null,
-      "harness": "claude",
-      "model": "opus",
+      "agent": {
+        "harness": "claude",
+        "model": "opus",
+        "harness_label": "Claude",
+        "label": "Claude · opus"
+      },
       "model_switch": "restart_required"
     },
     "conversation": {

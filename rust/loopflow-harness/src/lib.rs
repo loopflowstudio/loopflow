@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use loopflow_model::contract::HarnessModel;
 pub use loopflow_model::contract::ModelSwitchCapability;
 use serde_json::Value;
 
@@ -76,6 +77,10 @@ impl HarnessKind {
         }
     }
 
+    pub fn named_model(self, model: Option<&str>) -> HarnessModel {
+        format_model(self.as_str(), self.display_name(), model)
+    }
+
     /// What this client writes and where; launching it is execution's
     /// `harness::launcher`.
     pub fn harness(self) -> &'static dyn Harness {
@@ -86,6 +91,31 @@ impl HarnessKind {
             Self::Pi => &Pi,
             Self::Antigravity => &Antigravity,
         }
+    }
+}
+
+/// Preserve unknown provider IDs in recorded Sessions.
+pub fn named_model(harness: &str, model: Option<&str>) -> Option<HarnessModel> {
+    let harness = harness.trim();
+    if harness.is_empty() {
+        return None;
+    }
+    let name = HarnessKind::parse(harness)
+        .map(HarnessKind::display_name)
+        .unwrap_or(harness);
+    Some(format_model(harness, name, model))
+}
+
+fn format_model(harness: &str, name: &str, model: Option<&str>) -> HarnessModel {
+    let model = model.map(str::trim).filter(|id| !id.is_empty());
+    HarnessModel {
+        harness: harness.to_owned(),
+        model: model.map(str::to_owned),
+        harness_label: name.to_owned(),
+        label: match model {
+            Some(id) => format!("{name} · {id}"),
+            None => name.to_owned(),
+        },
     }
 }
 
@@ -187,6 +217,33 @@ fn home_from_env(variable: &str, default: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{HarnessKind, ModelSwitchCapability};
+
+    #[test]
+    fn named_model_uses_the_recorded_id_or_just_the_harness_name() {
+        for kind in HarnessKind::ALL {
+            let default = kind.named_model(None);
+            assert_eq!(default.harness, kind.as_str());
+            assert_eq!(default.harness_label, kind.display_name());
+            assert_eq!(default.label, kind.display_name());
+            assert_eq!(default.model, None);
+            assert_eq!(super::named_model(kind.as_str(), Some("  ")), Some(default));
+
+            let agent = kind.named_model(Some("vendor/model"));
+            assert_eq!(
+                agent.label,
+                format!("{} · vendor/model", kind.display_name())
+            );
+            assert_eq!(agent.model.as_deref(), Some("vendor/model"));
+            assert_eq!(
+                super::named_model(&format!(" {} ", kind.as_str()), Some(" vendor/model ")),
+                Some(agent)
+            );
+        }
+        assert_eq!(super::named_model(" ", Some("model")), None);
+        let unknown = super::named_model(" other ", Some("x")).unwrap();
+        assert_eq!(unknown.harness, "other");
+        assert_eq!(unknown.label, "other · x");
+    }
 
     #[test]
     fn model_switch_capability_matches_each_native_client() {

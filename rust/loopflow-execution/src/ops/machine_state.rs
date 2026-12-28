@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use loopflow_harness::HarnessKind;
+use loopflow_harness::named_model;
 use loopflow_model::contract::{
     CheckpointParty, MachineState, ProviderLimit, RegistrationStanding, RepositoryRegistration,
     RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent, WorkExecution, WorkExecutionStatus,
@@ -408,10 +408,6 @@ fn project_execution(
 }
 
 fn work_agent(step: CurrentStepFacts, sessions: &[SessionStatus]) -> Option<WorkAgent> {
-    fn nonempty(value: Option<&str>) -> Option<&str> {
-        value.map(str::trim).filter(|s| !s.is_empty())
-    }
-
     let session_id = step.session_id?;
     if !sessions
         .iter()
@@ -419,20 +415,12 @@ fn work_agent(step: CurrentStepFacts, sessions: &[SessionStatus]) -> Option<Work
     {
         return None;
     }
-    let harness = nonempty(step.provider.as_deref())?;
-    let model = nonempty(step.model.as_deref());
-    let name = HarnessKind::parse(harness)
-        .map(HarnessKind::display_name)
-        .unwrap_or(harness);
-    let label = match model {
-        Some(model) => format!("{name} · {model}"),
-        None => name.to_owned(),
-    };
+    let agent = named_model(step.provider.as_deref()?, step.model.as_deref())?;
     Some(WorkAgent {
         session_id,
-        harness: harness.to_owned(),
-        model: model.map(str::to_owned),
-        label,
+        harness: agent.harness,
+        model: agent.model,
+        label: agent.label,
     })
 }
 
@@ -1025,7 +1013,7 @@ mod tests {
                 label: "Codex · gpt-6.2-sol".into(),
             })
         );
-        for harness in HarnessKind::ALL {
+        for harness in loopflow_harness::HarnessKind::ALL {
             conn.execute(
                 "UPDATE agent_sessions SET provider=?1,model=NULL WHERE id='step'",
                 [harness.as_str()],

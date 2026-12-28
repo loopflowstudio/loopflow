@@ -50,12 +50,12 @@ async fn discover_harness(kind: HarnessKind) -> HarnessDetail {
             .harness()
             .model_rungs()
             .iter()
-            .map(|id| model(id, id, false))
+            .map(|id| model(id, false))
             .collect()),
         HarnessKind::Antigravity => {
             command_models(program, "models", |line| {
-                let (id, label) = line.split_once('\t')?;
-                Some(model(id.trim(), label.trim(), false))
+                let (id, _) = line.split_once('\t')?;
+                Some(model(id.trim(), false))
             })
             .await
         }
@@ -63,7 +63,7 @@ async fn discover_harness(kind: HarnessKind) -> HarnessDetail {
             command_models(program, "models", |line| {
                 let id = line.trim();
                 HarnessKind::OpenCode.harness().validate_model(id).ok()?;
-                Some(model(id, id, true))
+                Some(model(id, true))
             })
             .await
         }
@@ -81,7 +81,6 @@ async fn codex(program: &Path) -> Result<Vec<HarnessModelOption>> {
     #[serde(rename_all = "camelCase")]
     struct Model {
         id: String,
-        display_name: String,
         is_default: bool,
         #[serde(default)]
         hidden: bool,
@@ -110,7 +109,6 @@ async fn codex(program: &Path) -> Result<Vec<HarnessModelOption>> {
                 .filter(|row| !row.hidden)
                 .map(|row| HarnessModelOption {
                     id: row.id,
-                    label: row.display_name,
                     monospace: false,
                     is_default: row.is_default,
                 }),
@@ -156,13 +154,12 @@ fn pi_model(line: &str) -> Option<HarnessModelOption> {
         return None;
     }
     let id = format!("{provider}/{name}");
-    Some(model(&id, &id, true))
+    Some(model(&id, true))
 }
 
-fn model(id: &str, label: &str, monospace: bool) -> HarnessModelOption {
+fn model(id: &str, monospace: bool) -> HarnessModelOption {
     HarnessModelOption {
         id: id.to_owned(),
-        label: label.to_owned(),
         monospace,
         is_default: false,
     }

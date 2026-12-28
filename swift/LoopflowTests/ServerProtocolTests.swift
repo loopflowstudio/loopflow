@@ -114,7 +114,7 @@ struct ServerProtocolTests {
         #expect(catalog.harnesses.map(\.harness) == ["claude", "codex", "agy", "opencode", "pi"])
         #expect(catalog.harnesses.last?.modelSwitch == .liveModelSwitch)
         #expect(result.outcome == .restarted)
-        #expect(result.model == "sonnet")
+        #expect(result.agent?.label == "Claude · sonnet")
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(catalog))
                 == JSONDecoder().decode(JSONValue.self, from: loadFixtureData("harness_models.json")))
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
@@ -311,7 +311,9 @@ struct ServerProtocolTests {
         #expect(transcript.sessionId == id)
         #expect(transcript.session == TranscriptSession(
             interactive: true, title: "Retained", skill: nil, endedAt: nil,
-            harness: "claude", model: "opus", modelSwitch: .restartRequired
+            agent: .init(harness: "claude", model: "opus",
+                         harnessLabel: "Claude", label: "Claude · opus"),
+            modelSwitch: .restartRequired
         ))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }

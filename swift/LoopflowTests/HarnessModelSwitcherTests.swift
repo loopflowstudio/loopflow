@@ -6,6 +6,26 @@ import ViewInspector
 
 @MainActor
 struct HarnessModelSwitcherTests {
+    @Test func triggerUsesTheRecordedNameBeforeAndAfterDiscovery() async throws {
+        let machine = UUID().uuidString
+        let catalog = try catalog()
+        let agent = HarnessModel(harness: "codex", model: "gpt-6", harnessLabel: "Codex", label: "Codex · gpt-6")
+        let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
+                                        agent: agent, modelSwitch: .restartRequired)
+        let trigger = HarnessModelSwitcherView(model: SessionChatModel(), session: session,
+            switcher: (machine, { _ in catalog }, { _, _ in throw CancellationError() }),
+            connected: true, labelStyle: .full)
+        func checkName() throws {
+            let control = try trigger.inspect().find(viewWithAccessibilityIdentifier: "harness-model-switcher")
+            _ = try control.find(text: "Codex")
+            _ = try control.find(text: "gpt-6")
+            #expect(try control.accessibilityValue().string() == "Codex · gpt-6")
+        }
+        try checkName()
+        await HarnessCatalogStore.shared.load(machine) { _ in catalog }
+        try checkName()
+    }
+
     @Test func aLiveChoiceSendsWithoutConfirmation() throws {
         let (picker, writes) = try setup(harness: "pi", model: "anthropic/opus", capability: .liveModelSwitch)
         let canvas = try picker.inspect()
@@ -31,6 +51,7 @@ struct HarnessModelSwitcherTests {
         let confirming = try picker.inspect()
         _ = try confirming.find(text: crossHarness ? "Switches when this turn ends · keeps transcript & draft"
                                                    : "Restarts process · keeps transcript & draft")
+        _ = try confirming.find(text: crossHarness ? "Codex · gpt-6" : "Pi · openai/gpt-6")
         #expect(writes.agents.isEmpty)
         picker.handle(.escape)
         #expect(writes.closed == 0)
@@ -86,9 +107,13 @@ struct HarnessModelSwitcherTests {
     private func setup(harness: String, model: String, capability: ModelSwitchCapability?, busy: Bool = false)
         throws -> (HarnessModelPicker, Writes) {
         let writes = Writes()
+        let catalog = try catalog()
+        let name = try #require(catalog.harnesses.first { $0.harness == harness }?.label)
         let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
-                                        harness: harness, model: model, modelSwitch: capability)
-        return (HarnessModelPicker(session: session, busy: busy, catalog: .available(try catalog()), loading: false,
+                                        agent: .init(harness: harness, model: model,
+                                                     harnessLabel: name, label: "\(name) · \(model)"),
+                                        modelSwitch: capability)
+        return (HarnessModelPicker(session: session, busy: busy, catalog: .available(catalog), loading: false,
                                    selection: HarnessModelSelection(), close: { writes.closed += 1 },
                                    retry: { writes.retries += 1 }, pick: { choice, confirmed in
                                        writes.agents.append(choice.id)

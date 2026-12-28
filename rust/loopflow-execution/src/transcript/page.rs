@@ -12,10 +12,10 @@ use loopflow_harness::transcript::{
 };
 use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
-    ProviderTimestamp, SessionTranscriptPage, TranscriptContent, TranscriptConversation,
-    TranscriptItemChunk, TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy,
-    TranscriptSession, TranscriptTurn, TranscriptTurnFact, TranscriptTurnProvenance,
-    TranscriptTurnState, TranscriptWindow, UnixSeconds,
+    HarnessModel, ProviderTimestamp, SessionTranscriptPage, TranscriptContent,
+    TranscriptConversation, TranscriptItemChunk, TranscriptItemContent, TranscriptRetention,
+    TranscriptRetentionPolicy, TranscriptSession, TranscriptTurn, TranscriptTurnFact,
+    TranscriptTurnProvenance, TranscriptTurnState, TranscriptWindow, UnixSeconds,
 };
 use loopflow_model::id::AgentSessionId;
 use loopflow_storage::session::LfSession;
@@ -177,8 +177,7 @@ impl<'a> Session<'a> {
                 title: label(&self.record.title),
                 skill: self.record.skill.as_deref().map(label),
                 ended_at: recorded_end(&summary).map(UnixSeconds),
-                harness: summary.provider.as_deref().map(label),
-                model: summary.model.as_deref().map(label),
+                agent: session_agent(summary.provider.as_deref(), summary.model.as_deref()),
                 model_switch,
             },
             conversation,
@@ -601,8 +600,16 @@ fn page_facts(
     Ok(())
 }
 
+fn session_agent(provider: Option<&str>, model: Option<&str>) -> Option<HarnessModel> {
+    loopflow_harness::named_model(bounded_label(provider?), model.map(bounded_label))
+}
+
 fn label(s: &str) -> String {
-    s[..s.floor_char_boundary(s.len().min(1024))].to_owned()
+    bounded_label(s).to_owned()
+}
+
+fn bounded_label(s: &str) -> &str {
+    &s[..s.floor_char_boundary(s.len().min(1024))]
 }
 
 enum Cursor<'a> {

@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 46 requires a nullable status word on WorkExecution.
-pub const REVISION: u32 = 46;
-pub const MIN_REVISION: u32 = 46;
+/// Revision 47 names Session agents and lists catalog models by ID.
+pub const REVISION: u32 = 47;
+pub const MIN_REVISION: u32 = 47;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

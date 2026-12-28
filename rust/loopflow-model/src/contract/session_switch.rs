@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::HarnessModel;
 use crate::id::LfSessionId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -15,10 +16,10 @@ pub enum SessionSwitchOutcome {
 }
 
 impl SessionSwitchOutcome {
-    pub fn receipt(self, target: &impl std::fmt::Display) -> String {
+    pub fn receipt(self, target: &str) -> String {
         match self {
             Self::AlreadyActive => format!("already on {target}"),
-            Self::SwitchedLive => "switched live, same process".to_owned(),
+            Self::SwitchedLive => format!("switched live to {target}, same process"),
             Self::AfterTurn => format!("continues on {target} after its turn"),
             Self::UpdatedForNextStart => format!("continues on {target} at its next open"),
             Self::Restarted => format!("restarted on {target}"),
@@ -31,9 +32,8 @@ impl SessionSwitchOutcome {
 pub struct SessionSwitchResult {
     pub session_id: LfSessionId,
     pub outcome: SessionSwitchOutcome,
-    pub harness: String,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub model: Option<String>,
+    pub agent: Option<HarnessModel>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub receipt: Option<String>,
 }

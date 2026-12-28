@@ -4,7 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::harness_models::ModelSwitchCapability;
+use super::{HarnessModel, ModelSwitchCapability};
 use super::{ProviderTimestamp, TokenUsage, UnixSeconds};
 use crate::chat::types::Lifecycle;
 use crate::id::{AgentSessionId, LfSessionId};
@@ -29,9 +29,7 @@ pub struct TranscriptSession {
     #[serde(deserialize_with = "Option::deserialize")]
     pub ended_at: Option<UnixSeconds>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub harness: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub model: Option<String>,
+    pub agent: Option<HarnessModel>,
     /// What a running interactive agent can do with a same-harness model pick.
     #[serde(deserialize_with = "Option::deserialize")]
     pub model_switch: Option<ModelSwitchCapability>,

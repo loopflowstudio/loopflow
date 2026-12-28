@@ -226,7 +226,7 @@ public final class SessionChatModel {
         await send(held, using: steer)
     }
 
-    func switchAgent(_ agent: String, label: String, confirmed: Bool, session shown: TranscriptSession,
+    func switchAgent(_ agent: String, confirmed: Bool, session shown: TranscriptSession,
                      using write: SwitchModel) async {
         guard !switchingAgent else { return }
         switchingAgent = true
@@ -240,21 +240,21 @@ public final class SessionChatModel {
             case .alreadyActive, .afterTurn: capability = current.modelSwitch
             case .switchedLive: capability = .liveModelSwitch
             case .restarted:
-                let matches = current.harness == result.harness && current.model == result.model
+                let matches = current.agent == result.agent
                 capability = (matches ? current.modelSwitch : nil) ?? .restartRequired
             case .updatedForNextStart: capability = nil
             }
             if result.outcome != .afterTurn {
                 session = TranscriptSession(interactive: current.interactive, title: current.title,
-                                            skill: current.skill, endedAt: current.endedAt, harness: result.harness,
-                                            model: result.model, modelSwitch: capability)
+                                            skill: current.skill, endedAt: current.endedAt,
+                                            agent: result.agent, modelSwitch: capability)
             }
             let sentence: String?
             switch result.outcome {
             case .switchedLive:
-                sentence = "Switched to \(label) · same process, draft kept"
+                sentence = result.agent.map { "Switched to \($0.label) · same process, draft kept" }
             case .restarted:
-                sentence = "Restarted with \(label) · transcript & draft kept"
+                sentence = result.agent.map { "Restarted with \($0.label) · transcript & draft kept" }
             case .afterTurn, .updatedForNextStart:
                 sentence = result.receipt.map { $0.prefix(1).uppercased() + $0.dropFirst() }
             case .alreadyActive: sentence = nil

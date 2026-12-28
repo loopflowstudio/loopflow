@@ -1,0 +1,15 @@
+at: a266135fb0a41d4a1323ebcea1dbdf9576a6ce48
+first:
+  - path: docs/surfaces.md
+    why: Behavior of sent Review notes
+  - path: swift/Loopflow/Models/ReviewComments.swift
+    why: Queue now records deliveries
+  - path: swift/LoopflowMac/Work/WorkSessionComposerView.swift
+    why: Steer drains the queue
+  - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
+    why: Chat reads sent state from queue
+  - path: swift/LoopflowTests/DesktopCheckpointSteerTests.swift
+    why: Delivery tests
+hide:
+  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+    why: call-site fallout

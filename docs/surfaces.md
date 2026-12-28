@@ -641,19 +641,19 @@ workflow alongside it.
   settles the checkpoint first, the card shows the winning receipt and keeps
   your composer draft intact.
 
-  When a Work has queued Review or Changes notes, its Steer field shows one
-  quiet count line above the input—for example,
-  `1 note goes with your next message`—and enables **Steer** / **Queue** with
-  an empty input whenever a live Session is reachable (with no reachable
-  Session, the count stays visible while send stays disabled). Sending drains
-  the queue into the Steer body in the same format **Chat** uses, refusing
-  before drain if the combined text exceeds 32 KiB or if the queue contains
-  marked screenshots (`Marked images need a Session checkout.`). Once the
-  Machine saves the steer, the queue clears, pinned lines stay tinted in
-  **Changes**, and **Chat** cards in that window show **Sent HH:MM**. A
-  definite refusal restores the drained notes into the draft; an unconfirmed
-  send leaves no tint; **Take it back** (before a Session claims the steer)
-  clears the sent tint without returning the notes to the queue.
+  The Steer field counts queued Review and Changes notes above the input
+  (for example, `1 note goes with your next message`). You can **Steer** or
+  **Queue** with an empty input whenever a live Session is reachable.
+  Otherwise, the count stays visible and send stays disabled.
+
+  Sending moves the notes into the draft in the same format **Chat** uses.
+  If the combined text exceeds 32 KiB or the queue contains marked
+  screenshots, the draft and queue stay unchanged. A definite refusal
+  leaves the combined text in the draft. An unconfirmed send leaves no tint.
+  Once the Machine saves the Steer, pinned lines stay tinted in **Changes**
+  and matching **Chat** cards in that window show **Sent HH:MM**. Before a
+  Session claims the Steer, **Take it back** clears the tint without
+  returning the notes to the queue.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the

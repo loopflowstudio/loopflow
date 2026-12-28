@@ -384,6 +384,8 @@ struct OffscreenSnapshotHarnessTests {
                 workWindow.navigate(to: .init(place: .portfolio))
                 let area = try #require(workWindow.sidebarEntries.first { $0.work.shortName == "connections" })
                 workWindow.navigate(to: .init(place: .work(area.id)))
+                workWindow.deck.reviewQueues[area.id].syncPage(path: "review.html", buildID: "1", state: .null,
+                                                              items: ["Keep the connection open"])
             default: break
             }
             let refusal = try fixture.refusedAction(surface.scene)
@@ -903,10 +905,16 @@ struct OffscreenSnapshotHarnessTests {
                     "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
                 ])
                 let interval = try decoder.decode(SessionTurnDiff.self, from: intervalData)
+                let file = try #require(ReviewDiff.parse(rawPatch).files.first)
+                comments.select(path: path, side: .old, revision: "before", line: 24, extend: false)
+                comments.draft = "Show the waiting reason here."
+                comments.pin(in: file)
+                comments.insert(as: "review", route: .message) { _ in true }
+                comments.confirm("review", at: Date(timeIntervalSince1970: 1796507000))
                 comments.select(path: path, side: .new, revision: "after", line: 24, extend: false)
                 comments.select(path: path, side: .new, revision: "after", line: 25, extend: true)
                 comments.draft = "Keep the existing color when the Task is waiting."
-                comments.pin(in: try #require(ReviewDiff.parse(rawPatch).files.first))
+                comments.pin(in: file)
                 return make([request], interval: interval, patch: patch,
                             press: ChatTurnDiffCard.summary(interval), visible: "Remove note")
 

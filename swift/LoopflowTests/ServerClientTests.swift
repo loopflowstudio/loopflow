@@ -332,8 +332,9 @@ struct ServerClientTests {
         let work = WorkId("task_fixture")
         let window = store.window()
         let composer = window.composer(for: .work(work))
-        composer.edit("Check again", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
-        await composer.submit(to: window)
+        let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
+        composer.edit("Check again", to: target)
+        await composer.submit(to: window, target: target)
         guard case .unconfirmed("Check again") = composer.receipt else {
             Issue.record("An unreadable success should leave the original text unconfirmed")
             return

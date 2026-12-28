@@ -404,7 +404,7 @@ struct WorkDesktopTests {
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
                 throw ServerError(code: failure, message: "Unknown outcome", data: .null)
             }
-            await composer.submit(to: workWindow, delivery: .afterTurn)
+            await composer.submit(to: workWindow, target: target, delivery: .afterTurn)
             guard case .unconfirmed(let text) = composer.receipt else {
                 Issue.record("Expected the saved steer to remain unconfirmed")
                 return
@@ -426,7 +426,7 @@ struct WorkDesktopTests {
                 composer.edit(replacement, to: target)
                 throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
             }
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == replacement && composer.draftTarget == target)
         }
     }
@@ -437,7 +437,7 @@ struct WorkDesktopTests {
             let target = WorkSteerTarget(.session(sessionId: "gone"), title: "Gone", machine: "offline")
             let composer = WorkComposer()
             composer.edit("Keep this draft", to: target)
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == "Keep this draft" && composer.draftTarget == target)
             #expect(!composer.busy && composer.receipt == nil)
             #expect(workWindow.notices.current?.text == "No live Sessions match this Steer target.")
@@ -453,8 +453,9 @@ struct WorkDesktopTests {
             _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
             let composer = WorkComposer()
-            composer.edit("Summarize the checked head.", to: WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil))
-            await composer.submit(to: workWindow)
+            let target = WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil)
+            composer.edit("Summarize the checked head.", to: target)
+            await composer.submit(to: workWindow, target: target)
             let id = try #require(composer.steerID)
             let observer = Task { await composer.trackSteer(id, from: workWindow) }
             defer { observer.cancel() }

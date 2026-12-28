@@ -1,0 +1,97 @@
+<h1>Ship review: link-return recovery in Mobile models</h1>
+
+<p>Task <code>b8f8cf</code> · PR #2364 · <code>HEAD</code> at <code>75980b35e2</code> (base <code>b48aeb1bc0</code>). Follow-up from <code>9875c3</code> (PR #2355, ship-review f1).</p>
+
+<h2>What changes</h2>
+
+<p>Unconfirmed checkpoint replies and unsent New Work requests now recover as soon as the paired Machine answers again, regardless of which view is mounted — including when a drop and reconnect happen inside one SwiftUI render pass (<code>.connected → .blip → .connected</code>), which <code>MobileDeckView</code>'s <code>.onChange(of: link)</code> previously missed. Foregrounding the app also checks pending checkpoint replies from <code>TaskFeed.start()</code> without inspecting view state.</p>
+
+<p>Confirm <code>MobileDeckView</code> no longer triggers recovery and run the headless no-view recovery checks:</p>
+
+<pre><code>rg -n "checkPending|reconcile|pendingChanges\.link" swift/LoopflowiOS/MobileDeckView.swift
+# 266: MobileConnectionLine(link: feed.pendingChanges.link, asOf: asOf)
+
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LOOPFLOW_TEST_LF="$(which lf)" \
+  sh -c 'cd swift &amp;&amp; swift test --filter "PendingChangesTests|MobileReadyTests"' &lt; /dev/null
+uv run python scripts/test_ios.py \
+  -only-testing:LoopflowiOSTests/MobileTaskCreationTests \
+  -only-testing:LoopflowiOSTests/TaskFeedTests \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testWorkWithoutSessionChecksTheOriginalAnswerOfflineAndAfterReturn</code></pre>
+
+<p><strong>Verification limit:</strong> A physical phone dropping and regaining a paired Mac link was not exercised; the unit and Simulator callback tests (including back-to-back <code>linkLost()</code> / <code>linkReturned()</code> in one turn with no view mounted) cover the state transition. No rendered UI changed, so pixel behavior is unchanged.</p>
+
+<h3>Rendered check (no visual change)</h3>
+
+<p>Only two non-rendering SwiftUI lifecycle modifiers were deleted from <code>MobileDeckView</code>; no layout, typography, or <code>LoopflowDesign</code> controls were touched. Inspected <code>screenshots/waiting-winner.png</code> from the Simulator run: Waiting / Work tab alignment, hairline divider, hierarchy ("Recorded answer · Keep open · by Session Chat from studio", "Dismiss"), and control styling are intact with no leaked internal IDs or raw paths. QA ran the full <code>SessionChatTests</code> suite (including <code>testOfflineWaitingListDetailAndChatAcrossThemes</code> covering Loopflow Light, Loopflow Dark, and Terracotta) with zero failures; no dark or non-default theme pixels changed in this branch.</p>
+
+<img src="screenshots/waiting-winner.png" alt="Loopflow Mobile Waiting tab showing a recovered recorded checkpoint answer receipt in Loopflow Light">
+
+<h2>How it works</h2>
+
+<p><code>PendingChanges</code> remains the single owner of control-link state (<code>link</code>, <code>linkGeneration</code>) and now exposes a synchronous registration hook <code>whenLinkReturns(_:)</code> that runs after <code>linkReturned()</code> clears away notices, increments <code>linkGeneration</code>, and sets <code>link = .connected</code>. <code>MobileReadyFeed</code> and <code>MobileSubmissions</code> each register a <code>[weak self]</code> recovery closure in <code>init</code>, and <code>TaskFeed.start()</code> checks pending checkpoint replies on foreground entry alongside its existing <code>submissions.reconcile()</code>.</p>
+
+<p><strong>Key interfaces future work builds on:</strong></p>
+<ul>
+  <li><code>PendingChanges.whenLinkReturns(_ recover: @escaping @MainActor () -&gt; Void)</code> — runs on every <code>.blip</code>/<code>.away</code> → <code>.connected</code> transition until <code>invalidate()</code> clears the list.</li>
+  <li><code>MobileSubmissions.init(client:changes:notices:support:refreshTasks:)</code> — takes <code>changes: PendingChanges</code> (not stored) to register <code>reconcile()</code>.</li>
+  <li><code>MobileReadyFeed.checkPending()</code> — remains public for <code>TaskFeed.start()</code> and visible-receipt retries after non-link read failures.</li>
+</ul>
+
+<lf-diff path="swift/Loopflow/Services/PendingChanges.swift">
+  <lf-note line="59">Closure list is @ObservationIgnored and cleared in invalidate(), bounded to two listeners per pairing.</lf-note>
+  <lf-note line="228">Synchronous registration avoids observation's willSet hop and catches sub-frame blip→connected transitions.</lf-note>
+  <lf-note line="242">Runs after linkGeneration and link = .connected are updated; array value semantics keep iteration safe if a callback calls invalidate().</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMobile/MobileReadyFeed.swift">
+  <lf-note line="72">Registered before retryStorage(); checkPending() is idempotent and a no-op when entries is empty or invalidated.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMobile/MobileSubmissions.swift">
+  <lf-note line="168">Mirrors MobileReadyFeed's (client:changes:notices:) argument order without retaining changes.</lf-note>
+  <lf-note line="175">reconcile() deduplicates concurrent runs via checking/recheck and skips refused or in-flight sends.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/TaskListView.swift">
+  <lf-note line="44">submissions stays lazy; start() calls submissions.reconcile() once observation is wired, so early returns are not lost.</lf-note>
+  <lf-note line="159">Replaces MobileDeckView's scenePhase hook; skips cleanly when offline and runs immediately without waiting for disk restore when already connected.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/MobileDeckView.swift">
+  <lf-note old-line="154">Dropped the !followsReady view guard; overlap with ready.follow(client) is bounded to at most one deduplicated checkpoint.get.</lf-note>
+  <lf-note old-line="167">Removed SwiftUI .onChange(of: link), which coupled recovery to deck mounting and missed sub-frame blips.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Callback list vs <code>withObservationTracking</code>:</strong> Observation fires on <code>willSet</code>, needs re-arming and an async hop, and still misses a drop and return in one turn. A plain closure list on <code>PendingChanges</code> runs synchronously inside <code>linkReturned()</code> right after state updates.</li>
+  <li><strong>Keep <code>TaskFeed.submissions</code> lazy:</strong> Concept review dropped eager initialization (<code>_ = submissions</code>) because every first touch is followed by <code>start()</code>'s <code>submissions.reconcile()</code> and existing fixture tests rely on lazy loading until <code>start()</code>.</li>
+  <li><strong>No <code>invalidated</code> guards in <code>whenLinkReturns</code> / <code>linkReturned</code>:</strong> <code>invalidate()</code> empties <code>recoveries</code> and <code>linkLost()</code> already guards <code>!invalidated</code>, so an invalidated <code>PendingChanges</code> can never transition to <code>.blip</code> or fire callbacks.</li>
+  <li><strong>Drop <code>!followsReady</code> foreground guard:</strong> Foregrounding while Waiting is active can overlap <code>start()</code>'s <code>checkPending()</code> with <code>follow</code>'s first update, bounded to at most one extra <code>checkpoint.get</code> per unconfirmed reply.</li>
+  <li><strong>In-flight submission limit (unchanged):</strong> A <code>client.create</code> still suspended on a dead socket is skipped by <code>reconcile()</code> while <code>sends[id] != nil</code> until that call fails.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> No auth, secrets, outbound data, storage schema, or wire protocol changes — neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>Reply with numbered choices (for example, <code>1a 2a</code>) or trigger a Task directly from a card.</p>
+
+<lf-component name="decision" id="f1" title="1. Split control-link state out of PendingChanges and unify recovery method names" recommendation="Drop">
+  <p><code>PendingChanges</code> currently owns both optimistic pending changes and the Machine control link, so <code>MobileSubmissions</code> takes <code>changes: PendingChanges</code> only to call <code>whenLinkReturns</code> and never stores it. In the same seam, <code>MobileReadyFeed.checkPending()</code> and <code>MobileSubmissions.reconcile()</code> are two public names for the same kick (while <code>MobileSubmissions</code> uses <code>checkPending()</code> for a private loop body). Splitting a link type touches <code>RemoteMobileClient.reportControlLink</code>, <code>TaskFeed</code>, <code>MobileReadyFeed</code>, Desktop's <code>WorkMemoryView</code>, and their tests (~150 lines), plus ~10 call sites for the rename.</p>
+  <p><strong>Choices:</strong> <strong>1a (Recommended): Drop</strong> — wait until a third consumer needs link-return notifications before splitting a new type across macOS and iOS. <strong>1b: File Task</strong> — extract a dedicated control-link type and unify <code>checkPending()</code> / <code>reconcile()</code> in one cleanup Task.</p>
+  <button data-lf='{"kind":"work.create","title":"Extract control-link type from PendingChanges and unify mobile recovery names"}'>File Task (1b)</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Move non-link readback retries out of MobileReadyView and TaskWorkspaceView" recommendation="Drop">
+  <p>This change moved all link-return hooks into the models, but <code>MobileReadyView</code> (<code>:92, :172</code>) and <code>TaskWorkspaceView</code> (<code>:481, :615</code>) still call <code>ready.checkPending()</code> when a receipt becomes visible to retry reads that failed while the link stayed <code>.connected</code>. The receipt also offers an explicit "Check status" button.</p>
+  <p><strong>Choices:</strong> <strong>2a (Recommended): Drop</strong> — non-link read failures while connected are rare and already covered by receipt appearance, foregrounding, and "Check status". <strong>2b: File Task</strong> — add bounded in-model retry backoff to <code>MobileReadyFeed</code> and delete the remaining view <code>checkPending()</code> hooks.</p>
+  <button data-lf='{"kind":"work.create","title":"Retry non-link checkpoint readback failures inside MobileReadyFeed"}'>File Task (2b)</button>
+</lf-component>
+
+<h3>Dropped without a Task</h3>
+<ul>
+  <li><strong>Pull-to-refresh on Work (<code>TaskFeed.refresh()</code>) reconciles submissions but not replies:</strong> Drop — Work pull-to-refresh targets Work rows (<code>submissions.rows</code>); Waiting receipts already refresh via <code>follow</code>, receipt appear, and "Check status".</li>
+  <li><strong><code>ready.checkPending()</code> is at the top of <code>TaskFeed.start()</code> while <code>submissions.reconcile()</code> is at the end:</strong> Drop — <code>submissions</code> is intentionally lazy and its <code>refreshTasks</code> closure requires <code>observation</code> to be set after <code>guard current == generation</code>.</li>
+  <li><strong><code>PendingChanges.link</code> starts <code>.connected</code> before the first socket opens:</strong> Drop — switching initial state to connecting would redefine <code>acceptsChanges</code> and block optimistic writes during cold start.</li>
+</ul>

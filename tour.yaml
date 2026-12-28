@@ -4,5 +4,7 @@ first:
     why: link-return callback registration
   - path: swift/LoopflowMobile/
     why: models register their own recovery
+  - path: swift/LoopflowiOS/TaskListView.swift
+    why: foreground reply check and submissions wiring
   - path: swift/LoopflowiOS/MobileDeckView.swift
     why: hooks removed from the view

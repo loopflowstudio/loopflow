@@ -14,11 +14,11 @@ struct TaskHTMLBridge {
 
 @MainActor
 private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
-    let page: ReviewPageBridge
+    let document: ReviewPageBridge
     let localDirectoryOverride: @MainActor () async throws -> String?
 
     init(bridge: TaskHTMLBridge, path: String, html: String) {
-        page = ReviewPageBridge(comments: bridge.comments, path: path, html: html, readImage: bridge.readImage)
+        document = ReviewPageBridge(comments: bridge.comments, path: path, html: html, readImage: bridge.readImage)
         localDirectoryOverride = bridge.localDirectoryOverride
     }
 
@@ -33,7 +33,7 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
         }
         switch type {
         case "ready", "sync", "image":
-            return (await page.reply(to: payload), nil)
+            return (await document.reply(to: payload), nil)
 
         case "operation":
             guard let rawOperation = payload["operation"],
@@ -109,6 +109,7 @@ struct TaskHTMLView: View {
 
     @State private var displayedHTML: String?
     @State private var page: WebPage?
+    @State private var document: ReviewPageBridge?
     @State private var links: ReviewPageLinks?
     @State private var rulesUnavailable = false
 
@@ -137,12 +138,11 @@ struct TaskHTMLView: View {
         .onChange(of: page?.url) {
             links?.observe(page?.url, report: fragmentChanged)
         }
-        .onChange(of: bridge?.comments.savedPageState(path: path)) { _, state in
-            guard let page, bridge != nil else { return }
+        .onChange(of: bridge?.comments.savedPageState(path: path)) {
+            guard let page, let document else { return }
             Task {
-                _ = try? await page.callJavaScript(
-                    ReviewPageBridge.applyState,
-                    arguments: ["state": ReviewPageBridge.foundationState(state)], contentWorld: .page)
+                guard let arguments = document.takePendingState() else { return }
+                _ = try? await page.callJavaScript(ReviewPageBridge.applyState, arguments: arguments, contentWorld: .page)
             }
         }
     }
@@ -161,10 +161,10 @@ struct TaskHTMLView: View {
         configuration.userContentController.add(rules)
         configuration.userContentController.keepEmbeddedPageFocusLocal()
         links.install(in: configuration.userContentController)
-        if let bridge {
+        let handler = bridge.map { LoopflowScriptMessageHandler(bridge: $0, path: path, html: html) }
+        if let handler {
             configuration.userContentController.addScriptMessageHandler(
-                LoopflowScriptMessageHandler(bridge: bridge, path: path, html: html),
-                contentWorld: .page, name: ReviewPageBridge.handlerName)
+                handler, contentWorld: .page, name: ReviewPageBridge.handlerName)
         }
         // Read once at rewrite time. An offscreen page can scroll without
         // publishing any scroll geometry changes to SwiftUI.
@@ -173,6 +173,7 @@ struct TaskHTMLView: View {
         let page = WebPage(configuration: configuration, navigationDecider: links)
         links.depart(baseURL: baseURL)
         self.page = page
+        document = handler?.document
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.

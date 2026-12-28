@@ -53,6 +53,42 @@ struct ChatPageCardTests {
         #expect(comments.savedPageState(path: path)?["receipts"] != .null)
     }
 
+    @Test func documentReceivesOnlyStateItDoesNotHold() async throws {
+        let comments = ReviewComments()
+        let a = try makeBridge(comments)
+        let b = try makeBridge(comments)
+        let ready = ["type": "ready", "build_id": "build-1"]
+        func type(_ text: String) async {
+            _ = await a.reply(to: ["type": "sync", "build_id": "build-1",
+                                   "state": ["overall": text], "items": [text]])
+        }
+
+        #expect(await a.reply(to: ready) is NSNull)
+        await type("A")
+        #expect(b.takePendingState() == nil)
+        let restored = await b.reply(to: ready) as? [String: String]
+        #expect(restored == ["overall": "A"])
+        #expect(b.takePendingState() == nil)
+
+        await type("AB")
+        #expect(a.takePendingState() == nil)
+        await type("ABC")
+        #expect(a.takePendingState() == nil)
+        #expect(b.takePendingState()?["state"] as? [String: String] == ["overall": "ABC"])
+        #expect(b.takePendingState() == nil)
+
+        _ = await a.reply(to: ["type": "sync", "build_id": "build-1", "state": ["overall": "invalid"],
+                               "composites": [["src": "unknown.png"]]])
+        #expect(comments.savedPageState(path: path)?["overall"] == .string("ABC"))
+        #expect(a.takePendingState() == nil)
+
+        comments.insert(route: .terminal) { $0.contains("ABC") }
+        for document in [a, b] {
+            #expect(document.takePendingState()?["state"] is NSNull)
+            #expect(document.takePendingState() == nil)
+        }
+    }
+
     private func makeBridge(_ comments: ReviewComments) throws -> ReviewPageBridge {
         let html = try #require(snapshot(stamp).content)
         return ReviewPageBridge(comments: comments, path: path, html: html) { _ in

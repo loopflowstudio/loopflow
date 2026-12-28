@@ -249,7 +249,7 @@ actor HeldServer: ServerCarrier {
         let state: [String: Any] = [
             "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
             "repositories": [["repository_id": Self.archive, "path": "/src/archive",
-                              "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence]],
+                              "launchable": false, "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence]],
             "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
             "provider_limits": [Any](), "disk": NSNull(),
         ]

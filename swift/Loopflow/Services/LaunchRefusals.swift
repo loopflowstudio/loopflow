@@ -31,7 +31,7 @@ public final class LaunchRefusals {
                    relocate: (WorkId, String, String) async throws -> Void) async {
         guard !reconnecting, entries[work]?.refusal == refusal, let machine = refusal.machine,
               let latest = report(machine), latest.stateReach.isLive,
-              latest.registration(refusal.repository)?.reconnectPaths.contains(path) == true else { return }
+              latest.registration(refusal.repository)?.foundAt.contains(path) == true else { return }
         reconnecting = true
         defer { reconnecting = false }
         entries[work]?.failure = nil
@@ -46,8 +46,4 @@ public final class LaunchRefusals {
             }
         }
     }
-}
-
-extension RepositoryRegistration {
-    var reconnectPaths: [String] { standing == .checkoutMissing ? foundAt : [] }
 }

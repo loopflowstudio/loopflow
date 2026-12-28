@@ -42,7 +42,7 @@ public struct MissingCheckoutCallout: View {
         guard let refusal = refusals.entries[work]?.refusal else { return nil }
         let machine = refusal.machine.flatMap(report)
         let row = machine?.registration(refusal.repository)
-        if machine?.stateReach.isLive == true, row?.standing == .current { return nil }
+        if machine?.stateReach.isLive == true, row?.launchable == true { return nil }
 
         let name = refusal.machine.map { $0 == localMac ? "this Mac" : machine?.label ?? $0 }
         self.work = work
@@ -58,7 +58,7 @@ public struct MissingCheckoutCallout: View {
     }
 
     public var body: some View {
-        let paths = row?.reconnectPaths ?? []
+        let paths = row?.foundAt ?? []
         InlineCallout(headline, detail: paths.isEmpty ? nil : row?.sentence,
                       machine: paths.isEmpty ? refusal.message : nil) {
             if let report, !report.stateReach.isLive {

@@ -22,8 +22,7 @@ public struct ThemeFile: Sendable {
         ("text-secondary", \.textSecondary), ("text-tertiary", \.textTertiary), ("link-ink", \.linkInk), ("emphasis-ink", \.emphasisInk),
         ("accent", \.accent), ("accent-hover", \.accentHover), ("accent-pressed", \.accentPressed),
         ("accent-text", \.accentText), ("accent-ink", \.accentInk),
-        ("work-selected-fill", \.workSelectedFill),
-        ("work-selected-text", \.workSelectedText), ("work-selected-secondary-text", \.workSelectedSecondaryText),
+        ("text-selection-fill", \.textSelectionFill), ("text-selection-ink", \.textSelectionInk),
         ("selection-fill", \.selectionFill.rgb),
         ("working-ink", \.workingTone.inkRGB), ("working-fill", \.workingTone.fillRGB),
         ("warning-ink", \.warningTone.inkRGB), ("warning-fill", \.warningTone.fillRGB),
@@ -35,8 +34,13 @@ public struct ThemeFile: Sendable {
     ]
     /// Keys an earlier release wrote. `waiting` was one role for warnings and
     /// availability; its colors stay with the warning role it mostly served.
-    public static let retiredRoles = ["loopflow-waiting-ink": "loopflow-warning-ink",
-                                      "loopflow-waiting-fill": "loopflow-warning-fill"]
+    public static let retiredRoles = [
+        "loopflow-waiting-ink": "loopflow-warning-ink",
+        "loopflow-waiting-fill": "loopflow-warning-fill",
+        "loopflow-work-selected-fill": "loopflow-text-selection-fill",
+        "loopflow-work-selected-text": "loopflow-text-selection-ink",
+    ]
+    private static let removedRoles: Set<String> = ["loopflow-titlebar", "loopflow-work-selected-secondary-text"]
     private static let terminalKeys: [(key: String, path: WritableKeyPath<TerminalPalette, ThemeRGB> & Sendable)] = [
         ("background", \.background), ("foreground", \.foreground), ("cursor-color", \.cursor),
         ("cursor-text", \.cursorText), ("selection-background", \.selectionBackground),
@@ -131,7 +135,7 @@ public struct ThemeFile: Sendable {
                 roles[role.path] = try rgb(value, line: line, key: key)
             } else if let renamed = retiredRoles[key] {
                 diagnostics.append("Line \(line): \(key) is now \(renamed); not applied.")
-            } else if key == "loopflow-titlebar" {
+            } else if removedRoles.contains(key) {
                 diagnostics.append("Line \(line): \(key) was retired; not applied.")
             } else {
                 diagnostics.append("Line \(line): omitted \(key) (themes import only colors).")

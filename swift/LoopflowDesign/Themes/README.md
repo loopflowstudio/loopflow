@@ -77,12 +77,33 @@ over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint default
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Edit both under **Selection → Row selection tint** and **Row selection opacity**.
 
-Native text selection uses `loopflow-work-selected-text` on a solid
-`loopflow-work-selected-fill`. The fill targets 3:1 contrast with the focus
-ring and 1.25:1 with the surface.
+The terminal search field uses `loopflow-text-selection-ink` on a solid
+`loopflow-text-selection-fill`. Set **Text selection fill** and **Selected text**
+under **Selection**, or edit `~/.lf/themes/<name>`.
 
-Older files with `loopflow-titlebar` still import. Desktop reports the retired
-key and omits it on export.
+```text
+loopflow-text-selection-fill = #dce7f2
+loopflow-text-selection-ink = #171615
+```
+
+Selected text needs 4.5:1 contrast on its fill. Derived fills target 1.25:1
+against the surface and 3:1 against `loopflow-accent-ink`.
+
+### Retired and renamed keys
+
+On launch, Desktop renames these keys in `~/.lf/themes` to keep custom colors.
+In `~/.config/ghostty/themes`, make the same edits by hand.
+
+- `loopflow-work-selected-fill` → `loopflow-text-selection-fill`
+- `loopflow-work-selected-text` → `loopflow-text-selection-ink`
+- `loopflow-waiting-ink` → `loopflow-warning-ink`
+- `loopflow-waiting-fill` → `loopflow-warning-fill`
+
+Desktop ignores `loopflow-titlebar` and `loopflow-work-selected-secondary-text`.
+**Apply** saves the personal theme with current keys only.
+
+**Import file…** leaves the source untouched, lists old keys under the theme
+name and derives colors for missing roles.
 
 ## Diff highlights
 

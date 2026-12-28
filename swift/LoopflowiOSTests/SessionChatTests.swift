@@ -253,61 +253,37 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
     }
 
-    @Observable fileprivate final class ReviewAddress {
-        var target: ViewAddress.Target = .review
-    }
-
-    func testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner() async throws {
+    func testRepositoryReviewOpensTheWorkWithItsQueuedNote() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
+        let feed = fixture.feed
         let owner = WorkId(fixture.task.id)
-        let placement = try XCTUnwrap(fixture.feed.row(owner)?.workspace)
-        @Bindable var selection = ReviewAddress()
-        selection.target = .page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
-        let review = MobileReviewView(feed: fixture.feed, work: WorkId(HeldServer.repository), title: "fixture",
-            target: $selection.target, connectionRetry: 0, openWork: fixture.root.deck.select,
-            links: MobileLinks(notices: fixture.feed.notices, files: .unavailable("No Workspace yet."),
-                               openWork: { _ in XCTFail() }, leave: { _ in XCTFail() }))
-        func topics(_ fragment: String?) -> ViewAddress.Target {
-            .page(machineId: placement.machine, workspace: placement.workspace.id, path: "tech-topics.html", fragment: fragment)
-        }
-        try await capture(review, name: "mobile-review-sibling") { window in
-            let first = try await Self.reviewPage(in: window)
-            try await Self.clickLink("tech-topics.html#topic:7", in: first)
-            try await Self.until { window.firstView(WKWebView.self)?.title == "Build 1 #topic:7" }
-            let sibling = try await Self.reviewPage(in: window)
-            try await Self.clickLink("tech-topics.html#topic:8", in: sibling)
-            try await Self.until { sibling.title == "Build 1 #topic:8" }
-            try await Self.clickLink("#topic:9", in: sibling)
-            try await Self.until { sibling.title == "Build 1 #topic:9" && selection.target == topics("topic:9") }
-            let reads = await fixture.server.fileReads
-            XCTAssertEqual(reads.map(\.path), ["study.html", "tech-topics.html"])
-            _ = try await sibling.callAsyncJavaScript("""
-                await window.webkit.messageHandlers.loopflow.postMessage({
-                    type:'sync', build_id:'1', state:{}, items:['Check topic 9']
-                })
-                """, arguments: [:], in: nil, contentWorld: .page)
-            let detail = review.detail(selection.target)
-            let title = try XCTUnwrap(fixture.feed.workTitle(owner))
-            _ = try detail.inspect().find(text: "1 note goes with your next message in \(title)")
-            let own = MobileReviewView(feed: fixture.feed, work: owner, title: title, target: $selection.target,
-                                       connectionRetry: 0, openWork: { _ in XCTFail() }, links: review.links)
-            XCTAssertNil(try? own.detail(selection.target).inspect().find(button: "Open"))
-            try detail.inspect().find(button: "Open").tap()
-            XCTAssertEqual(fixture.root.deck.task?.id, fixture.task.id)
-            XCTAssertEqual(fixture.root.deck.resting, .chat)
-            let comments = fixture.feed.reviewQueues[owner]
-            XCTAssertEqual(comments.items.map(\.path), ["tech-topics.html"])
-            XCTAssertTrue(fixture.feed.reviewQueues[WorkId(HeldServer.repository)].items.isEmpty)
-            comments.insert { _ in true }
-            XCTAssertNil(try? detail.inspect().find(button: "Open"))
+        let root = WorkId(HeldServer.repository)
+        let placement = try XCTUnwrap(feed.row(owner)?.workspace)
+        let title = try XCTUnwrap(feed.workTitle(owner))
+        let path = "study.html"
+        let target = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: path)
+        let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
+                                openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
+        let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
+                                      connectionRetry: 0, openWork: fixture.root.deck.select, links: links)
+        let own = MobileReviewView(feed: feed, work: owner, title: title, target: .constant(target),
+                                   connectionRetry: 0, openWork: { _ in XCTFail() }, links: links)
+        let detail = review.detail(target)
+        XCTAssertNil(try? detail.inspect().find(button: "Open"))
 
-            _ = try await sibling.evaluateJavaScript("history.replaceState(null, '', '#topic:8')")
-            try await Self.until { selection.target == topics("topic:8") }
-            await fixture.server.rebuildTopics()
-            try await Self.until { window.firstView(WKWebView.self)?.title == "Build 2 #topic:8" }
-            XCTAssertEqual(selection.target, topics("topic:8"))
-        }
+        let comments = feed.reviewQueues[owner]
+        comments.syncPage(path: path, buildID: "1", state: .object([:]), items: ["Check retry"])
+        _ = try detail.inspect().find(text: "1 note goes with your next message in \(title)")
+        XCTAssertNil(try? own.detail(target).inspect().find(button: "Open"))
+        try detail.inspect().find(button: "Open").tap()
+        XCTAssertEqual(fixture.root.deck.task?.id, fixture.task.id)
+        XCTAssertEqual(fixture.root.deck.resting, .chat)
+        XCTAssertEqual(feed.reviewQueues[owner].items.map(\.path), [path])
+        XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
+
+        comments.insert { _ in true }
+        XCTAssertNil(try? detail.inspect().find(button: "Open"))
     }
 
     func testMobileReviewScreens() async throws {

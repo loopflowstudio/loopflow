@@ -96,7 +96,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 - **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.
 - **Hue is never alone.** Pair status color with shape and wording. Several themes have little hue separation between warning and text or between failure and link ink.
 - **Links.** Underlined primary text ink in neutral themes (accent ink where clearly separated from failure ink, as in Terracotta) so links never read as errors.
-- **`loopflow-titlebar` retired.** `loopflow-titlebar` is removed from all 24 bundled themes, the theme catalogue generator, and the Theme Editor; the Work window draws its running head directly on `desk`. Older personal theme files declaring `loopflow-titlebar` continue to import with an explicit diagnostic (`Line N: loopflow-titlebar was retired; not applied.`) and omit the key on export.
+- **[Retired and renamed keys](swift/LoopflowDesign/Themes/README.md#retired-and-renamed-keys).** Desktop migrates renamed keys only in personal themes. File imports report and ignore old keys. Bundled themes and exports use current keys only.
 
 ## Typography, grid & density
 

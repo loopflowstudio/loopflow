@@ -145,8 +145,8 @@ struct ThemeWorkflowTests {
 
         let original = try card()
         appearance.editTheme { palette, _ in
-            palette.workSelectedFill = ThemeRGB(0x222222)
-            palette.workSelectedText = ThemeRGB(0xFFFFFF)
+            palette.textSelectionFill = ThemeRGB(0x222222)
+            palette.textSelectionInk = ThemeRGB(0xFFFFFF)
         }
         #expect(try card() == original)
         try ThemeEditor(appearance: appearance).inspect().find(ViewType.Slider.self).setValue(0.05)

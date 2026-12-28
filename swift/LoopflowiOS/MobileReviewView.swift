@@ -66,8 +66,8 @@ struct MobileReviewView: View {
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
                 }
             } else {
-                ReviewList(pages: review.pages(waitingOn: waiting), queues: feed.reviewQueues, groups: groups, selected: nil,
-                           machineName: feed.machineName, select: { target = $0 }, complete: complete,
+                ReviewList(pages: review.pages, waiting: waiting, queues: feed.reviewQueues,
+                           groups: groups, selected: nil, machineName: feed.machineName, select: { target = $0 }, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .refreshable { reload() }
             }

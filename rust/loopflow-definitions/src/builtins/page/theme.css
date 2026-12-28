@@ -2,7 +2,7 @@
  * Override individual properties in .lf/theme.css. */
 :root {
   --lf-bg: #ffffff;
-  --lf-text-selection-fill: rgba(23, 22, 21, 0.116);
+  --lf-text-selection-fill: rgba(23, 22, 21, 0.193);
   --lf-text-selection-ink: #171615;
   --lf-surface: #ffffff;
   --lf-surface-muted: #f3f3f1;

@@ -40,7 +40,9 @@ final class TaskFeed {
         Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
     }
 
-    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
+    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(
+        client: client, changes: pendingChanges, notices: notices
+    ) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
     var search = ""
@@ -154,6 +156,7 @@ final class TaskFeed {
     func start() async {
         guard lifetime == .active else { return }
         client.reportControlLink(to: pendingChanges)
+        ready.checkPending()
         stop()
         let current = generation
         waiting = requested ?? Perf.begin("find_work", scenario: filter.rawValue)

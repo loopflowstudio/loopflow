@@ -14,13 +14,14 @@ final class MobileTaskCreationTests: XCTestCase {
     private var root: URL { support.appending(path: "Loopflow") }
     private var draftURL: URL { root.appending(path: "new-work.json") }
     private let notices = NoticeCenter()
+    private let changes = PendingChanges(send: { _, _ in nil })
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: support)
     }
 
     private func submissions(_ client: CreationClient) -> MobileSubmissions {
-        MobileSubmissions(client: client, notices: notices, support: support) { client.refreshes += 1 }
+        MobileSubmissions(client: client, changes: changes, notices: notices, support: support) { client.refreshes += 1 }
     }
 
     func testSheetKeepsUnsavedInstructionsUntilStorageRecovers() async throws {
@@ -383,6 +384,25 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(client.lookups.isEmpty)
         pending.opened(client.task.id)
         XCTAssertTrue(submissions(client).pending.isEmpty)
+    }
+
+    func testLinkReturnFindsTheReceiptWithoutResendingNewWork() async throws {
+        let client = CreationClient()
+        let pending = submissions(client)
+        let request = client.request()
+        client.failure = URLError(.networkConnectionLost)
+        _ = try await pending.start(request).value
+        XCTAssertEqual(pending.rows.first?.state, .waiting)
+
+        client.failure = nil
+        client.dispositions = [.complete]
+        changes.linkLost()
+        changes.linkReturned()
+        try await Self.until { pending.rows.first?.task == client.task.id }
+        XCTAssertEqual(client.lookups, [request.id])
+        XCTAssertEqual(client.requests, [request])
+        pending.observed([client.task.id: client.task])
+        XCTAssertTrue(pending.rows.isEmpty)
     }
 
     func testLostReplySurvivesRestartAndAnotherPairingUntilLiveReading() async throws {

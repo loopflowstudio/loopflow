@@ -408,16 +408,44 @@ struct PendingChangesTests {
         await submit.value
     }
 
-    @Test func forgetDuringBackoffStopsRetryAndUndo() async {
+    @Test func recoveryRunsOncePerReturnUntilForget() async throws {
         let changes = changes()
+        var calls: [String] = []
+        changes.whenLinkReturns { [unowned changes] in
+            #expect(changes.link == .connected)
+            calls.append("first \(changes.linkGeneration)")
+        }
+        changes.whenLinkReturns { [unowned changes] in calls.append("second \(changes.linkGeneration)") }
+
+        changes.linkLost()
+        changes.linkReturned()
+        changes.linkReturned()
+        #expect(calls == ["first 1", "second 1"])
+
+        changes.linkLost()
+        try await eventually("Machine away") { changes.link == .away }
+        changes.linkReturned()
+        #expect(calls == ["first 1", "second 1", "first 2", "second 2"])
+
+        changes.linkLost()
+        changes.invalidate()
+        changes.linkReturned()
+        #expect(calls.count == 4)
+    }
+
+    @Test func forgetDuringBackoffStopsRetryAndUndo() async throws {
+        var sends = 0
+        let changes = PendingChanges { _, _ in
+            sends += 1
+            throw URLError(.networkConnectionLost)
+        }
         let submit = complete(changes)
         let reopenTask = undo(changes)
-        await machine.fail(URLError(.networkConnectionLost))
-        #expect(changes.link == .blip)
+        try await eventually { changes.link == .blip }
         changes.invalidate()
         await submit.value
         await reopenTask.value
-        #expect(machine.sent.count == 1)
+        #expect(sends == 1)
         #expect(changes.changes.isEmpty)
         #expect(notices.current == nil)
     }

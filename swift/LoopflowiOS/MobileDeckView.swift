@@ -149,10 +149,7 @@ struct MobileDeckView: View {
             if presented { terminal.close() }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active {
-                feed.sessionChats.setForeground(true)
-                if !followsReady { ready.checkPending() }
-            }
+            if phase == .active { feed.sessionChats.setForeground(true) }
             if phase == .background {
                 terminal.close()
                 feed.sessionChats.setForeground(false)
@@ -163,11 +160,6 @@ struct MobileDeckView: View {
         }
         .task(id: followsReady ? connectionRetry : nil) {
             if followsReady { await ready.follow(client) }
-        }
-        .onChange(of: feed.pendingChanges.link) { _, link in
-            guard link == .connected else { return }
-            ready.checkPending()
-            feed.submissions.reconcile()
         }
         .onDisappear {
             terminal.close()

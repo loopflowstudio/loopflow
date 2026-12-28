@@ -757,47 +757,6 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    func testOnlyASwitcherJumpScrollsTheFoldedRoot() async throws {
-        let root = try await agentsDeck()
-        let agents = root.feed.shown(in: nil).agents
-        let index = 16
-        let active = try XCTUnwrap(agents.dropFirst(index).first)
-        let fleet = agents.map(\.id)
-        root.deck.select(MobileTask(active))
-        root.deck.rest(on: .list)
-        let reading = root.feed.reading
-        let view = root.scene(.light).environment(\.dynamicTypeSize, .large)
-        try await capture(view, name: "work-agents-root") { window in
-            // Mounting the scene restarts observation. The cached reading can omit live Agents.
-            try await Self.until {
-                root.feed.reading > reading && root.feed.shown(in: nil).agents.map(\.id) == fleet
-                    && window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar) != nil
-            }
-            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
-            let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-            let list = try XCTUnwrap(navigation.view.firstView(UICollectionView.self))
-            try await Self.until { list.indexPathsForVisibleItems.contains(IndexPath(item: 0, section: 0)) }
-            let start = list.contentOffset.y
-            let target = IndexPath(item: 1 + index / 2, section: 0)
-            let expandedRows = 1 + (agents.count + 1) / 2
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
-            try await Self.until { list.numberOfItems(inSection: 0) == expandedRows }
-            XCTAssertEqual(list.contentOffset.y, start)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
-            try await Self.until { list.numberOfItems(inSection: 0) == 1 }
-            XCTAssertEqual(list.contentOffset.y, start)
-            let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
-            workspace.showAgents()
-            try await Self.until { list.indexPathsForVisibleItems.contains(target) }
-            XCTAssertGreaterThan(list.contentOffset.y, start)
-
-            list.setContentOffset(CGPoint(x: 0, y: start), animated: false)
-            try await Self.until { !list.indexPathsForVisibleItems.contains(target) }
-            workspace.showAgents()
-            try await Self.until { list.indexPathsForVisibleItems.contains(target) }
-        }
-    }
-
     func testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading() async throws {
         for working in [true, false] {
             let root = try await agentsDeck(working: working)

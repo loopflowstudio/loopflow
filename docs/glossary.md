@@ -19,7 +19,7 @@ Every term the docs use, in one plain sentence.
 | **Task** | A deliverable in the Work tree. Desktop and Mobile call it **Work**, and its ID stays the same when it acquires a Workspace, Flow, or pull request. |
 | **Parent** / **child** | A Work relationship set with `--parent`. Settings, memory, and tracker links inherit along it, and spend rolls up through it. |
 | **Area** | Named Work without a tracker issue link. Org Areas group repositories under `My Work`. Within a repository, Areas (also called Waves) have a flat name such as `sync` and a path such as `platform/sync`. |
-| **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and daily usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
+| **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and hourly usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
 | **Project** | A Linear or Asana container attached by a link. Descendants inherit the closest Project linked for that tracker. |
 | **Memory** | Notes attached to Work with `lf memory`, inherited by descendants and synced across your Machines. |
 | **Agents** | Live **Waiting**, **Working**, or **Stopped** descendants shown in Desktop's drawer or Mobile's embedded tile grid. In Settings, **Agents** are the harness and model choices for Skills. |

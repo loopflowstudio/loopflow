@@ -464,7 +464,7 @@ as `lf doctor --prune`.
 - Expire Session history, legacy observations, request captures, and retained
   review pages (`review/`) after the
   [configured retention window](config.md#loopflow-history-retention). Keep
-  turns, daily spend rollups and captures held by live or dormant Sessions.
+  turns, hourly spend rollups and captures held by live or dormant Sessions.
 - Rotate `logs/lf.log` at 32 MiB, keeping four files. Remove finished
   `terminal-*.log`, `graph-*.log` and inactive `screens/*.screen` files after
   30 days without changes. Remove legacy `screens/*.ghostsnp` files immediately.

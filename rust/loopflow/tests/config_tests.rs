@@ -872,13 +872,20 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         (today, "", "unrelated", Some(40.0), 2, 0),
     ] {
         db.execute(
-            "INSERT INTO usage_daily_rollups (machine_id,day,work_id,skill,agent,
+            "INSERT INTO usage_hourly_rollups (machine_id,hour,work_id,skill,agent,
              turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
              cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,updated_at,
              routed_turns,fallback_turns)
              VALUES('fixture',?1,?2,?3,'claude',2,CASE WHEN ?4 IS NULL THEN 0 ELSE 2 END,
              2,10,5,0,2,0,?4,1,?5,?6)",
-            rusqlite::params![day.to_string(), work, skill, cost, routed, fallbacks],
+            rusqlite::params![
+                format!("{day}T00:00:00Z"),
+                work,
+                skill,
+                cost,
+                routed,
+                fallbacks
+            ],
         )
         .unwrap();
     }

@@ -64,7 +64,7 @@ The [Hub protocol](../../rust/loopflow-model/src/plan.rs) syncs your own
 Machines. Team collaboration happens through connected external tools.
 
 - **Synced across your Machines:** Work, links, memory, portable settings,
-  and comments. The Personal channel also carries daily usage rollups.
+  and comments. The Personal channel also carries hourly usage rollups.
 - **Machine-local only:** `Workspace` paths and branches, `Graph` cursors,
   `Steers`, `Ownership` claims, UI `Pins`, and live OS processes.
 

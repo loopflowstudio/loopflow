@@ -829,23 +829,25 @@ Each window includes the bucket containing `as_of`. The
 [response fixture](../rust/loopflow-execution/tests/fixtures/dto/server/usage_repositories_answer.json)
 shows one bucket per window for brevity.
 
-| Window | Buckets | End (exclusive, UTC) | Source |
-| --- | --- | --- | --- |
-| `hours_24` | 24 × 1 hour | Next hour | Hourly |
-| `days_7` | 28 × 6 hours | Next 00:00, 06:00, 12:00 or 18:00 | Hourly |
-| `days_30` | 30 × 1 day | Next midnight | Daily |
+| Window | Buckets | End (exclusive, UTC) |
+| --- | --- | --- |
+| `hours_24` | 24 × 1 hour | Next hour |
+| `days_7` | 28 × 6 hours | Next 00:00, 06:00, 12:00 or 18:00 |
+| `days_30` | 30 × 1 day | Next midnight |
 
-Every selected repository appears, even with zero turns. Personal and unbound
-turns go under `unattributed`. `last_activity_at` is the start of the latest
-nonempty source hour or day in these windows, or `null` if all are empty.
-Cached and uncached input tokens sum to `TokenUsage.input_tokens`. Buckets and
-totals report `null` for tokens without metered turns and cost without priced turns.
+All three windows aggregate from `usage_hourly_rollups`. Every selected
+repository appears, even with zero turns. Personal and unbound turns go under
+`unattributed`. `last_activity_at` is the start of the latest nonempty source
+hour in these windows, or `null` if all are empty. Cached and uncached input
+tokens sum to `TokenUsage.input_tokens`. Buckets and totals report `null` for
+tokens without metered turns and cost without priced turns.
 
-For each registered Machine, `missing_hourly_turns` counts the excess of daily
-over hourly turns across the full UTC dates touched by `days_7`. A positive
-count gives `hourly_missing`. Machines with no rollups ever report
-`never_reported`. All others report `complete`. Use `machine.ls` for names and
-local identity. `sync_error` covers this Machine's Personal Hub connection.
+For each registered Machine, `status` reports `complete` once hourly rollups
+have synced (`hourly_synced_at` set) and `never_reported` when no hourly
+rollups have arrived. For wire compatibility, `daily_synced_at` is always
+`null`, `missing_hourly_turns` is `0`, and `hourly_missing` is no longer
+emitted. Use `machine.ls` for names and local identity. `sync_error` covers
+this Machine's Personal Hub connection.
 
 `repositories.get` reads `~/.lf/config.yaml` and checkout layouts on this
 Machine without opening SQLite. Both `repositories.get` and `repositories.set`

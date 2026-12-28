@@ -1190,8 +1190,8 @@ for its time range and total. The strip underneath highlights the selected
 period within the month.
 
 Unmetered turns count toward the summary but contribute no bar. The footer
-reports missing hourly detail, Machines that haven't reported, sync errors,
-and turns from set-aside or unknown repositories. Usage and membership
+reports Machines that haven't reported, sync errors, and turns from
+set-aside or unknown repositories. Usage and membership
 refresh when you open or focus the window, press **⌘R**, or edit membership.
 While a sidebar shows **All repositories**, Desktop also refreshes usage
 every ten minutes. The sidebar and this window share that reading. Work

@@ -100,7 +100,7 @@ all input tokens (uncached, cache reads, and cache writes); `cached_input_tokens
 is the cache-read share. It sums attributed turns for this Work and its
 descendants using live local history (`synced_at: null`, combined with any
 preserved prior-generation local rollups after a `history.db` recreate) on the
-answering Machine and cached daily rollups from the Personal channel for other
+answering Machine and cached hourly rollups from the Personal channel for other
 Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
 its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.

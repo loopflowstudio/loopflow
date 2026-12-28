@@ -310,7 +310,7 @@ execution across all registered Machines, use `lf machine state --json`. Use
 `exit_code`, and `error`.
 
 Subtree spend (`lf usage <ID>`) rolls up across your Machines (laptop,
-hub, and drained rentals) from `usage_daily_rollups` over the Personal sync
+hub, and drained rentals) from `usage_hourly_rollups` over the Personal sync
 channel, keeping `usage` (`input_tokens` including cache reads and cache writes,
 `cached_input_tokens`, `output_tokens`, and `cost_usd`) and completeness
 (`complete`, `partial`, or `unavailable`) per Machine. When no turn under a Work
@@ -673,7 +673,7 @@ Work, tracker links, follow-up and revert links, key-level settings, last
 published pull requests, comments, order, and [memory](#memory) created or
 edited on either Machine appear on the other through the hub. The hub exchanges a **Personal channel** first —
 carrying your root `My Work` node, optional Org Areas above repositories,
-portable `--global` settings, personal/org memory, and daily usage rollups — and
+portable `--global` settings, personal/org memory, and hourly usage rollups — and
 then each bound repository's channel. Create a named area before filing Work
 under it.
 
@@ -752,7 +752,7 @@ have both a short name and a tracker Project link.
 there is one, and the last delivery error or refusal for each channel. Both
 read this Machine's store without contacting the hub.
 
-Planning records, portable settings, work memory, and daily usage rollups travel
+Planning records, portable settings, work memory, and hourly usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,
 `repo_root`, `chrome`, `context.paste`, `scratch.backup`, `machine.jobs`,
 `logs.*`), pins, checkouts, Sessions, transcripts, prompts, Flows, processes,

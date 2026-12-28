@@ -1,4 +1,4 @@
-at: d0cccfa1f2afa3d962f6dc2b74bee8be39e98496
+at: 98d1d926e001aee7fa7e4b90b9f948d38c53eb39
 first:
   - path: swift/LoopflowMac/Work/RevisionFencedWrites.swift
     why: the shared fence both callers now use

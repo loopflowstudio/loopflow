@@ -53,7 +53,7 @@ struct SettingsWorkflowTests {
         _ = try window.inspect().find(ThemeChooser.self)
     }
 
-    @Test func codeEditorUsesMonoWithoutSpellingCorrectionOrSubstitutions() throws {
+    @Test func editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() throws {
         LoopflowDesign.bootstrapLoopflowApp()
         let defaults = UserDefaults.standard
         let domain = UserDefaults.argumentDomain
@@ -62,30 +62,44 @@ struct SettingsWorkflowTests {
         enabled["NSAutomaticQuoteSubstitutionEnabled"] = true
         enabled["NSAutomaticDashSubstitutionEnabled"] = true
         enabled["NSAutomaticTextReplacementEnabled"] = true
+        enabled["NSAutomaticSpellingCorrectionEnabled"] = true
         defaults.setVolatileDomain(enabled, forName: domain)
         defer { defaults.setVolatileDomain(previous, forName: domain) }
 
+        var note = "Prose"
         var yaml = "agents:\n  - codex"
         let fields = VStack(spacing: 0) {
-            InputField("Note", text: .constant("Prose"), lines: .editor)
+            TextEditor(text: .constant("Raw"))
+            InputField("Note", text: Binding(get: { note }, set: { note = $0 }), lines: .editor)
             InputField.code("Agents", text: Binding(get: { yaml }, set: { yaml = $0 }))
         }
-        let host = OffscreenSnapshot.host(fields, size: CGSize(width: 280, height: 130), theme: .dark, density: .compact)
+        let host = OffscreenSnapshot.host(fields, size: CGSize(width: 320, height: 195), theme: .dark, density: .compact)
         host.layoutSubtreeIfNeeded()
-        let editor = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string.hasPrefix("agents:") })
-        #expect(editor.font?.fontName == Typography.monoFace)
-        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
-        #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
-        #expect(!editor.isAutomaticDashSubstitutionEnabled)
-        #expect(!editor.isAutomaticTextReplacementEnabled)
-        let args = #"args: ["--fast"]"#
-        editor.insertText(args, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-        #expect(yaml == args)
 
-        let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Prose" })
-        #expect(prose.isAutomaticQuoteSubstitutionEnabled)
-        #expect(prose.isAutomaticDashSubstitutionEnabled)
-        #expect(prose.isAutomaticTextReplacementEnabled)
+        let raw = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Raw" })
+        #expect(raw.isAutomaticQuoteSubstitutionEnabled)
+        #expect(raw.isAutomaticDashSubstitutionEnabled)
+        #expect(raw.isAutomaticTextReplacementEnabled)
+        #expect(raw.isAutomaticSpellingCorrectionEnabled)
+
+        let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == note })
+        let code = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == yaml })
+        for editor in [prose, code] {
+            #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
+            #expect(!editor.isAutomaticDashSubstitutionEnabled)
+            #expect(!editor.isAutomaticTextReplacementEnabled)
+            #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        }
+        #expect(prose.isContinuousSpellCheckingEnabled == raw.isContinuousSpellCheckingEnabled)
+        #expect(prose.font?.fontName != Typography.monoFace)
+        #expect(code.font?.fontName == Typography.monoFace)
+
+        let command = #"lf worktree create "auth probe" --stack"#
+        prose.insertText(command, replacementRange: NSRange(location: 0, length: note.utf16.count))
+        #expect(note == command)
+        let args = #"args: ["--fast"]"#
+        code.insertText(args, replacementRange: NSRange(location: 0, length: yaml.utf16.count))
+        #expect(yaml == args)
     }
 
     @Test func appSearchFindsLocalPreferencesWithoutWaitingForTheCatalog() throws {

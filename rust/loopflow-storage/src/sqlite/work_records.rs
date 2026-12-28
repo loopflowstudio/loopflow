@@ -9,6 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::planning_write::{self, WriteOrigin};
+use super::work_detail::work_kind_sql;
 use super::SqliteStore;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
@@ -1016,11 +1017,10 @@ fn queue_work_changes(
                 let parent = parent
                     .as_ref()
                     .map(|parent| {
-                        conn.prepare_cached(
-                            "SELECT CASE WHEN id<>repository_id AND
-                            (short_name IS NULL OR external_issue_id IS NOT NULL) THEN id END
-                         FROM tasks WHERE id=?1",
-                        )?
+                        conn.prepare_cached(&format!(
+                            "SELECT CASE WHEN {}='task' THEN id END FROM tasks t WHERE id=?1",
+                            work_kind_sql("t")
+                        ))?
                         .query_row([parent], |row| row.get::<_, Option<String>>(0))
                         .map_err(StoreError::from)
                     })
@@ -1060,13 +1060,13 @@ pub(super) fn queue_creation(
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
     let inserted = conn.prepare_cached(
-            "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
+            &format!("INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
              SELECT w.id,w.project_id,COALESCE(w.issue_title,w.id),COALESCE(w.issue_description,''),
                     w.planning_due_date,w.repository_id,
-                    CASE WHEN parent.id<>parent.repository_id AND
-                        (parent.short_name IS NULL OR parent.external_issue_id IS NOT NULL) THEN parent.id END
+                    CASE WHEN {kind}='task' THEN parent.id END
              FROM tasks w LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL"
+             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL",
+            kind = work_kind_sql("parent"))
         )?.execute([id])?;
     if let Some(tracker) = tracker.filter(|_| inserted != 0) {
         super::tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;

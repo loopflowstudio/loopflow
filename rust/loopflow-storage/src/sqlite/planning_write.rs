@@ -1,4 +1,5 @@
 //! The transactional planning writer for local edits, tracker facts and hub exchange.
+use super::work_detail::work_kind_sql;
 use crate::planning_sync::TrackerKind;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
@@ -26,12 +27,6 @@ pub(crate) const WORK_TABLES: [&str; 5] = [
     "task_comments",
     "work_memories",
 ];
-
-// Released tracker adapters project the area separately from Task parentage.
-const TASK_PARENT: &str = "CASE WHEN t.parent_task_id<>t.repository_id AND NOT EXISTS(
-    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id
-        AND parent.short_name IS NOT NULL AND parent.external_issue_id IS NULL)
-    THEN t.parent_task_id END";
 
 // SQL ownership is private to the writer. Callers address fields by their
 // typed variant and target, without another public object/kind model.
@@ -145,7 +140,16 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         WorkValue::ProjectTeams(serde_json::from_str(&row.get::<_, String>(9)?)?),
                     ])
         }),
-        "tasks" => read_record(conn, &format!("SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,{TASK_PARENT},planning_pull_request FROM tasks t WHERE id=?1"), id, |row| {
+        "tasks" => read_record(conn, &format!(
+            "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,
+                    planning_rank,planning_assignee,planning_due_date,planning_deleted_at,
+                    planning_url,planning_branch_name,planning_team_id,planning_state,
+                    planning_state IS 'completed',planning_completed_at,
+                    (SELECT parent.id FROM tasks parent
+                     WHERE parent.id=t.parent_task_id AND {kind}='task'),
+                    planning_pull_request FROM tasks t WHERE id=?1",
+            kind = work_kind_sql("parent")
+        ), id, |row| {
                     let mut fields = vec![
                         WorkValue::TaskProject(row.get(0)?),
                         WorkValue::TaskLinearId(row.get(1)?),

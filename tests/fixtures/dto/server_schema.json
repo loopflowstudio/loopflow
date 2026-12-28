@@ -7219,6 +7219,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "repo_00000000000000000000000000000002",
+                "kind": "repository",
                 "owner": null,
                 "parent_id": null,
                 "rank": 0,
@@ -7234,6 +7235,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "00000000-0000-4000-8000-000000000004",
+                "kind": "area",
                 "owner": null,
                 "parent_id": "repo_00000000000000000000000000000002",
                 "rank": 0,
@@ -7279,6 +7281,7 @@
               "doc": null,
               "ended": null,
               "id": "00000000-0000-4000-8000-000000000004",
+              "kind": "area",
               "owner": null,
               "parent_id": "repo_00000000000000000000000000000002",
               "rank": 0,
@@ -7355,6 +7358,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "repo_00000000000000000000000000000002",
+                "kind": "repository",
                 "owner": null,
                 "parent_id": null,
                 "rank": 0,
@@ -7370,6 +7374,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "00000000-0000-4000-8000-000000000004",
+                "kind": "area",
                 "owner": null,
                 "parent_id": "repo_00000000000000000000000000000002",
                 "rank": 0,
@@ -18513,7 +18518,6 @@
     },
     "Work": {
       "additionalProperties": false,
-      "description": "Planning only. A Workspace or Run can make a node a Task in a client\nwithout changing the node itself.",
       "properties": {
         "chat": {
           "anyOf": [
@@ -18547,6 +18551,9 @@
         },
         "id": {
           "$ref": "#/$defs/WorkId"
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
         },
         "owner": {
           "anyOf": [
@@ -18604,6 +18611,7 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "parent_id",
         "short_name",
@@ -19042,6 +19050,15 @@
       "type": "object"
     },
     "WorkId": {
+      "type": "string"
+    },
+    "WorkKind": {
+      "enum": [
+        "personal_root",
+        "repository",
+        "area",
+        "task"
+      ],
       "type": "string"
     },
     "WorkLink": {
@@ -22090,8 +22107,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 49,
-  "x-revision": 49,
+  "x-min-revision": 50,
+  "x-revision": 50,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

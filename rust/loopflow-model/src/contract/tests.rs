@@ -109,6 +109,11 @@ fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) -> T {
 #[test]
 fn contract_work_round_trips_and_requires_keys() {
     let fixture = fixture("work");
+    let mut work = fixture["detail"]["work"].clone();
+    work.as_object_mut().unwrap().remove("kind");
+    assert!(serde_json::from_value::<Work>(work.clone()).is_err());
+    work["kind"] = json!("unknown");
+    assert!(serde_json::from_value::<Work>(work).is_err());
     assert_contract::<WorkList>(&fixture["list"]);
     assert_contract::<WorkDetail>(&fixture["detail"]);
     let detail: WorkDetail = serde_json::from_value(fixture["detail"].clone()).unwrap();

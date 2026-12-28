@@ -1,0 +1,10 @@
+at: b580786487a913f4c94a7c3936ddfaa91804e5e3
+first:
+  - path: docs/surfaces.md
+    why: Behavior as documented
+  - path: swift/Loopflow/Views/PageReader.swift
+    why: Self-recovery on reachability change
+  - path: swift/LoopflowMac/Work/WorkReviewView.swift
+    why: Desktop adopts PageAway notice
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: Behavior tests

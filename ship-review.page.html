@@ -1,0 +1,75 @@
+<h1>Ship review: align sidebar tree project vocabulary with repository</h1>
+
+<p>Task <code>c79f41</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2345">PR #2345</a> · <code>67874866b</code>..<code>bd6a30ee2</code> on <code>origin/main</code>. Pure vocabulary alignment across Desktop docs and non-view Swift helpers, plus a regression test pinning the live preference spelling. No views, visible chrome, wire DTOs, or schemas change.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Nothing rendered on screen changes in Desktop. Readers of <code>docs/surfaces.md</code> and callers of <code>WorkTreeProjection</code> now see <strong>repository</strong> / <strong>repositories</strong> everywhere the sidebar, <strong>All repositories</strong> table, <strong>⌘K</strong>, <strong>⌃Tab</strong>, and Chat <code>#</code> completion describe top-level codebases, keeping <strong>Project</strong> unambiguous for linked Linear/Asana containers (<code>proj_…</code>).</p>
+
+<p>Check locally that zero repository-as-project phrases remain in the sidebar/palette surface:</p>
+<pre><code>git grep -n "projectCatalog\|projectLabels\|projects share a name\|distinguishes the projects\|under current projects\|Projects sharing a name" -- docs/ swift/
+# exits 1 (no matches)</code></pre>
+
+<p><strong>Deferred to CI:</strong> <code>./scripts/test_desktop.sh --filter "WorkPortfolioTests|WorkDesktopNavigationTests/repositoryScopePreservesSavedProjectsSpelling"</code> could not run on this Machine because local Swift is 6.1.0 while <code>swift/Package.swift</code> requires tools 6.2.0. All six touched Swift files pass <code>swiftc -parse</code>; <code>macos / swift-test</code> and <code>macos / loopflow-ui-test</code> are queued on PR #2345.</p>
+
+<h2>How it works</h2>
+
+<h3>1. Projection helpers and callers</h3>
+
+<p><code>WorkTreeProjection</code> owns repository-scope filtering and same-name disambiguation. Both helpers and the local grouping binding now name repositories directly:</p>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift">
+  <lf-note line="787">Filters the lazy catalog outside set-aside repository subtrees for ⌘K and Chat <code>#</code> completion.</lf-note>
+  <lf-note line="792">Computes disambiguating labels (<code>owner/repo</code>, parent folder, Machine, ID) across visible repository roots plus recent visits.</lf-note>
+  <lf-note line="799">Filters roots with <code>\.isRepository</code>; nothing here touches tracker Projects.</lf-note>
+</lf-diff>
+
+<p>Both production callers follow the rename: <code>WorkPaletteController.open(_:in:)</code> in <code>swift/LoopflowMac/Work/WorkPalette.swift</code> (non-view controller) and <code>SessionChatCompletions.work(matching:projection:attended:pullRequest:)</code> in <code>swift/LoopflowMac/SessionChatCompletions.swift</code>. Test helpers in <code>swift/LoopflowTests/WorkPortfolioTests.swift</code> and the snapshot scene title in <code>swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift</code> (filename <code>work-palette-disambiguated</code> unchanged) match.</p>
+
+<h3>2. Docs aligned with the sidebar index</h3>
+
+<p>PR #2281 (<code>ff0c3332d</code>) already rewrote the main sidebar-tree section of <code>docs/surfaces.md</code> to use <code>repository</code> and <code>branch</code>. This branch closes the three remaining repository-as-project phrases in <strong>Names and disambiguation</strong> and <strong>Command Palette</strong>:</p>
+
+<lf-diff path="docs/surfaces.md">
+  <lf-note line="297">Sidebar, table, ⌘K, and ⌃Tab disambiguation now names repositories consistently with the surrounding section.</lf-note>
+  <lf-note line="465">⌘K set-aside rule now refers to current repositories rather than current projects.</lf-note>
+</lf-diff>
+
+<h3>3. Persisted preference contract pinned</h3>
+
+<p><code>PortfolioRecords.repositories</code> keeps the on-disk raw value <code>"projects"</code> under coding key <code>"portfolioScope"</code> in <code>desktop-preferences.json</code>. Because <code>DesktopPreferencesStore.load</code> deletes the entire preferences file on any decode failure, changing that string without a multi-release migration would erase every saved window and split ratio on launch.</p>
+
+<lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="278-281"></lf-file>
+<lf-file path="swift/LoopflowMac/Work/DesktopPreferencesStore.swift" lines="96-104"></lf-file>
+
+<p>A new round-trip test pins the live encoding so a future rename fails tests instead of wiping saved preferences:</p>
+
+<lf-diff path="swift/LoopflowTests/WorkDesktopNavigationTests.swift">
+  <lf-note line="463">Asserts the wire/on-disk key <code>portfolioScope</code> still encodes <code>.repositories</code> as <code>"projects"</code> and decodes back cleanly.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Kept <code>PortfolioRecords.repositories = "projects"</code> on disk</strong> instead of renaming the JSON spelling now. Avoiding a silent wipe of <code>desktop-preferences.json</code> outweighs cosmetic cleanliness in a file nobody sees.</li>
+  <li><strong>Kept internal <code>Portfolio*</code> names</strong> (<code>PortfolioRecords</code>, <code>PortfolioQuery</code>, <code>PortfolioRow</code>, <code>WorkPortfolioTests</code>) as retained by <code>docs/view-ontology.md</code> for the root Work view.</li>
+  <li><strong>Left Settings out of this PR.</strong> Changing the visible <strong>Project &amp; Wave Config</strong> pane label belongs on the <code>desktop</code> flow with rendered screenshots and an explicit wording decision rather than piggybacking on a <code>code</code>-flow rename.</li>
+  <li><strong>Security &amp; contracts:</strong> No wire DTOs, SQLite schema, auth, secrets, or outbound data change; neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="SettingsProjects and &quot;Project &amp; Wave Config&quot; are the last repository-as-project holdout" recommendation="File Task">
+  <p><code>swift/LoopflowMac/Services/SettingsProjects.swift</code> already stores <code>repositories: [String: [Wave]]</code>, and <code>docs/view-ontology.md:325</code> already calls it the "Settings repository/area index". In <code>docs/surfaces.md:1322–1326</code>, the heading <strong>Project &amp; Wave Config</strong> (<code>SettingsPane.project</code> in <code>SettingsWindow.swift</code>) sits directly above prose saying <em>"Pick a repository or Wave"</em> and <em>"linked tracker Projects"</em> — the exact collision this Task removes from the sidebar.</p>
+  <lf-file path="swift/LoopflowMac/Services/SettingsProjects.swift" lines="4-14"></lf-file>
+  <p>Bundling the internal type rename (<code>SettingsProjects</code> + bindings in <code>SettingsWindow.swift</code> / <code>ScopedSettings.swift</code>) with renaming the visible pane label to <strong>Repository &amp; Wave Config</strong> (on the <code>desktop</code> flow, with screenshots and doc updates in <code>docs/config.md:326</code> and <code>docs/surfaces.md:1322,1344</code>) finishes the vocabulary cleanup in one Task.</p>
+  <button data-lf='{"kind":"work.create","title":"Align Settings Project & Wave Config vocabulary with repository"}'>File follow-up Task</button>
+  <div data-choice="1" data-label="1. SettingsProjects &amp; Project &amp; Wave Config follow-up">
+    <p>How should we handle the remaining repository-as-project naming in Settings?</p>
+    <button data-value="1a">1a. File one desktop-flow Task renaming both SettingsProjects and "Project &amp; Wave Config" → "Repository &amp; Wave Config" (Recommended)</button>
+    <button data-value="1b">1b. File a code-flow Task for internal SettingsProjects only; keep the visible pane label as "Project &amp; Wave Config"</button>
+    <button data-value="1c">1c. Drop — leave Settings naming as-is</button>
+  </div>
+</lf-component>
+
+<p><strong>Dropped:</strong> Retiring the on-disk spellings <code>"portfolioScope"</code> and <code>"projects"</code> in <code>desktop-preferences.json</code> — invisible on screen and requires a two-release dual-decode migration; revisit only if the preferences file changes shape for another reason.</p>

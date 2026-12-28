@@ -1,24 +1,37 @@
 # Open questions — Task 291851
 
-Assumptions taken headless. Each is reversible in a line or two.
+Headless choices made during kickoff. Each is reversible in a few lines.
 
-1. **Narrow Desktop Review (<720 pt) with a page open shows two notices for
-   one away Machine**: the `Review unavailable on Mini` banner (red, **Retry**)
-   and the page's `Mini is away; showing what was last read` (**Retry**).
-   Mobile hides the banner while a page is open. Assumed: leave the banner
-   alone, because at ≥720 pt the list is visible and the banner is about the
-   list. The matching fix is to hide it when the list is not on screen, which
-   needs the width from inside the `GeometryReader`. Worth doing here if the
-   screenshots look loud.
-2. **Links to another page while the Machine is away** still navigate on
-   Desktop and land on the `Page unavailable` empty state; Mobile keeps your
-   place and posts `PageAway.refusal`. Assumed out of scope: the brief names
-   the callout and the re-read only.
-3. **The local Machine not live on Desktop** reads `<this Mac's label> is
-   away; showing what was last read`. Assumed acceptable and rare (the local
-   server restarting). The alternative is `.link` for the local Machine, which
-   shows nothing on a held page because Desktop has no connection line.
-4. **Going away now triggers one read that is expected to fail.** That is what
-   makes the held line appear promptly. If a transport ever hangs instead of
-   failing fast on an away Machine, the line would wait on its timeout; QA
-   should watch the time from stopping the peer to the line appearing.
+1. **Narrow Desktop Review (`< 720 pt`) with a page open.** Because an unzoomed
+   Desktop Companion pane in a `1440×900` window is `< 720 pt`, leaving the
+   list-level `Review unavailable on <Peer>` banner (`InlineCallout` default
+   `.failure` red) above `GeometryReader` stacks a failure-red banner directly
+   above the calm stopped-tone `<Peer> is away; showing what was last read`
+   callout while `ReviewList` is hidden. **Choice:** hide the list banner when
+   `!wide && readingPage` (matching Mobile's `!readingPage` gate), and keep it
+   at `≥ 720 pt` where the list is visible beside the page. Passed over:
+   leaving the banner unconditional above `GeometryReader`.
+2. **Cross-page links tapped while the Machine is away.** Desktop still
+   navigates and lands on `Page unavailable`; Mobile keeps the current page and
+   posts `PageAway.refusal`. **Choice:** leave unchanged — out of scope for the
+   brief's two `PageReader` call sites and task-key self-recovery.
+3. **Local Machine not live on Desktop.** Reads `<this Mac's label> is away;
+   showing what was last read`. **Choice:** acceptable for the rare local
+   server restart. Passed over: using `.link`, which renders nothing on a held
+   page because Desktop has no Mobile-style connection line.
+4. **Wide mode implicit selection (`target == .review`).** If a peer's page was
+   auto-selected via `target == .review` (never explicitly clicked) and another
+   Machine answers `ReviewContents.load`, `review.pages` drops the away peer's
+   page and `review.selection(.review, wide: true)` switches away. Explicitly
+   selected `.page` and `.retainedPage` targets stay mounted via cached
+   `WorkTreeProjection.workspace`. **Choice:** leave `ReviewContents.selection`
+   unchanged; out of scope for this Task.
+5. **Going away triggers one read expected to fail.** That fail-fast read is
+   what transitions `PageReader` into `.interrupted` so the held callout
+   appears on the fleet push. Verify during QA that an away peer fails fast
+   rather than hanging on a transport timeout.
+
+Concept review (2026-12-28): no irreversible choice found. Item 4 has a real
+case (laptop plus always-on Machine, zoomed Review auto-showing the newest
+page); it stays out of this Task as `plan.md` deferred finding d1, and the demo
+now clicks the page first. Items 1 and 5 carry into d2 and d3.

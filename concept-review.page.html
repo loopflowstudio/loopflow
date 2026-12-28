@@ -1,0 +1,91 @@
+<h1>Concept review: Review pages when a Machine goes away</h1>
+
+<p>Area: <strong>Companion → Review on Loopflow Desktop</strong>, for one laptop running Desktop and one always-on Machine (Mini) that compiles most pages. Task <code>291851</code>, reviewed as a plan: no code exists on this branch yet, so every excerpt below is the file as it stands and every change is marked proposed.</p>
+
+<p><strong>Verdict: the plan's concepts hold; build it.</strong> It adds no noun, reuses <code>PageAway</code> and <code>PageReader.display</code> as they shipped in #2369, and the new task key is the right single owner for "re-read when the Machine returns". Three edits went into <code>plan.md</code>, and four findings wait for ship-review. One of them (d1) is a real gap in the headline promise for a zoomed pane.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Code</th><th>Fit</th></tr></thead>
+  <tbody>
+    <tr><td>This page's Machine is away</td><td><code>PageAway.machine(name)</code>, built by the proposed <code>WorkReviewView.pageAway(_:)</code> from <code>WorkStore.isLive</code> and <code>machines[id]?.label</code></td><td>Matches. Same enum and copy as Mobile; Desktop never builds <code>.link</code>.</td></tr>
+    <tr><td>Read this page again</td><td><code>PageReader</code>'s <code>.task(id:)</code>, today keyed on <code>attempt</code> alone; proposed key <code>Read(attempt, live)</code></td><td>Matches after pass 1. Callers keep bumping <code>attempt</code> on a reach change too, so two owners fire for one event (d4, harmless).</td></tr>
+    <tr><td>We are showing an old copy</td><td><code>html != nil</code>, <code>failure != nil</code>, <code>away == .machine</code></td><td>Matches, with a cost: the notice needs a read to fail first, so going away sends one read to a Machine already known to be away (d3).</td></tr>
+    <tr><td>A Machine could not answer for the list</td><td><code>ReviewContents.unavailableMachines</code></td><td><strong>Mismatch.</strong> For an away Machine nothing was asked and nothing failed; it is the same liveness fact as <code>PageAway</code>, shown a second time in failure red (d2).</td></tr>
+    <tr><td>The page I am reading</td><td><code>ViewAddress.Target</code>: <code>.page</code> / <code>.retainedPage</code> when clicked, <code>.review</code> plus <code>pages.first</code> when a zoomed pane auto-shows one</td><td><strong>Mismatch.</strong> Only a clicked page is held. The auto-shown one is recomputed from a list that just dropped the away Machine's rows (d1).</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: "the page stays in place" depends on how you got to it</h2>
+
+<p>The list is rebuilt from whichever Machines answer, and only live Machines are asked:</p>
+
+<lf-file path="swift/Loopflow/Views/ReviewContents.swift" lines="51-67"></lf-file>
+
+<p>When the Mini goes away the laptop still answers, so <code>hasAnswer</code> is true and <code>apply</code> replaces the list wholesale. The Mini's rows are gone. What happens to the open page then turns on this switch:</p>
+
+<lf-file path="swift/Loopflow/Views/ReviewContents.swift" lines="12-26"></lf-file>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>With this plan as written</h4>
+    <p><strong>Unzoomed pane (under 720 pt, the default):</strong> you clicked the page, the address names it, it stays mounted under <code>Mini is away; showing what was last read</code>. Promise kept.</p>
+    <p><strong>Zoomed pane, page clicked:</strong> same, plus the page's row leaves the list beside it and a red <code>Review unavailable on Mini</code> sits above.</p>
+    <p><strong>Zoomed pane, newest page auto-shown:</strong> the address is still <code>.review</code>. <code>pages.first</code> is now a laptop page or nothing, so the Mini's page is swapped out for another page or <code>Choose a page or landed Work</code>. No away line, scroll position lost.</p>
+  </div>
+  <div slot="after">
+    <h4>Recommended (d1, separate outcome)</h4>
+    <p><code>ReviewContents.apply</code> keeps the previous rows of every Machine in <code>unavailableMachines</code>. The list holds what was last read from an away Machine, the same rule <code>MachineReport.merge</code> already applies to Machine state and this Task applies to the page.</p>
+    <p>All three entries then behave alike: the row stays, the page stays, one calm line explains why. Clicking a held row you never opened lands on <code>Page unavailable</code> / <code>Mini is away. This page opens when it reconnects.</code>, which gives that planned state a way to be reached on Desktop.</p>
+    <pre>// proposed, in apply(_:appending:)
+let away = Set(window.unavailableMachines)
+let held = pages.filter { away.contains($0.address.machine) }
+self = window
+pages = (pages + held)   // then the existing sort</pre>
+  </div>
+</lf-component>
+
+<p>This is not folded into the Task because <code>ReviewContents</code> is shared: Mobile's list would start holding rows too, and the Task brief is the two Desktop call sites plus the task key. The plan's interactive demo now says to click the page first, so the demo shows what the Task delivers.</p>
+
+<h2>What changed in plan.md</h2>
+<ul>
+  <li><strong>Demo:</strong> clicks the peer's page before stopping the peer; names d1 as the limit.</li>
+  <li><strong>Banner:</strong> one private <code>unavailableBanner</code> rendered at two sites instead of a copied callout, and <code>readingPage</code> comes from the resolved <code>selected</code>. An ambiguous <code>.page</code> address resolves to <code>nil</code> and shows the list; gating on <code>target</code> would hide the banner over a visible list.</li>
+  <li><strong>Visual Intent:</strong> the claim "no red for an away Machine" was untrue for a zoomed pane. It now says so and asks for that pairing to be inspected in the wide PNGs.</li>
+  <li><strong>Noun inventory:</strong> banner row updated; <code>unavailableMachines</code> added as a survivor with its real meaning.</li>
+</ul>
+
+<h2>Noun verdicts</h2>
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td><code>PageAway</code></td><td>survives</td><td>One enum, both hosts, no new case.</td></tr>
+    <tr><td><code>PageReader.Failure</code></td><td>survives</td><td><code>.interrupted</code> is what shows "Reading page…" instead of a stale error while the first live read runs after a return. Deleting it means deriving the notice from <code>away</code> alone (d3), which misstates a freshly read page.</td></tr>
+    <tr><td><code>PageReader.Read</code> (private key)</td><td>survives</td><td>Keying on <code>PageAway</code> itself would re-read on a label change or a <code>.link</code> → <code>.machine</code> flip; only live-or-not should restart the read.</td></tr>
+    <tr><td><code>WorkReviewView.pageAway(_:)</code></td><td>survives</td><td>Two call sites. <code>store.machineName</code> cannot replace it: its fallback is the raw Machine ID.</td></tr>
+    <tr><td><code>unavailableBanner</code></td><td>survives, one definition</td><td>Belongs to the list and landed detail, so it follows them.</td></tr>
+    <tr><td><code>ReviewContents.unavailableMachines</code></td><td>survives</td><td>Still the only record of a live Machine that failed to answer.</td></tr>
+  </tbody>
+</table>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="d1" title="A zoomed pane's auto-shown page still vanishes when its Machine goes away" recommendation="File Task">
+  <p><em>Separate outcome.</em> About 15 lines in <code>ReviewContents.apply</code> plus tests on both hosts. Reversible. Changes Mobile's list: an away Machine's rows stay listed. Passed over: Desktop writing the auto-shown page into the address, which changes Back history.</p>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="One away Machine, two notices in a zoomed pane: red banner over a calm page line" recommendation="Fix here">
+  <p><em>This work if wanted, about 4 lines.</em> The banner takes <code>tone: .stopped</code> when every Machine in <code>unavailableMachines</code> is not live, and stays failure red when a live Machine failed to answer. Mobile's banner would take the same rule. Left out of the passes because it is more behavior than the brief; the wide held-away PNGs will show whether the pairing reads badly enough to do it now.</p>
+</lf-component>
+
+<lf-component name="decision" id="d3" title="The away notice waits on a read sent to a Machine already known to be away" recommendation="Drop">
+  <p><em>Note.</em> If that read hangs on a transport timeout instead of failing fast, the pane shows the held page with no line until it returns. Not verified here: the Desktop read goes through the local server and its routing to an unreachable peer was not traced. QA should time it (<code>questions.md</code> item 5). The alternative model is in <code>plan.md</code> d3 with what it would cost.</p>
+</lf-component>
+
+<lf-component name="decision" id="d4" title="PageReader and reload() both re-read on a liveness change" recommendation="Drop">
+  <p><em>Note.</em> The second start cancels the first. <code>reload()</code> also serves <code>checkpoints.listed</code>, <code>localMachineId</code> and banner <strong>Retry</strong>, so splitting it buys nothing today.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. No wire shape, schema or stored state changes in this Task.</p>

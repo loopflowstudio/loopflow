@@ -13,6 +13,18 @@ extension HarnessModel {
     static let claudeSonnet = HarnessModel(harness: "claude", model: "sonnet", harnessLabel: "Claude", label: "Claude · sonnet")
 }
 
+func fixtureHarnessCatalog(withFilter: Bool = false) throws -> HarnessCatalog {
+    guard withFilter else {
+        return try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
+    }
+    let models = (1...17).map { ["id": "model-\($0)", "monospace": false, "is_default": false] as [String: Any] }
+    let data = try JSONSerialization.data(withJSONObject: [
+        "observed_at": 1, "harnesses": [["harness": "pi", "label": "Pi", "installed": true,
+            "model_switch": "live_model_switch", "models": models, "models_error": NSNull()]]
+    ])
+    return try JSONDecoder().decode(HarnessCatalog.self, from: data)
+}
+
 let fixtureMachineId = "home_00000000000000000000000000000001"
 func fixtureWorkspace(_ path: String) -> WorkspaceIdentity {
     WorkspaceIdentity(machineId: fixtureMachineId, worktree: path)

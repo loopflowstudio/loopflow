@@ -7375,9 +7375,10 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
     };
     assert_eq!(claude.models[1].id, "sonnet");
     assert_eq!(codex.models.len(), 1);
+    assert_eq!(codex.models[0].id, "gpt");
     assert!(codex.models[0].is_default);
     assert!(agy.installed);
-    assert_eq!(agy.models[0].label, "Example Model");
+    assert_eq!(agy.models[0].id, "example");
     assert_eq!(opencode.models.len(), 1);
     assert_eq!(opencode.models[0].id, "opencode/example");
     assert_eq!(
@@ -7444,8 +7445,14 @@ fn session_switch_routes_to_the_owning_machine() {
         before: None,
         machine: None,
     }));
-    assert_eq!(page["session"]["harness"], "pi");
-    assert_eq!(page["session"]["model"], "openai/next");
+    assert_eq!(page["session"]["agent"], result["agent"]);
+    assert_eq!(result["agent"]["harness"], "pi");
+    assert_eq!(result["agent"]["model"], "openai/next");
+    assert_eq!(result["agent"]["label"], "Pi · openai/next");
+    assert_eq!(
+        result["receipt"],
+        "continues on Pi · openai/next at its next open"
+    );
     assert!(page["session"]["model_switch"].is_null());
     assert!(plan.remote.session_attachment(id).unwrap().is_none());
 }

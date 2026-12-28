@@ -21,7 +21,7 @@ mod workspace;
 
 pub use file_access::{FileAccess, FileAccessSubject, FullDiskAccess};
 pub use harness_models::{
-    HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
+    HarnessCatalog, HarnessDetail, HarnessModel, HarnessModelOption, ModelSwitchCapability,
 };
 pub use machine_state::{
     DiskCondition, DiskNotice, FleetState, MachineState, ProviderLimit, RegistrationStanding,

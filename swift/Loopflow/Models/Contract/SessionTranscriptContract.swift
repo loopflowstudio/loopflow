@@ -25,8 +25,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
     public let title: String
     public let skill: String?
     public let endedAt: UnixSeconds?
-    public let harness: String?
-    public let model: String?
+    public let agent: HarnessModel?
     public let modelSwitch: ModelSwitchCapability?
 
     public var isHeadless: Bool { !interactive }
@@ -41,19 +40,18 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
 
     public init(
         interactive: Bool, title: String, skill: String?, endedAt: UnixSeconds?,
-        harness: String?, model: String?, modelSwitch: ModelSwitchCapability?
+        agent: HarnessModel?, modelSwitch: ModelSwitchCapability?
     ) {
         self.interactive = interactive
         self.title = title
         self.skill = skill
         self.endedAt = endedAt
-        self.harness = harness
-        self.model = model
+        self.agent = agent
         self.modelSwitch = modelSwitch
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case interactive, title, skill, endedAt = "ended_at", harness, model, modelSwitch = "model_switch"
+        case interactive, title, skill, endedAt = "ended_at", agent, modelSwitch = "model_switch"
     }
 
     public init(from decoder: Decoder) throws {
@@ -62,8 +60,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         title = try fields.decode(String.self, forKey: .title)
         skill = try fields.decode(String?.self, forKey: .skill)
         endedAt = try fields.decode(UnixSeconds?.self, forKey: .endedAt)
-        harness = try fields.decode(String?.self, forKey: .harness)
-        model = try fields.decode(String?.self, forKey: .model)
+        agent = try fields.decode(HarnessModel?.self, forKey: .agent)
         modelSwitch = try fields.decode(ModelSwitchCapability?.self, forKey: .modelSwitch)
     }
 
@@ -73,8 +70,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
         try fields.encode(title, forKey: .title)
         try fields.encode(skill, forKey: .skill)
         try fields.encode(endedAt, forKey: .endedAt)
-        try fields.encode(harness, forKey: .harness)
-        try fields.encode(model, forKey: .model)
+        try fields.encode(agent, forKey: .agent)
         try fields.encode(modelSwitch, forKey: .modelSwitch)
     }
 }

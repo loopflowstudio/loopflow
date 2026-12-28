@@ -913,22 +913,27 @@ Each completed reference stays editable at the caret and travels as typed.
 Interactive Sessions use one unified **Harness & Model** switcher in Desktop
 Chat (in the composer’s bottom row beside the send controls), Desktop **TUI**
 (in the Session pane header/menu so TUI keeps zero bottom chrome bar), and
-iPhone Chat (opening a native sheet from the composer row). Panes narrower than
-640 pt and iPhone show the model name alone. Headless Sessions hide the
-switcher.
+iPhone Chat (opening a native sheet from the composer row). Desktop Chat shows
+the Session’s recorded name immediately, even before model discovery. The
+picker header uses the same name, such as **Codex · gpt-6.2-sol**. Chat panes
+narrower than 640 pt and iPhone show just the model ID on the button. When
+there’s no explicit model, both the header and button show the harness name.
+The TUI button uses an icon. Headless Sessions hide the switcher.
 
 ```text
-Switched to anthropic/claude-sonnet-4-6 · same process, draft kept
+Switched to Pi · anthropic/claude-sonnet-4-6 · same process, draft kept
 [ + ]                    Pi · anthropic/claude-sonnet-4-6 ▾  [ Send ↩ ]
 ```
 
 Opening the switcher lists harnesses in fixed order (**Claude**, **Codex**,
 **Antigravity**, **OpenCode**, **Pi**) with each harness’s models discovered on
 the Session’s owning Machine (cached per Machine so opening stays immediate).
-When a catalog exceeds 16 models—such as Pi’s—a filter field appears at the top
-of the menu; navigate with `↑`, `↓`, `Return`, and `Escape`. Uninstalled
-harnesses appear muted as **Not installed**, and a discovery failure shows its
-reason inline with **Retry**.
+Picker rows, confirmations and receipts use the same model ID. To select it
+from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`. When a catalog
+exceeds 16 models, a filter field appears at the top of the menu. Navigate
+with `↑`, `↓`, `Return`, and `Escape`. Uninstalled harnesses appear muted as
+**Not installed**, and a discovery failure shows its reason inline with
+**Retry**.
 
 The caption on each harness tells you what happens when you pick a model.
 
@@ -1416,10 +1421,14 @@ steering and switching Work preserve the terminal grid on your Machine.
   The root also includes live repositories. When no Work qualifies, the row
   disappears.
 
-  Each tile shows status, title and, for remote Work, the Machine. Conversations
-  show a live snippet or a saved one with its time today or date on earlier
-  days. Tap a tile to open **Chat**. Work without a conversation shows its
-  status sentence and opens **Companion**.
+  Each tile shows status, title and, for remote Work, the Machine. When the
+  Machine confirms a live step, its **Working** tile shows the agent on one
+  line below the title and above the Machine. You’ll see **Codex · gpt-6.2-sol**
+  for an explicit model or just **Codex** for the default. Cached readings
+  omit the agent. Conversations show a live snippet or a saved one with its
+  time today or date on earlier days. Tap a tile to open
+  **Chat**. Work without a conversation shows its status sentence and opens
+  **Companion**.
 
   To jump to the grid at **All repositories**, tap the grid button or the open
   Work’s title, pinch inward in **Chat**, or press **⌘O**. The grid opens

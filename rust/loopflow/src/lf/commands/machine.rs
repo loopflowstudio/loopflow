@@ -170,7 +170,10 @@ fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> 
         let label = &labels[&work.work_id];
         let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
-            println!("  {label}{attended}: {}", work.sentence);
+            println!(
+                "  {label}{attended}: {}",
+                super::work::execution_line(&work)
+            );
             continue;
         }
         for checkpoint in work

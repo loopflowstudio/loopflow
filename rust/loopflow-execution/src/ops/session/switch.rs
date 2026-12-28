@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use loopflow_harness::{HarnessKind, ModelSwitchCapability};
+use loopflow_harness::{named_model, HarnessKind, ModelSwitchCapability};
 use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
 use loopflow_model::id::{AgentProcessId, LfSessionId};
 use loopflow_storage::session::TurnRoute;
@@ -109,16 +109,10 @@ fn switch_locked(
         }
     }
     let model = match outcome {
-        AlreadyActive => session.model,
-        _ => target.model.clone(),
+        AlreadyActive => session.model.as_deref(),
+        _ => target.model.as_deref(),
     };
-    Ok(SessionSwitchResult {
-        session_id: id.clone(),
-        outcome,
-        harness: target.harness.as_str().into(),
-        model,
-        receipt: Some(outcome.receipt(target)),
-    })
+    Ok(outcome.result(id, named_model(Some(target.harness.as_str()), model)))
 }
 
 /// Continue the Session on a fresh provider thread, which starts at its next
@@ -142,15 +136,8 @@ pub async fn fresh_thread(
         creation_id,
     )
     .await?;
-    let outcome = SessionSwitchOutcome::UpdatedForNextStart;
-    let harness = next.provider.unwrap_or_default();
-    Ok(SessionSwitchResult {
-        session_id: id.clone(),
-        outcome,
-        receipt: Some(outcome.receipt(&harness)),
-        harness,
-        model: next.model,
-    })
+    let agent = named_model(next.provider.as_deref(), next.model.as_deref());
+    Ok(SessionSwitchOutcome::UpdatedForNextStart.result(id, agent))
 }
 
 fn restart_required(message: &str) -> anyhow::Error {

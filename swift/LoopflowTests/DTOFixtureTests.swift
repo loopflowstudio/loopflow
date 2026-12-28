@@ -77,6 +77,22 @@ struct DTOFixtureTests {
         try check(TranscriptItemChunk.self, #require(fixture["chunks"] as? [Any]), name: "chunks")
     }
 
+    @Test func catalogAndSwitchRequireEveryFieldEvenWhenNull() throws {
+        try check(HarnessCatalog.self, [loadFixture("harness_models.json")], name: "catalog")
+        let envelope = RawJSON(try serverFixture("session_restart_answer"))
+        let result = try #require(envelope.fields()["result"])
+        let switched = try #require(JSONSerialization.jsonObject(with: result.bytes) as? [String: Any])
+        var defaultAgent = try #require(switched["agent"] as? [String: Any])
+        defaultAgent["model"] = NSNull()
+        defaultAgent["label"] = defaultAgent["harness_label"]
+        try check(HarnessModel.self, [defaultAgent], name: "harness default")
+        var pending = switched
+        pending["outcome"] = "updated_for_next_start"
+        pending["agent"] = NSNull()
+        pending["receipt"] = NSNull()
+        try check(SessionSwitchResult.self, [switched, pending], name: "switch")
+    }
+
     @Test func sessionTranscriptRejectsFieldsFromOtherContentKinds() throws {
         for content in [
             #"{"kind":"read","turns":[],"reason":"unexpected"}"#,

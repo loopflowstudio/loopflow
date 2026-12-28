@@ -10,9 +10,18 @@ pub enum ModelSwitchCapability {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct HarnessModel {
+    pub harness: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub model: Option<String>,
+    pub harness_label: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HarnessModelOption {
     pub id: String,
-    pub label: String,
     pub monospace: bool,
     pub is_default: bool,
 }

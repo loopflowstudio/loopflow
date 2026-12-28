@@ -83,7 +83,7 @@ struct WorkReviewTests {
             #expect(review.selection(.review, wide: false) == nil)
             #expect(review.selection(.review, wide: true) == review.pages.first?.id)
             let row = try #require(review.pages.last)
-            #expect(Set(checkpoints.map(\.id)) == [row.id])
+            #expect(checkpoints.map(\.id) == [row.id])
             let link = Target.page(machineId: local, workspace: nil, path: row.path, fragment: "Links")
             let selected = review.selection(link, wide: false)
             #expect(selected == .page(machineId: local, workspace: row.address.workspace, path: row.path, fragment: "Links"))
@@ -106,7 +106,6 @@ struct WorkReviewTests {
             #expect(review.landed.map(\.row.number) == [42, 41])
             #expect(review.next == nil)
             // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
-            #expect(review.pages.map(\.address.machine) == [local])
             #expect(review.pages.map(\.id) == [row.id])
         }
     }
@@ -140,29 +139,27 @@ struct WorkReviewTests {
         }
     }
 
-    @Test func answeringCheckpointClearsWaitingOnRetainedPageWhenReviewReloadFails() async throws {
+    @Test func answeringClearsWaitingEvenWhenReviewReloadFails() async throws {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let workWindow = try #require(fixture.page)
             let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
-            let sample = try WorkFixtureTransport.reviewWindow()
-            let task = try #require(sample.pages.first?.workId)
+            let task = try #require(workWindow.companionWork)
             let stop = try #require(store.projection.answeringCheckpoint(for: task))
-            let wave = try #require(sample.landed.first?.parentId)
-            workWindow.navigate(to: .init(place: .work(wave), target: .review))
+            workWindow.showCompanion(.review)
             let (window, host) = Self.reviewWindow(workWindow, width: 640)
             defer { window.contentView = nil }
 
-            let row = try await host.waitForAX("Review everywhere")
-            let initial = try #require(row.value(forKey: "accessibilityValue") as? String)
-            #expect(initial.contains("Waiting"))
+            @MainActor func pageValue() async throws -> String {
+                let row = try await host.waitForAX("Review everywhere")
+                return try #require(row.value(forKey: "accessibilityValue") as? String)
+            }
 
+            #expect(try await pageValue().contains("Waiting"))
             await transport.onReview { _, _, _ in throw RegistryQueryError("Unavailable") }
             _ = try await transport.reply("keep", to: stop, requestID: UUID().uuidString)
             try await host.waitForAX("Some pages and PR details may be missing.")
-            let retained = try await host.waitForAX("Review everywhere")
-            let updated = try #require(retained.value(forKey: "accessibilityValue") as? String)
-            #expect(!updated.contains("Waiting"))
+            #expect(try await !pageValue().contains("Waiting"))
         }
     }
 

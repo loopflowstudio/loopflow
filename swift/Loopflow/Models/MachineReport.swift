@@ -66,10 +66,6 @@ public struct MachineReport: Codable, Equatable, Sendable {
         state?.repositories.first { $0.repositoryId == repository }
     }
 
-    public func liveRegistration(_ repository: WorkId) -> RepositoryRegistration? {
-        stateReach.isLive ? registration(repository) : nil
-    }
-
     public static func asOf(_ at: UnixSeconds) -> String {
         "as of " + at.date.formatted(.dateTime.hour().minute())
     }

@@ -523,21 +523,6 @@ has code `not_found`, `data.reason` set to `checkout_missing`,
 action sends its own ID, or `null` if it cannot read its saved identity.
 Older revision-49 peers may omit `machine_id`.
 
-```json
-{
-  "type": "error",
-  "id": "run-1",
-  "code": "not_found",
-  "message": "Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from /Users/you/src/payments-api.",
-  "data": {
-    "reason": "checkout_missing",
-    "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
-    "machine_id": "home_00000000000000000000000000000002"
-  },
-  "revisions": null
-}
-```
-
 Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
 When the Machine finds a moved checkout under `repo_root`, the message lists
 each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.

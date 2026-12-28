@@ -707,7 +707,7 @@ final class WorkStore {
             guard case .held = reply.state, isLive(reply.target.machine) else { continue }
             Task {
                 guard isLive(reply.target.machine) else { return }
-                await reply.sendHeldAnswer(inline: refusals, reply: transport.reply)
+                await reply.sendHeldAnswer(reply: transport.reply)
             }
         }
     }

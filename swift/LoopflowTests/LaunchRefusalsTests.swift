@@ -1,4 +1,4 @@
-import Loopflow
+@testable import Loopflow
 import Testing
 @testable import LoopflowMac
 
@@ -15,41 +15,31 @@ struct LaunchRefusalsTests {
     private let refusals = LaunchRefusals()
     private let work = WorkId("task_one")
 
-    @Test(arguments: [[], ["/moved"], ["/first", "/moved"]])
-    func onlyLiveMatchesOnTheRefusingMachineCanReconnect(_ paths: [String]) async throws {
-        let snapshot = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: paths)
-        let machines = snapshot.machines
+    @Test func staleButtonsCannotMoveAnotherCheckout() async throws {
+        let machines = try PortfolioFixture.checkouts(local: .checkoutMissing, peer: .checkoutMissing,
+                                                       foundAt: ["/moved"]).machines
         let repo = try #require(machines["away"]?.state?.repositories.first?.repositoryId)
         let error = missingCheckout(repository: repo)
+        let refusal = try #require(error.checkoutRefusal)
         #expect(refusals.take(error, for: work))
-        #expect(refusals.active(for: work, in: machines) == error.checkoutRefusal)
-        var calls = 0
-        func move(_ repository: WorkId, _ path: String, _ machine: String) {
-            calls += 1
-            #expect(repository == repo && path == "/moved" && machine == "away")
-        }
-        var cached = machines
-        cached["away"]?.stateReach = .cached(at: nil)
-        #expect(await !refusals.reconnect(work, at: "/moved", in: cached, relocate: move))
-        #expect(await !refusals.reconnect(work, at: "/stale", in: machines, relocate: move))
-        #expect(calls == 0)
-        let repaired = await refusals.reconnect(work, at: "/moved", in: machines, relocate: move)
-        #expect(repaired == !paths.isEmpty)
-        #expect(calls == (paths.isEmpty ? 0 : 1))
+        func unexpectedMove(_: WorkId, _: String, _: String) { Issue.record("Stale checkout moved") }
+        await refusals.reconnect(refusal, for: work, at: "/moved", report: { machines[$0]?.cached }, relocate: unexpectedMove)
+        await refusals.reconnect(refusal, for: work, at: "/old", report: { machines[$0] }, relocate: unexpectedMove)
+        #expect(refusals.take(missingCheckout(on: "desk", repository: repo), for: work))
+        await refusals.reconnect(refusal, for: work, at: "/moved", report: { machines[$0] }, relocate: unexpectedMove)
     }
 
     @Test func onlyALiveCurrentRegistrationHidesTheRefusal() throws {
-        var machines = try PortfolioFixture.checkouts(local: .notSelected, peer: .current).machines
+        let machines = try PortfolioFixture.checkouts(local: .notSelected, peer: .current).machines
         let repo = try #require(machines["away"]?.state?.repositories.first?.repositoryId)
         #expect(refusals.take(missingCheckout(repository: repo), for: work))
-        #expect(refusals.active(for: work, in: machines) == nil)
-        machines["away"]?.stateReach = .cached(at: nil)
-        #expect(refusals.active(for: work, in: machines) != nil)
-        machines["away"] = machines["desk"]
-        #expect(refusals.active(for: work, in: machines) != nil)
-        #expect(refusals.active(for: work, in: [:]) != nil)
-        refusals.dismiss(work)
-        #expect(refusals.active(for: work, in: machines) == nil)
+        func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
+            MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
+        }
+        #expect(callout(machines["away"]) == nil)
+        #expect(callout(machines["away"]?.cached) != nil)
+        #expect(callout(machines["desk"]) != nil)
+        #expect(callout(nil) != nil)
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {
@@ -66,24 +56,19 @@ struct LaunchRefusalsTests {
         #expect(refusals.take(missingCheckout(on: "desk", repository: repo), for: local))
         #expect(refusals.take(missingCheckout(repository: WorkId("repo_other")), for: other))
         #expect(refusals.take(missingCheckout(on: nil, repository: repo), for: unknown))
-        let guessed = await refusals.reconnect(unknown, at: "/moved", in: machines) { _, _, _ in
+        let legacy = try #require(refusals.entries[unknown]?.refusal)
+        await refusals.reconnect(legacy, for: unknown, at: "/moved", report: { machines[$0] }) { _, _, _ in
             Issue.record("Missing Machine ID can't authorize a move")
         }
-        #expect(!guessed)
-        let failed = await refusals.reconnect(work, at: "/moved", in: machines) { _, _, _ in
+        let refusal = try #require(error.checkoutRefusal)
+        await refusals.reconnect(refusal, for: work, at: "/moved", report: { machines[$0] }) { _, _, _ in
             #expect(refusals.reconnecting)
             throw ServerError(code: "invalid", message: "Folder changed.", data: .null)
         }
-        #expect(!failed && !refusals.reconnecting)
-        #expect(refusals.failure(for: work) == "Folder changed.")
-        #expect(refusals.active(for: work, in: machines) == error.checkoutRefusal)
-        let repaired = await refusals.reconnect(sibling, at: "/moved", in: machines) { _, _, _ in }
-        #expect(repaired)
-        #expect(refusals.failure(for: work) == nil)
-        #expect(refusals.active(for: work, in: machines) == nil)
-        #expect(refusals.active(for: sibling, in: machines) == nil)
-        for untouched in [local, other, unknown] {
-            #expect(refusals.active(for: untouched, in: machines) != nil)
-        }
+        #expect(!refusals.reconnecting)
+        #expect(refusals.entries[work]?.failure == "Folder changed.")
+        #expect(refusals.entries[work]?.refusal == refusal)
+        await refusals.reconnect(refusal, for: sibling, at: "/moved", report: { machines[$0] }) { _, _, _ in }
+        #expect(Set(refusals.entries.keys) == [local, other, unknown])
     }
 }

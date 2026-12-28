@@ -907,7 +907,7 @@ final class TaskFeedTests: XCTestCase {
         try live.tap()
         await server.showArchive(foundAt: ["/src/copy", "/src/renamed"], source: .peer)
         await feed.refresh()
-        try await until { feed.checkoutMachines["mini"]?.stateReach.isLive == true }
+        try await until { feed.checkoutReport("mini")?.stateReach.isLive == true }
         let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
         XCTAssertEqual(choices.count, 2)
         try XCTUnwrap(choices.last).tap()

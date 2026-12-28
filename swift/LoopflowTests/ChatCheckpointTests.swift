@@ -47,10 +47,10 @@ struct ChatCheckpointTests {
         let error = missingCheckout()
         let refuse: CheckpointReply.Submit = { _, _, _ in throw error }
         await reply.submit("choice-0", connected: false, notices: notices, inline: refusals, reply: refuse)
-        await reply.sendHeldAnswer(inline: refusals, reply: refuse)
+        await reply.sendHeldAnswer(reply: refuse)
         #expect(reply.canSubmit && reply.state == .ready)
         #expect(notices.current == nil)
-        #expect(refusals.active(for: target.work, in: [:]) == error.checkoutRefusal)
+        #expect(refusals.entries[target.work]?.refusal == error.checkoutRefusal)
     }
 
     @Test func cancellingAnOfflineAnswerLeavesItUnsent() async throws {

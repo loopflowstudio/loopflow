@@ -53,7 +53,7 @@ public final class CheckpointReply {
     public private(set) var isChecking = false
 
     private var requestID: String?
-    private var heldNotices: NoticeCenter?
+    private var heldDestination: (notices: NoticeCenter, refusals: LaunchRefusals?)?
     private var stillWaiting = false
 
     /// A waiting read permits a new choice, but the previous write could still commit.
@@ -92,7 +92,7 @@ public final class CheckpointReply {
         guard canSubmit, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
         guard connected else {
             if state == .ready {
-                heldNotices = notices
+                heldDestination = (notices, refusals)
                 state = .held(value)
             }
             return
@@ -134,7 +134,7 @@ public final class CheckpointReply {
 
     public func invalidate() {
         requestID = nil
-        heldNotices = nil
+        heldDestination = nil
         state = .ready
     }
 
@@ -142,11 +142,11 @@ public final class CheckpointReply {
         if case .held = state { invalidate() }
     }
 
-    public func sendHeldAnswer(inline refusals: LaunchRefusals? = nil, reply: Submit) async {
-        guard case .held(let value) = state, let notices = heldNotices else { return }
-        heldNotices = nil
+    public func sendHeldAnswer(reply: Submit) async {
+        guard case .held(let value) = state, let heldDestination else { return }
+        self.heldDestination = nil
         state = .ready
-        await submit(value, notices: notices, inline: refusals, reply: reply)
+        await submit(value, notices: heldDestination.notices, inline: heldDestination.refusals, reply: reply)
     }
 
     public func checkStatus(notices: NoticeCenter, read: Read) async {

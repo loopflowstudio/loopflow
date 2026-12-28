@@ -435,11 +435,11 @@ struct PendingChangesTests {
         #expect(changes.changes.first?.answer == at(6))
         changes.read("tasks", reading(6))
         #expect(changes.changes.isEmpty)
-        #expect(refusals.active(for: work, in: [:]) == error.checkoutRefusal)
+        #expect(refusals.entries[work]?.refusal == error.checkoutRefusal)
         let retry = changes.make(write, subject: "LOO-2", verb: "started", notices: notices, inline: refusals)
         await machine.answer(nil)
         await retry.value
-        #expect(refusals.active(for: work, in: [:]) == nil)
+        #expect(refusals.entries[work]?.refusal == nil)
     }
 
     @Test func unknownLaunchOutcomeStillPostsANotice() async {
@@ -450,7 +450,7 @@ struct PendingChangesTests {
         await machine.fail(ServerError(code: "outcome_unknown", message: "Lost reply", data: missingCheckout().data))
         await submit.value
         #expect(notices.current?.text.contains("Lost reply") == true)
-        #expect(refusals.active(for: work, in: [:]) == nil)
+        #expect(refusals.entries[work]?.refusal == nil)
     }
 
     @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {

@@ -125,11 +125,10 @@ struct MobileWorkTreeTests {
         #expect(restored.liveMachines.isEmpty)
         #expect(restored.machines["away"]?.stateReach == .cached(at: state.observedAt))
         #expect(restored.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
-        #expect(restored.machines["away"]?.liveRegistration(repository) == nil)
 
         let live = MobileWorkTree(works: [], fleet: fleet)
         #expect(live.liveMachines == ["away"])
-        #expect(live.machines["away"]?.liveRegistration(repository)?.foundAt == ["/work/moved"])
+        #expect(live.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
     }
 
     @Test func reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() throws {

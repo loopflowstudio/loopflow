@@ -212,7 +212,7 @@ struct WorkReviewTests {
     @Test(arguments: [true, false])
     func pageArrivesAtFragmentAndChangesItInPlace(local: Bool) async throws {
         let html = """
-            <h1 id="start">Map</h1><div style="height:3000px"></div><h1 id="end">Topics</h1>
+            <h1 id="start">Map</h1><h1 id="end">Topics</h1>
             <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
             """
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
@@ -224,12 +224,14 @@ struct WorkReviewTests {
         let (window, host) = CompanionFixture.mount(view)
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "#end")
-        let scrolled = try await web.evaluateJavaScript("scrollY > 0")
-        #expect(scrolled as? Bool == true)
+        let target = try await web.evaluateJavaScript("document.querySelector(':target')?.id")
+        #expect(target as? String == "end")
         view.fragment = "start"
         let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
         hosting.rootView = view
         try await eventually("same page, new fragment", timeout: .seconds(5)) { web.title == "#start" }
+        let updated = try await web.evaluateJavaScript("document.querySelector(':target')?.id")
+        #expect(updated as? String == "start")
     }
 
     @Test(arguments: [true, false])

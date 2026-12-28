@@ -1,0 +1,13 @@
+at: cbd039acdd601e931954d55f0257a2d74ccb046a
+first:
+  - path: rust/loopflow-model/src/contract/session_transcript.rs
+    why: wire field working_directory
+  - path: rust/loopflow-harness/src/transcript/
+    why: recording directories per provider
+  - path: swift/Loopflow/Models/TerminalHyperlink.swift
+    why: ordered directory resolution
+  - path: swift/Loopflow/Views/Chat/
+    why: Chat link resolution
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: regenerated schema

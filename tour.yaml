@@ -1,0 +1,6 @@
+at: 4e5a0a77be804a6de0ed8576c4d9cad957823a29
+first:
+  - path: swift/Loopflow/Models/TerminalHyperlink.swift
+    why: the enum split
+  - path: swift/LoopflowMobile/SessionLinks.swift
+    why: destination logic uses the cases

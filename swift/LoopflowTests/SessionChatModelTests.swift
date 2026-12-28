@@ -27,6 +27,28 @@ struct SessionChatModelTests {
         #expect(model.canSubmit == cancel)
     }
 
+    @Test func heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() async throws {
+        let model = SessionChatModel()
+        let comments = ReviewComments()
+        let range = ReviewSelection(path: "retry", side: .new, revision: "head", first: 1, last: 1)
+        let note = ReviewComment(selection: range, text: "Wait here", anchor: ["wait()"])
+        let text = ReviewComment.message([note])
+        let reject: SessionChatModel.Steer = { _, _, _ in throw SessionChatModel.SteerRejected("Unavailable") }
+        comments.items = [note]
+        model.beginWaking()
+        await model.submit(including: comments, using: reject)
+        let held = try #require(model.submissions.first)
+        #expect(comments.deliveries.first?.id == held.id && comments.sent.isEmpty)
+        model.stopWaitingForMachine()
+        #expect(comments.deliveries.isEmpty && model.draft == text)
+
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = ""
+        comments.items = [note]
+        await model.submit(including: comments, using: reject)
+        #expect(comments.deliveries.isEmpty && model.draft == text)
+    }
+
     @Test func cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() async throws {
         let (model, controller) = ContinuityMachine().chat("Mac")
         defer { controller.stop() }

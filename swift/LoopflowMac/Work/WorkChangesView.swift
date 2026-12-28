@@ -59,9 +59,9 @@ struct CompanionPatch: Sendable {
         }
     }
 
-    @MainActor func selected(by comments: ReviewComments, sent: [ReviewComment]) -> Set<Int> {
+    @MainActor func selected(by comments: ReviewComments) -> Set<Int> {
         var numbered: [ReviewSelection.Side: [Int: String]] = [:]
-        var ranges = (comments.items + sent).compactMap { note -> ReviewSelection? in
+        var ranges = (comments.items + comments.sent.map(\.note)).compactMap { note -> ReviewSelection? in
             guard let range = note.original, contains(range), let file else { return nil }
             let lines = numbered[range.side] ?? range.numbered(in: file)
             numbered[range.side] = lines
@@ -180,9 +180,8 @@ struct WorkChangesView: View {
                 if value.snapshot.binary || value.file?.status == .binary { StateView("Binary file") }
                 else if value.rows.isEmpty { StateView("No text changes") }
                 else {
-                    let sent = window.deck.transcripts.sentLineNotes(for: work)
                     DiffSurface(rows: value.rows, maximum: value.maximum, cursor: companion.diff.row,
-                                selected: value.selected(by: comments, sent: sent)) { index in
+                                selected: value.selected(by: comments)) { index in
                         navigating = true
                         companion.diff.row = index
                         value.anchor(at: index)?.select(in: comments, extend: NSEvent.modifierFlags.contains(.shift))

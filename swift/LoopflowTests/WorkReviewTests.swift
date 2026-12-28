@@ -216,10 +216,12 @@ struct WorkReviewTests {
                 return terminalViewport(view).contains("ready")
             }
             #expect(host.axElement("Insert") == nil)
-            comments.syncPage(path: "x", buildID: "1", state: .null, items: ["Check\nretry"])
+            let selection = ReviewSelection(path: "x", side: .new, revision: "a", first: 1, last: 1)
+            let note = ReviewComment(selection: selection, text: "Check\nretry", anchor: ["retry()"])
+            comments.items = [note]
             try await host.pressAX("Insert")
             try await host.waitForAX("Session input is paused or held by another viewer; no input was sent.")
-            #expect(comments.items.count == 1)
+            #expect(comments.items == [note] && comments.deliveries.isEmpty)
             let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
             try relay.publish(generation: 1, state: "connected")
@@ -258,7 +260,9 @@ struct WorkReviewTests {
             try await host.pressAX("Insert")
             try await waitForTerminal(view) { terminalViewport(view).contains("Check retry") }
             try pool.insertText("again", terminal: terminal, surface: incarnation)
-            try await waitForTerminalLine("Check retry again", in: view)
+            try await waitForTerminalLine("`x:L1` (after, a) Check retry again", in: view)
+            #expect(comments.sent.first?.note == note)
+            #expect(comments.sent.first?.route == .terminal)
             #expect(comments.items.isEmpty)
             #expect(deck.mode(for: address) == .tui)
             #expect(window.firstResponder === view)
@@ -298,13 +302,17 @@ struct WorkReviewTests {
         let state = JSONValue.object(["nextMark": .integer(3), "pending": .bool(true)])
         comments.syncPage(path: "a", buildID: "1", state: state, items: ["#2"],
                           composites: [.init(name: "marked.png", data: Data([1]))])
+        let selection = ReviewSelection(path: "x", side: .new, revision: "a", first: 1, last: 1)
+        let note = ReviewComment(selection: selection, text: "Check retry", anchor: ["retry()"])
+        comments.items.append(note)
         let original = comments.items
-        comments.insert { _ in false }
+        comments.insert(route: .terminal) { _ in false }
         #expect(comments.items == original)
         #expect(throws: RegistryQueryError.self) {
-            try comments.insert { _ in throw RegistryQueryError("Paused") }
+            try comments.insert(route: .terminal) { _ in throw RegistryQueryError("Paused") }
         }
         #expect(comments.items == original)
+        #expect(comments.deliveries.isEmpty)
         #expect(comments.savedPageState(path: "a") == state)
         #expect(comments.composites.count == 1)
 
@@ -319,9 +327,12 @@ struct WorkReviewTests {
         #expect(comments.composites.count == 1)
 
         let images = try await comments.savedImages { _ in .image(path: "marked.png", byteCount: 1) }
-        comments.insert { note in ReviewComment.line(note, images: images) == "marked.png #2 " }
+        comments.insert(route: .terminal) { text in
+            ReviewComment.line(text, images: images) == "marked.png (1) #2 (2) `x:L1` (after, a) Check retry "
+        }
         #expect(comments.items.isEmpty)
         #expect(comments.composites.isEmpty)
+        #expect(comments.sent.map(\.note) == [note])
         #expect(comments.savedPageState(path: "a") == .object(["nextMark": .integer(3)]))
     }
 
@@ -368,7 +379,9 @@ struct WorkReviewTests {
                 #expect(host.axElement("1 note goes with your next message") == nil)
                 #expect(host.axElement("Open") == nil)
             }
-            workWindow.deck.reviewQueues[page.workId].insert { $0.contains("Check retry") }
+            let comments = workWindow.deck.reviewQueues[page.workId]
+            comments.insert(route: .terminal) { $0.contains("Check retry") }
+            #expect(comments.deliveries.isEmpty)
             try await host.waitForAX(metadata)
             #expect(host.axElement(message) == nil)
             #expect(host.axElement("Open") == nil)

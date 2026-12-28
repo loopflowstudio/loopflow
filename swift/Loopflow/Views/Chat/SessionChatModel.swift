@@ -54,8 +54,8 @@ public final class SessionChatModel {
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
-        fileprivate var lineNotes: [ReviewComment] = []
-        fileprivate var savedAt: Date?
+        // The transcript is shared across windows. Each submission belongs to its original queue.
+        fileprivate weak var review: ReviewComments?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -787,15 +787,16 @@ public final class SessionChatModel {
             }
         }
         guard canSubmit(including: comments) else { return }
-        let lineNotes = comments?.items.filter { $0.original != nil } ?? []
-        comments?.insert { note in
+        var review: ReviewComments?
+        comments?.insert(as: id, route: .message) { note in
+            review = comments
             draft.text = ChatDraft.join(draft.text, note)
             return true
         }
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: id, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
+                                    draft: draft, state: hold ? .held : .submitting, review: review)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold {
@@ -803,13 +804,6 @@ public final class SessionChatModel {
             draftFile?.flush()
         } else {
             await send(submission, using: steer)
-        }
-    }
-
-    public var sentLineNotes: [(ReviewComment, Date)] {
-        submissions.flatMap { submission in
-            guard let date = submission.savedAt else { return [(ReviewComment, Date)]() }
-            return submission.lineNotes.map { ($0, date) }
         }
     }
 
@@ -828,6 +822,7 @@ public final class SessionChatModel {
         composerDraft = ChatDraft()
         stash = nil
         heldSteer = nil
+        for submission in submissions { submission.review?.forget(submission.id) }
         submissions.removeAll()
         delivery?.refresh()
     }
@@ -850,6 +845,7 @@ public final class SessionChatModel {
     public func dismiss(_ id: String) {
         guard let index = submissions.firstIndex(where: { $0.id == id }), submissions[index].state != .submitting else { return }
         let removed = submissions.remove(at: index)
+        removed.review?.forget(id)
         if removed.state == .held {
             heldSteer = nil
             draftID = removed.id
@@ -864,7 +860,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
-        submissions[index].savedAt = .now
+        submissions[index].review?.confirm(requestID)
         draftFile?.resolve(requestID)
         delivery?.refresh()
     }
@@ -895,11 +891,12 @@ public final class SessionChatModel {
         submissions[index].state = state
         switch state {
         case .failed(let reason):
+            submission.review?.forget(submission.id)
             let restore = composerDraft.isEmpty
             if restore { composerDraft = submission.draft }
             draftFile?.resolve(submission.id, rejection: restore ? nil : reason)
         case .saved:
-            submissions[index].savedAt = .now
+            submission.review?.confirm(submission.id)
             confirmedSubmissionID = submission.id
             draftFile?.resolve(submission.id)
             delivery?.refresh()

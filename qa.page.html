@@ -1,0 +1,16 @@
+<h1>QA: theme text selection on Review pages and Mobile</h1>
+<p>Run at <code>77a6bb5be5</code>. Headless acceptance check re-run in full; no code changes were needed.</p>
+<h2>Checks</h2>
+<ul>
+<li>theme_catalogue --check and test_theme_catalogue: pass (6 tests)</li>
+<li>cargo integration page_tests::page_build_expands_diffs: pass</li>
+<li>swift test ThemeTests, DesignRatchetTests, DesignDisciplineTests: 51 tests pass</li>
+<li>check_swift_multiplatform_boundaries: pass</li>
+<li>LoopflowiOSTests/MachineThemeTests on iOS 26.5 Simulator: TEST SUCCEEDED</li>
+</ul>
+<h2>Rendered captures inspected</h2>
+<p>Compiled Review page in Loopflow Dark on the Simulator: prose selection, inline code, code well and both diff tints remain readable; the note underline survives. Chat composer in Loopflow Dark: selected text is legible with matching handles. Chrome captures <code>selection-light.png</code> and <code>selection-dark.png</code> from pass 1 stand.</p>
+<h2>Not reached</h2>
+<p>Light and Terracotta Simulator PNGs were not re-opened this run; they were inspected in pass 2 (<code>.lf/scratch/ios-final/</code>). Physical iPhone not used.</p>
+<h2>Still broken</h2>
+<p>Nothing found. Known limits are in the plan's review notes (Desktop solid fill on code wells; navigation searchable bars).</p>

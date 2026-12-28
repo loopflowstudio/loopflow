@@ -33,3 +33,17 @@ Pass 2 complete (`d56462a53d`). Machine inputs use the base under the text. iOS 
 - The page follows the document's appearance. iOS WebKit ignores repository ::selection overrides. The pixel test guards the current WebKit opacity.
 - Navigation .searchable bars still inherit the navigation tint. The modifier is scoped to individual text inputs to leave toolbar buttons alone. Future raw fields need the modifier too.
 - Desktop still paints the solid Loopflow Light selection fill on code wells and diff lines. No Desktop behavior or catalogue values changed.
+
+## Concept review (built, `77a6bb5be5`)
+
+Advance. The code carries the ground rule at every site the outcome names; no Review targets. Page: `.lf/scratch/concept-review.html`.
+
+## Deferred findings
+
+For `ship-review`. None changes what ships here.
+
+- **Mobile inputs have no single owner** (separate outcome, about a day). Eight raw fields bypass `InputField` and restate their ground beside the line that paints it; nothing fails when a new field omits `.textSelectionTint`. Fold into `InputField` (needs a vertical axis and a bare style) or add a `DesignDisciplineTests` source rule. The two `.searchable` bars belong to the same Task.
+- **Loopflow Light's `#e5e5e2` on Desktop code wells and diff lines** (separate outcome, small). Solid fill is 1.01:1 on an added diff row.
+- Note: on a dark page, body text on `--lf-bg` selects at about `(86, 87, 88)` in browsers and `(90, 92, 95)` on Mobile, because the CSS opacity is solved over `surface` and the Mobile tint over `background`.
+- Note: the dark page tint is out of gamut by design; `testReviewSelectionFollowsThePageAppearance` is the tripwire for an iOS opacity or clamping change.
+- Challenged and kept: carets and handles take the selection hue on Mobile (questions.md 3).

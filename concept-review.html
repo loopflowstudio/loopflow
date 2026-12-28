@@ -1144,102 +1144,151 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: theme text selection on Review pages and Loopflow Mobile</h1>
 
-<p>Area: how one theme role, text selection, reaches every place Loopflow draws selectable text. The setup it serves is one Mac running Loopflow Desktop and a phone running Loopflow Mobile against that Machine, with Review pages opened in a browser, in Desktop, and on the phone. This is a plan review at <code data-no-check>e073c31ee0</code>; no code exists on the branch yet.</p>
+<p>Area: how one theme role, text selection, reaches every place Loopflow draws selectable text. The setup it serves is one Mac running Loopflow Desktop and a phone running Loopflow Mobile against that Machine, with Review pages opened in a browser, in Desktop, and on the phone. This is a built review at <code>77a6bb5be5</code>, after two implement passes and a compress pass.</p>
 
-<p><strong>Verdict.</strong> The plan's model holds, with one concept wrong and one name overloaded. Both are fixed in <code>.lf/scratch/plan.md</code>. Nothing blocks <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code carries the rule the plan settled on, <em>a selection takes the theme of the ground the text sits on</em>, at every site the outcome names. The mismatch the plan review found is gone. What remains is one split owner and three notes, none of which change what someone sees today.</p>
 
-<h2>Domain concepts against the plan</h2>
+<h2>Domain concepts against the code</h2>
 
 <table>
 <thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A theme says what selected text looks like</td><td><code>loopflow-text-selection-fill</code> and <code>-ink</code> in theme files, <code>PaletteDefinition.textSelectionFill</code> / <code>textSelectionInk</code></td><td>Matches. One role, one source. The plan adds no theme keys.</td></tr>
-<tr><td>Each platform paints that role its own way</td><td>AppKit takes fill and ink (<code>TextSelectionPainter</code>). CSS takes <code>::selection</code>. UIKit takes one <code>tintColor</code> and applies its own alpha.</td><td>Matches. Three projections of one role, each forced by the platform. The probes in the plan measured each one.</td></tr>
-<tr><td>A Review page is a Loopflow Light or Loopflow Dark document</td><td><code>page/theme.css</code>, generated from the two handwritten themes, chosen by <code>prefers-color-scheme</code></td><td><strong>Mismatch, fixed.</strong> The plan painted the page's selection on Mobile from the Machine theme. See below.</td></tr>
-<tr><td>"Tint"</td><td>Plan used it for a translucent CSS <code>rgba()</code> in Python and for an opaque UIKit input color in Swift</td><td><strong>Overloaded, fixed.</strong> The Python function is now <code>page_selection_fill</code>. "Tint" means UIKit's <code>tintColor</code> only.</td></tr>
-<tr><td>A text input on Mobile</td><td><code>InputField</code> plus seven raw <code>TextField</code> / <code>TextEditor</code> sites</td><td>Split owner, deferred. Finding 1.</td></tr>
+<tr><td>A theme says what selected text looks like</td><td><code>loopflow-text-selection-fill</code> and <code>-ink</code>; <code>PaletteDefinition.textSelectionFill</code> / <code>textSelectionInk</code></td><td>Matches. No theme key, catalogue value, or wire shape was added.</td></tr>
+<tr><td>Each platform paints that role its own way</td><td>AppKit: <code>TextSelectionPainter</code> (solid fill and ink). CSS: <code>::selection</code> with a translucent fill solved in <code>theme_catalogue.py</code>. UIKit: <code>PaletteDefinition.textSelectionTint(on:)</code> at 0.20 / 0.35. iOS WebKit: <code>LoopflowPalette.reviewPageSelectionTint(for:)</code> at 0.20.</td><td>Matches. Four projections of one role. Each constant is a measured platform fact, and each has a test that fails when the platform moves.</td></tr>
+<tr><td>The ground decides the theme</td><td>Inputs pass the palette role under them (<code>\.surface</code> default, <code>\.stage</code> in Chat). The page passes the document's color scheme, not the Machine theme.</td><td>Matches. This was the plan review's one wrong concept. The built code never reads the Machine palette for a page.</td></tr>
+<tr><td>A Review page is a Loopflow Light or Dark document</td><td><code>page/theme.css</code>, generated; <code>MobileReviewPage</code> reads <code>colorScheme</code></td><td>Matches, with a 4 to 7 step difference between clients in dark. Note 2.</td></tr>
+<tr><td>A text input on Mobile</td><td><code>InputField</code> plus eight raw <code>TextField</code> / <code>TextEditor</code> / UIKit editor sites, each with a hand-written ground</td><td><strong>Split owner.</strong> Finding 1, separate outcome.</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> section. This is the first review pass and it adds none, because no finding blocks the outcome.</p>
-
-<h2>Biggest mismatch: whose selection a page shows on the phone</h2>
-
-<p>Follow one page from build to phone. <code>lf page build</code> inlines <code>theme.css</code>, so the page ground is <code>#ffffff</code> or <code>#323437</code> on every client. In a browser and in Desktop, <code>::selection</code> paints the page's own fill. On iOS, WebKit ignores <code>::selection</code> and paints from <code>WKWebView.tintColor</code>. The plan set that tint from the Machine theme, solved against the Machine theme's surface. With Terracotta on the phone, the numbers stop agreeing:</p>
-
+<p><code>plan.md</code> carries no <code>## Review targets</code>, and this pass adds none. Checked against the plan's outcome instead:</p>
 <table>
-<thead><tr><th>Selection on a Loopflow Dark page</th><th>Rendered RGB</th></tr></thead>
+<thead><tr><th>Outcome</th><th>Evidence</th></tr></thead>
 <tbody>
-<tr><td>Browser and Desktop (<code>::selection</code>)</td><td><code>(90, 92, 95)</code></td></tr>
-<tr><td>Mobile, plan as written (Terracotta tint <code>#C49281</code> at 0.35 over <code>#323437</code>)</td><td><code>(101, 85, 81)</code></td></tr>
-<tr><td>What the plan's own Simulator test expected (Terracotta <code>textSelectionFill</code>)</td><td><code>(111, 75, 64)</code></td></tr>
-<tr><td>Mobile, revised (Loopflow Dark tint <code>#A4A6A9</code>)</td><td><code>(90, 92, 95)</code></td></tr>
+<tr><td>Review pages in browsers and Desktop</td><td>Met. <code>::selection</code> in <code>base.css</code>, tokens in <code>theme.css</code>. <code>theme_catalogue.py --check</code> and <code>test_theme_catalogue.py</code> pass at HEAD (run in this pass): 4.5:1 ink and 1.2:1 step on every page ground including status fills and note highlights.</td></tr>
+<tr><td>Review pages on Mobile</td><td>Met. <code>testReviewSelectionFollowsThePageAppearance</code> counts pixels within 1/255 of the Loopflow Light or Dark fill with Terracotta on the phone.</td></tr>
+<tr><td>Mobile inputs: composer, New Work, Machine address, Terminal reply, Chat inline fields, <code>InputField</code></td><td>Met. Every <code>TextField</code> and <code>TextEditor</code> reachable on iOS carries the modifier (grep at HEAD). <code>testComposerSelectionFollowsTheMachineTheme</code> switches theme under a live selection.</td></tr>
+<tr><td>Desktop unchanged</td><td>Met. The modifier compiles to <code>self</code> off iOS. <code>ThemeRGB.mixed</code> gained a clamp that no in-range caller can reach.</td></tr>
 </tbody>
 </table>
 
-<p>The plan's version matched neither theme, and its pixel test would have failed for Terracotta. The rule that removes the case: <strong>a selection takes the theme of the ground the text sits on.</strong> Mobile inputs sit on the Machine theme. A page sits on Loopflow Light or Dark.</p>
+<p>Terracotta on the phone, from the compress pass's Simulator run. The composer is Terracotta. The page beside it is Loopflow Dark, as it is in a browser.</p>
+<p><img width="328" height="710" data-lf-src="compress-ios/selection-chat-Terracotta.png"  alt="Chat composer with selected words highlighted in Terracotta brown"> <img width="328" height="710" data-lf-src="compress-ios/selection-page-Terracotta.png"  alt="Review page with selected words highlighted in neutral Loopflow Dark grey"></p>
+
+<h2>Biggest mismatch: the ground is stated twice at every input</h2>
+
+<p>The rule says the ground decides. In code, each input names its ground by hand, next to the line that paints it. The two can drift, and a new field can ship with neither.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Plan as written: the web view inherits the Machine theme's tint.</p>
-<pre><code>Browser(page: self, rules: rules, state: …)
-    .id(html)
-    .textSelectionTint()   // palette in scope: Terracotta</code></pre>
+<p>At HEAD: the filter field says <code>\.stage</code> twice.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift</span><span class="lf-codeblock-range">:213-217</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                TextField(&quot;Filter models&quot;, text: $filter)</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                    .textSelectionTint(on: \.stage)</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                    .textFieldStyle(.plain)</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    .padding(Spacing.sm)</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                    .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))</td></tr>
+</tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Revised plan (proposed, not yet code): the same modifier, reading the page's palette.</p>
-<pre><code>Browser(page: self, rules: rules, state: …)
-    .id(html)
-    .textSelectionTint()
-    .environment(\.palette, colorScheme == .dark ? .dark : .light)</code></pre>
+<p>Proposed, not code: the control that paints the well owns the tint.</p>
+<pre><code>InputField("Filter models", text: $filter, ground: \.stage)
+// paints palette.stage and solves the tint against it</code></pre>
 
   </div>
 </div>
 
 
-<p>The call site today, for reference:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewPage.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewPage.swift</span><span class="lf-codeblock-range">:26-36</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        Group {</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            if let rules {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>                Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                    .id(html)</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            } else if unavailable {</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                StateView(&quot;Page unavailable&quot;, sentence: &quot;Network blocking could not be set up.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>                ProgressView()</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        }</td></tr>
+<p>The modifier and its solver, as built:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -216,6 +216,27 @@ public struct SegmentedSwitch&lt;Option: Hashable&gt;: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="216" data-line="216"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>extension SegmentedSwitch.Item: Equatable {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="217" data-line="217"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign"> </td><td>extension SegmentedSwitch.Item: Sendable where Option: Sendable {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="218" data-line="218"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign">+</td><td>public extension View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="220"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign">+</td><td>    /// Scope the tint to the input so nearby buttons keep their action color.</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>    func textSelectionTint(on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.surface) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="222"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign">+</td><td>        #if os(iOS)</td></tr>
+<tr class="lf-add lf-code-row" data-line="223"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign">+</td><td>        modifier(TextSelectionTint(ground: ground))</td></tr>
+<tr class="lf-add lf-code-row" data-line="224"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign">+</td><td>        #else</td></tr>
+<tr class="lf-add lf-code-row" data-line="225"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign">+</td><td>        self</td></tr>
+<tr class="lf-add lf-code-row" data-line="226"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign">+</td><td>        #endif</td></tr>
+<tr class="lf-add lf-code-row" data-line="227"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="228"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="229"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="230"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign">+</td><td>private struct TextSelectionTint: ViewModifier {</td></tr>
+<tr class="lf-add lf-code-row" data-line="231"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign">+</td><td>    let ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="232"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign">+</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-add lf-code-row" data-line="233"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="234"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">234</td><td class="lf-sign">+</td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="235"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign">+</td><td>        let colors = palette.definition</td></tr>
+<tr class="lf-add lf-code-row" data-line="236"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign">+</td><td>        content.tint(colors.textSelectionTint(on: colors[keyPath: ground]).color)</td></tr>
+<tr class="lf-add lf-code-row" data-line="237"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="238"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="239"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="240"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">240</td><td class="lf-sign"> </td><td>/// Single-line input styled with the design system&#39;s well and hairline border (never a stock bezel).</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="241"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign"> </td><td>public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="221" data-line="242"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign"> </td><td>    let placeholder: String</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -247,6 +268,7 @@ public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="247" data-line="268"><td class="lf-ln lf-ln-old">247</td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign"> </td><td>                    .accessibilityHidden(true)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="248" data-line="269"><td class="lf-ln lf-ln-old">248</td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="249" data-line="270"><td class="lf-ln lf-ln-old">249</td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign"> </td><td>            TextField(placeholder, text: $text)</td></tr>
+<tr class="lf-add lf-code-row" data-line="271"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign">+</td><td>                .textSelectionTint()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="250" data-line="272"><td class="lf-ln lf-ln-old">250</td><td class="lf-ln lf-ln-new">272</td><td class="lf-sign"> </td><td>                .textFieldStyle(.plain)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="251" data-line="273"><td class="lf-ln lf-ln-old">251</td><td class="lf-ln lf-ln-new">273</td><td class="lf-sign"> </td><td>                .font(Typography.text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="252" data-line="274"><td class="lf-ln lf-ln-old">252</td><td class="lf-ln lf-ln-new">274</td><td class="lf-sign"> </td><td>                .foregroundStyle(palette.text)</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/BrandColors.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/BrandColors.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -107,6 +107,15 @@ public struct LoopflowPalette: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="107" data-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>    public var linkHover: Color { text }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>    public var actionInk: Color { textSecondary }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="109"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>    public var actionHover: Color { surfaceElement }</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>    /// iOS WebKit ignores ::selection and blends at 20% in both appearances.</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>    /// The dark page needs extended sRGB components just above white.</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>    public static func reviewPageSelectionTint(for scheme: ColorScheme) -&gt; Color {</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>        let page = (scheme == .dark ? dark : light).definition</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>        let channels = page.background.mixedChannels(with: page.textSelectionFill, amount: 1 / 0.20)</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>        return Color(.sRGB, red: channels[0], green: channels[1], blue: channels[2])</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="119"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>    public static var light: Self { ThemeDefinition.light.palette }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="120"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>    public static var dark: Self { ThemeDefinition.dark.palette }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="121"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -125,6 +134,13 @@ public extension EnvironmentValues {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="134"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td>extension PaletteDefinition {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="135"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>    public var stage: ThemeRGB { isDark ? background : surface }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="136"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>    public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>    /// UIKit overlays its tint at 35% in dark appearance and 20% in light.</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>    /// Extrapolate from the ground through the desired fill, clipping unreachable channels.</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>    func textSelectionTint(on ground: ThemeRGB) -&gt; ThemeRGB {</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>        ground.mixed(with: textSelectionFill, amount: 1 / (isDark ? 0.35 : 0.20))</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="144"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>    static let selectedLineOpacity = 0.24</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="145"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>    static let wellOpacity = 0.05</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="146"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>    static let requestOpacity = 0.085</td></tr>
 </tbody></table></div></div>
 
-<p>The page grounds the tint is solved against:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/theme.css"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/theme.css</span><span class="lf-codeblock-range">:36-40</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>  :root {</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    --lf-bg: #2b2d30;</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    --lf-surface: #323437;</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    --lf-surface-muted: #383a3d;</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    --lf-surface-element: #3e4144;</td></tr>
-</tbody></table></div></div>
-
-<p>What someone sees: with Terracotta on the phone, selecting text in the Chat composer is Terracotta brown, and selecting text in a Review page is the same neutral grey the page shows in a browser. No second modifier and no parameter. When pages later take the active theme, <code>Browser</code> passes that palette and nothing else moves.</p>
-
-<p>One thing the probes did not measure: UIKit's highlight alpha in a dark-appearance <code>WKWebView</code>. Text views use 0.35. The revised Pass 2 pixel test asserts the page's fill in dark appearance, so it settles this on the first run.</p>
+<p>Recommendation: ship this as is. The duplication is nine short lines, the default is right for most sites, and a wrong ground costs a few steps of grey. Folding the raw fields into <code>InputField</code> is its own outcome because it needs a vertical axis and a bare style first.</p>
 
 <h2>Noun inventory</h2>
 <table>
 <thead><tr><th>Noun</th><th>Verdict</th></tr></thead>
 <tbody>
 <tr><td><code>text-selection-fill</code>, <code>text-selection-ink</code></td><td>Survive. The one source.</td></tr>
-<tr><td><code>--lf-text-selection-fill</code>, <code>--lf-text-selection-ink</code></td><td>Survive. I tested deleting the ink variable: without it, <code>text-tertiary</code> over the dark fill is 3.42:1 in browsers. Forcing the ink is what keeps selected text readable, and it matches Desktop.</td></tr>
-<tr><td><code>selection_tint(theme)</code> in Python</td><td>Renamed <code>page_selection_fill</code>. Same solver and same generation-time checks.</td></tr>
-<tr><td><code>PaletteDefinition.textSelectionTint</code>, <code>View.textSelectionTint()</code></td><td>Survive. The modifier now has a stated contract: it reads the palette that paints the ground.</td></tr>
-<tr><td>Machine theme tint on <code>MobileReviewPage</code></td><td>Deleted.</td></tr>
+<tr><td><code>--lf-text-selection-fill</code>, <code>--lf-text-selection-ink</code></td><td>Survive. Without the ink variable, <code>text-tertiary</code> over the dark fill is 3.42:1 in browsers.</td></tr>
+<tr><td><code>_page_selection_opacity</code> (Python)</td><td>Survives, private. The plan review's "tint" overload is gone: "tint" now means a UIKit or WebKit <code>tintColor</code> only.</td></tr>
+<tr><td><code>View.textSelectionTint(on:)</code>, <code>PaletteDefinition.textSelectionTint(on:)</code></td><td>Survive. Tested collapsing the <code>on:</code> parameter: without it the composer on <code>stage</code> in a dark theme misses its fill, which is what Pass 2 measured.</td></tr>
+<tr><td><code>LoopflowPalette.reviewPageSelectionTint(for:)</code></td><td>Survives. Tested collapsing it into <code>textSelectionTint(on:)</code>: WebKit blends at 0.20 in dark where UIKit uses 0.35, and the page needs unclamped channels. Two measured behaviors, two functions.</td></tr>
+<tr><td>Machine theme tint on <code>MobileReviewPage</code></td><td>Deleted in the plan, absent in code.</td></tr>
 <tr><td><code>TextSelectionPainter</code></td><td>Survives, untouched.</td></tr>
 </tbody>
 </table>
@@ -1248,13 +1297,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Ten call sites, no single owner</span>
+    <span class="lf-decision-title">1. Mobile inputs have no single owner</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, about a day.</em> Seven raw <code>TextField</code> / <code>TextEditor</code> sites bypass <code>InputField</code>, the control <code>DESIGN.md</code> names for inputs. A new field can ship without <code>.textSelectionTint()</code> and no check fails. Folding them into <code>InputField</code> gives the tint one owner. It needs <code>axis: .vertical</code> and a bare style first. A <code>DesignDisciplineTests</code> source rule is the cheaper stopgap.</p>
+<p><em>Separate outcome, about a day.</em> Eight sites bypass <code>InputField</code> and restate their ground. No check fails when a new field omits the modifier. Fold them into <code>InputField</code> (needs <code>axis: .vertical</code> and a bare style), or add a <code>DesignDisciplineTests</code> source rule as the cheaper guard.</p>
 </div>
-  <div data-choice="f1" data-label="1. Ten call sites, no single owner">
+  <div data-choice="f1" data-label="1. Mobile inputs have no single owner">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1264,16 +1313,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Mobile carets and handles take the selection tint</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. A dark page&#39;s body selection differs by a few steps between clients</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, challenged constraint, reversible.</em> UIKit draws caret, handles, and highlight from one color. Under the plan, carets move from <code>text</code> (deck) or <code>accentInk</code> (New Work, Machine address) to a mid grey: <code>#7D7D6E</code> in Loopflow Light (4.17:1 on white), <code>#A4A6A9</code> in Loopflow Dark (5.12:1).</p>
-<p>2a, the plan: highlights match the theme's fill exactly, and an explicit hue such as <code>#dce7f2</code> is honored. The caret is quieter than today.</p>
-<p>2b: keep <code>tint = text</code>. The caret stays strong. Highlights are what the deck already draws today, <code>(209, 208, 208)</code> light and <code>(118, 118, 118)</code> dark, and a theme's explicit fill is ignored on Mobile.</p>
-<p>The plan stays on 2a. Judge it from the Simulator captures.</p>
+<p><em>Note.</em> The CSS opacity is solved over <code>surface</code> (<code>#323437</code>). Body text sits on <code>--lf-bg</code> (<code>#2b2d30</code>), where a browser shows about <code>(86, 87, 88)</code>. Mobile solves against the background and shows <code>(90, 92, 95)</code>. Light is identical because the two grounds are both white. Nobody will see this side by side.</p>
 </div>
-  <div data-choice="f2" data-label="2. Mobile carets and handles take the selection tint">
+  <div data-choice="f2" data-label="2. A dark page&#39;s body selection differs by a few steps between clients">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1283,13 +1329,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Selected glyphs keep their own ink on Mobile</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">3. Search bars keep the navigation tint</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Desktop and <code>::selection</code> repaint glyphs in <code>textSelectionInk</code>. UIKit and iOS WebKit do not. On a Loopflow Dark page on the phone, <code>text-tertiary</code> over the highlight is 3.42:1 and <code>text-secondary</code> 3.94:1 while selected. Inputs use <code>text</code> and are unaffected. The docs pass already states this limit.</p>
+<p><em>Separate outcome, small; fold into finding 1.</em> <code>.searchable</code> in <code>TaskListView</code> and <code>MobileRepositoryPicker</code> draws its field in the navigation bar, where the tint also colors toolbar buttons. The outcome's list of inputs does not include them, and the plan records why.</p>
 </div>
-  <div data-choice="f3" data-label="3. Selected glyphs keep their own ink on Mobile">
+  <div data-choice="f3" data-label="3. Search bars keep the navigation tint">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1299,13 +1345,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Loopflow Light&#39;s #e5e5e2 is quiet on Desktop code wells and diff lines</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. The dark page tint is out of gamut on purpose</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> Pages and Mobile step on every ground because both paint a translucent color. Desktop paints the solid fill, which is 1.01:1 on an added diff row. This Task leaves handwritten theme values alone.</p>
+<p><em>Note.</em> Reaching <code>#5A5C5F</code> at 20% over <code>#2B2D30</code> needs channels just above 1.0, so the selection handles on a dark page are white. If a later iOS clamps the tint or changes the opacity, the pixel test fails by name. Nothing to do until then.</p>
 </div>
-  <div data-choice="f4" data-label="4. Loopflow Light&#39;s #e5e5e2 is quiet on Desktop code wells and diff lines">
+  <div data-choice="f4" data-label="4. The dark page tint is out of gamut on purpose">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1315,13 +1361,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. A repository .lf/theme.css cannot reach Mobile page selections</span>
+    <span class="lf-decision-title">5. Carets and handles take the selection hue on Mobile</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> A repository that repaints page grounds or <code>--lf-text-selection-fill</code> sees its override in browsers and Desktop. Mobile shows the built-in tint, because the web view never reads the CSS value. No repository does this today.</p>
+<p><em>This work, reversible, already taken.</em> UIKit draws caret, handles and highlight from one color, so honoring a theme's fill quiets the caret (Loopflow Light <code>#7D7D6E</code>). The alternative keeps a strong caret and ignores the theme's fill. The captures above show the taken option. Recorded as assumption 3 in <code>questions.md</code>.</p>
 </div>
-  <div data-choice="f5" data-label="5. A repository .lf/theme.css cannot reach Mobile page selections">
+  <div data-choice="f5" data-label="5. Carets and handles take the selection hue on Mobile">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1329,9 +1375,25 @@ button.lf-mark-number {
 </div>
 
 
-<p>No irreversible choice is open. The page-theme decision is recorded as assumption 6 in <code>.lf/scratch/questions.md</code>.</p>
+<div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. Loopflow Light&#39;s #e5e5e2 is quiet on Desktop code wells and diff lines</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome, small.</em> Desktop paints the solid fill, 1.01:1 on an added diff row. Pages and Mobile avoid it by painting translucent color. This Task leaves handwritten theme values alone.</p>
+</div>
+  <div data-choice="f6" data-label="6. Loopflow Light&#39;s #e5e5e2 is quiet on Desktop code wells and diff lines">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<p>No irreversible choice is open. Not run in this pass: the Swift and Simulator suites, which passed in the compress pass (<code>.lf/scratch/compress-ios.log</code>) on the same commit and belong to the gate.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text","work":{"kind":"task","issue":"ebdbd0"},"steer":{"kind":"work","work_id":"ebdbd0e5-3866-882d-8612-730c6c667700"},"operations":[],"images":[],"base":"e073c31ee01dc97610069d76b94393e85265e508","head":"e073c31ee0","path":".lf/scratch/concept-review.html","build_id":"bde6120bc18853e1","controls":[{"kind":"choice","id":"f1","label":"1. Ten call sites, no single owner","reference":"`.lf/scratch/concept-review.html` § 1. Ten call sites, no single owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Mobile carets and handles take the selection tint","reference":"`.lf/scratch/concept-review.html` § 2. Mobile carets and handles take the selection tint: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Selected glyphs keep their own ink on Mobile","reference":"`.lf/scratch/concept-review.html` § 3. Selected glyphs keep their own ink on Mobile: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Loopflow Light's #e5e5e2 is quiet on Desktop code wells and diff lines","reference":"`.lf/scratch/concept-review.html` § 4. Loopflow Light's #e5e5e2 is quiet on Desktop code wells and diff lines: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. A repository .lf/theme.css cannot reach Mobile page selections","reference":"`.lf/scratch/concept-review.html` § 5. A repository .lf/theme.css cannot reach Mobile page selections: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text","work":{"kind":"task","issue":"ebdbd0"},"steer":{"kind":"work","work_id":"ebdbd0e5-3866-882d-8612-730c6c667700"},"operations":[],"images":[{"src":"compress-ios/selection-chat-Terracotta.png","path":".lf/scratch/compress-ios/selection-chat-Terracotta.png","sha256":"9582a3b7cce50e119125de89aa1e6db8f08ecec0bf188029ee23851a1bc24075","width":328,"height":710,"mime":"image/png"},{"src":"compress-ios/selection-page-Terracotta.png","path":".lf/scratch/compress-ios/selection-page-Terracotta.png","sha256":"0a646fbbe8dd1961f64c90813ea9acdaf46224b5d7bdb2caaadaaad717412b1f","width":328,"height":710,"mime":"image/png"}],"base":"00b2d132c7fd8ad7a5ae4343edafa0262efda30d","head":"77a6bb5be5","path":".lf/scratch/concept-review.html","build_id":"2e9dc96de7b2bf9a","controls":[{"kind":"choice","id":"f1","label":"1. Mobile inputs have no single owner","reference":"`.lf/scratch/concept-review.html` § 1. Mobile inputs have no single owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A dark page's body selection differs by a few steps between clients","reference":"`.lf/scratch/concept-review.html` § 2. A dark page's body selection differs by a few steps between clients: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Search bars keep the navigation tint","reference":"`.lf/scratch/concept-review.html` § 3. Search bars keep the navigation tint: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The dark page tint is out of gamut on purpose","reference":"`.lf/scratch/concept-review.html` § 4. The dark page tint is out of gamut on purpose: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Carets and handles take the selection hue on Mobile","reference":"`.lf/scratch/concept-review.html` § 5. Carets and handles take the selection hue on Mobile: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Loopflow Light's #e5e5e2 is quiet on Desktop code wells and diff lines","reference":"`.lf/scratch/concept-review.html` § 6. Loopflow Light's #e5e5e2 is quiet on Desktop code wells and diff lines: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
 <script>
 (function () {
   "use strict";

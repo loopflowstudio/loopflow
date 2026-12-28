@@ -880,7 +880,6 @@ struct ServerClientTests {
         }
 
         let subscriptions = (0..<2).map { _ in ServerClient.watchReadings(query, as: WorkList.self, location: location) }
-        var frames = subscriptions.map { $0.updates.makeAsyncIterator() }
         let server = LocalServerFixture(lf)
         do {
             await #expect {
@@ -888,8 +887,8 @@ struct ServerClientTests {
             } throws: {
                 $0.localizedDescription.contains(diagnosis)
             }
-            for index in frames.indices {
-                let frame = try #require(try await frames[index].next())
+            for subscription in subscriptions {
+                let frame = try #require(try await subscription.updates.first { _ in true })
                 #expect(frame.unavailable?.contains(diagnosis) == true)
                 #expect(frame.body == nil)
             }
@@ -897,13 +896,14 @@ struct ServerClientTests {
 
             // Reveal readiness only after both subscriptions observed the outage.
             status.set(try await server.status())
-            let reading = try await ServerClient.read(query, location: location)
-            #expect(reading.text.contains("Recovered Work"))
-            for index in frames.indices {
-                let frame = try #require(try await frames[index].next())
-                #expect(frame.unavailable == nil)
+            // A pending connection may still have observed the stopped server.
+            // Wait for the watches to establish the shared connection before reading.
+            for subscription in subscriptions {
+                let frame = try #require(try await subscription.updates.first { $0.unavailable == nil })
                 #expect(frame.body?.works.contains { $0.title == "Recovered Work" } == true)
             }
+            let reading = try await ServerClient.read(query, location: location)
+            #expect(reading.text.contains("Recovered Work"))
             #expect(installs.get() == 1)
         } catch {
             for subscription in subscriptions { subscription.cancel() }

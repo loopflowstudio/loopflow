@@ -31,7 +31,7 @@ Both suites pass with:
 | `wirePanels` / `select` / `applyHash` (`runtime.js`) | **survives** | Owns focus-panel selection, `hidden` toggling, URL hash sync, and `hashchange` handling. Add local predicate `isVisible(key)` via existing `panelKeysFor`. |
 | `panelKeysFor` (`runtime.js`) | **survives** | Already computes the full enclosing `data-panel` chain for any element; reused directly by `isVisible(key)` with zero new DOM traversal helpers. |
 | `lens-group` / `<lf-lens>` (brief) | **deleted** (already in `d7dd0afed`) | Removed in PR #2166. Do not reintroduce or mention in diagnostics. |
-| `Map::line` (`map.rs`) | **survives** (field on existing `Map`) | Carries the `<lf-map>` opening tag's source line from `Parser::map` to `Map::bind`, the same way `Edge::line` does, so the duplicate diagnostic cites the exact `<lf-map>` lines. |
+| `Map::line` (`map.rs`) | **deleted** (never built) | `Map::bind(&mut bindings, tag.site.line)` takes the line from the caller, which already holds the tag; `Map` gains no field. |
 | `Bindings::map_groups` (`panels.rs`) | **survives** (field on existing `Bindings`) | `HashMap<String, Vec<usize>>` recording `<lf-map>` source lines per group; read only by the duplicate branch of `Bindings::check`. |
 | `page_panels.mjs` | **survives** | Node DOM-stub fixture wired to `cargo test`; extend stub `location.href` / `replaceState` to model hash clearing and test nested-panel pruning alongside plain `#id` anchors. |
 
@@ -66,6 +66,8 @@ No storage tables, migrations, CLI flags, or wire DTOs are added or changed.
 
 ## Passes
 
+Concept review of the built code (pass 1): outcome holds, no `## Review targets` raised. `node page_panels.mjs runtime.js` exits 0 at ebf11daef; map tests 10/10 in `.lf/scratch/map-tests.log`.
+
 Pass 1 built in b8fe79049 (shared map diagnostics) and ebf11daef (visible panel hashes). Cargo rejected the standalone page_tests target because tests/integration.rs includes that module. The demo above uses its registered target. Map::bind takes tag.site.line directly.
 
 ## Updated docs
@@ -81,4 +83,5 @@ For `ship-review`; none blocks this pass.
 - **Remembered nested selection lives only in memory (held tension, not a fix).** After pruning, switching back to the outer panel restores the nested tab, but a reload or Desktop revisit does not. The alternative, resetting hidden nested groups to their defaults so `active` always equals the hash, costs code and loses the restore; keep assumption 2 unless someone reports the difference.
 - **Zero real multi-map pages found.** 19 `*.page.html` files across local workspaces, none with two `<lf-map>` blocks; `docs/orchestration.md` already says to give each map its own `group`. The duplicate hint is cheap and matches the docs; anything larger (banning shared groups, a missing-panel hint) has no case behind it.
 - **Note (speculative):** a `data-show` that names only a nested key while its parent is hidden now changes neither the page nor the hash. Authors name the whole chain (`data-show="topic:1 detail:b"`); no fix proposed.
+- **Note:** an old link carrying a hidden nested key (`#view:b&topic:2&detail:b`) loads and keeps that key in the address until the next panel click rewrites it; `applyHash` never writes the hash. Harmless.
 - **Note:** `page_runtime_preserves_active_panels_on_anchor_hashchange` will also prove pruning; rename only if the name misleads a reader of a failure.

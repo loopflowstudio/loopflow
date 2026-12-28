@@ -7,3 +7,5 @@
 5. **Docs follow the hash change:** `docs/orchestration.md` and `docs/surfaces.md` say non-default selections sync to the hash; this Task rewords both to "selections currently shown".
 
 6. Pass the opening line from tag.site directly to Map::bind. The caller already has the tag, so Map needs no extra field.
+
+7. Keep map groups and lines in source order and scan them only on the first duplicate. Rendering first lets binding reuse the owned group string.

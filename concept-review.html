@@ -1153,159 +1153,195 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: <code>lf page</code> focus panels and map diagnostics</h1>
 
-<p>Area: the focus-panel model of a review page (<code>data-panel</code>, <code>data-show</code>, <code>&lt;lf-map group&gt;</code>), its URL hash, and the build check that binds them. Setup it serves: one person reading a compiled page in a browser or in Loopflow Desktop/Mobile, where the hash is the only state that survives a reload or a revisit. This is a plan review; no code exists on the branch yet, so every "after" below is proposed.</p>
+<p>Area: the focus-panel model of a review page (<code>data-panel</code>, <code>data-show</code>, <code>&lt;lf-map group&gt;</code>), its URL hash, and the build check that binds them. Setup it serves: one person reading a compiled page in a browser or in Loopflow Desktop/Mobile, where the hash is the only state that survives a reload or a revisit. This is a review of the built code at <code>ebf11daef</code>.</p>
 
-<p><strong>Verdict:</strong> the plan's model holds. Three corrections were applied to <code>.lf/scratch/plan.md</code>: the missing-panel hint is cut, <code>Map::site</code> becomes <code>Map::line</code>, and the two docs sentences that describe the hash join the pass. Nothing needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now matches the domain model on every row below. The build came out smaller than planned (no <code>Map::line</code> field). Nothing found blocks the outcome; four items wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>Match?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Match?</th></tr></thead>
   <tbody>
     <tr>
       <td>The hash is the address of what the reader sees</td>
-      <td>Reader side agrees: <code>applyHash</code> resets every group to its default and then applies the keys, and Desktop restores a visit by assigning <code>location.hash</code>. Writer side disagrees: <code>select</code> writes everything <code>active</code> remembers, including keys inside a hidden panel.</td>
-      <td><strong>Mismatch</strong>, fixed by this plan (item 1)</td>
+      <td><code>select</code> writes only non-default keys whose whole enclosing panel chain is active (<code>isVisible</code>); <code>applyHash</code> already read the hash as complete state.</td>
+      <td>Matches (was the mismatch; fixed in <code>ebf11daef</code>)</td>
     </tr>
     <tr>
       <td>A plain <code>#id</code> link moves the reader, not the panels</td>
-      <td><code>applyHash</code> opens only the panels enclosing the target (PR #2332, <code>caad76234</code>).</td>
-      <td>Matches; the brief's second item is already done</td>
+      <td><code>applyHash</code> opens only the panels enclosing the target (PR #2332). The fixture now proves this still holds after a nested key was pruned.</td>
+      <td>Matches</td>
     </tr>
     <tr>
-      <td>Each map owns a group of panels</td>
-      <td><code>&lt;lf-map group&gt;</code> defaults to <code>node</code>; maps only emit triggers, authors write the panels. <code>docs/orchestration.md</code> already says to give each map its own <code>group</code>. The duplicate error does not say so.</td>
-      <td>Model matches; the diagnostic is silent about it (item 3)</td>
+      <td>Each map owns a group of panels; sharing is allowed until panels collide</td>
+      <td><code>Bindings::map_groups</code> records each <code>&lt;lf-map&gt;</code> line per group; only the duplicate branch of <code>check</code> reads it.</td>
+      <td>Matches (<code>b8fe79049</code>)</td>
     </tr>
     <tr>
       <td>Lens and <code>lens-group</code></td>
-      <td>Deleted in PR #2166 (<code>d7dd0afed</code>). The brief still names them.</td>
-      <td>The brief is stale; the plan correctly drops the noun</td>
+      <td>Absent from code, diagnostics, and docs.</td>
+      <td>Matches</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section, which is expected before the first implement pass. None were added: no finding blocks the outcome.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. Evidence for the outcome:</p>
+<ul>
+  <li><code>node rust/loopflow/tests/fixtures/page_panels.mjs rust/loopflow-definitions/src/builtins/page/runtime.js</code> exits 0 at HEAD: two-level pruning (<code>detail:b</code> → <code>tab:y</code>), clearing to an empty fragment, re-emitting on return, and a plain <code>#outside</code> jump leaving the remembered selection intact.</li>
+  <li><code>commands::page::map::tests</code>: 10 passed (<code>.lf/scratch/map-tests.log</code>), including the new test over both the default <code>node</code> group and an explicit <code>group="detail"</code>.</li>
+  <li>Deferred to CI: the registered integration target that runs the fixture through <code>cargo test</code>, and workspace clippy.</li>
+</ul>
 
-<h2>Biggest mismatch: the hash writer and the hash reader disagree</h2>
-
-<p>The real case is the one <code>tech-review</code> prescribes: a node panel holding <code>.lf-tabs</code> with its own group. Pick the second tab under node <code>run</code>, click node <code>work</code>, and the address still carries the tab of a panel nobody can see. Copy that link or revisit in Desktop and the stale key travels with it.</p>
+<h2>The mismatch this work closed</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Existing. The hash is every non-default entry in <code>active</code>.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:216-226</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>    function select(keys) {</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>      apply(keys);</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>      const hash = Array.from(active.values()).filter((key) =&gt; key !== defaults.get(groupOf(key))).join(&quot;&amp;&quot;);</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>      try {</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        if (window.location.hash.slice(1) !== hash) {</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>          window.history.replaceState(null, &quot;&quot;, hash ? &quot;#&quot; + hash : window.location.href.split(&quot;#&quot;, 1)[0]);</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>      } catch (_) {</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        // Desktop can host a page at about:blank, where history writes may fail.</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>      }</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    }</td></tr>
+    <p>The hash was every non-default entry in <code>active</code>, so leaving node <code>run</code> left <code>#node:work&amp;run-tabs:schema</code> in the address and in Desktop's saved visit.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -202,6 +202,7 @@</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="202" data-line="202"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign"> </td><td>    }));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="203" data-line="203"><td class="lf-ln lf-ln-old">203</td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign"> </td><td>    const active = new Map(defaults);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="204" data-line="204"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign"> </td><td>    const isActive = (key) =&gt; active.get(groupOf(key)) === key;</td></tr>
+<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td>    const isVisible = (key) =&gt; panelKeysFor(panels.get(key)).every(isActive);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="205" data-line="206"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="206" data-line="207"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>    function apply(keys) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="207" data-line="208"><td class="lf-ln lf-ln-old">207</td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign"> </td><td>      for (const key of keys) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -215,7 +216,9 @@</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="215" data-line="216"><td class="lf-ln lf-ln-old">215</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="216" data-line="217"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign"> </td><td>    function select(keys) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="217" data-line="218"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td>      apply(keys);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      const hash = Array.from(active.values()).filter((key) =&gt; key !== defaults.get(groupOf(key))).join(&quot;&amp;&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign">+</td><td>      const hash = Array.from(active.values())</td></tr>
+<tr class="lf-add lf-code-row" data-line="220"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign">+</td><td>        .filter((key) =&gt; key !== defaults.get(groupOf(key)) &amp;&amp; isVisible(key))</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>        .join(&quot;&amp;&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="222"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign"> </td><td>      try {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="223"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign"> </td><td>        if (window.location.hash.slice(1) !== hash) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="221" data-line="224"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign"> </td><td>          window.history.replaceState(null, &quot;&quot;, hash ? &quot;#&quot; + hash : window.location.href.split(&quot;#&quot;, 1)[0]);</td></tr>
 </tbody></table></div></div>
-    <p>Address after leaving node <code>run</code>: <code>#node:work&amp;run-tabs:schema</code></p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed</strong> (not written yet). One predicate, built from the helper anchors already use.</p>
-<pre><code>const isVisible = (key) =&gt; panelKeysFor(panels.get(key)).every(isActive);
-
-function select(keys) {
-  apply(keys);
-  const hash = Array.from(active.values())
-    .filter((key) =&gt; key !== defaults.get(groupOf(key)) &amp;&amp; isVisible(key))
-    .join("&amp;");
-  // replaceState unchanged
-}</code></pre>
-    <p>Address after leaving node <code>run</code>: <code>#node:work</code>. Back on <code>run</code>, the tab is still selected and the address is <code>#node:run&amp;run-tabs:schema</code> again.</p>
+    <p>Committed. One predicate built from the helper anchors already use; the address after leaving <code>run</code> is <code>#node:work</code>, and coming back restores <code>#node:run&amp;run-tabs:schema</code>.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:203-228</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    const active = new Map(defaults);</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>    const isActive = (key) =&gt; active.get(groupOf(key)) === key;</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    const isVisible = (key) =&gt; panelKeysFor(panels.get(key)).every(isActive);</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td></td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>    function apply(keys) {</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>      for (const key of keys) {</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>        if (panels.has(key)) active.set(groupOf(key), key);</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>      }</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>      for (const [key, panel] of panels) panel.toggleAttribute(&quot;hidden&quot;, !isActive(key));</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>      for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>      redrawMaps();</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>      placeElementMarks();</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td></td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>    function select(keys) {</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>      apply(keys);</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>      const hash = Array.from(active.values())</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        .filter((key) =&gt; key !== defaults.get(groupOf(key)) &amp;&amp; isVisible(key))</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>        .join(&quot;&amp;&quot;);</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>      try {</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        if (window.location.hash.slice(1) !== hash) {</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>          window.history.replaceState(null, &quot;&quot;, hash ? &quot;#&quot; + hash : window.location.href.split(&quot;#&quot;, 1)[0]);</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>      } catch (_) {</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        // Desktop can host a page at about:blank, where history writes may fail.</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>      }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>The reader already treats the hash as complete state, so no change is needed there:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:246-250</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>    function applyHash() {</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>      const hash = window.location.hash.slice(1);</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>      const keys = hash.split(&quot;&amp;&quot;).filter((key) =&gt; panels.has(key));</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>      if (!hash || keys.length) return apply([...defaults.values(), ...keys]);</td></tr>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td></td></tr>
-</tbody></table></div></div>
+<h2>The diagnostic</h2>
 
-<p>Desktop and Mobile need no change either. They record whatever <code>replaceState</code> leaves in the URL and treat an empty fragment as none:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewPageRules.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewPageRules.swift</span><span class="lf-codeblock-range">:82-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    /// replaceState moves the URL without firing hashchange. Record it before</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    /// reporting so the resulting address update never writes the hash back.</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    public func observe(_ url: URL?, report: (String?) -&gt; Void) {</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        guard page != nil, let url, let anchor = url == document ? &quot;&quot; : url.reviewAnchor(in: document) else { return }</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        let next = anchor.isEmpty ? nil : anchor.removingPercentEncoding ?? anchor</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        guard next != fragment else { return }</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        fragment = next</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        report(next)</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
+<p>A duplicate on a single-map page reads exactly as before. When two maps share the group, the same sentence continues:</p>
+<pre><code>line 3: &lt;section&gt; duplicate data-panel="node:a" (first declared on line 2). The &lt;lf-map&gt; blocks on lines 1, 4 share group "node". Give independent maps distinct group="..." values and update their data-panel keys</code></pre>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/panels.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/panels.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -8,6 +8,7 @@ use super::html::{Site, Tag};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>#[derive(Default)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>pub(super) struct Bindings&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>    map_groups: HashMap&lt;String, Vec&lt;usize&gt;&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="12"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>    panels: Vec&lt;(String, Site&lt;&#39;a&gt;)&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="13"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>    triggers: Vec&lt;(String, Site&lt;&#39;a&gt;)&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="14"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -42,6 +43,13 @@ impl&lt;&#39;a&gt; Bindings&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="43"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td>        Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="43" data-line="44"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="45"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>    pub(super) fn map_group(&amp;mut self, group: &amp;str, line: usize) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>        self.map_groups</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>            .entry(group.to_owned())</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>            .or_default()</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>            .push(line);</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="53"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>    pub(super) fn panel(&amp;mut self, key: String, site: Site&lt;&#39;a&gt;) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="54"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>        self.panels.push((key, site));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="55"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -54,10 +62,22 @@ impl&lt;&#39;a&gt; Bindings&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="62"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>        let mut panels = HashMap::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="63"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>        for (key, site) in &amp;self.panels {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="64"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>            if let Some(previous) = panels.insert(key, site) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                bail!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>                let message = format!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="66"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>                    &quot;{site} duplicate data-panel={key:?} (first declared on line {})&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="67"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>                    previous.line</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="68"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>                );</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>                let (group, _) = key.split_once(&#39;:&#39;).expect(&quot;validated group:key&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>                if let Some(lines) = self.map_groups.get(group).filter(|lines| lines.len() &gt; 1) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>                    let lines = lines</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>                        .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>                        .map(usize::to_string)</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>                        .collect::&lt;Vec&lt;_&gt;&gt;()</td></tr>
+<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>                        .join(&quot;, &quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>                    bail!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>                        r#&quot;{message}. The &lt;lf-map&gt; blocks on lines {lines} share group {group:?}. Give independent maps distinct group=&quot;...&quot; values and update their data-panel keys&quot;#</td></tr>
+<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td>                    );</td></tr>
+<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>                bail!(message);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="81"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="82"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="83"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>        let mut reached = HashSet::new();</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 
-<h3>1. Cut the missing-panel hint (this work, applied to the plan)</h3>
-<p>The plan widened the brief from the duplicate diagnostic to the missing one, behind a three-clause rule (several maps on the page, and either a shared group or the default group). The missing error already prints the exact key to add:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/panels.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/panels.rs</span><span class="lf-codeblock-range">:63-69</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>        let mut reached = HashSet::new();</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        for (key, site) in &amp;self.triggers {</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>            if !panels.contains_key(key) {</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>                bail!(&quot;{site} data-show targets missing data-panel={key:?}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            reached.insert(key);</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        }</td></tr>
-</tbody></table></div></div>
-<p>When a section was simply forgotten, "give each map a distinct group" sends the author the wrong way. The hint now attaches to one condition only: a duplicate <code>data-panel</code> whose group is shared by two or more <code>&lt;lf-map&gt;</code> blocks.</p>
-
-<h3>2. <code>Map::line</code>, not <code>Map::site</code> (this work, applied to the plan)</h3>
-<p>The diagnostic needs a line number. <code>Edge</code> already carries one the same way; a whole <code>Site</code> adds nothing.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/map.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/map.rs</span><span class="lf-codeblock-range">:73-80</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>struct Edge {</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    line: usize,</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    from: String,</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    to: String,</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    dashed: bool,</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    direction: Direction,</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    diff: Option&lt;DiffState&gt;,</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>}</td></tr>
-</tbody></table></div></div>
-<p><code>Bindings::map_groups</code> survives as planned: with finding 1 it has one reader, the duplicate branch of <code>check</code>.</p>
-
-<h3>3. The docs describe the old hash (this work, added to the pass)</h3>
-<p>Two sentences say non-default selections sync to the hash. After item 1 that is true only of selections currently shown.</p>
-<div class="lf-codeblock" data-path="docs/orchestration.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/orchestration.md</span><span class="lf-codeblock-range">:556-564</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="556"><td class="lf-ln lf-ln-single">556</td><td>- `data-panel=&quot;group:key&quot;` and `data-show=&quot;group:key [group2:key2 …]&quot;`:</td></tr>
-<tr class="lf-code-row" data-line="557"><td class="lf-ln lf-ln-single">557</td><td>  declarative mutually exclusive focus panels. The first `data-panel` in source</td></tr>
-<tr class="lf-code-row" data-line="558"><td class="lf-ln lf-ln-single">558</td><td>  order for each `group` starts visible; all others start hidden. Clicking (or</td></tr>
-<tr class="lf-code-row" data-line="559"><td class="lf-ln lf-ln-single">559</td><td>  pressing `Enter`/`Space` on) any `data-show` element activates its target</td></tr>
-<tr class="lf-code-row" data-line="560"><td class="lf-ln lf-ln-single">560</td><td>  panels (multi-token values jump across groups, such as `data-show=&quot;view:map</td></tr>
-<tr class="lf-code-row" data-line="561"><td class="lf-ln lf-ln-single">561</td><td>  node:work&quot;`). Non-default selections sync to the URL hash (`#node:work`,</td></tr>
-<tr class="lf-code-row" data-line="562"><td class="lf-ln lf-ln-single">562</td><td>  `#view:api&amp;node:run`), so sibling pages can deep-link directly. Use</td></tr>
-<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>  `data-panel-label` to set the note label for a panel. By default the runtime</td></tr>
-<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>  uses its first heading.</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="docs/surfaces.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/surfaces.md</span><span class="lf-codeblock-range">:105-108</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>- **Focus panels, architecture maps, and sibling links.** Click any `&lt;lf-map&gt;`</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>  node or `data-show` trigger (or press `Enter`/`Space`) to</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>  switch `data-panel` views in place. Active non-default selections sync to the</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>  URL hash (`#node:work`, `#view:api&amp;node:run`). In a browser, open each sibling</td></tr>
+<h3>1. <code>Map::line</code> was never needed (this work, already done)</h3>
+<p>The plan review asked for a <code>line</code> field on <code>Map</code>. The build passed <code>tag.site.line</code> straight into <code>Map::bind</code> instead, because the caller holds the tag. That is one fewer field; the noun inventory in <code>plan.md</code> now records it as deleted.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/map.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/map.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -30,7 +30,7 @@ pub(super) fn expand_and_check_panels(source: &amp;Source) -&gt; Result&lt;String&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>            };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>            let map = parser.map(tag)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>            output.push_str(&amp;source.text[copied..tag.start]);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            map.bind(&amp;mut bindings);</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>            map.bind(&amp;mut bindings, tag.site.line);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>            map.render(&amp;mut output)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>            copied = parser.cursor;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>        } else if MAP_TAGS</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -347,7 +347,8 @@ impl&lt;&#39;a&gt; Map&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="347" data-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign"> </td><td>        Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn bind(&amp;self, bindings: &amp;mut Bindings&lt;&#39;a&gt;) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>    fn bind(&amp;self, bindings: &amp;mut Bindings&lt;&#39;a&gt;, line: usize) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>        bindings.map_group(&amp;self.group, line);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="351" data-line="352"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign"> </td><td>        for node in &amp;self.nodes {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="352" data-line="353"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign"> </td><td>            bindings.trigger(format!(&quot;{}:{}&quot;, self.group, node.key), node.site);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="353" data-line="354"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign"> </td><td>        }</td></tr>
 </tbody></table></div></div>
 
-<h3>4. Shared groups stay legal (confirms the plan)</h3>
-<p>Two maps sharing one group and one set of panels is a working page: both maps highlight the same node and drive one detail pane. The docs recommend distinct groups; the build should only say so when the author's own panels collide. I searched 19 <code>*.page.html</code> files across local workspaces and found none with two maps, so there is no case to justify anything stricter.</p>
+<h3>2. Docs say what the runtime does (this work, done)</h3>
+<p><code>docs/orchestration.md</code> and <code>docs/surfaces.md</code> now say "selections currently shown", name the hidden-parent rule, and describe anchor jumps. Both sentences check out against the fixture.</p>
 
 <h2>Open questions and deferred findings</h2>
 
@@ -1326,14 +1362,15 @@ function select(keys) {
 
 
 <ul>
-  <li><strong>Held tension, not a fix:</strong> the remembered tab of a hidden panel now lives only in memory. Switching back restores it; a reload does not. Resetting hidden groups to defaults would make memory equal the address, at the cost of code and of the restore. The plan keeps the memory (assumption 2).</li>
-  <li><strong>Note (speculative):</strong> a <code>data-show</code> naming only a nested key while its parent is hidden will change neither the page nor the address. Authors name the whole chain; no fix proposed.</li>
-  <li><strong>Note:</strong> the test <code>page_runtime_preserves_active_panels_on_anchor_hashchange</code> will also prove pruning. Rename only if a failure under that name misleads.</li>
+  <li><strong>Held tension, not a fix:</strong> the remembered tab of a hidden panel lives only in memory. Switching back restores it; a reload does not. Resetting hidden groups to defaults would make memory equal the address, at the cost of code and of the restore.</li>
+  <li><strong>Note:</strong> an old link that carries a hidden nested key still loads and keeps that key in the address until the next panel click rewrites it, because only <code>select</code> writes the hash. Harmless.</li>
+  <li><strong>Note (speculative):</strong> a <code>data-show</code> naming only a nested key while its parent is hidden changes neither the page nor the address. Authors name the whole chain; no fix proposed.</li>
+  <li><strong>Note:</strong> no local page has two <code>&lt;lf-map&gt;</code> blocks (19 searched), so the hint has only its test as a witness.</li>
 </ul>
 
 <p>Nothing here is irreversible: no schema, wire shape, or CLI surface changes, and old links with extra hidden keys still load.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/202c0a-polish-lf-page","work":{"kind":"task","issue":"202c0a"},"steer":{"kind":"work","work_id":"202c0aa5-d858-8b89-93e4-43316c667700"},"operations":[],"images":[],"base":"bf7cd36efb4479ab40baec7633d5cfa0f9f87c73","head":"bf7cd36ef","path":".lf/scratch/concept-review.html","build_id":"393591f43440412e","controls":[{"kind":"choice","id":"anchor-hash","label":"An anchor link drops panel state from the address","reference":"`.lf/scratch/concept-review.html` § An anchor link drops panel state from the address: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/202c0a-polish-lf-page","work":{"kind":"task","issue":"202c0a"},"steer":{"kind":"work","work_id":"202c0aa5-d858-8b89-93e4-43316c667700"},"operations":[],"images":[],"base":"2cd1060d140d1d189e56f0e494f5fc01e9d32e71","head":"ebf11daef","path":".lf/scratch/concept-review.html","build_id":"ea604412d4422e47","controls":[{"kind":"choice","id":"anchor-hash","label":"An anchor link drops panel state from the address","reference":"`.lf/scratch/concept-review.html` § An anchor link drops panel state from the address: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

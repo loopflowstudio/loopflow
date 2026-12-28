@@ -124,15 +124,15 @@ struct WorkReviewTests {
                 if machine == peer { throw RegistryQueryError("Unavailable") }
                 return first
             }
-            let checkpoints = store.projection.reviewCheckpoints(in: repository)
-            var partial = await store.review(repository, after: nil, checkpoints: checkpoints.pages)
+            let checkpoints = store.projection.reviewCheckpoints(in: repository).pages
+            var partial = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(partial.unavailableMachines == [peer])
             #expect(partial.pages.map(\.address.machine) == [local])
             #expect(partial.landed.map(\.row) == first.landed)
             #expect(partial.landed.first?.proofMachine == local)
             await transport.disconnect(local)
             try await awaitWorkChange { !store.isLive(local) }
-            let failure = await store.review(repository, after: nil, checkpoints: checkpoints.pages)
+            let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(!failure.hasAnswer)
             partial.apply(failure, appending: false)
             #expect(Set(partial.unavailableMachines) == [peer, local])

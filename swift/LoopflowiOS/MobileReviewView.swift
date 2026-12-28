@@ -30,7 +30,6 @@ struct MobileReviewView: View {
         let machines = feed.machines.keys
         let live = feed.liveMachines
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? ReviewCheckpoints()
-        let listed = Set(checkpoints.pages.map(\.id))
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
@@ -75,7 +74,7 @@ struct MobileReviewView: View {
         .onChange(of: machines) { reload() }
         .onChange(of: live) { reload() }
         .onChange(of: connectionRetry) { reload() }
-        .onChange(of: listed) { reload() }
+        .onChange(of: checkpoints.listed) { reload() }
         .task(id: request) { [request, query] in
             loading = true
             let after = request.earlier ? groups.resumeAfter : nil

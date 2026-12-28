@@ -196,34 +196,27 @@ struct MobileWorkTreeTests {
         #expect(cached.cached == cached)
     }
 
-    @Test(arguments: [
-        (WorkExecutionStatus.waiting, [CheckpointParty.person], true),
-        (.waiting, [.session(sessionId: "session_1")], false),
-        (.working, [.person], false),
-        (.stopped, [.person], false),
-        (.waiting, [.person, .session(sessionId: "session_1")], true),
-    ])
-    func reviewListsEveryCheckpointPageButMarksOnlyWaitingStops(
-        status: WorkExecutionStatus, parties: [CheckpointParty], waiting: Bool
-    ) throws {
+    @Test(arguments: [WorkExecutionStatus.waiting, .working, .stopped], [false, true])
+    func reviewMarksOnlyPagesWithAWaitingStop(status: WorkExecutionStatus, sharedPage: Bool) throws {
         let machine = try machineState { execution in
             execution.setExecutionStatus(status)
-            let sample = try #require((execution["checkpoints"] as? [[String: Any]])?.first)
-            var sessionOnly = sample
+            let session = try #require((execution["checkpoints"] as? [[String: Any]])?.first)
+            var person = session
+            person["stop_id"] = "stop_person"
+            person["run_step_id"] = "step_person"
+            person["addressee"] = ["kind": "person"]
+            var sessionOnly = session
+            sessionOnly["stop_id"] = "stop_session"
+            sessionOnly["run_step_id"] = "step_session"
             sessionOnly["page_path"] = ".lf/scratch/session.html"
-            execution["checkpoints"] = try [sessionOnly] + parties.enumerated().map { index, party in
-                var checkpoint = sample
-                checkpoint["stop_id"] = "stop_\(index)"
-                checkpoint["run_step_id"] = "step_\(index)"
-                checkpoint["addressee"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(party))
-                return checkpoint
-            }
+            execution["checkpoints"] = sharedPage ? [person, session, sessionOnly] : [person, sessionOnly]
         }
         let execution = try #require(machine.works.first)
-        let review = execution.reviewCheckpoints(machine: "desk", title: nil)
+        var review = ReviewCheckpoints()
+        review.add(from: execution, machine: "desk", title: nil)
         #expect(Set(review.pages.map(\.path)) == [".lf/scratch/review.html", ".lf/scratch/session.html"])
         let page = try #require(review.pages.first { $0.path == ".lf/scratch/review.html" })
-        #expect(review.waiting == (waiting ? [page.id] : []))
+        #expect(review.waiting == (status == .waiting ? [page.id] : []))
         #expect(review.waiting.isEmpty == execution.waitingStops(on: "desk").isEmpty)
     }
 

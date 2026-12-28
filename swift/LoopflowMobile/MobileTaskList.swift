@@ -268,7 +268,7 @@ public struct MobileWorkTree: Equatable, Sendable {
         for node in scopes.subtree(of: root) {
             guard let row = rows[node.id] else { continue }
             for placement in row.livePlacements {
-                pointers += placement.execution.reviewCheckpoints(machine: placement.machine, title: row.title)
+                pointers.add(from: placement.execution, machine: placement.machine, title: row.title)
             }
         }
         return pointers

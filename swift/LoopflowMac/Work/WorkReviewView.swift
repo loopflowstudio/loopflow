@@ -21,7 +21,6 @@ struct WorkReviewView: View {
         let groups = ReviewGroups(review.landed, ended: store.ended, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
-        let listed = Set(checkpoints.pages.map(\.id))
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(store.machineName).formatted()
@@ -51,7 +50,7 @@ struct WorkReviewView: View {
         }
         .onChange(of: reach) { reload() }
         .onChange(of: store.localMachineId) { reload() }
-        .onChange(of: listed) { reload() }
+        .onChange(of: checkpoints.listed) { reload() }
         .task(id: request) { [request] in
             loading = true
             let after = request.earlier ? groups.resumeAfter : nil

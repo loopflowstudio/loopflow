@@ -180,7 +180,8 @@ struct WorkStoreTests {
         try seedWorkCache(snapshot, in: directory)
         let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
         let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
-        let task = try #require(snapshot.machines[laptop]?.state?.works.first?.workId)
+        let laptopState = try #require(snapshot.machines[laptop]?.state)
+        let task = try #require(laptopState.works.first?.workId)
         let studioState = try #require(snapshot.machines[studio]?.state)
 
         let store = WorkStore(transport: fixture, directory: directory, localMachineId: laptop)
@@ -248,7 +249,7 @@ struct WorkStoreTests {
         }
 
         // Closing the observer cannot leave a live value in memory or on disk.
-        #expect(store.machines[laptop]?.stateReach == .cached(at: nil))
+        #expect(store.machines[laptop]?.stateReach == .cached(at: laptopState.observedAt))
         let relaunched = WorkStore(transport: fixture, directory: directory)
         #expect(relaunched.machines[laptop]?.stateReach == .cached(at: nil))
         #expect(relaunched.machines[studio]?.stateReach == .cached(at: nil))

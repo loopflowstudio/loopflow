@@ -1487,14 +1487,21 @@ final class SessionChatTests: XCTestCase {
         try workspace.inspect().find(button: "Publish for review").tap()
         try await Self.until { feed.ready.receipts.first?.canSubmit == true }
         feed.pendingChanges.linkLost()
-        feed.ready.markCached()
         XCTAssertTrue(try workspace.inspect().find(button: "Check status").isDisabled())
         XCTAssertThrowsError(try workspace.inspect().find(button: "Publish for review"))
+        // The fixture socket still delivers frames while the link is down.
         await fixture.server.recordAnswer(reopenOn: 3)
-        try await Self.until { feed.ready.readyTarget(for: row.id)?.id.generation == 3 }
+        try await Self.until {
+            let report = feed.ready.reports[fixture.cache.machineID]
+            return report?.state?.works.first { $0.workId == row.id }?.checkpoints.first?.generation == 3
+        }
+        XCTAssertNil(feed.ready.readyTarget(for: row.id))
         feed.pendingChanges.linkReturned()
+        XCTAssertNil(feed.ready.readyTarget(for: row.id))
         try workspace.inspect().find(button: "Check status").tap()
         try await Self.until { feed.ready.receipts.first?.isPending == false }
+        await fixture.server.showQuestion(on: 3, generation: 3)
+        try await Self.until { feed.ready.readyTarget(for: row.id)?.id.generation == 3 }
         XCTAssertNoThrow(try workspace.inspect().find(text: "Publish the revised changes?"))
         XCTAssertNoThrow(try workspace.inspect().find(text: "Recorded answer · Keep open · by Session Chat from studio"))
         fixture.root.deck.select(fixture.task)

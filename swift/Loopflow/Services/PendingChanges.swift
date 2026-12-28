@@ -198,6 +198,11 @@ public final class PendingChanges {
 
     // MARK: The link
 
+    /// Reconnecting alone doesn't refresh a subscription. It needs a reading on this link.
+    public func isCurrent(_ readingLink: Int?) -> Bool {
+        link == .connected && readingLink == linkGeneration
+    }
+
     /// `notices` shows this Machine's away condition.
     public func report(to notices: NoticeCenter) {
         centers.removeAll { $0.center == nil || $0.center === notices }

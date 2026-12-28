@@ -35,7 +35,7 @@ extension MobileReadyTests {
             let changes = PendingChanges(send: { _, _ in nil })
             var results: [CheckpointReplyResult] = []
             var writes = 0
-            let feed = MobileReadyFeed(cache: cache, notices: notices, connected: { changes.link == .connected }, submit: {
+            let feed = MobileReadyFeed(cache: cache, notices: notices, changes: changes, submit: {
                 value, target, id in
                 writes += 1
                 #expect(target.work == work && target.machine == machine && !id.isEmpty)
@@ -84,7 +84,8 @@ extension MobileReadyTests {
             feed.invalidate()
 
             let recoveryNotices = NoticeCenter()
-            let restored = MobileReadyFeed(cache: cache, notices: recoveryNotices, connected: { true }, submit: { _, _, _ in
+            changes.linkReturned()
+            let restored = MobileReadyFeed(cache: cache, notices: recoveryNotices, changes: changes, submit: { _, _, _ in
                 Issue.record("Recovery must never send an answer")
                 throw CancellationError()
             }, read: { saved in

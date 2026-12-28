@@ -657,9 +657,8 @@ final class WorkStore {
     }
 
     private func markFleetCached() async {
-        let live = fleet.keys.filter { fleet[$0]?.stateReach == .live }
-        guard !live.isEmpty else { return }
-        for id in live { fleet[id]?.stateReach = .cached(at: nil) }
+        guard fleet.values.contains(where: { $0.stateReach.isLive }) else { return }
+        fleet = fleet.mapValues(\.cached)
         await rebuildProjection()
     }
 

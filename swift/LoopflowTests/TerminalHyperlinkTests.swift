@@ -85,7 +85,29 @@ struct TerminalHyperlinkTests {
         let document = try #require(URL(string: base))
         let url = try #require(URL(string: target))
         let link = TerminalHyperlink(pageLink: url, from: ".lf/scratch/tech-map.html", in: document)
-        #expect(link == .file(.init(path: ".lf/scratch/tech-topics.html", host: nil, line: nil)))
+        #expect(link == .page(path: ".lf/scratch/tech-topics.html", fragment: "topic:7"))
+    }
+
+    @Test(arguments: [
+        ("./tech-topics.html#topic%3A7", "tech-topics.html", "topic:7"),
+        ("map.html#Links", "map.html", "Links"),
+        ("map.html#L12", "map.html", "L12"),
+        ("map.html#", "map.html", nil),
+        ("sub/other.html", "sub/other.html", nil),
+    ] as [(String, String, String?)])
+    func pageFragmentsBelongToTheRenderedDocument(_ href: String, _ path: String, _ fragment: String?) throws {
+        let document = try #require(URL(string: "about:blank"))
+        let url = try #require(URL(string: href))
+        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html", in: document)
+        #expect(link == .page(path: "dir/" + path, fragment: fragment))
+    }
+
+    @Test(arguments: ["notes.txt#topic:7", "map.page.html#x", "map.page.html#L12"])
+    func sourceLinksKeepOnlyLineNumbers(_ href: String) throws {
+        let document = try #require(URL(string: "about:blank"))
+        let url = try #require(URL(string: href))
+        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html", in: document)
+        #expect(link == .file(.init(path: "dir/" + url.path, host: nil, line: url.fragment == "L12" ? 12 : nil)))
     }
 
     @Test(arguments: ["sub/a%20b.rs#L3", "about:/sub/a%20b.rs#L3"])
@@ -109,6 +131,7 @@ struct TerminalHyperlinkTests {
 
     @Test(arguments: [
         "about:/https://example.com", "file://user@host/file.md#topic:7", "file:///co/file.md?query#topic:7",
+        "../other.html#topic:7", "about:blank%23%0a", "map.html?query#topic:7", "file://user@host/map.html",
         "page.html#%E2%80%AE", "about:/sub/%2e%2e/file.rs", "//host/file.md",
     ])
     func pageResolutionCannotTurnInvalidPathsIntoLinks(_ target: String) throws {

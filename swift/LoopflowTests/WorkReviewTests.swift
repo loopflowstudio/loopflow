@@ -15,7 +15,10 @@ struct WorkReviewTests {
         let decoder = JSONDecoder()
         #expect(try decoder.decode(Target.self, from: Data(#"{"pages":{}}"#.utf8)) == .review)
         let files = WorkspaceId(rawValue: "ws_review")
+        let legacy = Data(#"{"page":{"machineId":"mini","path":"b.html"}}"#.utf8)
+        #expect(try decoder.decode(Target.self, from: legacy) == .page(machineId: "mini", workspace: nil, path: "b.html"))
         let targets: [Target] = [
+            .page(machineId: "mini", workspace: files, path: "a.html", fragment: "node:work"),
             .retainedPage(machineId: "mini", work: WorkId("merged"), path: ".lf/scratch/qa.html"),
             .review, .landed(work: WorkId("merged")), .page(machineId: "mini", workspace: files, path: "a.html"),
             .page(machineId: "mini", workspace: nil, path: "b.html"), .brief, .workflow(), .files,
@@ -79,8 +82,11 @@ struct WorkReviewTests {
             #expect(review.pages.last?.workTitle == "Record the run")
             #expect(review.selection(.review, wide: false) == nil)
             #expect(review.selection(.review, wide: true) == review.pages.first?.id)
-            #expect(review.selection(.page(machineId: local, workspace: nil, path: ".lf/scratch/review.html"),
-                                     wide: false) == review.pages.last?.id)
+            let row = try #require(review.pages.last)
+            let link = Target.page(machineId: local, workspace: nil, path: row.path, fragment: "Links")
+            let selected = review.selection(link, wide: false)
+            #expect(selected == .page(machineId: local, workspace: row.address.workspace, path: row.path, fragment: "Links"))
+            #expect(selected?.withoutFragment == row.id)
             #expect(review.landed.map(\.id) == [cursor])
             let item = try #require(review.landed.first)
             #expect(item.row.body == "Merged on the other Mac")
@@ -200,14 +206,65 @@ struct WorkReviewTests {
         try await eventually("web link handoff") { opened == [.defaultApp(link)] }
     }
 
-    @Test func repositoryReviewOpensPageLinksInTheOwningWork() async throws {
+    @Test(arguments: [true, false])
+    func pageArrivesAtFragmentAndChangesItInPlace(local: Bool) async throws {
+        let html = """
+            <h1 id="start">Map</h1><div style="height:3000px"></div><h1 id="end">Topics</h1>
+            <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
+            """
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
+        if local { try html.write(to: url, atomically: true, encoding: .utf8) }
+        defer { if local { try? FileManager.default.removeItem(at: url) } }
+        var view = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: local ? url : nil,
+                                fragment: "end") { _ in Issue.record("Unexpected handoff") }
+        let (window, host) = CompanionFixture.mount(view)
+        defer { window.contentView = nil }
+        let web = try await host.waitForReviewPage(title: "#end")
+        let scrolled = try await web.evaluateJavaScript("scrollY > 0")
+        #expect(scrolled as? Bool == true)
+        view.fragment = "start"
+        let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
+        hosting.rootView = view
+        try await eventually("same page, new fragment", timeout: .seconds(5)) { web.title == "#start" }
+    }
+
+    @Test func rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() async throws {
+        let html = """
+            <div style="height:3000px"></div><h1 id="end">Topics</h1>
+            <script>
+            addEventListener("hashchange", () => { document.title = "First " + location.hash; });
+            </script>
+            """
+        func page(_ html: String) -> TaskHTMLView {
+            TaskHTMLView(path: "topics.html", html: html, baseURL: nil, fragment: "end") { _ in }
+        }
+        let (window, host) = CompanionFixture.mount(page(html))
+        defer { window.contentView = nil }
+        let web = try await host.waitForReviewPage(title: "First #end")
+        let offset = try await web.evaluateJavaScript("scrollTo(0, 400); scrollY")
+        #expect(offset as? Int == 400)
+        let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
+        hosting.rootView = page(html.replacingOccurrences(of: "First", with: "Second"))
+        let rewritten = try await host.waitForReviewPage(title: "Second #end")
+        _ = try await rewritten.takeSnapshot(configuration: nil)
+        let restored = try await rewritten.evaluateJavaScript("scrollY")
+        #expect(restored as? Int == 400)
+    }
+
+    @Test func repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
             let local = try #require(workWindow.store.localMachineId)
             let sample = try WorkFixtureTransport.reviewWindow()
             let repository = try #require(sample.landed.first?.repositoryId)
             let page = try #require(sample.pages.first)
-            let target = Target.page(machineId: local, workspace: page.workspaceId, path: page.path)
+            let store = workWindow.store
+            let peer = try #require(store.machines.keys.first { $0 != local })
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
+            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
+            let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
             workWindow.navigate(to: .init(place: .work(repository), target: target))
             let (window, host) = Self.reviewWindow(workWindow, width: 920)
             defer { window.contentView = nil }
@@ -221,10 +278,20 @@ struct WorkReviewTests {
                 try await eventually("refusal for \(href)") { workWindow.notices.current?.text == reason }
             }
             #expect(workWindow.restoringVisit.target == target)
-            try await web.clickLink("notes.txt#L7")
+            try await web.clickLink("tech-topics.html#topic:7")
+            try await eventually("sibling in repository Review") {
+                workWindow.canvas == .work(repository) &&
+                    workWindow.restoringVisit.target == .page(machineId: peer, workspace: page.workspaceId,
+                                                               path: ".lf/scratch/tech-topics.html", fragment: "topic:7")
+            }
+            let sibling = try await host.waitForReviewPage(title: "#topic:7")
+            try await sibling.clickLink("review.html#node:work")
+            let original = try await host.waitForReviewPage(title: "#node:work")
+            #expect(workWindow.restoringVisit.target?.withoutFragment == target)
+            try await original.clickLink("notes.txt#L7")
             try await eventually("file in page owner's Workspace") {
                 workWindow.canvas == .work(page.workId) &&
-                    workWindow.restoringVisit.target == .file(machineId: local, workspace: page.workspaceId,
+                    workWindow.restoringVisit.target == .file(machineId: peer, workspace: page.workspaceId,
                                                              path: ".lf/scratch/notes.txt", line: 7, revision: nil)
             }
         }
@@ -600,9 +667,12 @@ struct WorkReviewTests {
             try await host.waitForAX("Back to landed Work")
             #expect(workWindow.restoringVisit.target == .retainedPage(machineId: peer, work: row.workId, path: path))
             let web = try await host.waitForReviewPage()
-            try await web.clickLink("file:///tmp/notes.txt")
-            try await eventually("retained page refuses file links") {
-                workWindow.notices.current?.text == ReviewLanding.filesUnavailable
+            for href in ["file:///tmp/notes.txt", "tech-map.html#node:work"] {
+                workWindow.notices.dismiss()
+                try await web.clickLink(href)
+                try await eventually("retained page refuses \(href)") {
+                    workWindow.notices.current?.text == ReviewLanding.filesUnavailable
+                }
             }
             try await host.pressAX("Back to landed Work")
             try await host.waitForAX("Offline")

@@ -517,6 +517,16 @@ actor HeldServer: ServerCarrier {
                 3. Reconnect the phone.
                 4. Check for duplicate replies.
                 """
+            case "tech-topics.html":
+                """
+                <!doctype html><meta name="viewport" content="width=device-width">
+                \(ReviewPageBridge.stamp){}</script>
+                <h1>Topics</h1>
+                <script>addEventListener("hashchange", () => {
+                    document.title = location.hash;
+                    document.querySelector("h1").textContent = location.hash.slice(1);
+                });</script>
+                """
             case "study.html":
                 """
                 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -102,25 +102,19 @@ struct TaskHTMLView: View {
     let path: String
     let html: String
     let baseURL: URL?
+    var fragment: String? = nil
     var bridge: TaskHTMLBridge? = nil
     let openLink: @MainActor (TerminalHyperlink) -> Void
 
     @State private var page: WebPage?
+    @State private var links: ReviewPageLinks?
     @State private var rulesUnavailable = false
-    @State private var position = ScrollPosition()
-    @State private var offset = CGPoint.zero
-    /// Offsets during a load are the page settling, not the person scrolling.
     @State private var loading = false
-    @State private var loadToken = 0
 
     var body: some View {
         Group {
             if let page {
                 WebView(page)
-                    .webViewScrollPosition($position)
-                    .webViewOnScrollGeometryChange(for: CGPoint.self, of: \.contentOffset) { _, new in
-                        if !loading { offset = new }
-                    }
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
             } else {
@@ -128,6 +122,11 @@ struct TaskHTMLView: View {
             }
         }
         .task(id: html) { await show() }
+        .onChange(of: fragment) {
+            links?.fragment = fragment
+            guard let page, !loading else { return }
+            Task { await links?.applyFragment(in: page) }
+        }
         .onChange(of: bridge?.comments.savedPageState(path: path)) { _, state in
             guard let page, bridge != nil else { return }
             Task {
@@ -139,8 +138,9 @@ struct TaskHTMLView: View {
     }
 
     private func show() async {
-        loadToken += 1
-        let token = loadToken
+        // A second link can change the arrival point while this document loads.
+        let links = ReviewPageLinks(path: path, baseURL: baseURL, fragment: fragment, openLink: openLink)
+        self.links = links
         if page != nil {
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
         }
@@ -153,21 +153,38 @@ struct TaskHTMLView: View {
         let configuration = WebPage.Configuration()
         configuration.userContentController.add(rules)
         configuration.userContentController.keepEmbeddedPageFocusLocal()
-        let links = ReviewPageLinks(path: path, baseURL: baseURL, openLink: openLink)
         links.install(in: configuration.userContentController)
         if let bridge {
             configuration.userContentController.addScriptMessageHandler(
                 LoopflowScriptMessageHandler(bridge: bridge, path: path, html: html),
                 contentWorld: .page, name: ReviewPageBridge.handlerName)
         }
+        // Read once at rewrite time. An offscreen page can scroll without
+        // publishing any scroll geometry changes to SwiftUI.
+        let offset = try? await page?.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
+        guard !Task.isCancelled else { return }
         let page = WebPage(configuration: configuration, navigationDecider: links)
         self.page = page
-        let restore = offset
         loading = true
-        defer { if loadToken == token { loading = false } }
+        defer { if self.links === links { loading = false } }
         do {
-            for try await _ in page.load(html: html, baseURL: links.document) {}
-            if !Task.isCancelled { position.scrollTo(point: restore) }
+            // Offscreen WebKit can omit the final navigation event. Wait for
+            // the document's scripts after commit, independent of painting.
+            for try await event in page.load(html: html, baseURL: links.document) {
+                if event == .committed { break }
+            }
+            try Task.checkCancellation()
+            _ = try await page.callJavaScript("""
+                if (document.readyState === "loading") {
+                    await new Promise(resolve => document.addEventListener("DOMContentLoaded", () => resolve(), {once: true}));
+                }
+                """, contentWorld: .defaultClient)
+            try Task.checkCancellation()
+            if links.fragment != nil { await links.applyFragment(in: page) }
+            if let offset, !Task.isCancelled {
+                _ = try await page.callJavaScript("scrollTo(...offset)", arguments: ["offset": offset],
+                                                  contentWorld: .defaultClient)
+            }
         } catch { return }
     }
 }

@@ -116,7 +116,7 @@ public struct ReviewList: View {
         self.pages = pages
         self.groups = groups
         self.complete = complete
-        self.selected = selected
+        self.selected = selected?.withoutFragment
         self.machineName = machineName
         self.select = select
         self.earlier = earlier

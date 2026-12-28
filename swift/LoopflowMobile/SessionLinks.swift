@@ -25,8 +25,17 @@ public struct MobileLinks {
         Self(notices: notices, files: files, openWork: openWork, leave: leave)
     }
 
+    public func reviewHandler(openPage: @escaping (String, String?) -> Void) -> @MainActor (TerminalHyperlink) -> Void {
+        { link in
+            if case .page(let path, let fragment) = link { openPage(path, fragment) }
+            else { open(link) }
+        }
+    }
+
     public func open(_ link: TerminalHyperlink) {
         switch link {
+        case .page(let path, _):
+            open(TerminalHyperlink(path: path, line: nil))
         case .file(let file):
             switch files {
             case .unavailable(let reason):

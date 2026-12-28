@@ -69,7 +69,7 @@ private extension MobileSheetStack.Page {
         switch self {
         case .fileReference(let reference): (reference.path as NSString).lastPathComponent
         case .file(let path, _), .diff(let path, _),
-             .reviewPage(let path), .directory(let path):
+             .reviewPage(let path, _), .directory(let path):
             (path as NSString).lastPathComponent
         case .headlessSessions: "Headless Sessions"
         case .headlessSession(let session): session.title

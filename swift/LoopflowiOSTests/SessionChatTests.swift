@@ -218,14 +218,18 @@ final class SessionChatTests: XCTestCase {
                                 openWork: { work = $0 }, leave: { opened.append($0) })
         let document = try XCTUnwrap(URL(string: "about:blank"))
         let path = ".lf/scratch/tech-map.html"
-        func open(_ href: String) throws {
+        func link(_ href: String) throws -> TerminalHyperlink {
             let url = try XCTUnwrap(URL(string: href))
-            links.open(try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path, in: document)))
+            return try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path, in: document))
         }
 
-        try open("tech-topics.html#topic:7")
+        let sibling = try link("tech-topics.html#topic:7")
+        links.open(sibling)
         XCTAssertEqual(sheet.top, .fileReference(.init(path: ".lf/scratch/tech-topics.html", line: nil)))
-        try open("file:///co/parser.rs#L3")
+        let openReviewLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
+        openReviewLink(sibling)
+        XCTAssertEqual(sheet.top, .reviewPage(path: ".lf/scratch/tech-topics.html", fragment: "topic:7"))
+        openReviewLink(try link("file:///co/parser.rs#L3"))
         XCTAssertEqual(sheet.top, .fileReference(.init(path: "parser.rs", line: 3)))
         for (href, message) in [
             ("../x.html", "File links need a path without parent-directory segments."),
@@ -233,20 +237,59 @@ final class SessionChatTests: XCTestCase {
             ("slack://channel", "App link blocked · slack://channel"),
             ("javascript:void(0)", "App link blocked · javascript:void(0)"),
         ] {
-            try open(href)
+            links.open(try link(href))
             XCTAssertEqual(notices.current?.text, message)
             XCTAssertNil(notices.current?.action)
         }
-        try open("loopflow://open/task/LOO-1")
+        links.open(try link("loopflow://open/task/LOO-1"))
         XCTAssertEqual(work?.absoluteString, "loopflow://open/task/LOO-1")
-        try open("mailto:team@example.com")
+        links.open(try link("mailto:team@example.com"))
         XCTAssertEqual(notices.current?.text, "team@example.com")
         XCTAssertEqual(notices.current?.action?.title, "Open link")
-        try open("https://github.com/team/repo/pull/42")
+        links.open(try link("https://github.com/team/repo/pull/42"))
         XCTAssertEqual(notices.current?.text, "github.com/team/repo/pull/42")
         XCTAssertTrue(opened.isEmpty)
         notices.current?.action?.perform()
         XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
+    }
+
+    func testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner() async throws {
+        struct Review: View {
+            let feed: TaskFeed
+            @State var target: ViewAddress.Target
+
+            var body: some View {
+                MobileReviewView(feed: feed, work: WorkId(HeldServer.repository), title: "fixture", target: $target,
+                                 connectionRetry: 0, openWork: { _ in XCTFail() },
+                                 links: MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
+                                                    openWork: { _ in XCTFail() }, leave: { _ in XCTFail() }))
+            }
+        }
+
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let owner = WorkId(fixture.task.id)
+        let placement = try XCTUnwrap(fixture.feed.row(owner)?.workspace)
+        let target = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
+        try await capture(Review(feed: fixture.feed, target: target), name: "mobile-review-sibling") { window in
+            let first = try await Self.reviewPage(in: window)
+            try await Self.clickLink("tech-topics.html#topic:7", in: first)
+            try await Self.until { window.firstView(WKWebView.self)?.title == "#topic:7" }
+            let sibling = try await Self.reviewPage(in: window)
+            try await Self.clickLink("tech-topics.html#topic:8", in: sibling)
+            try await Self.until { sibling.title == "#topic:8" }
+            try await Self.clickLink("#topic:9", in: sibling)
+            try await Self.until { sibling.title == "#topic:9" }
+            let reads = await fixture.server.fileReads
+            XCTAssertEqual(reads.map(\.path), ["study.html", "tech-topics.html"])
+            _ = try await sibling.callAsyncJavaScript("""
+                await window.webkit.messageHandlers.loopflow.postMessage({
+                    type:'sync', build_id:'1', state:{}, items:['Check topic 9']
+                })
+                """, arguments: [:], in: nil, contentWorld: .page)
+            XCTAssertEqual(fixture.feed.reviewComments(for: owner).items.map(\.path), ["tech-topics.html"])
+            XCTAssertTrue(fixture.feed.reviewComments(for: WorkId(HeldServer.repository)).items.isEmpty)
+        }
     }
 
     func testMobileReviewScreens() async throws {

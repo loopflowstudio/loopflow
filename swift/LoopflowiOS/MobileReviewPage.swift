@@ -7,6 +7,7 @@ import WebKit
 struct MobileReviewPage: View {
     let html: String
     let path: String
+    var fragment: String? = nil
     let client: RemoteMobileClient
     let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
     let openLink: @MainActor (TerminalHyperlink) -> Void
@@ -24,7 +25,7 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(html: html, rules: rules, path: path, interaction: interaction, openLink: openLink,
+                Browser(html: html, rules: rules, path: path, fragment: fragment, interaction: interaction, openLink: openLink,
                         state: interaction?.comments.savedPageState(path: path), operation: runOperation)
                     .id(html)
             } else if unavailable {
@@ -77,6 +78,7 @@ struct MobileReviewPage: View {
         let html: String
         let rules: WKContentRuleList
         let path: String
+        let fragment: String?
         let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
         let openLink: @MainActor (TerminalHyperlink) -> Void
         let state: JSONValue?
@@ -86,7 +88,7 @@ struct MobileReviewPage: View {
             let bridge = interaction.map {
                 ReviewPageBridge(comments: $0.comments, path: path, html: html, readImage: $0.readImage)
             }
-            let links = ReviewPageLinks(path: path, baseURL: nil, openLink: openLink)
+            let links = ReviewPageLinks(path: path, baseURL: nil, fragment: fragment, openLink: openLink)
             return Coordinator(bridge: bridge, links: links, operation: operation)
         }
 
@@ -109,6 +111,10 @@ struct MobileReviewPage: View {
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
             coordinator.links.openLink = openLink
+            if coordinator.links.fragment != fragment {
+                coordinator.links.fragment = fragment
+                if !view.isLoading { coordinator.links.applyFragment(in: view) }
+            }
             if coordinator.state != state {
                 coordinator.state = state
                 view.callAsyncJavaScript(ReviewPageBridge.applyState,

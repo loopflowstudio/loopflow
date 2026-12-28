@@ -1,0 +1,8 @@
+at: bd6a30ee20c1d4c4f0395e13d398da63d34fbb62
+first:
+  - path: docs/surfaces.md
+    why: Wording the code now matches
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: The helper renames
+  - path: swift/LoopflowTests/WorkDesktopNavigationTests.swift
+    why: Pins saved "projects" preference

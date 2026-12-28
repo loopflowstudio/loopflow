@@ -45,30 +45,33 @@ fn open(page: &Path, host: PageHost, print_only: bool) -> Result<()> {
     }
 
     let resolved = resolve_existing_file(page)?;
-    let route = if print_only {
-        OpenRoute::PrintQuiet
-    } else {
-        decide_open_route(host)
+    let caller = journal::agent_caller();
+    let open_browser = match (host, &caller) {
+        _ if print_only => false,
+        (PageHost::Browser, _) | (_, None) => true,
+        (PageHost::Auto, Some(agent)) => {
+            load_session(&agent.session_id).is_some_and(|session| session.interactive)
+        }
     };
     let url = mint_loopback_url(&resolved)?;
-    if route == OpenRoute::Browser {
+    if open_browser {
         loopflow_execution::platform::open_url_checked(&url)
             .with_context(|| format!("Could not open {} in the browser", page.display()))?;
     }
-    if let Err(error) = record_step_page(&resolved) {
+    let origin = caller.map(|agent| agent.origin_lf_process_id);
+    if let Err(error) = record_step_page(&resolved, origin) {
         tracing::warn!(%error, "could not record the Run step's review page");
     }
     println!("{url}");
     Ok(())
 }
 
-fn record_step_page(page: &Path) -> Result<()> {
+fn record_step_page(page: &Path, origin: Option<LfProcessId>) -> Result<()> {
     if !scratch::is_compiled_page(page) {
         return Ok(());
     }
     // Direct Flow commands reach page show before journal admission.
-    let Some(process) = journal::agent_caller()
-        .map(|caller| caller.origin_lf_process_id)
+    let Some(process) = origin
         .or_else(|| LfProcessId::parse(&std::env::var(journal::LF_EXECUTION_ID_ENV).ok()?).ok())
     else {
         return Ok(());
@@ -86,27 +89,6 @@ fn record_step_page(page: &Path) -> Result<()> {
         sqlite.record_step_page(&process, relative)?;
     }
     Ok(())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OpenRoute {
-    Browser,
-    PrintQuiet,
-}
-
-/// A headless agent prints the URL; a person or an interactive conversation
-/// gets the browser.
-fn decide_open_route(host: PageHost) -> OpenRoute {
-    if host == PageHost::Browser {
-        return OpenRoute::Browser;
-    }
-    let Some(caller) = journal::agent_caller() else {
-        return OpenRoute::Browser;
-    };
-    match load_session(&caller.session_id) {
-        Some(session) if session.interactive => OpenRoute::Browser,
-        _ => OpenRoute::PrintQuiet,
-    }
 }
 
 pub(super) fn load_session(

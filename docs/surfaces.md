@@ -64,15 +64,13 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
-When a Flow step runs `lf page show .lf/scratch/ship-review.html` and the Run
-parks at the next `- checkpoint`, the checkpoint carries
-`page_path: ".lf/scratch/ship-review.html"` in `lf machine state --json` and
-`lf run show <run-id> --json`. If a step shows more than one page, the last
-compiled `.html` file inside the Run’s Workspace wins; calls from a plain
-terminal or interactive chat open normally without attaching to a checkpoint.
-Desktop and Mobile list each live, unanswered checkpoint page under the
-Workspace hosting that Run, show an amber dot only while the Run is **Waiting**
-for your answer, and enable **Open full page** in Desktop **Brief**.
+A checkpoint links to the last compiled page in the Run’s Workspace that
+the immediately preceding Flow step showed with `lf page show`. Opening a
+page from a separate terminal or chat leaves that link unchanged.
+
+Desktop and Mobile list unanswered checkpoint pages under the Workspace
+hosting the Run. An amber dot appears only while the Run is **Waiting** for
+your answer. In Desktop **Brief**, choose **Open full page**.
 
 On the page:
 

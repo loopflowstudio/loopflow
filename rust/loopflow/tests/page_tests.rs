@@ -10,6 +10,7 @@ use loopflow::server::wire::{
     ClientIdentity, ClientMessage, Hello, ServerMessage, MIN_REVISION, REVISION,
 };
 use loopflow_definitions::builtins::PAGE_DEFAULT_THEME_CSS;
+use loopflow_model::id::LfProcessId;
 use loopflow_test_support::{MachineServer, TestRepo};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -492,13 +493,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     // Headless `lf page show` (with LF_AGENT_CALLER and no viewer) prints the URL
     // without invoking the OS browser opener.
     let (test_path, opener_marker) = install_fake_browser_opener(home.path());
-    let caller = serde_json::to_string(&loopflow_storage::process::AgentCaller {
-        session_id: "session_headless_test".into(),
-        agent_process_id: None,
-        origin_lf_process_id: loopflow_model::id::LfProcessId::new(),
-        trace_id: None,
-    })
-    .unwrap();
+    let caller = agent_caller("session_headless_test", LfProcessId::new());
     let headless = lf_cmd(repo.path(), home.path())
         .env("LF_AGENT_CALLER", caller)
         .env("PATH", &test_path)
@@ -1503,10 +1498,14 @@ fn seed_session(
         None,
     )
     .unwrap();
+    agent_caller(id, LfProcessId::new())
+}
+
+fn agent_caller(id: &str, origin_lf_process_id: LfProcessId) -> String {
     serde_json::to_string(&loopflow_storage::process::AgentCaller {
         session_id: id.into(),
         agent_process_id: None,
-        origin_lf_process_id: loopflow_model::id::LfProcessId::new(),
+        origin_lf_process_id,
         trace_id: None,
     })
     .unwrap()
@@ -1590,7 +1589,6 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
 
 #[test]
 fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
-    use loopflow_model::id::LfProcessId;
     use rusqlite::params;
 
     let repo = TestRepo::new();
@@ -1598,13 +1596,7 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let chat = seed_session(home.path(), repo.path(), "session_chat", true);
     let step = LfProcessId::new();
-    let caller = serde_json::to_string(&loopflow_storage::process::AgentCaller {
-        session_id: "session_review".into(),
-        agent_process_id: None,
-        origin_lf_process_id: step.clone(),
-        trace_id: None,
-    })
-    .unwrap();
+    let caller = agent_caller("session_review", step.clone());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let graph = LfProcessId::new();
     db.execute(
@@ -1639,15 +1631,17 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
             "{page}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let recorded: Option<String> = db
-            .query_row(
-                "SELECT page_path FROM run_steps WHERE lf_process_id=?1",
-                [&step],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(recorded.as_deref(), Some("review.html"), "{page}");
     };
+    let recorded = || {
+        db.query_row(
+            "SELECT page_path FROM run_steps WHERE lf_process_id=?1",
+            [&step],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    show("other.html", Some(&caller));
+    assert_eq!(recorded(), "other.html");
     show("review.html", Some(&caller));
     show("other.html", None);
     show("other.html", Some(&chat));
@@ -1659,4 +1653,5 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     )
     .unwrap();
     show("other.html", Some(&caller));
+    assert_eq!(recorded(), "review.html");
 }

@@ -189,18 +189,18 @@ impl SqliteStore {
     /// Standalone Flows have no Workspace. Their attempt starts at the checkout root.
     pub fn open_step_checkout(&self, process: &LfProcessId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let path: Option<Option<String>> = conn
+        Ok(conn
             .query_row(
                 "SELECT CASE WHEN r.workspace_id IS NULL THEN a.cwd ELSE w.path END
-             FROM run_steps s JOIN runs r USING(run_id)
-             JOIN run_attempts a ON a.lf_process_id=s.graph_lf_process_id
-             LEFT JOIN workspaces w ON w.id=r.workspace_id AND w.ended_at IS NULL
-             WHERE s.lf_process_id=?1 AND s.ended_at IS NULL",
-                [process.as_str()],
+                 FROM run_steps s JOIN runs r USING(run_id)
+                 JOIN run_attempts a ON a.lf_process_id=s.graph_lf_process_id
+                 LEFT JOIN workspaces w ON w.id=r.workspace_id AND w.ended_at IS NULL
+                 WHERE s.lf_process_id=?1 AND s.ended_at IS NULL",
+                [process],
                 |row| row.get(0),
             )
-            .optional()?;
-        Ok(path.flatten())
+            .optional()?
+            .flatten())
     }
 
     pub fn record_step_page(&self, process: &LfProcessId, path: &str) -> StoreResult<()> {
@@ -1313,8 +1313,8 @@ mod tests {
     }
 
     #[test]
-    fn checkpoint_keeps_only_its_producers_last_page_across_reopen() {
-        for presented in [true, false] {
+    fn checkpoint_keeps_only_its_producers_page_across_reopen() {
+        for expected in [Some("review.html"), None] {
             let (_home, store, task) = test_fixture::unowned_task();
             let attempt = LfProcessId::new();
             let producer = LfProcessId::new();
@@ -1328,40 +1328,16 @@ mod tests {
                     params![attempt, task.as_str()],
                 )
                 .unwrap();
-                tx.execute(
-                    "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,ended_at,page_path)
-                     SELECT run_id,?1,?2,0,'[]',1,1,'earlier.html' FROM run_attempts WHERE lf_process_id=?1",
-                    params![attempt, LfProcessId::new()],
-                ).unwrap();
-                tx.commit().unwrap();
-            }
-            store
-                .record_graph_step(
-                    &attempt,
-                    &producer,
-                    &GraphPosition {
-                        key: 1,
-                        iterations: vec![],
-                    },
-                    &ExecutionStart::reserved(2),
-                )
-                .unwrap();
-            assert_eq!(
-                store.open_step_checkout(&producer).unwrap().as_deref(),
-                Some("/checkout")
-            );
-            if presented {
-                store.record_step_page(&producer, "draft.html").unwrap();
-                store.record_step_page(&producer, "review.html").unwrap();
-            }
-            {
-                let mut db = store.conn.lock().unwrap();
-                let tx = db.transaction().unwrap();
-                tx.execute(
-                    "UPDATE run_steps SET ended_at=3 WHERE lf_process_id=?1",
-                    [&producer],
-                )
-                .unwrap();
+                for (node, step, page) in [
+                    (0, LfProcessId::new(), Some("earlier.html")),
+                    (1, producer.clone(), expected),
+                ] {
+                    tx.execute(
+                        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,ended_at,page_path)
+                         SELECT run_id,?1,?2,?3,'[]',1,2,?4 FROM run_attempts WHERE lf_process_id=?1",
+                        params![attempt, step, node, page],
+                    ).unwrap();
+                }
                 let payload =
                     serde_json::json!({"id": LfProcessId::new(), "cursor":{"producer":producer}});
                 park_in(&tx, &task, &payload.to_string()).unwrap();
@@ -1369,7 +1345,6 @@ mod tests {
             }
             assert_eq!(store.open_step_checkout(&producer).unwrap(), None);
             store.record_step_page(&producer, "late.html").unwrap();
-            let expected = presented.then_some("review.html");
             assert_eq!(
                 store.waiting_checkpoints().unwrap()[0].page_path.as_deref(),
                 expected

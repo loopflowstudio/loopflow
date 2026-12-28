@@ -27,15 +27,15 @@ uv run python scripts/check_swift_multiplatform_boundaries.py
 | Noun | Status | Role / replacement |
 | --- | --- | --- |
 | `HighlightedText` (`swift/LoopflowDesign/Data/HighlightedText.swift`) | **survives** (new) | Sole `LoopflowDesign` view that renders `AttributedString` run backgrounds behind selectable text so TextKit 2 cannot strip them. |
-| `AttributedString.backgroundColor` | **survives** | Canonical way callers declare a run highlight (inline code, find match, diff word); unchanged across `MarkdownBlocks.Row.styled`, `MarkdownBlocks.Block.highlighted`, and `ChatTimelineRowViews.highlighted`. |
+| `AttributedString.backgroundColor` | **survives** | Canonical way callers declare a run highlight (inline code, find match, diff word); unchanged across `MarkdownBlocks.Row.inlineText`, `MarkdownBlocks.Block.highlighted`, and `ChatTimelineRowView.payloadText`. |
 | `DiffSurface.Row.plainCode` | **deleted** | Replaced by `DiffSurface.Row.code(wordFill:) -> AttributedString` rendered via `HighlightedText`. |
 | `DiffSurface.Row.highlightedCode(wordFill:)` | **deleted** | Collapsed into `DiffSurface.Row.code(wordFill:) -> AttributedString`. |
 | `LoopflowPalette.diffLine(_:selected:cursor:)` | **survives** (reshaped) | Returns `(marker: String, code: AttributedString, fill: Color, gutter: Color)` instead of `highlightedCode: Text?`. |
 | `DiffSurface.Row` blank-line `" "` fallback | **survives, unproven** | Stays inside `DiffSurface.Row.code(wordFill:)` (not in `HighlightedText`, so empty Markdown table cells and tool payloads stay genuinely empty). Both callers put a non-empty marker `Text` in the same `HStack`, so the row may hold its height without it; deletion test is under `## Deferred findings`. |
-| Find-match fill `keyboardFocus.opacity(0.45)` | **survives, two owners** | Spelled twice (`MarkdownBlocks.swift:72`, `ChatTimelineRowViews.swift:442`). Untouched here; collapse is under `## Deferred findings`. |
-| `MarkdownBlocks.Highlight` / `Block.highlighted` / `Row.styled` | **survives** | Keep existing bodies and tests; only the `Text(...)` render sites switch to `HighlightedText(...)`. |
-| `MarkdownCodeWell` | **survives** | Switches `codeText` from `Text(text)` to `HighlightedText(text)` so find matches in fenced code blocks also survive selection. |
-| `ChatTimelineRowViews.highlighted` | **survives** | Keeps its body; `payload` renders `HighlightedText(highlighted(...))`. |
+| Find-match fill `keyboardFocus.opacity(0.45)` | **shared** | `LoopflowPalette.findMatch` supplies Markdown and Chat tool bodies. |
+| `MarkdownBlocks.Highlight` / `Block.highlighted` / `Row.inlineText` | **survives** | `inlineText` styles spans and returns `HighlightedText` for headings, paragraphs, quotes and table cells. |
+| `MarkdownCodeWell` | **survives** | Renders `HighlightedText(text)` directly with the platform code font. |
+| `ChatTimelineRowView.payloadText` | **survives** | Returns `HighlightedText` with the current tool find match. |
 | `TextSelectionPainter` | **survives** | Unchanged; remains the sole setter of `NSTextView.selectedTextAttributes`. |
 
 No SQLite schema, wire DTO, or migration pieces.
@@ -48,7 +48,7 @@ Probed on macOS 26.7 (`.lf/scratch/probe/probe.swift` + attribute/pixel parity p
 - A twin `Text` inside `.background(alignment: .topLeading)` inherits environment modifiers (`.font`, `.fontWeight`, `.lineSpacing`, `.multilineTextAlignment`, `.lineLimit`) and wraps to identical lines (`Text.LayoutKey` reports identical sizes and line rects at 150, 197, and 280 pt, including inline code broken mid-token).
 - **Empty wash fast path:** When no run has `backgroundColor != nil`, `wash` is `nil` and `HighlightedText` renders a single `Text(ink)` with zero extra layout.
 - **Attribute stripping on `wash`:**
-  - `wash.foregroundColor = .clear` (must clear the attribute, not just `.foregroundStyle`, because `MarkdownBlocks.Row.styled` sets per-run `foregroundColor` on code and links).
+  - `wash.foregroundColor = .clear` (must clear the attribute, not just `.foregroundStyle`, because `MarkdownBlocks.Row.inlineText` sets per-run `foregroundColor` on code and links).
   - `wash.link = nil`, `wash.underlineStyle = nil`, `wash.strikethroughStyle = nil`. Probe confirmed:
     1. Zero ink/tint/underline/strikethrough pixel leaks even with `~~strikethrough~~`, `.tint(.green)`, and `.foregroundStyle(.purple)` active.
     2. Keeping `.link` on `wash` forces SwiftUI's AppKit interactive text backend, which inflates `backgroundColor` rects into the `4.5 pt` `lineSpacing` gap; stripping `.link` keeps `wash` on SwiftUI's lightweight `CGTextLayer` renderer, keeps glyph alignment identical (`y=[64..86]` centered inside `y=[58..88]`), and matches unlinked paragraph wells.
@@ -56,50 +56,11 @@ Probed on macOS 26.7 (`.lf/scratch/probe/probe.swift` + attribute/pixel parity p
 - **Pixel parity tolerance:** Highlight boxes alone (clear ink) match single-layer `Text` with **0 diff pixels** (`maxDelta == 0.0`). With opaque ink on top of `wash`, CoreGraphics composites glyph antialiasing over a separate layer with `maxDelta <= 0.04` (`0` pixels `> 0.05`). `HighlightedTextTests` asserts both (0-diff highlight boxes + `<= 0.05` composited delta), never raw byte equality on full-ink bitmaps.
 - **Blank diff rows:** `DiffSurface.Row.code(wordFill:)` returns `AttributedString(" ")` when `text.isEmpty`; `HighlightedText` preserves empty input verbatim rather than injecting a space into empty Markdown table cells or tool payloads.
 
-```swift
-/// Text whose run backgrounds stay visible under a Desktop text selection.
-/// TextKit strips attributed backgrounds inside a selection, so highlights
-/// render on an inkless, non-selectable copy laid out behind the ink.
-public struct HighlightedText: View {
-    private let ink: AttributedString
-    private let wash: AttributedString?
-
-    public init(_ text: AttributedString) {
-        if text.runs.contains(where: { $0.backgroundColor != nil }) {
-            var foreground = text
-            foreground.backgroundColor = nil
-            var background = text
-            background.foregroundColor = .clear
-            background.link = nil
-            background.underlineStyle = nil
-            background.strikethroughStyle = nil
-            ink = foreground
-            wash = background
-        } else {
-            ink = text
-            wash = nil
-        }
-    }
-
-    public var body: some View {
-        Text(ink)
-            .background(alignment: .topLeading) {
-                if let wash {
-                    Text(wash)
-                        .textSelection(.disabled)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-    }
-}
-```
-
 ## Source of truth & affected surfaces
 
 - **Canonical representation:** `AttributedString` with `backgroundColor` runs. Callers style layout metrics (`.font`, `.fontWeight`, `.lineSpacing`, `.foregroundStyle`) outside `HighlightedText` so both layers receive identical environment values; per-run fonts travel inside the `AttributedString` (`scale.code` on macOS).
 - **Direct callers (all 4 `AttributedString.backgroundColor` sites in `swift/`):**
-  1. `swift/Loopflow/Views/MarkdownBlocks.swift` — `MarkdownBlocks.Row.content` (headings, paragraphs, quotes, table cells) and `MarkdownCodeWell.codeText` (fenced code blocks). Automatically covers Chat replies, Briefs, `LandedDetail`, and Mobile `TaskWorkspaceView` (both standalone chat and bound Work sessions).
+  1. `swift/Loopflow/Views/MarkdownBlocks.swift` — `MarkdownBlocks.Row.inlineText` (headings, paragraphs, quotes, table cells) and `MarkdownCodeWell.body` (fenced code blocks). Automatically covers Chat replies, Briefs, `LandedDetail`, and Mobile `TaskWorkspaceView` (both standalone chat and bound Work sessions).
   2. `swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift` — `payload` (tool input/output find matches).
   3. `swift/LoopflowDesign/Data/DiffSurface.swift` — `DiffSurface.line` (Companion Changes diff words).
   4. `swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift` — `ChatTurnDiffFile.lineLabel` (Chat turn diff words).
@@ -134,6 +95,7 @@ public struct HighlightedText: View {
 1. Built in `4500250cf6` — shared `HighlightedText`, empty/plain fast path and pixel tests at 150/197/280 pt. See the linked decoration finding below.
 2. Built in `39b64ab194` — switched all four callers and removed the separate diff renderer. Tool find coverage extends `SessionChatViewTests.findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows`.
 3. Verified `39b64ab194` — focused Swift, design and boundary checks passed. Inspected Chat, pinned diffs and Changes in all three themes under `.lf/scratch/screenshots/` and `catalog/`. Active-window demo remains for review.
+4. Compression — one palette property owns the find fill. Markdown and tool helpers return `HighlightedText` directly. Nine focused tests passed, including all six wrapped pixel comparisons. See `.lf/scratch/compress.log`.
 
 ## Visual Intent
 
@@ -149,7 +111,6 @@ For `ship-review`. None blocks the outcome.
 - **Second layout is the common case in Chat, and Mobile pays it for a Desktop-only problem.** Kept: one unconditional rule, one render path. Alternative: gate the split to macOS inside `HighlightedText.init` (about 6 lines, plus Mobile resting screenshots become a second look to verify). Take it only on a measured scroll regression.
 - **`HighlightedText` joins three other "highlight" nouns** (`MarkdownBlocks.Highlight` is a find-match location, `DiffHighlight` is a palette color pair, `CodeSyntaxHighlighter` sets foreground only and does not use this view). Inline code wells are not highlights either. Kept the name; the `DESIGN.md` entry must define the view by "run backgrounds" and say syntax color does not need it. A rename touches four call sites and stays cheap.
 - **Blank diff-row `" "` fallback may be dead.** Note, not a fix: delete it in `Row.code(wordFill:)`, render Changes and a Chat turn diff with an empty context line, and keep the deletion if row height and baseline hold.
-- **Find-match fill has two owners.** Separate outcome, about 10 lines: one `LoopflowPalette` member replaces both `keyboardFocus.opacity(0.45)` spellings.
 - **`<= 0.05` composited tolerance tests CoreGraphics as much as the view.** Note: the 0-diff highlight-box comparison and the attribute invariants carry the proof; if the tolerance ever flakes across macOS versions, drop that assertion before widening it.
 
 ## Implementation findings

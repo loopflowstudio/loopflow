@@ -921,16 +921,19 @@ there’s no explicit model, both the header and button show the harness name.
 The TUI button uses an icon. Headless Sessions hide the switcher.
 
 ```text
-Switched to Pi · anthropic/claude-sonnet-4-6 · same process, draft kept
+Switched to Pi · anthropic/claude-sonnet-4-6, same process
 [ + ]                    Pi · anthropic/claude-sonnet-4-6 ▾  [ Send ↩ ]
 ```
 
 Opening the switcher lists harnesses in fixed order (**Claude**, **Codex**,
 **Antigravity**, **OpenCode**, **Pi**) with each harness’s models discovered on
 the Session’s owning Machine (cached per Machine so opening stays immediate).
-Picker rows, confirmations and receipts use the same model ID. To select it
-from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`. When a catalog
-exceeds 16 models, a filter field appears at the top of the menu. Navigate
+Picker rows, confirmations, and receipts use the same model ID. To select a
+model from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`.
+Desktop Chat, Desktop TUI, iPhone Chat, and the CLI show the same receipt.
+Picking the active agent stays silent on Desktop and iPhone.
+
+When a catalog exceeds 16 models, a filter appears above the list. Navigate
 with `↑`, `↓`, `Return`, and `Escape`. Uninstalled harnesses appear muted as
 **Not installed**, and a discovery failure shows its reason inline with
 **Retry**.
@@ -947,7 +950,7 @@ The caption on each harness tells you what happens when you pick a model.
 Your composer draft survives each switch. If a switch fails, the current model
 stays selected and the error appears above the composer or in the Session pane.
 The switcher is disabled while offline. For thread continuity and per-harness
-support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
+support, see [Switch agents mid-conversation](sessions.md#restart-on-a-fresh-thread-or-switch-agents-mid-conversation).
 
 #### Find and navigate by keyboard
 
@@ -1657,8 +1660,10 @@ steering and switching Work preserve the terminal grid on your Machine.
   import Catppuccin Latte and click **Apply**. Open Mobile in light appearance
   to see Latte in the Work list, Chat, Companion and Session terminal. Mobile
   saves the theme for offline launches and checks for changes when you return
-  to the app. If the Machine sends only theme names, Mobile keeps its cached
-  theme until you update `lf` on the Machine. See the
+  to the app. If the **Machine** button in the Work list shows a warning,
+  choose **Theme problem** to see what went wrong. Fix the theme on your
+  Machine, then tap **Check again**. If the Machine sends only theme names,
+  Mobile keeps its cached theme until you update `lf` on the Machine. See the
   [theme resolution rules](../swift/LoopflowDesign/Themes/README.md#theme-resolution)
   if a color or theme is missing.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width

@@ -344,7 +344,7 @@ struct ThemeTests {
                 await store.reload()
                 try #require(store.readFailure == nil)
                 let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
-                    .decode(MachineThemeAnswer.self).resolved()
+                    .decode(MachineThemeAnswer.self).read().resolved
                 for systemDark in [false, true] {
                     store.setSystemDark(systemDark)
                     #expect(store.effectiveTheme == mobile.theme(dark: systemDark), "\(text ?? "unset")")
@@ -618,7 +618,7 @@ struct ThemeTests {
             #expect(store.effectiveTheme == preview)
             let answer = try await ServerClient.configuration(.configTheme(value: nil), location: location)
                 .decode(MachineThemeAnswer.self)
-            #expect(answer.resolved().light == preview)
+            #expect(answer.read().resolved.light == preview)
             let saved = paths.themes.appending(path: name)
             #expect(try ThemeFile.read(saved, complete: true).theme == preview)
             #expect(try !ThemeFile.read(saved).diagnostics.contains { $0.hasPrefix("Repaired:") })

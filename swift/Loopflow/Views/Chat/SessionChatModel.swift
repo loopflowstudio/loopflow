@@ -235,23 +235,21 @@ public final class SessionChatModel {
                                             skill: current.skill, endedAt: current.endedAt,
                                             agent: result.agent, modelSwitch: capability)
             }
-            let sentence: String?
             switch result.outcome {
             case .alreadyActive:
                 applyAgent(current.modelSwitch)
                 return
             case .switchedLive:
                 applyAgent(.liveModelSwitch)
-                sentence = result.agent.map { "Switched to \($0.label) · same process, draft kept" }
             case .restarted:
                 let observed = current.agent == result.agent ? current.modelSwitch : nil
                 applyAgent(observed ?? .restartRequired)
-                sentence = result.agent.map { "Restarted with \($0.label) · transcript & draft kept" }
-            case .afterTurn, .updatedForNextStart:
-                if result.outcome == .updatedForNextStart { applyAgent(nil) }
-                sentence = result.receipt.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            case .updatedForNextStart:
+                applyAgent(nil)
+            case .afterTurn:
+                break
             }
-            if let sentence {
+            if let sentence = result.receipt {
                 switchFeedback = .receipt(sentence)
                 switchReceiptExpiry = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(3_600)) } catch { return }

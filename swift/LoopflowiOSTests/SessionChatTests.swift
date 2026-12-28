@@ -676,7 +676,7 @@ final class SessionChatTests: XCTestCase {
         addTeardownBlock { @MainActor in try feed.forget() }
         await feed.start()
         try await Self.until { feed.loaded }
-        return MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        return MobileDeckView(feed: feed, machineMenu: .fixture)
     }
 
     func testAgentsJumpScrollsToActiveTile() async throws {
@@ -825,7 +825,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(feed.shown(in: project).agents.isEmpty)
         var opened: MobileTask?
         var scope: WorkId?
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },
+        let list = TaskListView(feed: feed, machineMenu: .fixture, open: { opened = $0 },
                                 scope: repository, active: nil, agentsExpanded: .constant(false), stepIn: { scope = $0 })
         let row = try XCTUnwrap(feed.row(project))
         try list.link(row).inspect().find(button: row.title).tap()
@@ -840,7 +840,7 @@ final class SessionChatTests: XCTestCase {
         feed.search = ""
         feed.filter = .working
         let live = try XCTUnwrap(feed.shown(in: nil).rows.first)
-        let results = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },
+        let results = TaskListView(feed: feed, machineMenu: .fixture, open: { opened = $0 },
                                    scope: nil, active: nil, agentsExpanded: .constant(false),
                                    stepIn: { _ in XCTFail("A filtered row stepped in") })
         try results.link(live).inspect().find(button: live.title).tap()
@@ -878,7 +878,7 @@ final class SessionChatTests: XCTestCase {
             let feed = TaskFeed(client: server.client())
             defer { try? feed.forget() }
             if scene == "waiting" { feed.filter = .waiting }
-            let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+            let root = MobileDeckView(feed: feed, machineMenu: .fixture)
             root.deck.homePage = .work
             let view = root.scene(theme, phase: .inactive)
                 .environment(\.dynamicTypeSize, scene == "large" ? .accessibility3 : .large)
@@ -932,7 +932,7 @@ final class SessionChatTests: XCTestCase {
                                "task_id": .string(HeldServer.task(1)), "path": .null, "line": .null]),
             "route": .object(["host": .null, "reason": .string("fixture")]),
         ]), url: address)
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try await capture(root.scene(.light, phase: .inactive).environment(activity), name: "work-linked") { window in
             try await Self.until { root.deck.resting == .chat }
             XCTAssertFalse(feed.loaded)
@@ -961,7 +961,7 @@ final class SessionChatTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await Self.until { feed.loaded }
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in },
+        let list = TaskListView(feed: feed, machineMenu: .fixture, open: { _ in },
                                 scope: WorkId("project_delivery"), active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
             .environment(\.dynamicTypeSize, .accessibility3)
         try await capture(list, name: "work-scrolled-large-text") { window in
@@ -1220,7 +1220,7 @@ final class SessionChatTests: XCTestCase {
         await server.recordAnswer()
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         let reply = try XCTUnwrap(feed.ready.receipt(for: target))
         XCTAssertEqual(reply.state, .unconfirmed("continue"))
         try await capture(root.scene(.light), name: "waiting-winner") { _ in
@@ -1355,7 +1355,7 @@ final class SessionChatTests: XCTestCase {
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         let reply = try XCTUnwrap(feed.ready.receipts.first)
-        let deck = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
         deck.deck.select(fixture.task)
         let view = deck.scene(.dark)
         let chat = feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
@@ -1749,7 +1749,7 @@ final class SessionChatTests: XCTestCase {
                 client = server.client()
             }
             feed = TaskFeed(client: client)
-            root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+            root = MobileDeckView(feed: feed, machineMenu: .fixture)
             if !waiting { try root.inspect().find(button: "Work").tap() }
             cache = SessionTranscriptCache(machineID: id)
             await feed.start()

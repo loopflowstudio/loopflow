@@ -2,6 +2,7 @@ import CoreText
 import Foundation
 import Loopflow
 import SwiftUI
+import ViewInspector
 import UIKit
 import XCTest
 @testable import LoopflowDesign
@@ -50,7 +51,7 @@ final class MachineThemeTests: XCTestCase {
         return RawJSON(try JSONSerialization.data(withJSONObject: declaration))
     }
 
-    func testPersonalAndGhosttyColorsSurviveOfflineLaunchAndFailedRefresh() throws {
+    func testPersonalAndGhosttyColorsSurviveOfflineLaunch() throws {
         let raw = try answer("light:Catppuccin Latte,dark:Night", files: [
             ["name": "Catppuccin Latte", "source": "personal",
              "text": "background=eff1f5\nforeground=4c4f69\npalette=4=1e66f5\nloopflow-working-ink=123456"],
@@ -66,9 +67,6 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertEqual(light.terminal.indexed[4].hex, 0x1E66F5)
         XCTAssertEqual(connection.theme(dark: true).terminal.background.hex, 0x171924)
 
-        let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
-        connection.rememberTheme(old, from: client)
-        XCTAssertEqual(connection.theme(dark: false), light)
         let relaunched = MachineConnection()
         relaunched.connect(try HeldServer(machineID: machineID).client())
         XCTAssertEqual(relaunched.theme(dark: false), light)
@@ -106,5 +104,95 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertEqual(connection.theme(dark: true), .dark)
         connection.rememberTheme(try answer(nil), from: client)
         XCTAssertEqual(connection.theme(dark: false), .light)
+        XCTAssertNil(connection.themeNotice)
+    }
+
+    func testOfflineNoticeSurvivesFailedChecksAndClearsOnSameNameRepair() async throws {
+        let server = try HeldServer(machineID: machineID)
+        let connection = MachineConnection()
+        let client = server.client()
+        connection.connect(client)
+        let broken = try answer("light:Fig Leaf,dark:Night", files: [
+            ["name": "Night", "source": "personal", "text": "broken"]
+        ])
+        connection.rememberTheme(broken, from: client)
+        let notice = try XCTUnwrap(connection.themeNotice)
+        XCTAssertEqual(connection.theme(dark: true), .dark)
+
+        let relaunched = MachineConnection()
+        relaunched.connect(server.client(control: { throw URLError(.notConnectedToInternet) }))
+        XCTAssertEqual(relaunched.themeNotice, notice)
+        let offline = await relaunched.refreshTheme()
+        XCTAssertNotNil(offline)
+        XCTAssertEqual(relaunched.themeNotice, notice)
+        XCTAssertEqual(relaunched.theme(dark: false).name, "Fig Leaf")
+
+        relaunched.connect(server.client())
+        defer { relaunched.feed?.invalidate() }
+        let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
+        await server.showTheme(old)
+        let legacy = await relaunched.refreshTheme()
+        XCTAssertEqual(legacy, "Update lf on your Machine to check theme files.")
+        XCTAssertEqual(relaunched.themeNotice, notice)
+        XCTAssertEqual(relaunched.theme(dark: false).name, "Fig Leaf")
+        XCTAssertEqual(UserDefaults.standard.data(forKey: "theme-\(machineID)"), broken.bytes)
+
+        await server.showTheme(try answer("light:Fig Leaf,dark:Night", files: [
+            ["name": "Night", "source": "personal", "text": "background=171924\nforeground=cad2ef"]
+        ]))
+        let repair = await relaunched.refreshTheme()
+        XCTAssertNil(repair)
+        XCTAssertNil(relaunched.themeNotice)
+        XCTAssertEqual(relaunched.theme(dark: true).name, "Night")
+        connection.connect(try HeldServer(machineID: machineID).client())
+        XCTAssertNil(connection.themeNotice)
+        XCTAssertEqual(connection.theme(dark: true).name, "Night")
+    }
+
+    func testMachineMenuAndNoticeFollowThePairing() throws {
+        let root = MachineConnectionView()
+        let client = try HeldServer(machineID: machineID).client()
+        root.connection.connect(client)
+        root.connection.rememberTheme(try answer("Onxy"), from: client)
+        let deck = try root.inspect().find(MobileDeckView.self).actualView()
+        deck.deck.homePage = .work
+        try deck.inspect().find(button: "Theme problem").tap()
+        root.connection.connect(try HeldServer(machineID: UUID().uuidString).client())
+        XCTAssertNil(root.connection.themeNotice)
+        let other = try root.inspect().find(MobileDeckView.self).actualView()
+        other.deck.homePage = .work
+        XCTAssertThrowsError(try other.inspect().find(button: "Theme problem"))
+    }
+
+    func testThemeProblemAcrossAppearances() async throws {
+        XCTAssertNotNil(UIImage(systemName: "desktopcomputer.trianglebadge.exclamationmark"))
+        let raw = try answer("light:Broken,dark:Onxy", files: [
+            ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-accent-text=ffffff\nloopflow-accent=ffffff"],
+            ["name": "Loopflow Dark", "source": "personal", "text": "broken"]
+        ])
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let root = MachineConnectionView()
+        let client = try HeldServer(machineID: machineID).client()
+        root.connection.connect(client)
+        root.connection.rememberTheme(raw, from: client)
+        let deck = try root.inspect().find(MobileDeckView.self).actualView()
+        let notice = try XCTUnwrap(root.connection.themeNotice)
+        XCTAssertEqual(notice.problems.count, 3)
+        let feed = deck.feed
+        defer { try? feed.forget() }
+        await feed.start()
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while !feed.loaded && clock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(feed.loaded)
+        let sheet = MachineThemeNoticeView(notice: notice, check: root.connection.refreshTheme)
+        let list = try deck.inspect().find(TaskListView.self).actualView()
+        let work = NavigationStack { list }
+        for theme in [ThemeDefinition.dark, .light, terracotta] {
+            try await capture(sheet.environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-sheet-\(theme.name)")
+            try await capture(work.environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-worklist-\(theme.name)")
+        }
     }
 }

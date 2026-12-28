@@ -129,6 +129,24 @@ fn session_cli_uses_one_truthful_resolution_contract() {
 }
 
 #[test]
+fn session_restart_prints_the_active_agent_receipt_before_the_skip_marker() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let (id, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Docs cleanup");
+    let output = run(
+        home.path(),
+        &[
+            "session", "restart", "--on", "claude", "-a", "claude", "--all",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{id}  Docs cleanup: Already on Claude (skipped)\n")
+    );
+}
+
+#[test]
 fn session_restart_on_a_harness_moves_only_that_harness() {
     let home = tempfile::tempdir().unwrap();
     let repo = loopflow_test_support::TestRepo::new();

@@ -9,7 +9,7 @@ When an agent runs a command inside a subdirectory during a Session — whether 
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow-harness --lib transcript:: && \
   cargo test -p loopflow-model --lib contract:: && \
-  cargo test -p loopflow --test schema_contracts && \
+  cargo test -p loopflow --lib the_checked_in_schema_is_what_describe_prints && \
   swift test --package-path swift --filter 'TerminalHyperlinkTests|WorkDesktopNavigationTests|SessionChatViewTests|SessionLinksTests|DTOFixtureTests|ServerProtocolTests'
 ```
 Specifically proves end-to-end:
@@ -83,12 +83,7 @@ No visual, layout, chrome, typography, or theme changes are introduced. Existing
 
 ## Passes
 
-### Pass 1 — Rust extraction, wire contract rev 52, and fixtures (de-risks parsing & cross-harness shape)
-- Add `working_directory: Option<String>` (`#[serde(deserialize_with = "Option::deserialize")]`) to `TranscriptItemContent::Tool` in `rust/loopflow-model/src/contract/session_transcript.rs`.
-- Implement `tool_working_directory` (recorded base from explicit keys or the Claude record `cwd`, one leading literal `cd`, safety bounds) in `rust/loopflow-harness/src/transcript/` and wire it into `Turns::tool_as`, `page.rs`, `page/copied.rs`, and `page/sqlite.rs` (`SUBJECT_FIELDS_JSON`).
-- Before pinning fixtures, confirm the Codex and OpenCode directory key names against one real rollout each; the concept review could only measure Claude transcripts.
-- Bump protocol `REVISION`/`MIN_REVISION` to `52` in Rust (`wire.rs`) and Swift (`ServerProtocol.swift`), update `tests/fixtures/dto/session_transcript.json`, server handshake/transcript fixtures, regenerate `tests/fixtures/dto/server_schema.json`, and add `release/unreleased/transcript-tool-working-directory.md`.
-- Focused Rust tests covering all 5 harnesses (Claude, Codex, OpenCode normal + oversized SQLite, Pi, Antigravity), copied transcripts, a Claude record `cwd` in a subdirectory with and without a leading `cd`, quoted `cd`, explicit `workdir` + relative `cd`, non-literal targets yielding `null` (`$VAR`, `~`, `-`, control chars, NUL), a later-only `cd` left unread, and schema/contract round-trips.
+Pass 1 complete in `2355d9d54` — rev 52, schema regenerated with `lf server describe --json`, model round-trip and 15 page tests passed. Codex structured workdir confirmed, custom JS opaque, OpenCode verified with SQLite fixtures only, copied tools retain input but lack Claude record cwd. Swift strict decoding still needs pass 2.
 
 ### Pass 2 — Shared Swift transcript model & multi-directory `TerminalHyperlink` / `CheckoutFileReference`
 - Decode/encode `workingDirectory` in `SessionTranscriptContract.swift`, propagate through `SessionTranscriptWindow.swift` to `ChatItem.Content.tool`, and add `ChatTranscript.toolWorkingDirectories(before:limit:)`.

@@ -1,0 +1,40 @@
+   Compiling libc v0.2.190
+   Compiling rustix v1.1.4
+   Compiling getrandom v0.4.1
+   Compiling errno v0.3.14
+   Compiling aho-corasick v1.1.4
+   Compiling syn v2.0.117
+   Compiling rusqlite v0.40.2
+   Compiling regex-automata v0.4.18
+   Compiling uuid v1.27.0
+   Compiling dirs-sys v0.5.0
+   Compiling tracing-attributes v0.1.31
+   Compiling tracing-core v0.1.36
+   Compiling tempfile v3.27.0
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e90bba-resolve-relative-session/rust/loopflow-model)
+   Compiling regex v1.13.1
+   Compiling tracing v0.1.44
+   Compiling dirs v7.0.0
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e90bba-resolve-relative-session/rust/loopflow-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.85s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_harness-1b4eeac56339064f)
+
+running 15 tests
+test transcript::page::tests::copied_tools_keep_their_subject_and_chunked_output ... ok
+test transcript::page::tests::a_pi_fork_expires_page_and_chunk_tokens_but_a_plain_append_does_not ... ok
+test transcript::page::tests::jsonl_harnesses_emit_tool_subject_and_measured_duration ... ok
+test transcript::page::tests::opencode_seeks_to_older_rows_beyond_the_tail_scan ... ok
+test transcript::page::tests::rewriting_or_truncating_a_file_expires_tokens_even_if_the_first_row_stays ... ok
+test transcript::page::tests::tool_directories_follow_provider_arguments_and_claude_record_cwd ... ok
+test transcript::page::tests::tool_directories_require_a_bounded_literal_target ... ok
+test transcript::page::tests::verification_tools_keep_only_provider_exit_evidence ... ok
+test transcript::page::tests::opencode_tool_subject_and_duration_survive_sliced_rows ... ok
+test transcript::page::tests::jsonl_readers_keep_tool_keys_when_outputs_arrive_and_page_multiple_parts ... ok
+test transcript::page::tests::opencode_reports_a_locked_or_incompatible_store_instead_of_an_empty_page ... ok
+test transcript::page::tests::opencode_wal_updates_keep_tool_identity_while_sqlite_slices_large_fields ... ok
+test transcript::page::tests::opencode_pages_inside_one_giant_row_without_skipping_parts_or_older_rows ... ok
+test transcript::page::tests::jsonl_invalid_and_oversized_rows_are_not_an_empty_conversation ... ok
+test transcript::page::tests::a_long_turn_pages_by_actual_encoded_bytes_without_skipping_items ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 100 filtered out; finished in 1.90s
+

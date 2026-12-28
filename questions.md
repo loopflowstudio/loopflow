@@ -14,3 +14,5 @@
 
 5. **`TerminalHyperlink.File.directories` replaces `directory` + `toolDirectories`.**
    OSC 7 becomes one entry in the list, placed after tool directories.
+
+6. **Provider coverage in pass 1.** Verified structured Codex `exec_command` keys `cmd` and `workdir` on a local rollout. Recent Codex `exec` custom scripts are opaque JavaScript, so the reader only interprets structured arguments. No local OpenCode store found. Used native-format SQLite fixtures for normal and oversized rows. Collected turns preserve tool input but lose the Claude record envelope, so copied pages can only recover explicit arguments and literal leading `cd`.

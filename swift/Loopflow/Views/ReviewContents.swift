@@ -123,17 +123,32 @@ public struct ReviewContents: Sendable {
     }
 }
 
+public struct ReviewCheckpoints: Sendable {
+    public fileprivate(set) var pages: [ReviewPageItem] = []
+    public fileprivate(set) var waiting: Set<ViewAddress.Target> = []
+
+    public init() {}
+
+    public static func += (lhs: inout Self, rhs: Self) {
+        lhs.pages += rhs.pages
+        lhs.waiting.formUnion(rhs.waiting)
+    }
+}
+
 extension WorkExecution {
-    public func reviewCheckpoints(machine: String, title: String?) -> [ReviewPageItem] {
-        checkpoints.flatMap { checkpoint -> [ReviewPageItem] in
-            guard checkpoint.answer == nil, let path = checkpoint.pagePath,
-                  ReviewPageItem.isCompiledPath(path) else { return [] }
-            return workspaces.compactMap { workspace in
-                guard workspace.endedAt == nil else { return nil }
-                return ReviewPageItem(
+    public func reviewCheckpoints(machine: String, title: String?) -> ReviewCheckpoints {
+        var result = ReviewCheckpoints()
+        let waitingIds = Set(waitingStops(on: machine).map(\.checkpoint.stopId))
+        for checkpoint in checkpoints where checkpoint.answer == nil {
+            guard let path = checkpoint.pagePath, ReviewPageItem.isCompiledPath(path) else { continue }
+            for workspace in workspaces where workspace.endedAt == nil {
+                let item = ReviewPageItem(
                     address: .init(workspace: workspace.id, machine: machine), path: path, work: workId,
                     workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)
+                result.pages.append(item)
+                if waitingIds.contains(checkpoint.stopId) { result.waiting.insert(item.id) }
             }
         }
+        return result
     }
 }

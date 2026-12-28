@@ -262,9 +262,9 @@ public struct MobileWorkTree: Equatable, Sendable {
         return nil
     }
 
-    public func reviewCheckpoints(in root: WorkId) -> [ReviewPageItem] {
-        guard rows[root] != nil else { return [] }
-        var pointers: [ReviewPageItem] = []
+    public func reviewCheckpoints(in root: WorkId) -> ReviewCheckpoints {
+        var pointers = ReviewCheckpoints()
+        guard rows[root] != nil else { return pointers }
         for node in scopes.subtree(of: root) {
             guard let row = rows[node.id] else { continue }
             for placement in row.livePlacements {

@@ -12,8 +12,8 @@ extension WorkStore {
 }
 
 extension WorkTreeProjection {
-    func reviewCheckpoints(in root: WorkId) -> [ReviewPageItem] {
-        var pointers: [ReviewPageItem] = []
+    func reviewCheckpoints(in root: WorkId) -> ReviewCheckpoints {
+        var pointers = ReviewCheckpoints()
         for (id, reports) in states {
             for report in reports where report.cachedAt == nil && !report.value.checkpoints.isEmpty {
                 guard includes(id, under: root) else { continue }

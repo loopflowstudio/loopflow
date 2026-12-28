@@ -54,8 +54,6 @@ public final class SessionChatModel {
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
-        // The transcript is shared across windows. Each submission belongs to its original queue.
-        fileprivate weak var review: ReviewComments?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -177,7 +175,9 @@ public final class SessionChatModel {
     private(set) var latestJump = UUID()
     private(set) var lastSeenKey: ChatItemKey?
 
-    public init() {}
+    public let review: ReviewComments?
+
+    public init(review: ReviewComments? = nil) { self.review = review }
 
     public func beginWaking(at date: Date = .now) {
         awaitingFirstLive = date
@@ -738,11 +738,9 @@ public final class SessionChatModel {
 
     var canSubmitLive: Bool { acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil }
 
-    var canSubmit: Bool { canSubmit(including: nil) }
-
-    func canSubmit(including comments: ReviewComments?) -> Bool {
+    var canSubmit: Bool {
         isDraftLoaded && acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
-            && (composerDraft.hasContent || comments?.items.isEmpty == false) && !isAttachingImage
+            && (composerDraft.hasContent || review?.items.isEmpty == false) && !isAttachingImage
     }
 
     /// Do not recall an injected request or turn a bounded preview into a draft.
@@ -767,17 +765,17 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(delivery: SteerDeliveryMode = .immediate, including comments: ReviewComments? = nil,
+    public func submit(delivery: SteerDeliveryMode = .immediate,
                        attachImage: SessionChatActions.AttachImage? = nil, using steer: @escaping Steer) async {
-        guard canSubmit(including: comments) else { return }
+        guard canSubmit else { return }
         let id = draftID ?? UUID().uuidString
         let original = composerDraft
         var draft = original
-        if let comments, comments.hasComposites {
+        if let review, review.hasComposites {
             savingReviewID = id
             defer { if savingReviewID == id { savingReviewID = nil } }
             do {
-                let images = try await comments.savedImages(using: attachImage)
+                let images = try await review.savedImages(using: attachImage)
                 guard savingReviewID == id else { return }
                 guard original == composerDraft else { throw ReviewComments.draftChanged }
                 draft.attachments.append(contentsOf: images)
@@ -786,17 +784,15 @@ public final class SessionChatModel {
                 return
             }
         }
-        guard canSubmit(including: comments) else { return }
-        var review: ReviewComments?
-        comments?.insert(as: id, route: .message) { note in
-            review = comments
+        guard canSubmit else { return }
+        review?.insert(as: id, route: .message) { note in
             draft.text = ChatDraft.join(draft.text, note)
             return true
         }
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: id, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: draft, state: hold ? .held : .submitting, review: review)
+                                    draft: draft, state: hold ? .held : .submitting)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold {
@@ -822,7 +818,7 @@ public final class SessionChatModel {
         composerDraft = ChatDraft()
         stash = nil
         heldSteer = nil
-        for submission in submissions { submission.review?.forget(submission.id) }
+        for submission in submissions { review?.forget(submission.id) }
         submissions.removeAll()
         delivery?.refresh()
     }
@@ -845,7 +841,7 @@ public final class SessionChatModel {
     public func dismiss(_ id: String) {
         guard let index = submissions.firstIndex(where: { $0.id == id }), submissions[index].state != .submitting else { return }
         let removed = submissions.remove(at: index)
-        removed.review?.forget(id)
+        review?.forget(id)
         if removed.state == .held {
             heldSteer = nil
             draftID = removed.id
@@ -860,7 +856,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
-        submissions[index].review?.confirm(requestID)
+        review?.confirm(requestID)
         draftFile?.resolve(requestID)
         delivery?.refresh()
     }
@@ -891,12 +887,12 @@ public final class SessionChatModel {
         submissions[index].state = state
         switch state {
         case .failed(let reason):
-            submission.review?.forget(submission.id)
+            review?.forget(submission.id)
             let restore = composerDraft.isEmpty
             if restore { composerDraft = submission.draft }
             draftFile?.resolve(submission.id, rejection: restore ? nil : reason)
         case .saved:
-            submission.review?.confirm(submission.id)
+            review?.confirm(submission.id)
             confirmedSubmissionID = submission.id
             draftFile?.resolve(submission.id)
             delivery?.refresh()

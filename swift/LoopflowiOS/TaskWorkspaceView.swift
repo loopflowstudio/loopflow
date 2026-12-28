@@ -571,7 +571,7 @@ struct TaskWorkspaceView: View {
         SessionChatContainerView(feed: feed, stream: stream, session: seed,
             machine: row?.owner ?? workspace?.machineId,
             pullRequest: row?.workspace?.workspace.pullRequest?.url,
-            links: links, reviewComments: reviewComments,
+            links: links,
             readPage: { path, maxBytes in
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)
             },

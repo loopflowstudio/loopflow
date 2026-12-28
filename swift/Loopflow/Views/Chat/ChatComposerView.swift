@@ -92,13 +92,13 @@ struct ChatComposerView: View {
 
     private var hasComposerAnnex: Bool {
         guard !isReadOnly, openCheckpoint == nil else { return false }
-        return !(actions.reviewComments?.items.isEmpty ?? true)
+        return !(model.review?.items.isEmpty ?? true)
             || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
     }
 
     /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.
     @ViewBuilder private var composerAnnex: some View {
-        if let comments = actions.reviewComments, !comments.items.isEmpty {
+        if let comments = model.review, !comments.items.isEmpty {
             Text(verbatim: ReviewComment.message(comments.items))
                 .lineLimit(2)
                 .font(Typography.meta)
@@ -106,7 +106,7 @@ struct ChatComposerView: View {
                 .accessibilityLabel("Goes with your next message")
                 .padding(.horizontal, Spacing.sm)
         }
-        let composites = actions.reviewComments?.composites ?? []
+        let composites = model.review?.composites ?? []
         if !model.composerDraft.attachments.isEmpty || !composites.isEmpty {
             attachments(composites)
         }

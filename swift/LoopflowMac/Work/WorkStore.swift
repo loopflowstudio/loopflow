@@ -16,7 +16,7 @@ final class WorkStore {
     private let cache: DesktopSnapshotCache
     let preferences: DesktopPreferencesStore
     let imageDirectory: URL
-    private let transcripts: SessionTranscriptRegistry
+    let transcripts: SessionTranscriptRegistry
     private let attentionNotifications: AttentionNotificationService?
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 

@@ -15,7 +15,8 @@ struct WorkCompanionTests {
 
     private func companionWindow(_ fixture: WorkWindowSnapshotFixture, query: RegistryQuery) throws -> WorkWindow {
         let source = try #require(fixture.page)
-        let window = source.store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+        let deck = WorkSessionDeckStore(query: query, transcripts: source.store.transcripts)
+        let window = source.store.window(for: WorkWindowID(), deck: deck)
         window.navigate(to: .init(place: source.canvas))
         return window
     }
@@ -34,7 +35,7 @@ struct WorkCompanionTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = WorkStore(transport: transport, directory: directory, snapshot: nil)
-        let window = WorkWindow(store: store, state: state, deck: WorkSessionDeckStore())
+        let window = WorkWindow(store: store, state: state, deck: WorkSessionDeckStore(transcripts: store.transcripts))
         let companion = window.companion(for: place)
         #expect(companion.shownTarget(for: window.companionWork) == .brief)
         #expect(CompanionMode.items(for: window.companionWork).map(\.id) == [.brief, .files])
@@ -460,9 +461,9 @@ struct WorkCompanionTests {
         comments.reconcile(path: "data", revision: shifted.after, file: shifted.file)
         #expect(ReviewComment.message(comments.items).contains("data:L2-4"))
 
-        let chat = SessionChatModel()
+        let chat = SessionChatModel(review: comments)
         chat.apply(.available(ChatTranscript(source: .read)))
-        await chat.submit(including: comments) { _, _, _ in throw URLError(.networkConnectionLost) }
+        await chat.submit { _, _, _ in throw URLError(.networkConnectionLost) }
         #expect(comments.items.isEmpty)
         let request = try #require(chat.submissions.last)
         guard case .unconfirmed = request.state else { Issue.record("Expected unconfirmed delivery"); return }
@@ -490,25 +491,62 @@ struct WorkCompanionTests {
         #expect(moved.selected(by: comments).isEmpty)
     }
 
-    @Test func sharedChatKeepsEachWindowsDeliveriesSeparate() async throws {
-        let patch = try workingPatch(["first", "second"])
-        let chat = SessionChatModel()
-        chat.apply(.available(ChatTranscript(source: .read)))
-        let windows = [ReviewQueues(), ReviewQueues()]
-        for (index, queues) in windows.enumerated() {
-            let comments = queues[Fixture.work]
-            patch.anchor(at: index + 1)?.select(in: comments, extend: false)
-            comments.draft = "Check this"
-            comments.pin(in: try #require(patch.file))
-            await chat.submit(including: comments) { _, id, _ in .init(steerID: id, sentence: "Saved") }
+    @Test func windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() async throws {
+        try await withLiveFixture { first, _ in
+            let store = first.store
+            let work = try #require(store.projection.waiting.first?.work)
+            let place = ViewAddress.Place.work(work)
+            let second = store.window(for: WorkWindowID())
+            for window in [first, second] { window.navigate(to: .init(place: place)) }
+            let address = try #require(store.projection.chatSessions(for: place).first)
+            let key = second.deck.transcriptKey(for: address, in: store.projection)
+            let chat = await second.deck.transcripts.open(key, query: second.deck.query).model
+            chat.apply(.available(ChatTranscript(source: .read)))
+            let a = try #require(first.reviewComments(for: place))
+            let b = try #require(second.reviewComments(for: place))
+            let patch = try workingPatch(["first", "second"])
+            patch.anchor(at: 2)?.select(in: a, extend: false)
+            a.draft = "Check this"
+            #expect(b.draft == "Check this")
+            a.pin(in: try #require(patch.file))
+
+            #expect(patch.selected(by: b) == [2])
+            #expect(second.composer(for: place).canSubmit(in: second))
+            let field = WorkSessionComposerView(window: second, selection: place)
+            _ = try field.inspect().find(text: "1 note goes with your next message")
+            let message = ReviewComment.message(a.items)
+            let actions = SessionChatActions(steer: { body, id, _ in
+                #expect(body == message)
+                #expect(a.items.isEmpty && b.items.isEmpty)
+                #expect(patch.selected(by: a).isEmpty && patch.selected(by: b).isEmpty)
+                return .init(steerID: id, sentence: "Saved")
+            }, loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+            let composer = ChatComposerView(model: chat, session: nil, actions: actions, jumpToQuote: { _ in })
+            _ = try composer.inspect().find(text: message)
+            await chat.submit(using: actions.steer)
+            #expect(!first.composer(for: place).canSubmit(in: first))
+            #expect(patch.selected(by: a) == [2] && patch.selected(by: b) == [2])
+            store.close(second)
+            #expect(a.sent.count == 1)
+            chat.dismiss(try #require(chat.submissions.first?.id))
+            #expect(patch.selected(by: a).isEmpty)
         }
-        #expect(patch.selected(by: windows[0][Fixture.work]) == [1])
-        #expect(patch.selected(by: windows[1][Fixture.work]) == [2])
-        chat.dismiss(try #require(chat.submissions.first?.id))
-        #expect(windows[0][Fixture.work].deliveries.isEmpty)
-        #expect(patch.selected(by: windows[1][Fixture.work]) == [2])
-        chat.resetComposer()
-        #expect(windows[1][Fixture.work].deliveries.isEmpty)
+    }
+
+    @Test func reviewQueuesAreIsolatedByStoreDirectoryAndWork() async throws {
+        try await withLiveFixture { window, transport in
+            let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let other = WorkStore(transport: transport, directory: directory, snapshot: nil)
+            let place = ViewAddress.Place.work(Fixture.work)
+            let notes = try #require(window.reviewComments(for: place))
+            notes.items = [ReviewComment(pagePath: "plan.html", reference: "Check retry")]
+            #expect(other.window().reviewComments(for: place)?.items.isEmpty == true)
+            #expect(window.reviewComments(for: .work(WorkId("other")))?.items.isEmpty == true)
+            let key = SessionTranscriptKey(machineId: nil, sessionId: "unbound", task: nil)
+            let unbound = await window.deck.transcripts.open(key, query: window.deck.query)
+            #expect(unbound.model.review == nil)
+        }
     }
 
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {

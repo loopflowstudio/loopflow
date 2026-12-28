@@ -21,7 +21,7 @@ public final class SessionTranscriptStream {
         }
     }
 
-    public let model = SessionChatModel()
+    public let model: SessionChatModel
     public let sessionID: String
     let route: Route
     public var work: WorkId? { route.task.map { WorkId($0) } }
@@ -54,7 +54,8 @@ public final class SessionTranscriptStream {
     }
 
     init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache,
-         invalidated: Bool = false) {
+         review: ReviewComments?, invalidated: Bool = false) {
+        model = SessionChatModel(review: review)
         self.sessionID = sessionID
         self.route = route
         self.client = client
@@ -340,6 +341,7 @@ public final class SessionTranscriptStream {
 @MainActor
 @Observable
 public final class SessionChats {
+    public private(set) var reviewQueues = ReviewQueues()
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     @ObservationIgnored private var streams: [String: SessionTranscriptStream] = [:]
@@ -362,14 +364,14 @@ public final class SessionChats {
         if let stream = streams[sessionID], stream.route == route { return stream }
         streams[sessionID]?.invalidate()
         let stream = SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache,
-                                             invalidated: invalidated)
+                                             review: reviewQueues[WorkId(task)], invalidated: invalidated)
         streams[sessionID] = stream
         return stream
     }
 
     public func preview(for sessionID: String, on machine: String) -> SessionTranscriptStream {
         let preview = SessionTranscriptStream(sessionID: sessionID, route: .machine(machine), client: client,
-                                              cache: cache, invalidated: invalidated)
+                                              cache: cache, review: nil, invalidated: invalidated)
         previews.add(preview)
         return preview
     }
@@ -425,6 +427,7 @@ public final class SessionChats {
         shown = []
         streams.removeAll()
         previews.removeAllObjects()
+        reviewQueues = ReviewQueues()
     }
 
     public func forget() throws {

@@ -114,7 +114,7 @@ struct WorkDetailView: View {
             case .ambiguous: StateView("Changes cannot distinguish multiple Workspaces on this Machine")
             case .checkout(let files):
                 WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn,
-                                query: query, comments: deck.reviewQueues[work], focused: focused)
+                                query: query, comments: deck.transcripts.reviewQueues[work], focused: focused)
                     .id(turn).id(files)
             }
         }

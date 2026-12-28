@@ -7,6 +7,23 @@ import ViewInspector
 
 @MainActor
 struct SessionTranscriptStreamTests {
+    @Test func reviewNotesFollowWorkUntilThePairingIsInvalidated() throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        defer { peer.close(); fixture.remove() }
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let first = chats.stream(for: sessionID, task: taskID)
+        let second = chats.stream(for: "child", task: taskID)
+        let comments = chats.reviewQueues[WorkId(taskID)]
+        comments.items = [ReviewComment(pagePath: "plan.html", reference: "Retry")]
+        #expect(first.model.review?.items == comments.items)
+        #expect(second.model.review?.items == comments.items)
+        #expect(chats.preview(for: sessionID, on: "mini").model.review == nil)
+        #expect(chats.stream(for: sessionID, task: "other").model.review?.items.isEmpty == true)
+        chats.invalidate()
+        #expect(chats.reviewQueues[WorkId(taskID)].items.isEmpty)
+    }
+
     @Test func readyOpensAndPagesTheReportedMachineTranscript() async throws {
         let peer = TranscriptPeer(continuity: true, liveTail: true, transcriptMachine: "mini")
         let fixture = try Fixture(peers: [peer])
@@ -1156,7 +1173,10 @@ private struct Fixture {
             })
     }
 
-    func stream() -> SessionTranscriptStream { SessionTranscriptStream(sessionID: sessionID, route: .work(taskID), client: client, cache: cache) }
+    func stream() -> SessionTranscriptStream {
+        SessionTranscriptStream(sessionID: sessionID, route: .work(taskID), client: client, cache: cache,
+                                review: ReviewComments())
+    }
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 

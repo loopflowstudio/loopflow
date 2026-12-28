@@ -155,7 +155,8 @@ struct WorkReviewTests {
                 #expect(read == expected)
                 throw RegistryQueryError("Remote page unavailable")
             }
-            let workWindow = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            let deck = WorkSessionDeckStore(query: query, transcripts: store.transcripts)
+            let workWindow = store.window(for: WorkWindowID(), deck: deck)
             workWindow.navigate(to: .init(place: .work(wave), target: target))
             let (window, host) = Self.reviewWindow(workWindow, width: 920)
             defer { window.contentView = nil }
@@ -206,7 +207,7 @@ struct WorkReviewTests {
             let work = try #require(page.store.projection.workID(for: page.canvas))
             let address = try #require(deck.existingPanes(for: page.canvas)?.focused)
             let terminal = TerminalIdentity.session(address.id, machineId: address.machine)
-            let comments = deck.reviewQueues[work]
+            let comments = deck.transcripts.reviewQueues[work]
             deck.setMode(.tui, for: address, model: nil)
             let view = deck.surfaces.view(for: terminal)
             let (window, host) = CompanionFixture.mount(WorkPage(window: page, selection: page.canvas), width: 1120)
@@ -371,7 +372,7 @@ struct WorkReviewTests {
                 try await host.waitForAX(message)
                 try await host.pressAX("Open")
                 #expect(workWindow.canvas == .work(page.workId))
-                #expect(workWindow.deck.reviewQueues[page.workId].items.map(\.path) == [page.path])
+                #expect(workWindow.deck.transcripts.reviewQueues[page.workId].items.map(\.path) == [page.path])
                 workWindow.step(.back)
                 #expect(workWindow.canvas == place)
             } else {
@@ -379,7 +380,7 @@ struct WorkReviewTests {
                 #expect(host.axElement("1 note goes with your next message") == nil)
                 #expect(host.axElement("Open") == nil)
             }
-            let comments = workWindow.deck.reviewQueues[page.workId]
+            let comments = workWindow.deck.transcripts.reviewQueues[page.workId]
             comments.insert(route: .terminal) { $0.contains("Check retry") }
             #expect(comments.deliveries.isEmpty)
             try await host.waitForAX(metadata)
@@ -412,6 +413,82 @@ struct WorkReviewTests {
             let expected = value.isEmpty ? "\(label) queued" : "\(label) queued · \(value)"
             let updated = try await host.waitForAX(expected)
             #expect(updated.value(forKey: "accessibilityLabel") as? String == "notes.html")
+        }
+    }
+
+    @Test func twoReviewPagesShareMarksAndAnswersUntilSend() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let runtime = try String(contentsOf: root.appending(path: "rust/loopflow-definitions/src/builtins/page/runtime.js"),
+                                 encoding: .utf8)
+        let path = ".lf/scratch/plan.html"
+        let image = try #require(Data(base64Encoded: reviewPNG.encoded))
+        let html = """
+            <title>Plan</title>
+            <main><img data-lf-src="x.png" width="100" height="100"><div data-question="Next"></div></main>
+            \(ReviewPageBridge.stamp)
+            {"path":"\(path)","build_id":"1","images":[
+              {"src":"x.png","path":".lf/scratch/x.png","sha256":"\(reviewPNG.digest)","mime":"image/png"}
+            ]}</script>
+            <script>\(runtime)</script>
+            """
+        try await withLiveFixture { first, _ in
+            let second = first.store.window(for: WorkWindowID())
+            let place = ViewAddress.Place.work(CompanionFixture.work)
+            @MainActor func mount(_ window: WorkWindow) throws -> (NSWindow, NSView) {
+                let comments = try #require(window.reviewComments(for: place))
+                let bridge = TaskHTMLBridge(comments: comments, readImage: { path in
+                    TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: path,
+                                     content: nil, data: image, state: .binary, revision: nil, readOnlyReason: nil,
+                                     sizeBytes: UInt64(image.count))
+                }, localDirectoryOverride: { nil })
+                return CompanionFixture.mount(TaskHTMLView(path: path, html: html, baseURL: nil,
+                                                           bridge: bridge, openLink: { _ in }))
+            }
+            let (left, leftHost) = try mount(first)
+            let (right, rightHost) = try mount(second)
+            defer { left.contentView = nil; right.contentView = nil }
+            let a = try await leftHost.waitForReviewPage(title: "Plan")
+            let b = try await rightHost.waitForReviewPage(title: "Plan")
+            for web in [a, b] {
+                try await eventually("loaded capture", timeout: .seconds(5)) {
+                    try await web.evaluateJavaScript("document.querySelector('img')?.naturalWidth > 0") as? Bool == true
+                }
+            }
+
+            // Synthetic pointer events have no OS pointer to capture.
+            _ = try await a.evaluateJavaScript("""
+                document.querySelector('main').setPointerCapture = () => {};
+                for (const type of ['pointerdown', 'pointerup']) {
+                    document.querySelector('img').dispatchEvent(new PointerEvent(type, {
+                        bubbles: true, isPrimary: true, pointerId: 1, clientX: 40, clientY: 40
+                    }));
+                }
+                document.querySelector('.lf-mark-tags button').click();
+                document.querySelector('.lf-float-composer .lf-btn-accent').click();
+                """)
+            let comments = try #require(second.reviewComments(for: place))
+            try await eventually("mark in the second window", timeout: .seconds(5)) {
+                try await b.evaluateJavaScript("document.querySelector('.lf-mark-number')?.textContent") as? String == "1"
+            }
+            let composite = try #require(comments.composites.first)
+            _ = try await b.evaluateJavaScript("""
+                const input = document.querySelector('[data-question] textarea');
+                input.value = 'Check retry';
+                input.dispatchEvent(new Event('input'));
+                """)
+            let answer = "document.querySelector('[data-question] textarea').value"
+            try await eventually("answer in the first window", timeout: .seconds(5)) {
+                try await a.evaluateJavaScript(answer) as? String == "Check retry"
+            }
+            #expect(comments.composites.map(\.data) == [composite.data])
+            comments.insert(route: .terminal) { $0.contains("#1") && $0.contains("Check retry") }
+            #expect(comments.items.isEmpty && comments.composites.isEmpty)
+            for web in [a, b] {
+                try await eventually("cleared page", timeout: .seconds(5)) {
+                    try await web.evaluateJavaScript("!document.querySelector('.lf-mark') && !\(answer)") as? Bool == true
+                }
+            }
         }
     }
 
@@ -593,7 +670,8 @@ struct WorkReviewTests {
                      {"path":".lf/scratch/map.html","stamp":"\(tree)"},{"path":"\(page.path)","stamp":"\(open)"}]}}
                     """)))
             }
-            let workWindow = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            let deck = WorkSessionDeckStore(query: query, transcripts: store.transcripts)
+            let workWindow = store.window(for: WorkWindowID(), deck: deck)
             let place = ViewAddress.Place.work(page.workId)
             let initial = Target.page(machineId: peer, workspace: files, path: page.path, fragment: "topic:7")
             let live = Target.page(machineId: peer, workspace: files, path: page.path, fragment: "topic:8")

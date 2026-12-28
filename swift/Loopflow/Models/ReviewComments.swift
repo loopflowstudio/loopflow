@@ -149,7 +149,7 @@ public struct ReviewDelivery: Identifiable, Equatable, Sendable {
     public fileprivate(set) var at: Date?
 }
 
-/// Each window or feed shares one queue per Work across Review, Changes, Chat, Steer and TUI.
+/// All Desktop windows or views in a Mobile pairing share one queue per Work across Review, Changes, Chat, Steer and TUI.
 /// Only the contents need observation, so a row can look up its queue during rendering.
 @MainActor
 public final class ReviewQueues {
@@ -166,9 +166,7 @@ public final class ReviewQueues {
 }
 
 @MainActor @Observable
-public final class ReviewComments: Equatable {
-    public nonisolated static func == (lhs: ReviewComments, rhs: ReviewComments) -> Bool { lhs === rhs }
-
+public final class ReviewComments {
     public init() {}
 
     public var items: [ReviewComment] = []

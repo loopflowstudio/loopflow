@@ -384,7 +384,7 @@ struct OffscreenSnapshotHarnessTests {
                 workWindow.navigate(to: .init(place: .portfolio))
                 let area = try #require(workWindow.sidebarEntries.first { $0.work.shortName == "connections" })
                 workWindow.navigate(to: .init(place: .work(area.id)))
-                workWindow.deck.reviewQueues[area.id].syncPage(path: "review.html", buildID: "1", state: .null,
+                workWindow.deck.transcripts.reviewQueues[area.id].syncPage(path: "review.html", buildID: "1", state: .null,
                                                               items: ["Keep the connection open"])
             default: break
             }
@@ -774,8 +774,8 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         static func card(for scene: Scene) async throws -> CardFixture? {
-            let model = SessionChatModel()
             let comments = ReviewComments()
+            let model = SessionChatModel(review: comments)
             let conversation = ChatConversation(harness: "pi", agentSessionID: "snapshot-card")
             func item(_ number: Int, _ content: ChatItem.Content) -> ChatItem {
                 ChatItem(key: .init(sourceGen: "snapshot", recordLocator: String(number), partOrdinal: 0),
@@ -793,7 +793,6 @@ struct OffscreenSnapshotHarnessTests {
                 let actions = SessionChatActions(
                     steer: { _, _, _ in throw CancellationError() },
                     loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in },
-                    reviewComments: comments,
                     readPage: page.map { file in
                         { path, maxBytes in
                             #expect(path == file.path && maxBytes == 262_144)
@@ -1274,7 +1273,7 @@ final class WorkWindowSnapshotFixture {
         }
         if scene == .review {
             let page = try #require(sample.pages.first)
-            workWindow.deck.reviewQueues[page.workId].syncPage(
+            workWindow.deck.transcripts.reviewQueues[page.workId].syncPage(
                 path: page.path, buildID: "1", state: .object([:]), items: ["Check retry", "Keep the draft"])
         }
         if scene == .reviewRevert {
@@ -1319,7 +1318,7 @@ final class WorkWindowSnapshotFixture {
         let window = try #require(page)
         let projection = window.store.projection
         let work = try #require(projection.workID(for: window.canvas))
-        let comments = deck.reviewQueues[work]
+        let comments = deck.transcripts.reviewQueues[work]
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
@@ -1334,7 +1333,7 @@ final class WorkWindowSnapshotFixture {
         let session = try #require(projection.chatSessions(for: window.canvas).first)
         let presentation = deck.presentation(for: session, reading: nil, in: projection)
         let chat = try #require(presentation?.transcript?.model)
-        await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
+        await chat.submit { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
         try #require(comments.sent.count == 1)
     }
 

@@ -393,7 +393,8 @@ struct WorkDesktopNavigationTests {
                      "recoveries":[],"size_bytes":0}
                     """)
             })
-            let window = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            let deck = WorkSessionDeckStore(query: query, transcripts: store.transcripts)
+            let window = store.window(for: WorkWindowID(), deck: deck)
             @MainActor func click(_ target: String) {
                 let link = TerminalHyperlink(target: target, directory: remote.value.path + "/swift")
                 window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))

@@ -1,0 +1,80 @@
+<h1>Concept review: relative Session file links</h1>
+<p><strong>Area:</strong> how a relative path shown in a Session (TUI or Chat, Loopflow Desktop and Loopflow Mobile) becomes a file in the checkout. <strong>Setup:</strong> one laptop running Desktop, one always-on Machine running a Claude Session in this repository; the agent runs <code>cd swift &amp;&amp; swift build</code> and someone ⌘-clicks <code>./Package.swift:4</code>.</p>
+<p>Plan review: no code exists on this branch yet (<code>HEAD</code> is the base commit). The fixes below are already applied to <code>.lf/scratch/plan.md</code>. No <code>## Review targets</code> section existed to mark.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+<tr><th>Domain concept</th><th>Plan before this review</th><th>Verdict</th></tr>
+<tr><td>Where a command ran</td><td><code>Tool.working_directory</code> on the transcript item, extracted once on the Machine</td><td>Matches. One fact, on the item it describes, read by every client.</td></tr>
+<tr><td>"We don't know where it ran"</td><td><code>null</code>, which the client then read as "ran at the checkout root" for <code>Runs</code> tools</td><td><strong>Mismatch.</strong> Absence was promoted to a claim. See below.</td></tr>
+<tr><td>Places a printed path may be relative to</td><td><code>File.directory</code> (OSC 7) beside <code>File.toolDirectories</code>, with a rule for when OSC 7 "is a proper subdirectory"</td><td><strong>Split concept.</strong> One ordered list; OSC 7 is one entry.</td></tr>
+<tr><td>Which candidate wins</td><td>Three-tier precedence plus an effect-dependent reset</td><td>Collapses to: recorded directories by recency, root last.</td></tr>
+<tr><td>Reading <code>cd</code> out of a command</td><td>A POSIX lexer: chained <code>cd</code>, <code>pushd</code>, subshells, normalization</td><td><strong>Larger than use.</strong> One leading literal <code>cd</code>.</td></tr>
+<tr><td>Confinement to the checkout</td><td>Rust normalization and Swift <code>checkoutRelativePath</code></td><td>Two owners. Swift keeps it; Rust only bounds size and refuses non-literals.</td></tr>
+</table>
+
+<h2>Biggest mismatch: <code>null</code> is not "the checkout root"</h2>
+<p>The plan ranked the checkout root ahead of earlier subdirectories whenever a later <code>Runs</code> tool carried <code>working_directory: null</code>. Claude's shell keeps its directory between calls, and the transcript records it on every record. Measured over the 400 most recent local Claude transcripts for this repository:</p>
+<pre>Bash calls                         2175
+  open with cd &lt;dir&gt; &amp;&amp;|;           183   (116 absolute, 62 relative, 5 $VAR or ~)
+  cd only later in the command       31
+  chain a second cd                  12
+  pushd                               0
+  leading (cd …)                      0
+relative leading cd                  62
+  next record's cwd moved into it    33
+  next record's cwd unchanged        28
+  elsewhere                           1
+Sessions recording more than one cwd  35 of 400</pre>
+<p>So after <code>cd swift &amp;&amp; swift build</code>, a following <code>Bash("rg TODO")</code> runs in <code>swift/</code> about half the time, and the plan would have opened the root <code>README.md</code> for a <code>README.md</code> that <code>rg</code> printed from <code>swift/</code>. This checkout has that exact collision (<code>README.md</code>, <code>swift/README.md</code>). The same data says a relative <code>cd Loopflow</code> is relative to the record's <code>cwd</code>, not to the launch root.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Inferred</strong></p>
+<ul>
+<li><code>working_directory</code> = whatever a lexer finds in the command; <code>null</code> otherwise.</li>
+<li>Client reads <code>null</code> on a <code>Runs</code> tool as root and moves root to the front; <code>null</code> on <code>Read</code>/<code>Edit</code>/<code>Grep</code> does not.</li>
+<li>OSC 7 wins when it is a proper subdirectory, is ignored when it equals the root.</li>
+<li><code>File.directory</code> + <code>File.toolDirectories</code>.</li>
+</ul>
+</div>
+<div slot="after">
+<p><strong>Recorded</strong> (now in <code>plan.md</code>)</p>
+<ul>
+<li><code>working_directory</code> = the recorded directory (Claude record <code>cwd</code>, Codex <code>workdir</code>, Antigravity <code>Cwd</code>) joined with one leading literal <code>cd</code>. <code>null</code> = not recorded, contributes nothing.</li>
+<li>Candidates: recorded directories, most recent first; then OSC 7; then root. A recorded root takes its place by recency.</li>
+<li>No effect check and no OSC 7 special case on the client; both fall out of dedupe.</li>
+<li><code>File.directories: [String]</code>, composed by the caller.</li>
+</ul>
+</div>
+</lf-component>
+
+<p>The type this lands on today. <code>directory</code> becomes <code>directories</code>, and <code>reference(in:)</code> maps each base through the same <code>checkoutRelativePath</code> it already uses:</p>
+<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="15-31"></lf-file>
+<p><code>resolvedPath</code> stays the one owner of candidate order. Mobile's "already in <code>workChanges</code>" and Desktop's "local folder" shortcuts move inside the <code>state</code> closure so they answer for one candidate and cannot jump the queue:</p>
+<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="263-280"></lf-file>
+<p>Where the Machine already classifies and reads tool input once; the new extractor sits beside <code>tool_subject</code> and needs the Claude record's <code>cwd</code> passed in:</p>
+<lf-file path="rust/loopflow-harness/src/transcript/mod.rs" lines="1107-1127"></lf-file>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="1. Null means not recorded; precedence from recorded directories only" recommendation="Fix here">
+<p><em>This work — applied to the plan.</em> Replaces kickoff assumption 3. Reversible: ordering only, same wire field. What someone sees: after a <code>cd</code> into <code>swift/</code>, links from later commands keep opening <code>swift/</code> files until the transcript records a command back at the root. Remaining gap: Pi and OpenCode record no per-call directory, so there a stale subdirectory stays ahead of root on a name collision.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="2. One leading literal cd, not a shell lexer" recommendation="Fix here">
+<p><em>This work — applied.</em> Zero <code>pushd</code> and zero leading subshells in 2,175 calls. The 43 later-only or chained <code>cd</code> calls (2%) stay unread; their output falls back through earlier directories and root.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="3. File.directories replaces directory + toolDirectories" recommendation="Fix here">
+<p><em>This work — applied.</em> Session TUI passes tool directories then OSC 7; Shell panes pass OSC 7 alone, unchanged from a06db7's behavior.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="4. Protocol revision 52 with MIN_REVISION 52" recommendation="Fix here">
+<p><em>This work — kept as planned; the one step that cannot be quietly undone.</em> A required-nullable field means a Desktop or Mobile build older than 52 cannot read transcripts from an upgraded Machine, and the reverse. That is the house rule for wire DTOs; <code>wire.rs</code> is at 51 on this base, so recheck the number at merge.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="5. Up to 8 file probes per missed click on a remote Machine" recommendation="Drop">
+<p><em>Note.</em> Dedupe makes the common Session (every command at root) cost zero. A batched candidate read on the Machine is a separate outcome, about one served read plus both clients, worth it only if the latency is felt.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="6. Directories recorded before the loaded transcript window are invisible" recommendation="Drop">
+<p><em>Note.</em> Those links fall back to the checkout root, as they do today.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None block. Codex's explicit <code>workdir</code> could not be checked against local data: the 150 most recent local Codex rollouts contain only <code>wait</code> function calls in the shape scanned, so the Codex and OpenCode key names rest on the existing harness fixtures. The first implement pass should confirm them against one real rollout before pinning fixtures.</p>

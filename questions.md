@@ -6,5 +6,11 @@
 2. **Existing link surfaces only (no Chat tool-output linkification).**
    TUI links (Ghostty) and Chat prose / Markdown links / `.file` tool subjects resolve against tool-call working directories; raw tool `output` code wells in Chat stay plain mono text.
 
-3. **Precedence when a later `Runs` tool executes at checkout root.**
-   A later `Runs` tool with `working_directory: null` places checkout root ahead of earlier subdirectories so root paths (`git status`, `README.md`) win on collisions while earlier subdirectory-only paths still resolve via fallback. Non-`Runs` tools (`Read`, `Edit`, `Grep`) with `working_directory: null` do not reset precedence.
+3. **Precedence comes from recorded directories only (concept review, replaces the earlier `Runs`-with-`null` rule).**
+   Candidates are the recorded tool-call directories, most recent first, then OSC 7, then checkout root. `working_directory: null` means "not recorded" and contributes nothing; a recorded root (Codex `workdir`, Claude record `cwd`) earns its place by recency. The earlier rule treated `null` on a later `Runs` tool as "ran at root"; local Claude transcripts show the shell stayed in the subdirectory in 33 of 62 relative `cd` calls, so that reading was wrong about half the time. Reversible: ordering only, no wire change.
+
+4. **`cd` reading is one leading literal `cd`, not a shell lexer.**
+   0 `pushd` and 0 leading subshell `cd` in 2,175 local `Bash` calls. Later-only and chained `cd` stay unread.
+
+5. **`TerminalHyperlink.File.directories` replaces `directory` + `toolDirectories`.**
+   OSC 7 becomes one entry in the list, placed after tool directories.

@@ -1,3 +1,4 @@
+import Loopflow
 import LoopflowDesign
 import LoopflowMobile
 import SwiftUI
@@ -14,23 +15,22 @@ struct MissingCheckoutReconnect: View {
                     .font(Typography.text)
                     .foregroundStyle(theme.palette.warning)
                     .textSelection(.enabled)
-                ForEach(paths, id: \.self) { path in
-                    HStack(spacing: Spacing.xs) {
-                        if paths.count > 1 {
-                            Text(verbatim: path).font(Typography.mono).textSelection(.enabled)
-                        }
-                        Spacer(minLength: 0)
-                        Button("Reconnect") {
-                            Task { await model.reconnect(repository.id, at: path) }
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .fixedSize()
-                        .accessibilityLabel(Text(verbatim: "Reconnect \(path)"))
-                        .disabled(model.busy)
-                    }
+                ReconnectChoices(paths) { path in
+                    Task { await model.reconnect(repository.id, at: path) }
                 }
+                .disabled(model.busy)
             }
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+extension TaskFeed {
+    func checkoutCallout(for work: WorkId) -> MissingCheckoutCallout? {
+        MissingCheckoutCallout(for: work, refusals: ready.refusals, report: checkoutReport) { repository, path, machine in
+            try await self.client.reconnect(repository, at: path, on: machine)
+            let name = self.tree?.scopes.works[repository]?.displayName ?? repository.rawValue
+            self.notices.post(Notice("Reconnected \(name)"))
         }
     }
 }

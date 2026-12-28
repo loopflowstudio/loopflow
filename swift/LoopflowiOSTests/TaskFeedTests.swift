@@ -63,6 +63,7 @@ actor HeldServer: ServerCarrier {
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
     private var refusal: String?
+    private var missingCheckout: String?
     private var unconfirmed: UUID?
 
     func inspectCreation(_ id: UUID) { unconfirmed = id }
@@ -276,6 +277,17 @@ actor HeldServer: ServerCarrier {
                            "read_at": ["planning": 4]] as [String: Any]])
     }
 
+    func refuseNextLaunch(on machine: String) { missingCheckout = machine }
+
+    private func refuseMissingCheckout(_ id: String?) -> Bool {
+        guard let machine = missingCheckout else { return false }
+        missingCheckout = nil
+        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "Checkout missing at /src/archive.",
+                 "data": ["reason": "checkout_missing", "repository_id": Self.archive, "machine_id": machine],
+                 "revisions": NSNull()])
+        return true
+    }
+
     func refuse(_ message: String) { refusal = message }
     func acceptNextWrite() throws {
         let id = try XCTUnwrap(heldWrites.first)
@@ -391,6 +403,7 @@ actor HeldServer: ServerCarrier {
             heldWrites.append(try XCTUnwrap(id))
         case "request" where kind == "run.answer":
             checkpointWrites += 1
+            if refuseMissingCheckout(id) { return }
             XCTAssertTrue(json["idempotency_key"] is NSNull)
             answer(id, result: NSNull()) // The phone cannot decode the outcome.
         case "request" where kind == "checkpoint.get":
@@ -421,6 +434,7 @@ actor HeldServer: ServerCarrier {
             writes.append(try XCTUnwrap(json["idempotency_key"] as? String))
             commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             children.append(operation?["children"] as? String ?? "null")
+            if refuseMissingCheckout(id) { return }
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
                          "data": NSNull(), "revisions": NSNull()])
@@ -836,6 +850,46 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.notices.current != nil }
         XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].status?.word, "Stopped")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
+    }
+
+    func testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
+        await server.showArchive(foundAt: ["/src/moved"], source: .peer)
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let work = WorkId(HeldServer.task(4))
+        await server.refuseNextLaunch(on: "mini")
+        feed.change(.runContinue(work: work), issue: "LOO-4", verb: "started")
+        try await until { !feed.pendingChanges.hasPendingRunControl(for: work) }
+        XCTAssertNil(feed.notices.current)
+
+        func callout() throws -> MissingCheckoutCallout { try XCTUnwrap(feed.checkoutCallout(for: work)) }
+        let live = try callout().inspect().find(button: "Reconnect")
+        XCTAssertFalse(live.isDisabled())
+        feed.pendingChanges.linkLost()
+        XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
+        feed.pendingChanges.linkReturned()
+        XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
+        try live.tap()
+        await server.showArchive(foundAt: ["/src/copy", "/src/renamed"], source: .peer)
+        await feed.refresh()
+        try await until { feed.checkoutReport("mini")?.stateReach.isLive == true }
+        let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
+        XCTAssertEqual(choices.count, 2)
+        try XCTUnwrap(choices.last).tap()
+        try await until { await server.heldWrites.count == 1 }
+        try await server.acceptNextWrite()
+        try await until { feed.checkoutCallout(for: work) == nil }
+        XCTAssertEqual(feed.notices.current?.text, "Reconnected archive")
+        let commands = await server.commands
+        XCTAssertEqual(commands.count, 2)
+        XCTAssertEqual(commands.last, .object([
+            "kind": .string("repositories.set"), "machine": .string("mini"),
+            "change": .object(["action": .string("relocate"), "repository": .string(HeldServer.archive),
+                               "path": .string("/src/renamed")])
+        ]))
     }
 
     func testOpeningAPausedTaskShowsChatWithoutATerminal() async throws {

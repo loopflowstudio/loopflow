@@ -289,6 +289,18 @@ extension RepositoriesTests {
         let dock = try rows.inspect().find(WorkCheckpointDock.self)
         let stop = try dock.actualView().stop
         #expect(store.expandedReply == stop.id)
+        var opened = false
+        work.openRepositoriesWindow = { opened = true }
+        let refusal = missingCheckout(on: machine)
+        #expect(work.refusals.take(refusal, for: stop.work))
+        let inline = try rows.inspect().find(MissingCheckoutCallout.self)
+        _ = try inline.find(text: refusal.message)
+        #expect((try? inline.find(button: "Open Repositories")) == nil)
+        let inWork = WorkCheckpointDock(store: work, notices: window.notices, stop: stop, focusRequest: nil, steer: {})
+        try inWork.inspect().find(button: "Open Repositories").tap()
+        #expect(opened)
+        try inline.find(button: "Dismiss").tap()
+        #expect(try rows.inspect().findAll(MissingCheckoutCallout.self).isEmpty)
         let choice = try #require(dock.findAll(KeycapButton.self).first { (try? $0.find(text: "Keep open")) != nil })
         try choice.button().tap()
         try await awaitWorkChange {
@@ -334,6 +346,55 @@ extension RepositoriesTests {
         #expect(incident?.value.resumeTitle == nil)
         await store.resume(try #require(incident))
         #expect(await transport.continuedRuns.count == 1)
+    }
+
+    @MainActor @Test func resumeKeepsCheckoutRefusalWithTheTaskUntilRetry() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, stoppedRun: .failed)
+        let transport = try WorkFixtureTransport()
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot, localMachineId: "other")
+        let store = RepositoriesStore(work: work)
+        let id = WorkId("failed")
+        let report = try #require(work.projection.stoppedExecution(for: id))
+        let error = missingCheckout(on: report.machine)
+        await transport.failNextContinue(error)
+        await store.resume(report)
+        #expect(store.notices.current == nil && store.continuing.isEmpty)
+        let rows = RepositoryWaiting(store: store, repository: fixture.list.works[1].id)
+        _ = try rows.inspect().find(text: error.message)
+        #expect((try? rows.inspect().find(button: "Reconnect")) == nil)
+        #expect(await transport.continuedRuns.count == 1)
+        await store.resume(report)
+        #expect(try rows.inspect().findAll(MissingCheckoutCallout.self).isEmpty)
+    }
+
+    @MainActor @Test(arguments: ["desk", "away"])
+    func inlineReconnectPinsTheRefusingMachineAndLeavesRetryToAnotherClick(_ machine: String) async throws {
+        let snapshot = try PortfolioFixture.checkouts(local: .checkoutMissing, peer: .checkoutMissing,
+                                                      foundAt: ["/copy", "/moved"])
+        let repo = try #require(snapshot.machines["away"]?.state?.repositories.first?.repositoryId)
+        let transport = try WorkFixtureTransport()
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
+        let notices = NoticeCenter()
+        let id = WorkId("refused")
+        #expect(store.refusals.take(missingCheckout(on: machine, repository: repo), for: id))
+        let callout = try #require(store.checkoutCallout(for: id, notices: notices))
+        let view = try callout.inspect()
+        let title = machine == "desk" ? "Checkout missing on this Mac" : "Checkout missing on Away"
+        _ = try view.find(text: title)
+        let buttons = view.findAll(ViewType.Button.self).filter { (try? $0.labelView().text().string()) == "Reconnect" }
+        try #require(buttons.count == 2)
+        try buttons[1].tap()
+        try await eventually { notices.current != nil }
+        #expect(notices.current?.text == "Reconnected \(store.projection.title(for: .work(repo)))")
+        #expect(store.checkoutCallout(for: id, notices: notices) == nil)
+        let writes = await transport.repositoryChanges
+        #expect(writes.map(\.machine) == [machine])
+        #expect(writes.map(\.change) == [.relocate(repository: repo, path: "/moved")])
+        #expect(await transport.continuedRuns.isEmpty)
     }
 
     @MainActor @Test func repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() async throws {

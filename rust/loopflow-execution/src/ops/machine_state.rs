@@ -134,7 +134,8 @@ pub(crate) fn repository_registrations(
         .iter()
         .map(|row| (row.repository_id.as_str(), row.path.as_str()));
     let Some(found) = config.and_then(|config| {
-        location::moved_checkouts(store, home, &config, addresses, registered).ok()
+        let machine = store.saved_local_machine().ok()?;
+        location::moved_checkouts(&machine.id, home, &config, addresses, registered).ok()
     }) else {
         return Ok(rows);
     };

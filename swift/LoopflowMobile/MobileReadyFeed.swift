@@ -6,6 +6,7 @@ import Observation
 /// supplies fleet membership and the Ready predicate.
 @MainActor @Observable
 public final class MobileReadyFeed {
+    public let refusals = LaunchRefusals()
     public private(set) var reports: [String: MachineReport] = [:]
     public private(set) var loaded = false
     public private(set) var failure: String?
@@ -113,7 +114,7 @@ public final class MobileReadyFeed {
         next.append(Entry(reply: reply, choice: value))
         guard save(next) else { return }
         entries = next
-        await reply.submit(value, notices: notices, reply: submit)
+        await reply.submit(value, notices: notices, inline: refusals, reply: submit)
         switch reply.state {
         case .ready:
             dismiss(reply)

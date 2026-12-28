@@ -2,17 +2,38 @@ import Loopflow
 import LoopflowDesign
 import SwiftUI
 
+extension WorkStore {
+    func checkoutCallout(for work: WorkId, notices: NoticeCenter,
+                         openRepositories: (() -> Void)? = nil) -> MissingCheckoutCallout? {
+        MissingCheckoutCallout(for: work, refusals: refusals, report: { self.machines[$0] },
+                               localMac: localMachineId, openRepositories: openRepositories) { repository, path, machine in
+            let move = RepositoryChange.relocate(repository: repository, path: path)
+            _ = try await self.transport.changeRepositories(move, on: machine)
+            notices.post(Notice("Reconnected \(self.projection.title(for: .work(repository)))"))
+        }
+    }
+}
+
 struct WorkCheckpointDock: View {
     let store: WorkStore
     let notices: NoticeCenter
     let stop: WaitingStop
     let focusRequest: Int?
+    var inRepositories = false
     let steer: () -> Void
 
     var body: some View {
         let report = store.projection.states[stop.work]?.first {
             $0.machine == stop.machine && $0.value.primaryRun?.id == stop.checkpoint.runId
         }
+        VStack(spacing: 0) {
+            card(report)
+            store.checkoutCallout(for: stop.work, notices: notices,
+                                  openRepositories: inRepositories ? nil : store.openRepositoriesWindow)
+        }
+    }
+
+    @ViewBuilder private func card(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
         if let report {
             WorkRunRead(store: store, report: report) { run in
                 WorkCheckpointCard(store: store, notices: notices, stop: stop, detail: detail(for: run), focusRequest: focusRequest, steer: steer)

@@ -20,3 +20,7 @@ Only a sending entry needs a request ID. Carry it in the sending phase so a conf
 ## Compression assumption
 
 A nil result from nonmutating `releasing(where:)` means no change. An empty result means the last write was released. This replaces the planned local copy and Boolean at each caller. Existing WorkStore and Review tests cover rollback and reading order.
+
+## QA (headless, 2026-12-28)
+
+No UI surface changed, so no screenshots apply. Repo-rule and architecture checks pass. Swift tests (`WorkStoreTests|WorkReviewTests|WorkDesktopNavigationTests`) could not run: this host has Swift 6.1.2 / macOS 15.5 and `Package.swift` needs 6.2 / macOS 26. They are unverified here; CI or a Swift 6.2 host must run them.

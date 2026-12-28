@@ -1,0 +1,8 @@
+at: d0cccfa1f2afa3d962f6dc2b74bee8be39e98496
+first:
+  - path: swift/LoopflowMac/Work/RevisionFencedWrites.swift
+    why: the shared fence both callers now use
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    why: attendance and triage moved onto the fence
+  - path: swift/LoopflowTests/WorkStoreTests.swift
+    why: new fence behavior tests

@@ -23,6 +23,17 @@ struct SettingsWorkflowTests {
         try sidebar.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
         #expect(navigation.pane == .agents)
 
+        navigation.search = "shortcuts"
+        let filtered = try window.inspect().find(viewWithId: "settings-sidebar")
+        #expect(filtered.findAll(RexIconButton.self).count == 1)
+        try filtered.find(InputField.self).find(RexIconButton.self).button().tap()
+        #expect(navigation.search.isEmpty)
+        _ = try window.inspect().find(viewWithId: "settings-sidebar").find(viewWithId: SettingsPane.appearance)
+
+        navigation.search = "theme"
+        try window.inspect().find(viewWithId: "settings-sidebar").find(InputField.self).callOnExitCommand()
+        #expect(navigation.search.isEmpty)
+
         navigation.search = "  CuTs "
         let results = try window.inspect().find(viewWithId: "settings-sidebar")
         #expect(try results.find(text: "Shortcuts").string() == "Shortcuts")
@@ -39,6 +50,16 @@ struct SettingsWorkflowTests {
         navigation.open(.appearance)
         #expect(navigation.search.isEmpty)
         _ = try window.inspect().find(ThemeChooser.self)
+    }
+
+    @Test func codeEditorUsesMonoWithoutSpellingCorrection() throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        let host = OffscreenSnapshot.host(InputField.code("Agents", text: .constant("agents:\n  - codex")),
+                                          size: CGSize(width: 280, height: 65), theme: .dark, density: .compact)
+        host.layoutSubtreeIfNeeded()
+        let editor = try #require(host.firstDescendant(ofType: NSTextView.self))
+        #expect(editor.font?.fontName == Typography.monoFace)
+        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
     }
 
     @Test func appSearchFindsLocalPreferencesWithoutWaitingForTheCatalog() throws {

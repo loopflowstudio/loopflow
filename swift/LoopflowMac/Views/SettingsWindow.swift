@@ -112,17 +112,12 @@ struct SettingsWindow: View {
     private var sidebar: some View {
         let matches = navigation.matches(in: personal.catalogue)
         return VStack(spacing: Spacing.sm) {
-            HStack(spacing: Spacing.xs) {
-                InputField("Search settings", text: $navigation.search, leadingIcon: "magnifyingglass") {
-                    if let match = navigation.selection(in: matches) { open(match) }
-                }
-                .onKeyPress(.downArrow) { move(1, in: matches) }
-                .onKeyPress(.upArrow) { move(-1, in: matches) }
-                .onExitCommand { navigation.search = "" }
-                if !navigation.search.isEmpty {
-                    RexIconButton("xmark", "Clear search") { navigation.search = "" }
-                }
+            InputField.search("Search settings", text: $navigation.search, on: \.desk) {
+                if let match = navigation.selection(in: matches) { open(match) }
             }
+            .onKeyPress(.downArrow) { move(1, in: matches) }
+            .onKeyPress(.upArrow) { move(-1, in: matches) }
+            .onExitCommand { navigation.search = "" }
             if navigation.isSearching {
                 searchResults(matches)
             } else {

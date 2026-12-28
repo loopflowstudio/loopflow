@@ -131,7 +131,7 @@ struct WorkFilesView: View {
                                generation: revision == nil ? tree.generation : 0)
                     .id(path).id(revision)
             } else {
-                InputField("Find a file", text: $term, leadingIcon: "magnifyingglass", focus: $searching) {
+                InputField.search("Find a file", text: $term, focus: $searching) {
                     if bound, let path = results.current?.paths.first, !term.isEmpty { open(path) }
                 }
                 ScrollView {

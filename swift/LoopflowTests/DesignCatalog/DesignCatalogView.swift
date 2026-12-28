@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 1152)
+            case .controls: CGSize(width: 720, height: 1240)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -195,14 +195,17 @@ struct DesignCatalogView: View {
                 FilterChip("Waiting", count: 3, selected: true) {}
                 FilterChip("Working", count: 2, selected: false) {}
                 SegmentedSwitch(items: Mode.items, selection: .chat, select: { _ in })
-                InputField("Search Work", text: .constant(""), leadingIcon: "magnifyingglass", trailingHint: "⌘K")
+                InputField.trigger("Search Work", leadingIcon: "magnifyingglass", shortcut: "⌘K") {}
                     .frame(width: 200)
                 RexIconButton("gearshape", "Settings (⌘,)") {}
             }
             HStack(spacing: Spacing.sm) {
-                InputField("Reply", text: .constant("Review the changes\nbefore merging"), lines: .growing(1...6))
-                InputField.search("Search Work", text: .constant("Release notes"))
+                InputField("Reply", text: .constant("Review the changes\nbefore merging"), lines: .growing(1...6), on: \.desk)
+                InputField.search("Search Work", text: .constant("Release"), on: \.desk)
+                    .frame(width: 124)
             }
+            InputField.code("Agent overrides", text: .constant("agents:\n  - codex"), on: \.desk)
+                .frame(height: 65)
             SettingRow("Live tail", description: "Follow new conversation output.") {
                 Toggle("Live tail", isOn: .constant(true))
                     .toggleStyle(LoopflowToggleStyle())

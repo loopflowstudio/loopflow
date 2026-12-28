@@ -334,9 +334,9 @@ struct WorkOutlinerRegressionTests {
             #expect(table.numberOfRows == broadWorkCount + broadUnboundCount)
             #expect(window.firstResponder === editor)
 
-            editor.selectAll(nil)
-            editor.deleteBackward(nil)
+            try await host.pressAX("Clear")
             flushLayout(window)
+            #expect(filter.stringValue.isEmpty)
             #expect(table.numberOfRows == allRows)
         }
     }

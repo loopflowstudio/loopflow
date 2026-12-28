@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -61,3 +62,113 @@ def test_failed_native_test_removes_only_its_disposable_device(monkeypatch):
     monkeypatch.setattr(test_ios.subprocess, "run", run)
     assert test_ios.main() == 65
     assert devices == {"personal-phone"}
+
+
+def test_screenshots_exports_normalized_pngs_and_cleans_up(monkeypatch, tmp_path, capsys):
+    output_dir = tmp_path / "screenshots"
+    bundle_paths: list[Path] = []
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "test_ios.py",
+            "--screenshots",
+            "--output",
+            str(output_dir),
+            "-only-testing:LoopflowiOSTests/SessionChatTests/testSample",
+        ],
+    )
+    monkeypatch.setattr(test_ios.signal, "signal", lambda *_args: None)
+
+    def run(command, **options):
+        output = ""
+        if command[:4] == ["xcrun", "simctl", "list", "runtimes"]:
+            output = json.dumps({"runtimes": [_runtime("26-2")]})
+        elif command[:3] == ["xcrun", "simctl", "create"]:
+            output = "test-phone\n"
+        elif command[0] == "xcodebuild":
+            bundle = Path(command[command.index("-resultBundlePath") + 1])
+            bundle_paths.append(bundle)
+            bundle.mkdir()
+        elif command[:4] == ["xcrun", "xcresulttool", "export", "attachments"]:
+            export_dir = Path(command[command.index("--output-path") + 1])
+            export_dir.mkdir(parents=True)
+            (export_dir / "AAA.png").write_bytes(b"png-light")
+            (export_dir / "BBB.png").write_bytes(b"png-dup")
+            (export_dir / "CCC.txt").write_bytes(b"ignore-me")
+            (export_dir / "manifest.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "attachments": [
+                                {
+                                    "exportedFileName": "AAA.png",
+                                    "suggestedHumanReadableName": (
+                                        "offline-chat-Loopflow Light_0_"
+                                        "984CF722-F5AF-4257-9607-0AACCDA26858.png"
+                                    ),
+                                },
+                                {
+                                    "exportedFileName": "BBB.png",
+                                    "suggestedHumanReadableName": (
+                                        "offline-chat-Loopflow Light_1_"
+                                        "40CF7032-7D33-4756-AC63-E1E17C1CD0B2.png"
+                                    ),
+                                },
+                                {
+                                    "exportedFileName": "CCC.txt",
+                                    "suggestedHumanReadableName": "notes.txt",
+                                },
+                            ]
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+        return subprocess.CompletedProcess(command, 0, stdout=output)
+
+    monkeypatch.setattr(test_ios.subprocess, "run", run)
+    assert test_ios.main() == 0
+    assert (output_dir / "offline-chat-Loopflow-Light.png").read_bytes() == b"png-light"
+    assert (output_dir / "offline-chat-Loopflow-Light-2.png").read_bytes() == b"png-dup"
+    assert not (output_dir / "notes.txt").exists()
+    assert len(bundle_paths) == 1 and not bundle_paths[0].parent.exists()
+    printed = capsys.readouterr().out.splitlines()
+    assert str(output_dir / "offline-chat-Loopflow-Light.png") in printed
+
+
+def test_screenshots_fails_when_run_produces_no_pngs(monkeypatch, tmp_path, capsys):
+    output_dir = tmp_path / "screenshots"
+    monkeypatch.setattr(sys, "argv", ["test_ios.py", "--screenshots", "--output", str(output_dir)])
+    monkeypatch.setattr(test_ios.signal, "signal", lambda *_args: None)
+
+    def run(command, **options):
+        output = ""
+        if command[:4] == ["xcrun", "simctl", "list", "runtimes"]:
+            output = json.dumps({"runtimes": [_runtime("26-2")]})
+        elif command[:3] == ["xcrun", "simctl", "create"]:
+            output = "test-phone\n"
+        elif command[:4] == ["xcrun", "xcresulttool", "export", "attachments"]:
+            export_dir = Path(command[command.index("--output-path") + 1])
+            export_dir.mkdir(parents=True)
+            (export_dir / "manifest.json").write_text("[]", encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, stdout=output)
+
+    monkeypatch.setattr(test_ios.subprocess, "run", run)
+    assert test_ios.main() == 1
+    assert "no PNG attachments" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["test_ios.py", "--output", "/tmp/shots"],
+        ["test_ios.py", "--screenshots", "--action", "build-for-testing"],
+        ["test_ios.py", "--screenshots", "-resultBundlePath", "/tmp/a.xcresult"],
+    ],
+)
+def test_screenshots_rejects_invalid_flag_combinations(monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        test_ios.main()
+    assert exc.value.code == 2

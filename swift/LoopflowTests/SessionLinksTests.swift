@@ -78,9 +78,14 @@ struct SessionLinksTests {
 
     @MainActor @Test func terminalFilesCarryBothCheckoutPathsToTheSheet() {
         let sheet = MobileSheetStack()
-        let links = MobileLinks(notices: NoticeCenter(), files: .workspace(checkout: "/repo", sheet: sheet),
+        let notices = NoticeCenter()
+        let links = MobileLinks(notices: notices, files: .workspace(checkout: "/repo", sheet: sheet),
                                 openWork: { _ in Issue.record("Unexpected navigation") },
                                 leave: { _ in Issue.record("Unexpected system open") })
+        links.open(.init(target: "../AGENTS.md:12", directory: "/repo/swift"))
+        links.open(.init(target: "../../outside.txt", directory: "/repo/swift"))
+        #expect(notices.current?.text == "This file reference is outside the Workspace.")
+        #expect(sheet.pages == [.fileReference(.init(path: "AGENTS.md", line: 12))])
         let target = "Loopflow/Foo.swift:42"
         links.open(.init(target: target, directory: "/repo/swift"))
         #expect(sheet.top == .fileReference(.init(path: "swift/Loopflow/Foo.swift", fallback: "Loopflow/Foo.swift", line: 42)))

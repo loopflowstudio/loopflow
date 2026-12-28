@@ -405,7 +405,7 @@ final class WorkWindow {
         let reference = checkout.flatMap { file.reference(in: $0.path) }
         if let reference, try revealFolder(reference.path) { return }
         guard let checkout, let reference, reference.fallback != nil else {
-            try open(file.path)
+            try open(reference?.path ?? file.path)
             return
         }
 

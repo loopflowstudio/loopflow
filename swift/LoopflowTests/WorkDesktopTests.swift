@@ -399,7 +399,7 @@ struct WorkDesktopTests {
             let composer = workWindow.composer(for: .work(work))
             try await workWindow.stageDrop(.text("Check the second case"), onto: work)
             let target = try #require(composer.draftTarget)
-            let comments = workWindow.deck.reviewQueues[work]
+            let comments = workWindow.deck.transcripts.reviewQueues[work]
             let range = ReviewSelection(path: "main.swift", side: .new, revision: "head", first: 2, last: 2)
             comments.items = [ReviewComment(selection: range, text: "Check the retry", anchor: ["retry()"])]
             let body = composer.draft + "\n\n" + ReviewComment.message(comments.items)
@@ -408,7 +408,7 @@ struct WorkDesktopTests {
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
                 throw ServerError(code: failure, message: "Unknown outcome", data: .null)
             }
-            await composer.submit(to: workWindow, target: target, delivery: .afterTurn, including: comments)
+            await composer.submit(to: workWindow, target: target, delivery: .afterTurn)
             #expect(!composer.busy && composer.draftTarget == target)
             #expect(comments.items.isEmpty && comments.deliveries.isEmpty)
             if failure == "unavailable" {
@@ -445,7 +445,7 @@ struct WorkDesktopTests {
     func refusedSteerKeepsItsDraftAndTarget() async throws {
         try await withLiveFixture { workWindow, _ in
             let target = WorkSteerTarget(.session(sessionId: "gone"), title: "Gone", machine: "offline")
-            let composer = WorkComposer()
+            let composer = workWindow.composer(for: .session(machineId: "offline", id: "gone"))
             composer.edit("Keep this draft", to: target)
             await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == "Keep this draft" && composer.draftTarget == target)
@@ -462,7 +462,7 @@ struct WorkDesktopTests {
             let line = WorkSessionComposerView(window: workWindow, selection: .work(area.id))
             _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
-            let composer = WorkComposer()
+            let composer = workWindow.composer(for: .work(area.id))
             let target = WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil)
             composer.edit("Summarize the checked head.", to: target)
             await composer.submit(to: workWindow, target: target)
@@ -846,6 +846,12 @@ struct WorkDesktopTests {
     }
 }
 
+extension WorkStore {
+    func fixtureWindow(for id: WorkWindowID? = nil, query: RegistryQuery) -> WorkWindow {
+        window(for: id, deck: WorkSessionDeckStore(query: query, transcripts: transcripts))
+    }
+}
+
 @MainActor
 func withLiveFixture(
     query: RegistryQuery = RegistryQueryLocal.shared,
@@ -866,7 +872,7 @@ func withLiveFixture(
 }
 
 @MainActor
-private func withFixture(
+func withFixture(
     _ fixture: WorkFixtureTransport? = nil,
     query: RegistryQuery = RegistryQueryLocal.shared,
     _ test: @MainActor (WorkWindow, WorkFixtureTransport) async throws -> Void
@@ -875,8 +881,8 @@ private func withFixture(
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     try seedWorkCache(await fixture.snapshot(), in: directory)
-    let deck = WorkSessionDeckStore(query: query, transcripts: SessionTranscriptRegistry(directory: directory))
-    let workWindow = WorkStore(transport: fixture, directory: directory).window(deck: deck)
+    let store = WorkStore(transport: fixture, directory: directory)
+    let workWindow = store.fixtureWindow(query: query)
     #expect(await fixture.callCount == 0)
     try await test(workWindow, fixture)
 }

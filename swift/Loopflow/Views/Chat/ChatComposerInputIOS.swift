@@ -17,7 +17,7 @@ struct ChatComposerControls: View {
 
     var body: some View {
         ChatComposerCard(model: model, actions: actions, title: model.submitLabel(busyMode: busySendMode),
-                         enabled: canSend && model.canSubmit(including: actions.reviewComments), focused: focused, insert: insert, submit: submit,
+                         enabled: canSend && model.canSubmit, focused: focused, insert: insert, submit: submit,
                          delivery: model.isBusy ? $busySendMode : nil, modelSwitcher: modelSwitcher,
                          canReturnToCheckpoint: canReturnToCheckpoint) {
             ChatComposerInputIOS(
@@ -56,9 +56,9 @@ struct ChatComposerControls: View {
     }
 
     private func submit() {
-        guard canSend && model.canSubmit(including: actions.reviewComments) else { return }
+        guard canSend && model.canSubmit else { return }
         Task {
-            await model.submit(delivery: busySendMode, including: actions.reviewComments,
+            await model.submit(delivery: busySendMode,
                                attachImage: actions.attachImage, using: actions.steer)
         }
     }

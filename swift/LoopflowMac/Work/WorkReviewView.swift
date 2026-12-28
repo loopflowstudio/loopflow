@@ -67,7 +67,7 @@ struct WorkReviewView: View {
         let selected = review.selection(target, wide: wide)
         HStack(spacing: 0) {
             if wide || selected == nil {
-                ReviewList(pages: review.pages, queues: window.deck.reviewQueues, groups: groups, selected: selected,
+                ReviewList(pages: review.pages, queues: window.deck.transcripts.reviewQueues, groups: groups, selected: selected,
                            machineName: store.machineName, select: select, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .frame(width: wide ? min(340, max(260, width / 3)) : nil)
@@ -182,7 +182,7 @@ struct WorkReviewView: View {
     private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
                         fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
-        let comments = window.deck.reviewQueues[owner]
+        let comments = window.deck.transcripts.reviewQueues[owner]
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
             let base = workspace.flatMap {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)

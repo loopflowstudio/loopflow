@@ -135,7 +135,7 @@ struct DesktopCheckpointSteerTests {
             #expect(projection.chatSessions(for: selection).isEmpty)
             let composer = window.composer(for: selection)
             let field = WorkSessionComposerView(window: window, selection: selection)
-            let comments = window.deck.reviewQueues[area]
+            let comments = window.deck.transcripts.reviewQueues[area]
             comments.items = [lineNote()]
             comments.insert(route: .terminal) { _ in true }
             let note = lineNote()
@@ -174,7 +174,7 @@ struct DesktopCheckpointSteerTests {
         try await withLiveFixture { window, _ in
             let projection = window.store.projection
             let idle = try #require(projection.catalog.first { projection.steerReach(for: $0.id).sessions.isEmpty }?.id)
-            window.deck.reviewQueues[idle].items = [lineNote()]
+            window.deck.transcripts.reviewQueues[idle].items = [lineNote()]
             let field = WorkSessionComposerView(window: window, selection: .work(idle))
             let count = "1 note goes with your next message"
             _ = try field.inspect().find(text: count)
@@ -192,14 +192,14 @@ struct DesktopCheckpointSteerTests {
             let work = try #require(window.store.projection.waiting.first?.work)
             let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
             let composer = window.composer(for: .work(work))
-            let comments = window.deck.reviewQueues[work]
+            let comments = window.deck.transcripts.reviewQueues[work]
             let note = lineNote()
             comments.items = [note]
             comments.syncPage(path: "plan", buildID: "1", state: .null, items: ["#1"],
                               composites: [.init(name: "marked.png", data: Data([1]))])
             composer.edit("Check", to: target)
             let pending = comments.items
-            await composer.submit(to: window, target: target, including: comments)
+            await composer.submit(to: window, target: target)
             #expect(window.notices.current?.text == "Marked images need a Session checkout.")
             #expect(comments.items == pending && comments.hasComposites)
             #expect(composer.draft == "Check" && composer.receipt == nil)
@@ -207,7 +207,7 @@ struct DesktopCheckpointSteerTests {
             comments.syncPage(path: "plan", buildID: "1", state: .null, items: [])
             let text = String(repeating: "é", count: WorkDrop.textLimit / 2)
             composer.edit(text, to: target)
-            await composer.submit(to: window, target: target, including: comments)
+            await composer.submit(to: window, target: target)
             #expect(window.notices.current?.text == WorkDrop.Failure.tooLarge.localizedDescription)
             #expect(composer.draft == text && composer.receipt == nil)
             #expect(comments.items == [note] && comments.deliveries.isEmpty)
@@ -219,7 +219,7 @@ struct DesktopCheckpointSteerTests {
             let work = try #require(workWindow.store.projection.waiting.first?.work)
             let area = try #require(workWindow.store.projection.ancestors(of: work).first)
             let target = WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil)
-            let composer = WorkComposer()
+            let composer = workWindow.composer(for: .work(area.id))
 
             let hasDraftChanges = OSAllocatedUnfairLock(initialState: 0)
             @MainActor func observeHasDraft() {

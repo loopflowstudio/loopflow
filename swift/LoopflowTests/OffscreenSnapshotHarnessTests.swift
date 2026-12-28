@@ -384,7 +384,7 @@ struct OffscreenSnapshotHarnessTests {
                 workWindow.navigate(to: .init(place: .portfolio))
                 let area = try #require(workWindow.sidebarEntries.first { $0.work.shortName == "connections" })
                 workWindow.navigate(to: .init(place: .work(area.id)))
-                workWindow.deck.reviewQueues[area.id].syncPage(path: "review.html", buildID: "1", state: .null,
+                workWindow.deck.transcripts.reviewQueues[area.id].syncPage(path: "review.html", buildID: "1", state: .null,
                                                               items: ["Keep the connection open"])
             default: break
             }
@@ -557,7 +557,7 @@ struct OffscreenSnapshotHarnessTests {
                                     size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
         let workWindow = try #require(fixture.page)
         await fixture.seedTranscripts(in: workWindow)
-        let deck = fixture.deck
+        let deck = workWindow.deck
         let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
         let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
         let window = WorkWindowView(window: workWindow)
@@ -774,8 +774,8 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         static func card(for scene: Scene) async throws -> CardFixture? {
-            let model = SessionChatModel()
             let comments = ReviewComments()
+            let model = SessionChatModel(review: comments)
             let conversation = ChatConversation(harness: "pi", agentSessionID: "snapshot-card")
             func item(_ number: Int, _ content: ChatItem.Content) -> ChatItem {
                 ChatItem(key: .init(sourceGen: "snapshot", recordLocator: String(number), partOrdinal: 0),
@@ -793,7 +793,6 @@ struct OffscreenSnapshotHarnessTests {
                 let actions = SessionChatActions(
                     steer: { _, _, _ in throw CancellationError() },
                     loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in },
-                    reviewComments: comments,
                     readPage: page.map { file in
                         { path, maxBytes in
                             #expect(path == file.path && maxBytes == 262_144)
@@ -1053,13 +1052,11 @@ final class WorkWindowSnapshotFixture {
 
     private init(stage: WorkflowStage?) { self.stage = stage }
 
-    lazy var deck = WorkSessionDeckStore(
-        query: CompanionFixture.query(stage: stage, subscribeRead: { _ in
-            // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
-            let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
-            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
-        }),
-        transcripts: SessionTranscriptRegistry(directory: directory))
+    private lazy var query = CompanionFixture.query(stage: stage, subscribeRead: { _ in
+        // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
+        let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
+    })
 
     fileprivate func refusedAction(_ scene: OffscreenSnapshotHarnessTests.Scene) throws -> (view: AnyView, visible: String)? {
         let paths: [String]
@@ -1220,7 +1217,8 @@ final class WorkWindowSnapshotFixture {
         if scene == .unread {
             snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
         }
-        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local).window(deck: deck)
+        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
+            .fixtureWindow(query: query)
         if scene == .allRecords { workWindow.state.portfolioRecords = .allRecords }
         if scene == .children {
             let area = try #require(sample.list.works.first { $0.shortName == "delivery" })
@@ -1275,7 +1273,7 @@ final class WorkWindowSnapshotFixture {
         }
         if scene == .review {
             let page = try #require(sample.pages.first)
-            workWindow.deck.reviewQueues[page.workId].syncPage(
+            workWindow.deck.transcripts.reviewQueues[page.workId].syncPage(
                 path: page.path, buildID: "1", state: .object([:]), items: ["Check retry", "Keep the draft"])
         }
         if scene == .reviewRevert {
@@ -1297,7 +1295,7 @@ final class WorkWindowSnapshotFixture {
             let workWindow = try await open(transport, places: [.portfolio] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
             try #require(WorkHealthSummary(machines: workWindow.store.machines).machineCount == 0)
             page = workWindow
-            _ = deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
+            _ = workWindow.deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
             return
         }
         let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure, providerLimited: false)
@@ -1312,7 +1310,7 @@ final class WorkWindowSnapshotFixture {
         try seedWorkCache(await transport.snapshot(), in: directory)
         let workWindow = try await open(transport, places: [.portfolio, .work(delivery.id), .work(task.id)], failure: workListFailure)
         page = workWindow
-        _ = deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
+        _ = workWindow.deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
         await seedTranscripts(in: workWindow)
     }
 
@@ -1320,7 +1318,8 @@ final class WorkWindowSnapshotFixture {
         let window = try #require(page)
         let projection = window.store.projection
         let work = try #require(projection.workID(for: window.canvas))
-        let comments = deck.reviewQueues[work]
+        let deck = window.deck
+        let comments = deck.transcripts.reviewQueues[work]
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
@@ -1335,7 +1334,7 @@ final class WorkWindowSnapshotFixture {
         let session = try #require(projection.chatSessions(for: window.canvas).first)
         let presentation = deck.presentation(for: session, reading: nil, in: projection)
         let chat = try #require(presentation?.transcript?.model)
-        await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
+        await chat.submit { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
         try #require(comments.sent.count == 1)
     }
 
@@ -1343,18 +1342,18 @@ final class WorkWindowSnapshotFixture {
     // starts with the same fresh reading, independent of theme or scene order.
     func seedTranscripts(in workWindow: WorkWindow) async {
         // The detached view samples Session panes before their SwiftUI tasks run.
-        for address in workWindow.store.projection.retainedSessions {
-            let work = workWindow.store.projection.work(for: address)
-            let owner = work.flatMap { workWindow.store.projection.work($0)?.owner?.machineId }
-            let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                           sessionId: address.id, task: work?.rawValue)
-            let transcript = stage?.transcript ?? OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+        let deck = workWindow.deck
+        let projection = workWindow.store.projection
+        let transcript = stage?.transcript ?? OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+        for address in projection.retainedSessions {
+            let key = deck.transcriptKey(for: address, in: projection)
             await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))
         }
     }
 
     private func open(_ transport: WorkFixtureTransport, places: [ViewAddress.Place], failure: String?) async throws -> WorkWindow {
-        let workWindow = WorkStore(transport: transport, directory: directory).window(deck: deck)
+        let workWindow = WorkStore(transport: transport, directory: directory)
+            .fixtureWindow(query: query)
         for place in places { workWindow.navigate(to: .init(place: place)) }
         readers.append(Task { await workWindow.store.observe() })
         try await awaitWorkChange {

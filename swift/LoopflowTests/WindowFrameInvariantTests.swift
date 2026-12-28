@@ -186,7 +186,7 @@ struct WindowFrameInvariantTests {
             let workWindow = try #require(fixture.page)
             let selection = try #require(workWindow.canvas.selection)
             let sessions = workWindow.store.projection.chatSessions(for: selection)
-            let panes = try #require(fixture.deck.existingPanes(for: selection))
+            let panes = try #require(workWindow.deck.existingPanes(for: selection))
             let other = try #require(sessions.first { $0 != panes.focused })
             let window = WorkWindowView(window: workWindow)
             @MainActor func capture() throws -> FrameCapture {

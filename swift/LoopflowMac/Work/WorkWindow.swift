@@ -395,19 +395,18 @@ final class WorkWindow {
             }
         }
 
+        guard let checkout, let reference = file.reference(in: checkout.path) else {
+            return try open(file.path)
+        }
+
         // Finder accepts directories, but the Machine rejects them as file reads.
         func revealFolder(_ path: String) throws -> Bool {
-            guard local, let checkout,
-                  let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) else { return false }
+            guard local, let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) else { return false }
             reveal(folder)
             return true
         }
-        let reference = checkout.flatMap { file.reference(in: $0.path) }
-        if let reference, try revealFolder(reference.path) { return }
-        guard let checkout, let reference, reference.fallback != nil else {
-            try open(reference?.path ?? file.path)
-            return
-        }
+        if try revealFolder(reference.path) { return }
+        guard reference.fallback != nil else { return try open(reference.path) }
 
         let generation = navigationGeneration
         Task {

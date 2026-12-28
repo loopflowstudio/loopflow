@@ -140,33 +140,30 @@ struct TerminalHyperlinkTests {
         }
     }
 
-    @Test func terminalPathsTryOnlyDirectoriesInsideTheCheckout() {
-        func reference(_ directory: String?) -> CheckoutFileReference? {
-            let link = TerminalHyperlink(target: "./Loopflow/Foo.swift:42", directory: directory)
-            guard case .file(let file) = link else { return nil }
-            return file.reference(in: "/work/task/")
+    private func reference(_ target: String, from directory: String? = "/work/task/swift") -> CheckoutFileReference? {
+        guard case .file(let file) = TerminalHyperlink(target: target, directory: directory) else {
+            Issue.record("Expected a terminal file link for \(target)")
+            return nil
         }
+        return file.reference(in: "/work/task/")
+    }
+
+    @Test func terminalPathsTryOnlyDirectoriesInsideTheCheckout() {
         let path = "Loopflow/Foo.swift"
-        #expect(reference("/work/task/swift/./") == .init(path: "swift/" + path, fallback: path, line: 42))
+        let target = "./" + path + ":42"
+        #expect(reference(target, from: "/work/task/swift/./") ==
+            .init(path: "swift/" + path, fallback: path, line: 42))
         for directory in [nil, "", "swift", "/work/task", "/work/task/", "/work/task-old/swift",
                           "/work/task/../other", "/work/task/bad\0name", "/work/task/\u{202e}swift"] {
-            #expect(reference(directory) == .init(path: path, line: 42))
+            #expect(reference(target, from: directory) == .init(path: path, line: 42))
         }
         for target in ["/work/task/file:9", "file:///outside", "https://example.com"] {
             #expect(TerminalHyperlink(target: target, directory: "/work/task/swift") == TerminalHyperlink(target: target))
         }
-        let outside = TerminalHyperlink.File(path: "/outside", host: nil, line: nil)
-        #expect(outside.reference(in: "/work/task") == nil)
+        #expect(reference("/outside") == nil)
     }
 
     @Test func terminalParentSegmentsStayInsideTheCheckout() {
-        func reference(_ target: String, from directory: String = "/work/task/swift") -> CheckoutFileReference? {
-            guard case .file(let file) = TerminalHyperlink(target: target, directory: directory) else {
-                Issue.record("Expected a terminal file link for \(target)")
-                return nil
-            }
-            return file.reference(in: "/work/task")
-        }
         #expect(reference("../AGENTS.md:12") == .init(path: "AGENTS.md", line: 12))
         #expect(reference("Loopflow/../Package.swift:4") ==
             .init(path: "swift/Package.swift", fallback: "Package.swift", line: 4))

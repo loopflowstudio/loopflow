@@ -28,3 +28,5 @@
 6. Settings builds WorkScopes once per work.ls response and passes it to waves(under:in:) for every checkout to avoid rebuilding the same index.
 
 7. Compression assumes the repository passed to SettingsProjects.waves is open, as enforced by its sole production caller in load. The subtree check still excludes cycles. Work.isOpen uses the wire kind directly, replacing WorkScopes.isOpenWork at all call sites.
+
+- CI repair removes the Simulator sibling Review test and its dedicated fixture after WebKit became unresponsive. The Mobile link-routing test remains.

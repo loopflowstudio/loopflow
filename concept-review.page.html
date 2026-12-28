@@ -1,0 +1,103 @@
+<h1>Concept review: theme text selection on Review pages and Loopflow Mobile</h1>
+
+<p>Area: how one theme role, text selection, reaches every place Loopflow draws selectable text. The setup it serves is one Mac running Loopflow Desktop and a phone running Loopflow Mobile against that Machine, with Review pages opened in a browser, in Desktop, and on the phone. This is a plan review at <code data-no-check>e073c31ee0</code>; no code exists on the branch yet.</p>
+
+<p><strong>Verdict.</strong> The plan's model holds, with one concept wrong and one name overloaded. Both are fixed in <code>.lf/scratch/plan.md</code>. Nothing blocks <code>implement</code>.</p>
+
+<h2>Domain concepts against the plan</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>A theme says what selected text looks like</td><td><code>loopflow-text-selection-fill</code> and <code>-ink</code> in theme files, <code>PaletteDefinition.textSelectionFill</code> / <code>textSelectionInk</code></td><td>Matches. One role, one source. The plan adds no theme keys.</td></tr>
+<tr><td>Each platform paints that role its own way</td><td>AppKit takes fill and ink (<code>TextSelectionPainter</code>). CSS takes <code>::selection</code>. UIKit takes one <code>tintColor</code> and applies its own alpha.</td><td>Matches. Three projections of one role, each forced by the platform. The probes in the plan measured each one.</td></tr>
+<tr><td>A Review page is a Loopflow Light or Loopflow Dark document</td><td><code>page/theme.css</code>, generated from the two handwritten themes, chosen by <code>prefers-color-scheme</code></td><td><strong>Mismatch, fixed.</strong> The plan painted the page's selection on Mobile from the Machine theme. See below.</td></tr>
+<tr><td>"Tint"</td><td>Plan used it for a translucent CSS <code>rgba()</code> in Python and for an opaque UIKit input color in Swift</td><td><strong>Overloaded, fixed.</strong> The Python function is now <code>page_selection_fill</code>. "Tint" means UIKit's <code>tintColor</code> only.</td></tr>
+<tr><td>A text input on Mobile</td><td><code>InputField</code> plus seven raw <code>TextField</code> / <code>TextEditor</code> sites</td><td>Split owner, deferred. Finding 1.</td></tr>
+</tbody>
+</table>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> has no <code>## Review targets</code> section. This is the first review pass and it adds none, because no finding blocks the outcome.</p>
+
+<h2>Biggest mismatch: whose selection a page shows on the phone</h2>
+
+<p>Follow one page from build to phone. <code>lf page build</code> inlines <code>theme.css</code>, so the page ground is <code>#ffffff</code> or <code>#323437</code> on every client. In a browser and in Desktop, <code>::selection</code> paints the page's own fill. On iOS, WebKit ignores <code>::selection</code> and paints from <code>WKWebView.tintColor</code>. The plan set that tint from the Machine theme, solved against the Machine theme's surface. With Terracotta on the phone, the numbers stop agreeing:</p>
+
+<table>
+<thead><tr><th>Selection on a Loopflow Dark page</th><th>Rendered RGB</th></tr></thead>
+<tbody>
+<tr><td>Browser and Desktop (<code>::selection</code>)</td><td><code>(90, 92, 95)</code></td></tr>
+<tr><td>Mobile, plan as written (Terracotta tint <code>#C49281</code> at 0.35 over <code>#323437</code>)</td><td><code>(101, 85, 81)</code></td></tr>
+<tr><td>What the plan's own Simulator test expected (Terracotta <code>textSelectionFill</code>)</td><td><code>(111, 75, 64)</code></td></tr>
+<tr><td>Mobile, revised (Loopflow Dark tint <code>#A4A6A9</code>)</td><td><code>(90, 92, 95)</code></td></tr>
+</tbody>
+</table>
+
+<p>The plan's version matched neither theme, and its pixel test would have failed for Terracotta. The rule that removes the case: <strong>a selection takes the theme of the ground the text sits on.</strong> Mobile inputs sit on the Machine theme. A page sits on Loopflow Light or Dark.</p>
+
+<lf-component name="before-after">
+<slot name="before">
+<p>Plan as written: the web view inherits the Machine theme's tint.</p>
+<pre><code>Browser(page: self, rules: rules, state: …)
+    .id(html)
+    .textSelectionTint()   // palette in scope: Terracotta</code></pre>
+</slot>
+<slot name="after">
+<p>Revised plan (proposed, not yet code): the same modifier, reading the page's palette.</p>
+<pre><code>Browser(page: self, rules: rules, state: …)
+    .id(html)
+    .textSelectionTint()
+    .environment(\.palette, colorScheme == .dark ? .dark : .light)</code></pre>
+</slot>
+</lf-component>
+
+<p>The call site today, for reference:</p>
+<lf-file path="swift/LoopflowiOS/MobileReviewPage.swift" lines="26-36"></lf-file>
+
+<p>The page grounds the tint is solved against:</p>
+<lf-file path="rust/loopflow-definitions/src/builtins/page/theme.css" lines="36-40"></lf-file>
+
+<p>What someone sees: with Terracotta on the phone, selecting text in the Chat composer is Terracotta brown, and selecting text in a Review page is the same neutral grey the page shows in a browser. No second modifier and no parameter. When pages later take the active theme, <code>Browser</code> passes that palette and nothing else moves.</p>
+
+<p>One thing the probes did not measure: UIKit's highlight alpha in a dark-appearance <code>WKWebView</code>. Text views use 0.35. The revised Pass 2 pixel test asserts the page's fill in dark appearance, so it settles this on the first run.</p>
+
+<h2>Noun inventory</h2>
+<table>
+<thead><tr><th>Noun</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td><code>text-selection-fill</code>, <code>text-selection-ink</code></td><td>Survive. The one source.</td></tr>
+<tr><td><code>--lf-text-selection-fill</code>, <code>--lf-text-selection-ink</code></td><td>Survive. I tested deleting the ink variable: without it, <code>text-tertiary</code> over the dark fill is 3.42:1 in browsers. Forcing the ink is what keeps selected text readable, and it matches Desktop.</td></tr>
+<tr><td><code>selection_tint(theme)</code> in Python</td><td>Renamed <code>page_selection_fill</code>. Same solver and same generation-time checks.</td></tr>
+<tr><td><code>PaletteDefinition.textSelectionTint</code>, <code>View.textSelectionTint()</code></td><td>Survive. The modifier now has a stated contract: it reads the palette that paints the ground.</td></tr>
+<tr><td>Machine theme tint on <code>MobileReviewPage</code></td><td>Deleted.</td></tr>
+<tr><td><code>TextSelectionPainter</code></td><td>Survives, untouched.</td></tr>
+</tbody>
+</table>
+
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Ten call sites, no single owner" recommendation="File Task">
+<p><em>Separate outcome, about a day.</em> Seven raw <code>TextField</code> / <code>TextEditor</code> sites bypass <code>InputField</code>, the control <code>DESIGN.md</code> names for inputs. A new field can ship without <code>.textSelectionTint()</code> and no check fails. Folding them into <code>InputField</code> gives the tint one owner. It needs <code>axis: .vertical</code> and a bare style first. A <code>DesignDisciplineTests</code> source rule is the cheaper stopgap.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Mobile carets and handles take the selection tint" recommendation="Fix here">
+<p><em>This work, challenged constraint, reversible.</em> UIKit draws caret, handles, and highlight from one color. Under the plan, carets move from <code>text</code> (deck) or <code>accentInk</code> (New Work, Machine address) to a mid grey: <code>#7D7D6E</code> in Loopflow Light (4.17:1 on white), <code>#A4A6A9</code> in Loopflow Dark (5.12:1).</p>
+<p>2a, the plan: highlights match the theme's fill exactly, and an explicit hue such as <code>#dce7f2</code> is honored. The caret is quieter than today.</p>
+<p>2b: keep <code>tint = text</code>. The caret stays strong. Highlights are what the deck already draws today, <code>(209, 208, 208)</code> light and <code>(118, 118, 118)</code> dark, and a theme's explicit fill is ignored on Mobile.</p>
+<p>The plan stays on 2a. Judge it from the Simulator captures.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Selected glyphs keep their own ink on Mobile" recommendation="Drop">
+<p><em>Note.</em> Desktop and <code>::selection</code> repaint glyphs in <code>textSelectionInk</code>. UIKit and iOS WebKit do not. On a Loopflow Dark page on the phone, <code>text-tertiary</code> over the highlight is 3.42:1 and <code>text-secondary</code> 3.94:1 while selected. Inputs use <code>text</code> and are unaffected. The docs pass already states this limit.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Loopflow Light's #e5e5e2 is quiet on Desktop code wells and diff lines" recommendation="File Task">
+<p><em>Separate outcome, small.</em> Pages and Mobile step on every ground because both paint a translucent color. Desktop paints the solid fill, which is 1.01:1 on an added diff row. This Task leaves handwritten theme values alone.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. A repository .lf/theme.css cannot reach Mobile page selections" recommendation="Drop">
+<p><em>Note.</em> A repository that repaints page grounds or <code>--lf-text-selection-fill</code> sees its override in browsers and Desktop. Mobile shows the built-in tint, because the web view never reads the CSS value. No repository does this today.</p>
+</lf-component>
+
+<p>No irreversible choice is open. The page-theme decision is recorded as assumption 6 in <code>.lf/scratch/questions.md</code>.</p>

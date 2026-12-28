@@ -36,9 +36,9 @@ Passes with new and updated tests covering:
   sibling link in a repository Review stays in the repository Review at the
   sibling page + fragment while `notes.txt#L7` still jumps to the owning Work's
   Files.
-- `SessionLinksTests`: `MobileLinks` routes `.page` to `withPages` when set and
-  falls back to file handling (including `ReviewLanding.filesUnavailable`) when
-  unset.
+- `SessionLinksTests`: `MobileLinks.reviewHandler(openPage:)` routes `.page` to
+  the opener; plain `open` falls back to file handling (including
+  `ReviewLanding.filesUnavailable`).
 - `SessionChatTests.testMobileReviewPageLinks`: clicking
   `tech-topics.html#topic:7` calls the page opener with that path and fragment;
   `MobileReviewPage` constructed with `fragment: "end"` reaches `#end` and
@@ -111,11 +111,11 @@ Probed `WKWebView` (`about:blank`) and macOS 26 `WebPage` (`about:blank` and
 | Noun | Disposition | Rationale / distinct behavior |
 |---|---|---|
 | `TerminalHyperlink.page(path:fragment:)` | **survives** | Produced only by `init(pageLink:)`. Separates compiled sibling pages + view-state fragments from `.file` links used by Chat, TUI, Shell, and `LandedDetail`. |
-| `TerminalHyperlink.isDocumentAnchor(_:in:)` | **collapsed** | Extracted from inline anchor check in `init(pageLink:)` so iOS `ReviewPageLinks.decidePolicyFor` shares the exact same `about:blank%23` + `document#` + unsafe-char rule. |
+| `TerminalHyperlink.isDocumentAnchor(_:in:)` | **never built** | `init(pageLink:)` already returns `nil` for an in-document anchor (`#…`, `document#…`, `about:blank%23…`). iOS `decidePolicyFor` allows a non-link navigation only when that parser returns `nil`. |
 | `ViewAddress.Target.page(..., fragment:)` | **survives** | Carries the arrival fragment on the Review target. Optional with default `nil`; `decodeIfPresent` preserves legacy `WorkVisitLog` JSON. |
 | `ViewAddress.Target.withoutFragment` | **survives** | Strips `fragment` for `ReviewList` selection highlight, `review.pages` lookup, and `PageReader` identity — avoids inventing a second page-ID type. |
-| `ReviewPageLinks.showFragment` + `fragment` | **survives** | Single script constant (`location.hash = "#" + fragment;`) shared by `TaskHTMLView` and `MobileReviewPage`; iOS `ReviewPageLinks` applies it in `webView(_:didFinish:)`. |
-| `MobileLinks.withPages(_:)` | **survives** | Adds optional `(String, String?) -> Void` opener beside `withFiles(_:)`; nil falls back to `open(TerminalHyperlink(path: path, line: nil))` so retained/landed views need zero extra plumbing. |
+| `ReviewPageLinks.fragment` + `applyFragment(in:)` | **survives** | One private script (`location.hash = fragment ? '#' + fragment : ''`) behind `applyFragment`, called by `TaskHTMLView` after DOM ready and on change, and by iOS in `webView(_:didFinish:)` and `updateUIView`. A `nil` fragment clears the hash. |
+| `MobileLinks.reviewHandler(openPage:)` | **survives** (replaced planned `withPages`) | Live readers wrap `open` with a page opener. `MobileLinks.open` itself sends `.page` down the file path, so retained/landed hosts keep `ReviewLanding.filesUnavailable` with zero extra plumbing. |
 | `MobileSheetStack.Page.reviewPage(path:fragment:)` | **survives** | Carries arrival fragment when a sheet Review page pushes a sibling page onto `MobileSheetStack`. |
 | `TaskFileView` `content.contains(ReviewPageBridge.stamp)` gate | **deleted** | Redundant with `MobileReviewPage.makeUIView`'s bridge gate; prevented unstamped `.html` siblings from rendering in sheets. |
 | `init(pageLink:)` non-`#L` discard comment/branch for `.html` | **collapsed** | Narrows to non-compiled files; compiled `.html` paths keep their decoded non-empty fragment. |
@@ -136,9 +136,9 @@ Migration-only pieces: none.
   in-app navigation only; not on the Rust/JSON wire).
 - **Affected consumers:**
   - `swift/Loopflow/Views/ReviewPageRules.swift`: `ReviewPageLinks` stores
-    `fragment: String?`, exposes `static let showFragment = #"location.hash = "#" + fragment;"#`,
-    allows `url == document || TerminalHyperlink.isDocumentAnchor(url, in: document)`
-    in iOS `decidePolicyFor`, and calls `showFragment` in iOS `webView(_:didFinish:)`.
+    `fragment: String?`, exposes `applyFragment(in:)` on both platforms,
+    allows `url == document || TerminalHyperlink(pageLink:from:in:) == nil`
+    in iOS `decidePolicyFor`, and applies the fragment in iOS `webView(_:didFinish:)`.
   - `swift/Loopflow/Views/ReviewContents.swift`: `selection(_:wide:)` preserves
     `fragment` when resolving `.page(machine, nil, path, fragment)` to the
     matched page's Workspace (returns `nil` if ambiguous across >1 Workspace;
@@ -146,9 +146,9 @@ Migration-only pieces: none.
   - `swift/Loopflow/Views/ReviewList.swift`: `pageRow` highlights
     `page.id == selected?.withoutFragment`.
   - `swift/LoopflowMac/Views/TaskHTMLView.swift`: takes `var fragment: String? = nil`;
-    applies `showFragment` after `page.load` and on `.onChange(of: fragment)`;
-    skips initial `position.scrollTo(point: .zero)` when arriving with a
-    fragment, while rewrite reloads apply the fragment then restore `offset`.
+    applies the fragment after DOM ready and on `.onChange(of: fragment)`.
+    A rewrite reads `[scrollX, scrollY]` from the old document, applies the
+    fragment, then restores that offset (the SwiftUI `ScrollPosition` state is gone).
   - `swift/LoopflowMac/Work/WorkWindow.swift`: `openLink(_:files:)` handles
     `.page(path, fragment)` by navigating to `.init(place: canvas, target: .page(machineId: machine, workspace: workspace, path: path, fragment: fragment))`
     for `.workspace` (staying in the current Review, including Repository or
@@ -158,9 +158,9 @@ Migration-only pieces: none.
     `.page`, looks up `listed` via `selected.withoutFragment`, keys `reader` by
     `.id(selected.withoutFragment)`, and forwards `fragment` to `TaskHTMLView`.
     (`linkedOwner` already covers unlisted siblings under the Review's Work.)
-  - `swift/LoopflowMobile/SessionLinks.swift`: `MobileLinks` adds `withPages`
-    (preserving `openPage` across `withFiles`), routing `.page` to `openPage`
-    when set or falling back to `open(TerminalHyperlink(path: path, line: nil))`.
+  - `swift/LoopflowMobile/SessionLinks.swift`: `MobileLinks` adds
+    `reviewHandler(openPage:)`; plain `open` sends `.page` to
+    `open(TerminalHyperlink(path: path, line: nil))`.
   - `swift/LoopflowMobile/MobileSheetStack.swift` +
     `swift/LoopflowiOS/MobileSheetContainerView.swift`: `.reviewPage(path: String, fragment: String? = nil)`.
   - `swift/LoopflowiOS/MobileReviewPage.swift`: takes `var fragment: String? = nil`,
@@ -169,11 +169,11 @@ Migration-only pieces: none.
   - `swift/LoopflowiOS/MobileReviewView.swift`: matches `fragment`, looks up
     `listed` via `selected.withoutFragment`, resolves an unlisted page's owner
     with `tree?.reviewOwner(of:in: work)` (replacing the `ownPage ? work : nil`
-    owner; `ownPage` now only decides whether file links can open), passes `.withPages { target = .page(...) }` to
-    live pages (keeping `landedLinks` without `withPages`), keys `PageReader`
+    owner; `ownPage` now only decides whether file links can open), passes `reviewHandler { target = .page(...) }` to
+    live pages (`landedLinks.open` stays plain), keys `PageReader`
     by `.id(selected.withoutFragment)`, and forwards `fragment` to
     `MobileReviewPage`.
-  - `swift/LoopflowiOS/TaskWorkspaceView.swift`: passes `links.withPages { sheet.push(.reviewPage(path: $0, fragment: $1)) }`
+  - `swift/LoopflowiOS/TaskWorkspaceView.swift`: passes `links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }`
     and `fragment` into `TaskFileView`, and drops the duplicate stamp gate in
     `TaskFileView`.
   - `docs/surfaces.md`: updated "Focus panels, architecture maps, and sibling
@@ -207,7 +207,7 @@ Migration-only pieces: none.
   `WKContentRuleList` (`ReviewPageRules.offline()`), non-persistent iOS data
   store, and comments bridge gated strictly on `html.contains(ReviewPageBridge.stamp)`.
 - **Navigation containment (iOS):** `decidePolicyFor` allows non-link
-  navigations only when `url == document || TerminalHyperlink.isDocumentAnchor(url, in: document)`.
+  navigations only when `url == document` or `TerminalHyperlink(pageLink:from:in:)` returns `nil`.
   External schemes, other `file:` paths, and `javascript:` URLs remain blocked.
 - **Latency & recovery:** Zero added RPCs; `.id(selected.withoutFragment)` avoids
   redundant reads on same-page filename links. Legacy saved `WorkVisitLog` JSON
@@ -265,16 +265,27 @@ Passes 1–3 built together in `56f7b62e0d` (docs `f795dffa4f`). The new enum ca
 
 ## Deferred findings
 
-From concept review (plan stage, `.lf/scratch/concept-review.html`). None
-blocks the outcome; `ship-review` decides what becomes its own Work.
+From the built concept review of `79669bf919` (`.lf/scratch/concept-review.html`).
+Decision: advance; no `## Review targets` were open and none were added. None
+of these blocks the outcome; `ship-review` decides what becomes its own Work.
 
 - **Rewrite reload returns to the arrival fragment** (part of follow-up B).
-  Cheaper than a `runtime.js` hook for local Mac pages: read `location.hash`
-  before `TaskHTMLView.show()` reloads and apply it afterwards. Does not help
-  `about:blank`, where the runtime's `replaceState` can fail.
+  Desktop now restores the scroll offset but re-applies the arrival fragment,
+  so a reader who moved panels lands on the arrival panel at the other panel's
+  offset. Cheap Mac fix: read `location.hash` in the same call that reads
+  `[scrollX, scrollY]` in `TaskHTMLView.show()` and prefer it. Does not help
+  iPhone.
+- **iPhone, disconnected Machine:** `MobileWorkTree.reviewOwner(of:in:)` skips
+  cached placements while `MobileTaskRow.workspace` does not. An unlisted page
+  opened from a Chat page card while its Machine is disconnected now shows
+  `"This page is no longer available"` instead of `PageReader`'s connection
+  message with Retry. Dropping the `cachedAt == nil` filter restores it.
+- **Note:** picking the already-selected row in `ReviewList` clears the hash,
+  so the page returns to its default panel without a reload.
 - **Two iPhone hosts for a rendered page**: `PageReader` in Review and
-  `TaskFileView(review:)` in sheets. This change removes their one behavioural
+  `TaskFileView(review:)` in sheets. This change removed their one behavioural
   difference (the stamp gate); merging the readers is a separate outcome.
 - **Note:** the fragment is applied after load, so a large page may paint its
   default panel first. Look for it in the walkthrough before acting.
-
+- **Not run here:** full `uv run python scripts/test.py --swift --ios` (gate/CI)
+  and the real tech-map walkthrough on Dev build and iPhone.

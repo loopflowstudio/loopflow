@@ -1146,151 +1146,276 @@ button.lf-mark-number {
 
 <p>Area: links between compiled Review pages, on Loopflow Desktop and Loopflow Mobile, for one
 laptop plus one always-on Machine (so pages load both from a local checkout at <code>file://</code>
-and from a remote Machine at <code>about:blank</code>). This is a plan review. The branch has no
-code yet; everything under "proposed" comes from <code>.lf/scratch/plan.md</code>, and existing code
-is quoted at <code>ea9796df76</code>.</p>
+and from a remote Machine at <code>about:blank</code>). This is a built review of
+<code>79669bf919</code> against <code>b1cab95a77</code>: 24 Swift and docs files, no Rust,
+storage or wire change.</p>
 
-<p><strong>Verdict:</strong> the plan's model holds. One concept was split three ways and is
-now fixed in the plan (finding 1). Nothing irreversible is open. The plan has no
-<code>## Review targets</code> section, so there are none to mark.</p>
+<p><strong>Verdict: advance.</strong> The code carries the model the plan settled on, and it
+got simpler than the plan in three places. The plan had no <code>## Review targets</code>, so
+there are none to mark, and this pass adds none. Nothing irreversible is open. Four items wait
+for <code>ship-review</code>.</p>
 
 <h2>Domain against code</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>In code, after the plan</th><th>Aligned?</th></tr>
+    <tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned?</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A link from one page to another page, at a view</td>
       <td><code>TerminalHyperlink.page(path:fragment:)</code>, produced only by
-        <code>init(pageLink:)</code>, decided by the one existing rule
-        <code>ReviewPageItem.isCompiledPath</code></td>
-      <td>Yes. A file link carries a line; a page link carries a view. Folding the fragment into
-        <code>.file</code> would overload <code>line</code>.</td>
+        <code>init(pageLink:)</code>, decided by <code>ReviewPageItem.isCompiledPath</code></td>
+      <td>Yes. A file link carries a line; a page link carries a view.</td>
+    </tr>
+    <tr>
+      <td>A link that stays inside the current document</td>
+      <td><code>init(pageLink:)</code> returns <code>nil</code>. The iPhone navigation delegate
+        asks the same parser instead of a second <code>isDocumentAnchor</code> predicate</td>
+      <td>Yes, and one rule fewer than planned.</td>
     </tr>
     <tr>
       <td>Where you are in Review: a page, and a view inside it</td>
-      <td><code>ViewAddress.Target.page(machineId:workspace:path:fragment:)</code>, with
-        <code>withoutFragment</code> for "which page"</td>
-      <td>Mostly. See finding 2: the address records where you arrived, and the page itself owns
-        the view after that.</td>
+      <td><code>ViewAddress.Target.page(…, fragment:)</code>; <code>withoutFragment</code> is the
+        page's identity for the list highlight, the lookup and the reader</td>
+      <td>Yes for arrival. After arrival the page owns its view (deferred, follow-up B).</td>
     </tr>
     <tr>
       <td>Which Work a page belongs to (where comments and Send go)</td>
-      <td>Mac asks the Workspace. iPhone asked "is it my own Workspace?", and the plan added
-        "borrow the owner from a listed neighbour"</td>
-      <td><strong>No. Fixed in the plan</strong>, finding 1.</td>
+      <td>Mac: <code>linkedOwner</code> asks the Workspace. iPhone:
+        <code>MobileWorkTree.reviewOwner(of:in:)</code> asks the live placements</td>
+      <td>Yes. Last pass's biggest mismatch is closed; see below.</td>
     </tr>
     <tr>
-      <td>History: does following a link leave a stop to go back to?</td>
-      <td>Mac replaces the target inside the same Place, iPhone Review replaces the page, iPhone
-        sheets push</td>
-      <td>Yes, and consistent with picking a row in the Review list. Now stated in the plan.</td>
+      <td>Who decides what a page link does</td>
+      <td>The reader that hosts the page. Mac: one <code>switch (link, files)</code>. iPhone:
+        <code>MobileLinks.reviewHandler(openPage:)</code>, with a file fallback for hosts that
+        have no live Review</td>
+      <td>Yes. Landed and retained hosts need no extra plumbing to keep their notice.</td>
     </tr>
     <tr>
-      <td>Pages that have landed</td>
-      <td>Retained pages and landed summaries keep
-        <code>"This Work landed. View files in the PR."</code></td>
-      <td>Deliberate scope line (follow-up A). Not challenged.</td>
+      <td>History</td>
+      <td>Mac replaces the target inside the same Place; iPhone Review replaces the page;
+        iPhone sheets push</td>
+      <td>Yes, documented in <code>docs/surfaces.md</code> as "adds no Back stop".</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: who owns a page</h2>
+<h2>Biggest mismatch last pass, now closed: who owns a page</h2>
 
-<p>The outcome says comments, choices and Send "attach to the page's owning Work". In the domain
-that has one answer: a page lives in a Workspace, and a Workspace belongs to one Work. Mac already
-derives it that way. iPhone only knew its own Workspace, and the plan patched the gap with a third
-rule, <code>ownPage ? work : sameWorkspace</code>, which finds the owner by looking for some other
-listed page in the same Workspace.</p>
-
-<p>That rule gives the right owner whenever it finds one, so nobody's reply would go to the wrong
-Chat. The cost is conceptual: the same fact would be derived three ways, and the iPhone answer
-would depend on what the bounded scratch walk happened to list. iPhone already holds the data Mac
-uses. <code>MobileWorkTree.reviewCheckpoints(in:)</code> walks the same live placements and their
-Workspaces to build checkpoint rows.</p>
+<p>A page lives in a Workspace and a Workspace belongs to one Work. Before this branch iPhone
+only recognised the Review's own Workspace, so a sibling reached from a Repository or Wave
+Review had no owner unless the list happened to show it. Both platforms now ask the same
+question.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Mac today:</strong> the Workspace names its Work, and the Work must sit under the Review being read.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:164-170</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>    // Direct links can name files outside the bounded scratch walk.</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    private func linkedOwner(_ workspace: Workspace?, path: String) -&gt; WorkId? {</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>              ReviewPageItem.isCompiledPath(path),</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>              store.projection.includes(owner, under: work) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        return owner</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <p><strong>iPhone today:</strong> only the Review's own Workspace counts. The plan added a
-      <code>sameWorkspace</code> lookup beside it.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:122-128</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        } else if case .page(let machine, let workspace, let path) = selected {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            let current = feed.row(work)?.workspace</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            let ownPage = current?.machine == machine &amp;&amp; current?.workspace.id == workspace</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            let listed = review.pages.first { $0.id == selected }</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            // Chat can link beyond the bounded scratch walk in the current Workspace.</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            let linkedOwner = ownPage &amp;&amp; ReviewPageItem.isCompiledPath(path) ? work : nil</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            if let workspace, let owner = listed?.work ?? linkedOwner {</td></tr>
+    <p><strong>iPhone before:</strong> only the Review's own Workspace could own an unlisted page.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:122-128 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-single">122</td><td>        } else if case .page(let machine, let workspace, let path) = selected {</td></tr>
+<tr class="lf-code-row" data-old-line="123"><td class="lf-ln lf-ln-single">123</td><td>            let current = feed.row(work)?.workspace</td></tr>
+<tr class="lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-single">124</td><td>            let ownPage = current?.machine == machine &amp;&amp; current?.workspace.id == workspace</td></tr>
+<tr class="lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-single">125</td><td>            let listed = review.pages.first { $0.id == selected }</td></tr>
+<tr class="lf-code-row" data-old-line="126"><td class="lf-ln lf-ln-single">126</td><td>            // Chat can link beyond the bounded scratch walk in the current Workspace.</td></tr>
+<tr class="lf-code-row" data-old-line="127"><td class="lf-ln lf-ln-single">127</td><td>            let linkedOwner = ownPage &amp;&amp; ReviewPageItem.isCompiledPath(path) ? work : nil</td></tr>
+<tr class="lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-single">128</td><td>            if let workspace, let owner = listed?.work ?? linkedOwner {</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed (now in the plan):</strong> iPhone asks the same question Mac asks, next to
-      the function that already walks these placements.</p>
-    <pre><code>// swift/LoopflowMobile/MobileTaskList.swift, proposed
-extension MobileWorkTree {
-    /// The Work under `root` whose live Workspace holds this page.
-    public func reviewOwner(of address: WorkspaceAddress, in root: WorkId) -> WorkId?
-}
-
-// swift/LoopflowiOS/MobileReviewView.swift, proposed
-let linkedOwner = ReviewPageItem.isCompiledPath(path)
-    ? workspace.flatMap { tree?.reviewOwner(of: .init(workspace: $0, machine: machine), in: work) }
-    : nil</code></pre>
-    <p><code>ownPage</code> stays, but only for what it really decides: whether file links from
-      this page can open in this Work's Files sheet.</p>
+    <p><strong>iPhone now:</strong> the live placement under the Review's Work names the owner,
+      the way Mac's <code>linkedOwner</code> does. <code>ownPage</code> only decides whether file
+      links can open.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:122-134</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        } else if case .page(let machine, let workspace, let path, let fragment) = selected {</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            let current = feed.row(work)?.workspace</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            let ownPage = current?.machine == machine &amp;&amp; current?.workspace.id == workspace</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            let pageID = selected.withoutFragment</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            let listed = review.pages.first { $0.id == pageID }</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            if let address, ReviewPageItem.isCompiledPath(path),</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>               let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                let fileLinks = ownPage ? links</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                    : links.withFiles(.unavailable(&quot;Open this page’s Work to view files.&quot;))</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                let openLink = fileLinks.reviewHandler {</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                    target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>                }</td></tr>
+</tbody></table></div></div>
     <div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileTaskList.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileTaskList.swift</span><span class="lf-codeblock-range">:231-241</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    public func reviewCheckpoints(in root: WorkId) -&gt; [ReviewPageItem] {</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        guard rows[root] != nil else { return [] }</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>        var pointers: [ReviewPageItem] = []</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        for node in scopes.subtree(of: root) {</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>            guard let row = rows[node.id] else { continue }</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>            for report in row.placements where report.cachedAt == nil &amp;&amp; !report.execution.checkpoints.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                pointers += report.execution.reviewCheckpoints(machine: report.machine, title: row.title)</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    public func reviewOwner(of address: WorkspaceAddress, in root: WorkId) -&gt; WorkId? {</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        for node in scopes.subtree(of: root) {</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>            guard let row = rows[node.id] else { continue }</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>            for placement in row.placements where placement.machine == address.machine &amp;&amp; placement.cachedAt == nil {</td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>                if placement.execution.workspaces.contains(where: { $0.id == address.workspace &amp;&amp; $0.endedAt == nil }) {</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>                    return row.id</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                }</td></tr>
 <tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>            }</td></tr>
 <tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        return pointers</td></tr>
+<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        return nil</td></tr>
 <tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>    }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:166-172</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    // Direct links can name files outside the bounded scratch walk.</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    private func linkedOwner(_ workspace: Workspace?, path: String) -&gt; WorkId? {</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>              ReviewPageItem.isCompiledPath(path),</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>              store.projection.includes(owner, under: work) else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        return owner</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>What someone sees: on iPhone, in a Repository or Wave Review, following a link from a child
-Work's page to a sibling that the list does not show opens the sibling with its comments wired to
-that child Work. It no longer depends on another page from that Workspace being listed.</p>
+<p>What someone sees: on iPhone, in a Repository Review, following
+<code>tech-topics.html#topic:7</code> from a child Work's page opens topic 7 with its comments
+wired to that child Work. The iPhone repository test follows exactly this path and syncs a
+comment on the sibling.</p>
+
+<h2>Where the code is simpler than the plan</h2>
+
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewPageRules.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewPageRules.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -26,13 +26,18 @@ public enum ReviewPageRules {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>/// paths on about:blank, or discards file: and javascript: clicks altogether.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>@MainActor</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    private static let showFragment = &quot;location.hash = fragment ? &#39;#&#39; + fragment : &#39;&#39;;&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="31"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>    private let path: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="32"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>    public let document: URL</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>    public var fragment: String?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="34"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>    public var openLink: @MainActor (TerminalHyperlink) -&gt; Void</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="35"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(path: String, baseURL: URL?, openLink: @escaping @MainActor (TerminalHyperlink) -&gt; Void) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>    public init(path: String, baseURL: URL?, fragment: String? = nil,</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>                openLink: @escaping @MainActor (TerminalHyperlink) -&gt; Void) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="38"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>        self.path = path</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="39"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>        document = baseURL ?? URL(string: &quot;about:blank&quot;)!</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>        self.fragment = fragment</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="41"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>        self.openLink = openLink</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="42"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="43"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -72,6 +77,10 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="77"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="73" data-line="78"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>#if os(macOS)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="79"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td>extension ReviewPageLinks: WebPage.NavigationDeciding {</td></tr>
+<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>    public func applyFragment(in page: WebPage) async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>        _ = try? await page.callJavaScript(Self.showFragment, arguments: [&quot;fragment&quot;: fragment ?? &quot;&quot;], contentWorld: .page)</td></tr>
+<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="83"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="84"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>    public func decidePolicy(for action: WebPage.NavigationAction,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="85"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td>                             preferences: inout WebPage.NavigationPreferences) async -&gt; WKNavigationActionPolicy {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="77" data-line="86"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign"> </td><td>        action.navigationType == .linkActivated ? activate(action.request.url) : .allow</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -81,7 +90,18 @@ extension ReviewPageLinks: WebPage.NavigationDeciding {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="90"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign"> </td><td>extension ReviewPageLinks: WKNavigationDelegate {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="91"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td>    public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -&gt; WKNavigationActionPolicy {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="92"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>        if action.navigationType == .linkActivated { return activate(action.request.url) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return action.request.url == document ? .allow : .cancel</td></tr>
+<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>        guard let url = action.request.url else { return .cancel }</td></tr>
+<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>        if url == document { return .allow }</td></tr>
+<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>        return TerminalHyperlink(pageLink: url, from: path, in: document) == nil ? .allow : .cancel</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">One parser answers "does this stay in the document?" for clicks and for
+    scripted hash changes, including WebKit's <code>about:blank%23</code>. Anything the parser
+    would hand off (web, files, other pages) is still cancelled.</td></tr>
+<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>        if fragment != nil { applyFragment(in: webView) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>    public func applyFragment(in webView: WKWebView) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>        webView.callAsyncJavaScript(Self.showFragment, arguments: [&quot;fragment&quot;: fragment ?? &quot;&quot;],</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>                                    in: nil, in: .page, completionHandler: nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="85" data-line="105"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="86" data-line="106"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="87" data-line="107"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>#endif</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -342,25 +342,26 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="342" data-line="342"><td class="lf-ln lf-ln-old">342</td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="343" data-line="343"><td class="lf-ln lf-ln-old">343</td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="344" data-line="344"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign"> </td><td>    func openLink(_ link: TerminalHyperlink, files: LinkFiles) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="345"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        switch link {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="346"><td class="lf-ln lf-ln-old">346</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .defaultApp(let url):</td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>        switch (link, files) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>        case (.defaultApp(let url), _):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="347" data-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign"> </td><td>            if !NSWorkspace.shared.open(url) { notices.post(Notice(&quot;No app could open the link.&quot;)) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .externalScheme(let url):</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>        case (.externalScheme(let url), _):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td>            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .work(let url):</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>        case (.work(let url), _):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="351" data-line="351"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign"> </td><td>            openDeepLink(url, using: deck.query)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .file(let file):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard case .workspace(let place, let machine, let workspace) = files else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-old">354</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="355"><td class="lf-ln lf-ln-old">355</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                return</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="356"><td class="lf-ln lf-ln-old">356</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>        case (.page, .landed), (.file, .landed):</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Landed hosts refuse pages and files in one arm; a page link in a live
+    Review stays in the Review being read.</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>            notices.post(Notice(ReviewLanding.filesUnavailable))</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>        case let (.page(path, fragment), .workspace(_, machine, workspace)):</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>                                                            path: path, fragment: fragment)))</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>        case let (.file(file), .workspace(place, machine, workspace)):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="357" data-line="358"><td class="lf-ln lf-ln-old">357</td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign"> </td><td>            do {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="358" data-line="359"><td class="lf-ln lf-ln-old">358</td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign"> </td><td>                let checkout = store.activeCheckout(machine: machine, workspace: workspace)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="359" data-line="360"><td class="lf-ln lf-ln-old">359</td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign"> </td><td>                try openFileLink(file, in: place, machine: machine, checkout: checkout) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="360" data-line="361"><td class="lf-ln lf-ln-old">360</td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign"> </td><td>                    NSWorkspace.shared.activateFileViewerSelecting([$0])</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="361" data-line="362"><td class="lf-ln lf-ln-old">361</td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="362" data-line="363"><td class="lf-ln lf-ln-old">362</td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign"> </td><td>            } catch { notices.post(Notice(error.localizedDescription)) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="363"><td class="lf-ln lf-ln-old">363</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .refused(let reason):</td></tr>
+<tr class="lf-add lf-code-row" data-line="364"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign">+</td><td>        case (.refused(let reason), _):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="364" data-line="365"><td class="lf-ln lf-ln-old">364</td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign"> </td><td>            notices.post(Notice(reason))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="365" data-line="366"><td class="lf-ln lf-ln-old">365</td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="366" data-line="367"><td class="lf-ln lf-ln-old">366</td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionLinks.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionLinks.swift</span><span class="lf-codeblock-range">:28-33</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    public func reviewHandler(openPage: @escaping (String, String?) -&gt; Void) -&gt; @MainActor (TerminalHyperlink) -&gt; Void {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        { link in</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            if case .page(let path, let fragment) = link { openPage(path, fragment) }</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            else { open(link) }</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<p>The plan's noun inventory named <code>MobileLinks.withPages</code>,
+<code>TerminalHyperlink.isDocumentAnchor</code> and a shared public <code>showFragment</code>.
+None of those exist. The table in <code>plan.md</code> now matches the code.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. One owner rule for pages on both platforms</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. A rewrite brings back your scroll position but not your panel</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan: Pass 3 adds
-  <code>MobileWorkTree.reviewOwner(of:in:)</code> with a test, and it replaces both the existing
-  <code>ownPage ? work : nil</code> owner and the planned <code>sameWorkspace</code> fallback. About
-  ten lines and one test. Reversible.</p>
+  <p><em>Separate outcome (follow-up B), small on Mac.</em> When an agent rewrites the page you
+  are reading, Desktop now reads the scroll offset from the old document and restores it, but
+  re-applies the fragment you arrived with. If you moved to topic 9 after arriving at topic 7,
+  the rewrite puts you back on topic 7 at topic 9's scroll offset. Before this branch a rewrite
+  reset to the default panel, so this is no worse. The fix sits beside the scroll read: read
+  <code>location.hash</code> in the same call and prefer it over the arrival fragment. It does
+  not help iPhone, where the page reloads through a new <code>Browser</code>.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TaskHTMLView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TaskHTMLView.swift</span><span class="lf-codeblock-range">:162-166</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        // Read once at rewrite time. An offscreen page can scroll without</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        // publishing any scroll geometry changes to SwiftUI.</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        let offset = try? await page?.callJavaScript(&quot;return [scrollX, scrollY]&quot;, contentWorld: .defaultClient) as? [Double]</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        let page = WebPage(configuration: configuration, navigationDecider: links)</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. One owner rule for pages on both platforms">
+  <div data-choice="f1" data-label="1. A rewrite brings back your scroll position but not your panel">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1300,38 +1425,19 @@ that child Work. It no longer depends on another page from that Workspace being 
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The address records arrival; the page owns the view afterwards</span>
+    <span class="lf-decision-title">2. iPhone: an unlisted page on a disconnected Machine says it is gone</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome (the plan's follow-up B), kept as planned.</em> After arrival the page
-  moves its own hash and Loopflow never hears about it. Three things follow, none worse than today:</p>
-  <ul>
-    <li>When an agent rewrites the page you are reading, it reloads at the fragment you arrived
-      with. Today it reloads at the default panels. Neither is where you were.</li>
-    <li>At <code>about:blank</code> (every iPhone page, and Mac pages from another Machine) the
-      runtime's <code>replaceState</code> can fail, so a page that links to itself by file name
-      at the fragment you arrived with does nothing once you have moved to another panel.</li>
-    <li>Mac saves the target, so reopening the Work's Review returns to the arrival view.</li>
-  </ul>
-  <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:210-220</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>    function select(keys) {</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>      apply(keys);</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>      const hash = Array.from(active.values()).filter((key) =&gt; key !== defaults.get(groupOf(key))).join(&quot;&amp;&quot;);</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>      try {</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        if (window.location.hash.slice(1) !== hash) {</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>          window.history.replaceState(null, &quot;&quot;, hash ? &quot;#&quot; + hash : window.location.href.split(&quot;#&quot;, 1)[0]);</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>      } catch (_) {</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        // Desktop can host a page at about:blank, where history writes may fail.</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>      }</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <p>Note, cheaper than the runtime hook follow-up B assumes: on Mac, reading
-  <code>location.hash</code> just before a rewrite reload and applying it afterwards would fix the
-  first case for local pages with no change to built pages. Recorded under deferred findings.</p>
+  <p><em>Note, narrow.</em> <code>reviewOwner</code> skips cached placements, while the row's
+  own <code>workspace</code> does not. Opening a Chat page card for a page the Review list does
+  not show, while its Machine is disconnected, used to reach <code>PageReader</code> and its
+  connection message with Retry. It now shows "This page is no longer available". The page could
+  not load either way; only the wording and the Retry differ. Dropping the
+  <code>cachedAt == nil</code> filter would restore it, at the cost of attaching comments
+  through a placement that may be stale. Left for <code>ship-review</code>.</p>
 </div>
-  <div data-choice="f2" data-label="2. The address records arrival; the page owns the view afterwards">
+  <div data-choice="f2" data-label="2. iPhone: an unlisted page on a disconnected Machine says it is gone">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1341,25 +1447,15 @@ that child Work. It no longer depends on another page from that Workspace being 
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Following a link does not add a Back stop on Mac</span>
+    <span class="lf-decision-title">3. Picking the selected row again returns the page to its default view</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work, wording only.</em> A target change inside the same Place overwrites the current
-  visit, so Back leaves Review instead of returning to the linking page. That matches picking
-  another row in the Review list, and the walkthrough already returns through the page's own
-  link. The plan now says so, and it is listed in <code>questions.md</code> as a reversible
-  assumption.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkVisitLog.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkVisitLog.swift</span><span class="lf-codeblock-range">:72-77</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    mutating func record(_ visit: WorkVisit) {</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        guard current.canvas != visit.canvas || current.scope != visit.scope else {</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            visits[0].target = visit.target</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            visits[0].focus = visit.focus</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        }</td></tr>
-</tbody></table></div></div>
+  <p><em>Note.</em> A list row has no fragment, so clicking the row of the page you are on
+  clears the hash and the page shows its first panel. That reads as "go to the top of this
+  page", and it costs no reload. Not a fix unless the walkthrough finds it surprising.</p>
 </div>
-  <div data-choice="f3" data-label="3. Following a link does not add a Back stop on Mac">
+  <div data-choice="f3" data-label="3. Picking the selected row again returns the page to its default view">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1373,11 +1469,10 @@ that child Work. It no longer depends on another page from that Workspace being 
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, small.</em> Review reads pages through <code>PageReader</code>; sheets
-  read them through <code>TaskFileView</code> with a <code>review</code> argument. The plan removes
-  the one behavioural difference in the area it touches (the duplicate stamp gate), so both now
-  render unstamped pages. Merging the two readers is outside this change. Recorded under deferred
-  findings.</p>
+  <p><em>Separate outcome, small, unchanged from last pass.</em> Review reads pages through
+  <code>PageReader</code>; sheets read them through <code>TaskFileView(review:)</code>. This
+  branch removed their one behavioural difference (the stamp gate). Merging the readers is
+  outside this change.</p>
 </div>
   <div data-choice="f4" data-label="4. iPhone has two hosts for one rendered page">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1387,26 +1482,19 @@ that child Work. It no longer depends on another page from that Workspace being 
 </div>
 
 
-<h2>Notes (speculative, not fixes)</h2>
+<h2>Not checked here</h2>
 <ul>
-  <li>The fragment is applied after load, so a large page can paint its default panel for a
-    moment before switching. Check this in the walkthrough before deciding it matters.</li>
-  <li><code>ReviewPageLinks.fragment</code> is read only on iPhone (Mac applies the fragment in
-    <code>TaskHTMLView</code> after <code>page.load</code>). Fine as planned; worth a glance in
-    <code>ship-review</code> if the property reads as shared state.</li>
+  <li>Full <code>uv run python scripts/test.py --swift --ios</code>: left to gate and CI. The
+    focused Desktop suite (13 tests) and the iOS run passed after the compress pass.</li>
+  <li>The real tech-map walkthrough on a Dev build and on iPhone, including whether a large page
+    paints its default panel before the fragment applies.</li>
 </ul>
 
-<h2>Noun inventory verdicts</h2>
-<p>Every surviving noun in the plan's table does distinct work. Two changes: the planned
-<code>sameWorkspace</code> owner fallback is deleted before it exists, and iPhone's
-<code>ownPage</code>-as-owner collapses into <code>MobileWorkTree.reviewOwner(of:in:)</code>. No
-column, flag or mode is added to keep an old name alive.</p>
-
 <h2>Open questions</h2>
-<p>None that cannot be undone. Whether Chat links to compiled HTML should also render in Review
-(follow-up C) stays open and outside this change.</p>
+<p>None that cannot be undone. Retained siblings (A), live hash tracking (B) and Chat links to
+compiled HTML (C) stay outside this change.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled","work":{"kind":"task","issue":"b230e8"},"steer":{"kind":"work","work_id":"b230e87a-86bf-87ab-9a8c-d1f86c667700"},"operations":[],"images":[],"base":"ea9796df76596ff85393fb74ffb25229ceb51515","head":"ea9796df76","path":".lf/scratch/concept-review.html","build_id":"aa724cff02edeaec","controls":[{"kind":"choice","id":"f1","label":"1. One owner rule for pages on both platforms","reference":"`.lf/scratch/concept-review.html` § 1. One owner rule for pages on both platforms: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The address records arrival; the page owns the view afterwards","reference":"`.lf/scratch/concept-review.html` § 2. The address records arrival; the page owns the view afterwards: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Following a link does not add a Back stop on Mac","reference":"`.lf/scratch/concept-review.html` § 3. Following a link does not add a Back stop on Mac: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. iPhone has two hosts for one rendered page","reference":"`.lf/scratch/concept-review.html` § 4. iPhone has two hosts for one rendered page: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":46,"min_revision":46}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled","work":{"kind":"task","issue":"b230e8"},"steer":{"kind":"work","work_id":"b230e87a-86bf-87ab-9a8c-d1f86c667700"},"operations":[],"images":[],"base":"b1cab95a772179727498ddbfcc75e16395d52efc","head":"79669bf919","path":".lf/scratch/concept-review.html","build_id":"5e39e1272efdc358","controls":[{"kind":"choice","id":"f1","label":"1. A rewrite brings back your scroll position but not your panel","reference":"`.lf/scratch/concept-review.html` § 1. A rewrite brings back your scroll position but not your panel: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. iPhone: an unlisted page on a disconnected Machine says it is gone","reference":"`.lf/scratch/concept-review.html` § 2. iPhone: an unlisted page on a disconnected Machine says it is gone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Picking the selected row again returns the page to its default view","reference":"`.lf/scratch/concept-review.html` § 3. Picking the selected row again returns the page to its default view: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. iPhone has two hosts for one rendered page","reference":"`.lf/scratch/concept-review.html` § 4. iPhone has two hosts for one rendered page: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":47,"min_revision":47}}</script>
 <script>
 (function () {
   "use strict";

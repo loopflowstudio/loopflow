@@ -30,8 +30,11 @@ struct WorkPaletteTests {
         }
         let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         let colors = palette.definition
-        #expect(colors.textSelectionInk.contrast(colors.textSelectionFill) >= minimum)
-        #expect(definition.terminal.readabilityErrors.isEmpty)
+        #expect(colors.textSelectionPaint.over(colors.stage) == colors.textSelectionFill)
+        #expect(definition.readabilityErrors.isEmpty, "\(theme): \(definition.readabilityErrors)")
+        for selected in colors.selectedTextBackgrounds {
+            #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(selected.css)")
+        }
         for surface in surfaces {
             let base = rgb(surface, environment)
             #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)

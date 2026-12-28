@@ -123,7 +123,7 @@ final class TextSelectionPainter: NSObject {
     @objc private func selectionChanged(_ notification: Notification) {
         guard let editor = notification.object as? NSTextView else { return }
         let colors = palette().definition
-        let fill = colors.textSelectionFill.nsColor
+        let fill = colors.textSelectionPaint.nsColor
         let ink = colors.textSelectionInk.nsColor
         var attributes = editor.selectedTextAttributes
         guard attributes[.backgroundColor] as? NSColor != fill ||

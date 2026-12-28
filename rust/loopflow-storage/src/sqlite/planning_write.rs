@@ -28,6 +28,14 @@ pub(crate) const WORK_TABLES: [&str; 5] = [
     "work_memories",
 ];
 
+// Tracker adapters carry the project separately from Task parentage.
+pub(super) fn task_parent_sql(id: &str) -> String {
+    format!(
+        "SELECT CASE WHEN {kind}='task' THEN parent.id END FROM tasks parent WHERE parent.id={id}",
+        kind = work_kind_sql("parent")
+    )
+}
+
 // SQL ownership is private to the writer. Callers address fields by their
 // typed variant and target, without another public object/kind model.
 pub(crate) fn table(value: &WorkValue) -> &'static str {
@@ -145,10 +153,8 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                     planning_rank,planning_assignee,planning_due_date,planning_deleted_at,
                     planning_url,planning_branch_name,planning_team_id,planning_state,
                     planning_state IS 'completed',planning_completed_at,
-                    (SELECT parent.id FROM tasks parent
-                     WHERE parent.id=t.parent_task_id AND {kind}='task'),
-                    planning_pull_request FROM tasks t WHERE id=?1",
-            kind = work_kind_sql("parent")
+                    ({parent}),planning_pull_request FROM tasks t WHERE id=?1",
+            parent = task_parent_sql("t.parent_task_id")
         ), id, |row| {
                     let mut fields = vec![
                         WorkValue::TaskProject(row.get(0)?),

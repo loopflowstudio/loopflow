@@ -36,23 +36,23 @@ enum WorkflowStage: String, Sendable {
         nodes[3]["title"] = "Resume after sleep"
         nodes[3]["short_name"] = NSNull()
         nodes[3]["rank"] = 0
-        func add(_ title: String, under parent: Int, repository: Bool = false, group: Bool = false) -> Int {
+        func add(_ title: String, under parent: Int, kind: WorkKind = .task) -> Int {
             var node = nodes[2]
             let index = nodes.count
-            node["id"] = repository ? "repo_00000000000000000000000000000099"
+            node["id"] = kind == .repository ? "repo_00000000000000000000000000000099"
                 : String(format: "00000000-0000-4000-8000-%012d", index + 1)
             node["parent_id"] = nodes[parent]["id"]
             node["title"] = title
-            node["kind"] = repository ? "repository" : (group ? "area" : "task")
+            node["kind"] = kind.rawValue
             node["rank"] = index
             node["short_name"] = NSNull()
-            if group || repository { node["short_name"] = title.lowercased().replacingOccurrences(of: " ", with: "-") }
-            if repository { node["repository"] = ["remote_url": "https://example.com/manabot.git"] }
+            if kind != .task { node["short_name"] = title.lowercased().replacingOccurrences(of: " ", with: "-") }
+            if kind == .repository { node["repository"] = ["remote_url": "https://example.com/manabot.git"] }
             nodes.append(node)
             return index
         }
         func group(_ title: String, under parent: Int, _ children: [String]) {
-            let area = add(title, under: parent, group: true)
+            let area = add(title, under: parent, kind: .area)
             for child in children { _ = add(child, under: area) }
         }
         if self == .live {
@@ -64,7 +64,7 @@ enum WorkflowStage: String, Sendable {
         group("Desktop", under: 1, ["Review page links", "Restore pane focus", "Sidebar shortcuts"])
         group("Run history", under: 1, ["Trace step retries", "Export receipts"])
         _ = add("Update release notes", under: 1)
-        let bot = add("manabot", under: 0, repository: true)
+        let bot = add("manabot", under: 0, kind: .repository)
         group("Match engine", under: bot, ["Replay turn order", "Resolve tied scores", "Rank openings"])
         group("Tournament", under: bot, ["Import pairings", "Check deck lists", "Publish standings"])
     }

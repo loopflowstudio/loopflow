@@ -613,29 +613,15 @@ An unknown ticket and a ticket issued to another admission both return
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
-Every `Work` object in `work.ls` (`works[]`) and `work.show` (`work` and
-`lineage[]`) carries a required, non-nullable `kind`:
-
-```bash
-lf work ls --all --depth 3 --json | jq '.works[] | {id, kind, short_name, title}'
-```
-
-```json
-{"id":"6a270ff8-8482-5c54-9ba6-23d2786d9769","kind":"personal_root","short_name":null,"title":"My Work"}
-{"id":"repo_00000000000000000000000000000002","kind":"repository","short_name":"studio","title":"Studio"}
-{"id":"00000000-0000-4000-8000-000000000003","kind":"area","short_name":"delivery","title":"Delivery"}
-{"id":"00000000-0000-4000-8000-000000000004","kind":"task","short_name":"record-run","title":"Record one Run"}
-```
+The server supplies `kind` on every Work in `work.ls` and `work.show`, including
+lineage entries. Clients reject missing or unknown kinds.
 
 | `Work.kind` | Meaning |
 |---|---|
 | `personal_root` | The `My Work` root node (`6a270ff8-8482-5c54-9ba6-23d2786d9769`). |
-| `repository` | A repository root (`repository` is non-null iff `kind` is `repository`). |
+| `repository` | A repository root. Only these entries carry a non-null `repository`. |
 | `area` | Named Work (`short_name` non-null) with no tracker issue link — Org Areas under `My Work` and repository Areas/Waves (local or Project-linked). |
 | `task` | Unnamed Work or Work linked as a Linear issue or Asana task (even if named or also linked to a tracker Project). |
-
-Clients decode `kind` strictly (missing or unknown values fail decoding) and
-never infer planning kind from `tracker.kind` or tree shape.
 
 Rust formats `agent.label` as `{Harness} · {model}`. With no explicit model,
 `model` is `null` and the label is just the harness name, such as `Claude`.

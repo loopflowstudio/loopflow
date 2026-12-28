@@ -23,12 +23,12 @@ struct SettingsProjects: Equatable {
     }
 
     static func waves(under root: WorkId, in scopes: WorkScopes) -> [Wave] {
-        guard !scopes.subtree(of: root).isEmpty, scopes.works[root]?.ended == nil else { return [] }
+        guard !scopes.subtree(of: root).isEmpty else { return [] }
         var waves: [Wave] = []
         func collect(_ parent: WorkId, prefix: String) {
             for id in scopes.children[parent] ?? [] {
-                guard let work = scopes.works[id], scopes.isOpenWork(work),
-                      work.kind == .area || scopes.canScope(id) else { continue }
+                guard let work = scopes.works[id],
+                      work.kind == .area ? work.isOpen : scopes.canScope(id) else { continue }
                 let name = prefix + work.displayName
                 waves.append(Wave(id: id, name: name))
                 collect(id, prefix: name + "/")

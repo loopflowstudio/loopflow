@@ -9,7 +9,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::planning_write::{self, WriteOrigin};
-use super::work_detail::work_kind_sql;
 use super::SqliteStore;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
@@ -1014,18 +1013,12 @@ fn queue_work_changes(
                     field!(before, Parent).and_then(Option::as_ref),
                     parent.as_ref(),
                 )?;
-                let parent = parent
-                    .as_ref()
-                    .map(|parent| {
-                        conn.prepare_cached(&format!(
-                            "SELECT CASE WHEN {}='task' THEN id END FROM tasks t WHERE id=?1",
-                            work_kind_sql("t")
-                        ))?
-                        .query_row([parent], |row| row.get::<_, Option<String>>(0))
-                        .map_err(StoreError::from)
-                    })
-                    .transpose()?
-                    .flatten();
+                let parent = if let Some(parent) = parent {
+                    conn.prepare_cached(&planning_write::task_parent_sql("?1"))?
+                        .query_row([parent], |row| row.get(0))?
+                } else {
+                    None
+                };
                 WorkValue::TaskParent(parent)
             }
             PlanField::Status(state) => {
@@ -1059,15 +1052,17 @@ pub(super) fn queue_creation(
     id: &str,
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    let inserted = conn.prepare_cached(
-            &format!("INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
+    let inserted = conn
+        .prepare_cached(&format!(
+            "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
              SELECT w.id,w.project_id,COALESCE(w.issue_title,w.id),COALESCE(w.issue_description,''),
-                    w.planning_due_date,w.repository_id,
-                    CASE WHEN {kind}='task' THEN parent.id END
-             FROM tasks w LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL",
-            kind = work_kind_sql("parent"))
-        )?.execute([id])?;
+                    w.planning_due_date,w.repository_id,({parent})
+             FROM tasks w
+             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL
+               AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL",
+            parent = planning_write::task_parent_sql("w.parent_task_id")
+        ))?
+        .execute([id])?;
     if let Some(tracker) = tracker.filter(|_| inserted != 0) {
         super::tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;
     }

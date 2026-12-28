@@ -1,6 +1,6 @@
 public extension Work {
-    fileprivate func isOpen(excluding personalRoot: WorkId?) -> Bool {
-        ended == nil && id != personalRoot
+    var isOpen: Bool {
+        ended == nil && kind != .personalRoot
     }
 
     var displayName: String {
@@ -80,7 +80,7 @@ public struct WorkScopes: Equatable, Sendable {
         func visit(_ id: WorkId, depth: Int) -> Int {
             let index = nodes.count
             indices[id] = index
-            let isOpen = byID[id]?.isOpen(excluding: personal) == true
+            let isOpen = byID[id]?.isOpen == true
             nodes.append(Node(id: id, depth: depth, isOpen: isOpen, descendants: 0..<0))
             var open = 0
             for child in children[id] ?? [] {
@@ -106,12 +106,8 @@ public struct WorkScopes: Equatable, Sendable {
 
     public func openChildCount(_ id: WorkId) -> Int { openChildren[id, default: 0] }
 
-    public func isOpenWork(_ work: Work) -> Bool {
-        work.isOpen(excluding: personalRoot)
-    }
-
     public func canScope(_ id: WorkId) -> Bool {
-        guard let work = works[id], isOpenWork(work) else { return false }
+        guard let work = works[id], work.isOpen else { return false }
         return work.isRepository || openChildCount(id) > 0
     }
 
@@ -128,14 +124,14 @@ public struct WorkScopes: Equatable, Sendable {
     }
 
     public func scopeParent(of id: WorkId) -> WorkId? {
-        ancestors(of: id).first(where: isOpenWork)?.id
+        ancestors(of: id).first(where: \.isOpen)?.id
     }
 
     /// Root first. Keep the current Work on the stack even after its last child ends.
     public func scopePath(_ id: WorkId?) -> [WorkId] {
         guard let id, let work = works[id] else { return [] }
-        var path = ancestors(of: id).reversed().filter(isOpenWork).map(\.id)
-        if isOpenWork(work) { path.append(id) }
+        var path = ancestors(of: id).reversed().filter(\.isOpen).map(\.id)
+        if work.isOpen { path.append(id) }
         return path
     }
 
@@ -145,7 +141,7 @@ public struct WorkScopes: Equatable, Sendable {
 
     public func resolvedScope(_ recorded: WorkId?, at id: WorkId?) -> WorkId? {
         guard let recorded else { return nil }
-        if let work = works[recorded], isOpenWork(work) { return recorded }
+        if let work = works[recorded], work.isOpen { return recorded }
         return nearestScope(of: id)
     }
 }

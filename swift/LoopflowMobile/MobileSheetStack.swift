@@ -13,6 +13,11 @@ public final class MobileSheetStack {
         case directory(path: String)
         case headlessSessions
         case headlessSession(TaskSession)
+
+        public var withoutFragment: Page {
+            guard case .reviewPage(let path, _) = self else { return self }
+            return .reviewPage(path: path)
+        }
     }
 
     public private(set) var pages: [Page] = []
@@ -26,9 +31,16 @@ public final class MobileSheetStack {
     public init() {}
 
     public func present(_ page: Page) { pages = [page] }
-    public func push(_ page: Page) { pages.append(page) }
+    public func push(_ page: Page) {
+        if case .reviewPage = page, top?.withoutFragment == page.withoutFragment {
+            pages[pages.count - 1] = page
+        } else {
+            pages.append(page)
+        }
+    }
+
     public func replace(_ page: Page, with replacement: Page) {
-        guard top == page else { return }
+        guard top?.withoutFragment == page.withoutFragment else { return }
         pages[pages.count - 1] = replacement
     }
     public func pop() { if canGoBack { pages.removeLast() } }

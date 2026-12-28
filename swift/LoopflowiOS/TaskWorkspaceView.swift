@@ -596,7 +596,9 @@ struct TaskWorkspaceView: View {
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path, let fragment):
             let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
-            TaskFileView(client: client, task: task, path: path, review: (reviewComments, fragment, openLink))
+            TaskFileView(client: client, task: task, path: path, review: (reviewComments, fragment, openLink, {
+                sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
+            }))
         case .diff(let path, let line):
             TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
         case .directory(let path):
@@ -772,7 +774,8 @@ struct TaskFileView: View {
     let task: MobileTask
     let path: String
     var line: Int? = nil
-    var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void)?
+    var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void,
+                 fragmentChanged: @MainActor (String?) -> Void)?
     @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
 
@@ -790,7 +793,7 @@ struct TaskFileView: View {
                         MobileReviewPage(html: content, path: path, fragment: review.fragment, client: client,
                                          interaction: (review.comments, {
                             try await client.file(task: task.id, path: $0)
-                        }), openLink: review.openLink)
+                        }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
                     } else {
                         source(content)
                     }

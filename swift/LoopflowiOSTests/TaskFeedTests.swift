@@ -43,6 +43,22 @@ actor HeldServer: ServerCarrier {
     }
 
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
+    private var fileReaders: Set<String> = []
+    private var topicsBuild = 1
+
+    func rebuildTopics() {
+        topicsBuild += 1
+        for id in fileReaders { readFiles(id) }
+    }
+
+    private func readFiles(_ id: String) {
+        reading(id, body: [
+            "task_id": Self.task(1), "machine_id": machineID, "machine_label": "studio",
+            "checkout": "/co", "revision": "unchanged",
+            "scratch_files": [["path": "tech-topics.html", "stamp": String(topicsBuild)]]
+        ] as [String: Any])
+    }
+
     private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
@@ -332,6 +348,11 @@ actor HeldServer: ServerCarrier {
         case "subscribe":
             subscriptions.append(kind)
             switch kind {
+            case "workspace.files.watch":
+                let id = try XCTUnwrap(id)
+                fileReaders.insert(id)
+                answer(id, result: NSNull())
+                readFiles(id)
             case "work.ls", "machines.state":
                 let id = try XCTUnwrap(id)
                 let filter = operation?["status"] as? [String] == ["waiting"] ? "waiting" : kind
@@ -360,6 +381,7 @@ actor HeldServer: ServerCarrier {
                 notFound(id)
             }
         case "cancel":
+            if let id { fileReaders.remove(id) }
             transcriptReaders = transcriptReaders.filter { $0.value != id }
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
@@ -527,10 +549,11 @@ actor HeldServer: ServerCarrier {
                 """
                 <!doctype html><meta name="viewport" content="width=device-width">
                 \(ReviewPageBridge.stamp){}</script>
-                <h1>Topics</h1>
+                <style>body{font:17px/1.5 system-ui;margin:16px}h1{font-size:21px}</style>
+                <h1>Topics</h1><p>Build \(topicsBuild)</p>
                 <script>addEventListener("hashchange", () => {
-                    document.title = location.hash;
-                    document.querySelector("h1").textContent = location.hash.slice(1);
+                    document.title = "Build \(topicsBuild) " + location.hash;
+                    document.querySelector("h1").textContent = "Topic " + location.hash.split(":")[1];
                 });</script>
                 """
             case "study.html":

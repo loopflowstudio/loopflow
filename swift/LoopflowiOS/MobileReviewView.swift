@@ -137,7 +137,10 @@ struct MobileReviewView: View {
                     MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                      interaction: (feed.reviewComments(for: owner), {
                         try await query.workspaceFile(address.workspace, machine: machine, path: $0)
-                    }), openLink: openLink)
+                    }), openLink: openLink, fragmentChanged: { live in
+                        guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
+                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
+                    })
                 }
                 .id(pageID)
             } else {

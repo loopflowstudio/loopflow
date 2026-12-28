@@ -266,6 +266,10 @@ public struct TaskFilesRevision: Decodable, Sendable, Equatable {
 
     public var notStarted: Bool { checkout == nil }
 
+    func fileStamp(for path: String) -> String? {
+        scratchFiles.first { $0.path == path }?.stamp ?? revision
+    }
+
     enum CodingKeys: String, CodingKey {
         case checkout, revision
         case taskID = "task_id", machineID = "machine_id", machineLabel = "machine_label"

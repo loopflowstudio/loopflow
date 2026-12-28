@@ -909,6 +909,34 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
     }
 
+    func testLoadedReviewKeepsThePageButDropsItsWaitingMarkOnLinkLoss() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
+        await server.showQuestion(on: 1, pagePath: "study.html")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { !feed.liveMachines.isEmpty }
+        let repo = WorkId(HeldServer.repository)
+        let query = feed.client.query
+        func load() async -> ReviewContents {
+            await ReviewContents.load(machines: feed.machines.keys, isLive: feed.liveMachines.contains,
+                                      local: feed.client.machineID, checkpoints: feed.tree?.reviewCheckpoints(in: repo) ?? [],
+                                      parentName: { _ in nil }) { machine in
+                try await query.workReview(repo, after: nil, on: machine)
+            }
+        }
+
+        var review = await load()
+        XCTAssertEqual(review.pages.map(\.waiting), [true])
+        feed.pendingChanges.linkLost()
+        review.apply(await load(), appending: false)
+        let checkpoints = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
+        let retained = review.pages(waitingOn: Set(checkpoints.map(\.id)))
+        XCTAssertEqual(review.unavailableMachines, [feed.client.machineID])
+        XCTAssertEqual(retained.map(\.title), ["Draft recovery"])
+        XCTAssertEqual(retained.map(\.waiting), [false])
+    }
+
     func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
         let feed = TaskFeed(client: server.client())

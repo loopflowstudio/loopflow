@@ -1,0 +1,111 @@
+<h1>Concept review: the page a checkpoint waits on</h1>
+
+<p><strong>Area:</strong> how a Run's checkpoint names the review page it is waiting on, from <code>lf page show</code>
+through SQLite and <code>machine.state</code> / <code>run.get</code> to the Review lists on Desktop and Mobile.
+<strong>Setup:</strong> one Mac running <code>lf server</code> with Desktop, a phone on Mobile, and a Task whose Flow
+ends a loop with <code>ship-review</code> then <code>- checkpoint</code>.</p>
+
+<p>This is a plan review; no code exists yet. Two concepts in the plan were second copies of facts the system
+already holds. Both are fixed in <code>.lf/scratch/plan.md</code>. The plan had no <code>## Review targets</code>.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>A step presented a page</td><td>New <code>run_steps.page_path</code>, written by <code>lf page show</code> for the open step that called it</td><td>Matches. One row, one owner.</td></tr>
+<tr><td>The page a checkpoint waits on</td><td>Plan: copied onto the checkpoint row at <code>park_in</code> and again in the reopen trigger</td><td><strong>Mismatch.</strong> The checkpoint already names its producer step in <code>stop_payload</code>. Now derived at read time.</td></tr>
+<tr><td>The Workspace that page is in</td><td>Plan: new wire field <code>Checkpoint.workspace_id</code>, protocol 52 → 53</td><td><strong>Biggest mismatch.</strong> Already served as <code>Workspace.primary_run_id</code> and <code>Run.workspace_id</code>. Field and bump removed.</td></tr>
+<tr><td>Waiting on a person</td><td><code>WorkExecution.waitingStops(on:)</code>, unchanged</td><td>Matches.</td></tr>
+<tr><td>Who may record a page</td><td>Only a caller whose process id is an open <code>run_steps</code> row; path must be compiled HTML inside the Run's Workspace</td><td>Matches.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the Workspace link was about to be sent twice</h2>
+
+<p>A waiting checkpoint only ever comes from a Work's unreplaced primary Run, and the Machine already tells clients
+which Workspace hosts that Run:</p>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/machine_state.rs" lines="158-162"></lf-file>
+<lf-file path="rust/loopflow-model/src/contract/workspace.rs" lines="36-37"></lf-file>
+<lf-file path="rust/loopflow-model/src/contract/run.rs" lines="158-161"></lf-file>
+
+<p>So <code>checkpoint.run_id</code> joined to <code>workspace.primary_run_id</code> is the exact Workspace, read from the
+same <code>runs.workspace_id</code> column the plan meant to copy onto <code>Checkpoint</code>. In <code>run.get</code> the
+checkpoint sits inside a <code>Run</code> that already has <code>workspace_id</code>, and
+<code>WorkWorkflowView</code> already uses it.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written</strong></p>
+<ul>
+<li>New required-nullable <code>Checkpoint.workspace_id</code> in Rust and Swift</li>
+<li><code>REVISION</code> and <code>MIN_REVISION</code> 52 → 53: older Desktop and Mobile builds are refused</li>
+<li>Regenerated <code>server_schema.json</code>, four DTO fixtures, <code>run_target.rs</code> test JSON, <code>TaskFeedTests.swift</code></li>
+<li>Swift matches <code>workspace.id == checkpoint.workspaceId</code></li>
+</ul>
+</div>
+<div slot="after">
+<p><strong>Plan now</strong> (proposed, not yet written)</p>
+<ul>
+<li>No DTO, schema, or protocol change. <code>page_path</code> stops being <code>null</code>.</li>
+<li>Swift matches the live Workspace with <code>primaryRunId == checkpoint.runId</code>, once, in a helper shared by <code>ReviewCheckpoints.add</code> and Brief's <strong>Open full page</strong></li>
+<li>An ended Workspace still yields nothing: detaching clears <code>runs.workspace_id</code>, so no Workspace claims the Run</li>
+</ul>
+</div>
+</lf-component>
+
+<p>What it replaces today:</p>
+<lf-file path="swift/Loopflow/Views/ReviewContents.swift" lines="133-145"></lf-file>
+<lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="282-288"></lf-file>
+
+<p>What someone sees: the same thing under either plan on an updated app — one Review row and one amber dot, under
+the Workspace the Run is in. The difference is on an app that has not updated. With the bump it cannot connect at
+all. Without it, it connects and, for a Work with two live Workspaces, lists the page under both until it updates.</p>
+
+<h2>Second mismatch: the checkpoint's page was stored twice</h2>
+
+<p>The plan kept the page on the step that showed it and copied it onto the checkpoint row when the Run parks,
+then recreated the reopen trigger to copy it a third time. The checkpoint row already carries its producer's
+process id in <code>stop_payload</code>, and the reopen trigger already restores that:</p>
+
+<lf-file path="rust/loopflow-storage/src/migrations/unassign_reopen_guard.sql" lines="46-54"></lf-file>
+
+<p>The plan now reads the producer's page when a checkpoint is served. The migration shrinks to one
+<code>ALTER TABLE</code>; <code>park_in</code> and the 24-line trigger are left alone. A Task moved to a fresh Machine
+reads <code>null</code> because the producer's step row is not there, which is the right answer: the checkout is not
+there either.</p>
+
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Drop Checkpoint.workspace_id and the protocol bump" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. Challenges the Task brief's wording ("send the checkpoint Workspace
+alongside page_path"); the brief's outcome — no phantom rows or dots — holds through the existing link. Reversible:
+the field can be added later in one bump. Adding it now and regretting it costs two.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Derive the checkpoint's page from its producer step" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. No wire effect either way, so a copy can come back if the read shows
+up in a query plan. The plan asks the storage test to confirm <code>waiting_checkpoints_in</code> still drives from
+<code>run_steps_open_stops</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Old apps fan out instead of being refused" recommendation="Drop">
+<p><em>Note, deferred to ship-review.</em> Consequence of finding 1. A duplicate Review row on an old phone seems
+milder than a refused connection. Worth revisiting only if multi-Workspace Works are common on Mobile; no real
+case was found in this pass.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The page is captured as a side effect of lf page show" recommendation="Drop">
+<p><em>Constraint kept, deferred to ship-review.</em> The checkpoint's page is whatever compiled page its producer
+step last showed. The alternative — a page declared on <code>- checkpoint</code> in the Flow — is a separate outcome
+(Flow schema, every review skill, docs). All six shipped Flows put the presenting skill directly before the
+checkpoint, so nothing needs it today.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Swift predicate change on the code flow" recommendation="Drop">
+<p><em>Note.</em> <code>ReviewContents.swift</code> and <code>WorkDetailView.swift</code> change which Workspace is
+picked, not what renders. If the build ends up changing layout, the Task moves to the <code>desktop</code> flow.</p>
+</lf-component>
+
+<p>No irreversible question is open. Nothing here needs an answer before <code>implement</code> starts on Pass 1.</p>

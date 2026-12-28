@@ -126,10 +126,11 @@ struct WorkReviewView: View {
         } else if case .page(let machine, let id, let path, let fragment) = selected {
             let files = id.map { WorkspaceAddress(workspace: $0, machine: machine) }
             let workspace = files.flatMap { store.projection.workspace($0.place)?.value }
-            let listed = review.pages.first { $0.id == selected.withoutFragment }
+            let pageID = selected.withoutFragment
+            let listed = review.pages.first { $0.id == pageID }
             if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
                 reader(files, workspace: workspace, path: path, fragment: fragment, owner: owner)
-                    .id(selected.withoutFragment)
+                    .id(pageID)
             } else {
                 unavailable("This page is no longer available")
             }

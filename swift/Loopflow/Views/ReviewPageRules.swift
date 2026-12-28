@@ -91,7 +91,8 @@ extension ReviewPageLinks: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         if action.navigationType == .linkActivated { return activate(action.request.url) }
         guard let url = action.request.url else { return .cancel }
-        return url == document || TerminalHyperlink.isDocumentAnchor(url, in: document) ? .allow : .cancel
+        if url == document { return .allow }
+        return TerminalHyperlink(pageLink: url, from: path, in: document) == nil ? .allow : .cancel
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

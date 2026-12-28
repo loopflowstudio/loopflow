@@ -122,13 +122,14 @@ struct MobileReviewView: View {
         } else if case .page(let machine, let workspace, let path, let fragment) = selected {
             let current = feed.row(work)?.workspace
             let ownPage = current?.machine == machine && current?.workspace.id == workspace
-            let listed = review.pages.first { $0.id == selected.withoutFragment }
+            let pageID = selected.withoutFragment
+            let listed = review.pages.first { $0.id == pageID }
             let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
             if let address, ReviewPageItem.isCompiledPath(path),
                let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {
                 let fileLinks = ownPage ? links
                     : links.withFiles(.unavailable("Open this page’s Work to view files."))
-                let pageLinks = fileLinks.withPages {
+                let openLink = fileLinks.reviewHandler {
                     target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)
                 }
                 PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
@@ -136,9 +137,9 @@ struct MobileReviewView: View {
                     MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                      interaction: (feed.reviewComments(for: owner), {
                         try await query.workspaceFile(address.workspace, machine: machine, path: $0)
-                    }), openLink: pageLinks.open)
+                    }), openLink: openLink)
                 }
-                .id(selected.withoutFragment)
+                .id(pageID)
             } else {
                 StateView("This page is no longer available")
             }

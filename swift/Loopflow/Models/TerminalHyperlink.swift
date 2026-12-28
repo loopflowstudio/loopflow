@@ -24,15 +24,6 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case externalScheme(URL)
     case refused(String)
 
-    static func isDocumentAnchor(_ url: URL, in document: URL) -> Bool {
-        let target = url.absoluteString
-        // WebKit can encode the anchor separator itself on about:blank.
-        guard target.hasPrefix("#") || target.hasPrefix(document.absoluteString + "#")
-            || (document.absoluteString == "about:blank" && target.hasPrefix("about:blank%23")),
-              let decoded = target.removingPercentEncoding else { return false }
-        return !hasUnsafeCharacters(decoded)
-    }
-
     /// Only a fragment on the current document stays in WebKit.
     public init?(pageLink url: URL, from path: String, in document: URL) {
         let target = url.absoluteString
@@ -40,8 +31,10 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid link.")
             return
         }
-        if Self.isDocumentAnchor(url, in: document) { return nil }
         let blank = document.absoluteString == "about:blank"
+        // WebKit can encode the anchor separator itself on about:blank.
+        if target.hasPrefix("#") || target.hasPrefix(document.absoluteString + "#")
+            || (blank && target.hasPrefix("about:blank%23")) { return nil }
 
         // WebKit adds about:/ to relative links after a jump on about:blank.
         let aboutPath = blank && target.hasPrefix("about:/") && !target.hasPrefix("about://")

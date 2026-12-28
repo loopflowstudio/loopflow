@@ -18,14 +18,6 @@ struct MobileSheetStackTests {
         #expect(stack.top == nil)
     }
 
-    @Test func backReturnsToTheLinkingPagesArrivalFragment() {
-        let stack = MobileSheetStack()
-        stack.present(.reviewPage(path: "map.html", fragment: "node:work"))
-        stack.push(.reviewPage(path: "topics.html", fragment: "topic:7"))
-        stack.pop()
-        #expect(stack.top == .reviewPage(path: "map.html", fragment: "node:work"))
-    }
-
     @Test func aResolvedReferenceReplacesItsPageWithoutAddingABackStep() {
         let stack = MobileSheetStack()
         let reference = MobileSheetStack.Page.fileReference(.init(path: "README.md", line: 12))

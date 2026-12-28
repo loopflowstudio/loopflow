@@ -225,9 +225,9 @@ final class SessionChatTests: XCTestCase {
             <h1 id="end">Review</h1>
             <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
             """
-        let pageLinks = links.withPages { sheet.push(.reviewPage(path: $0, fragment: $1)) }
+        let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
         let view = MobileReviewPage(html: html, path: ".lf/scratch/tech-map.html", fragment: "end",
-                                    client: fixture.client, interaction: nil, openLink: pageLinks.open)
+                                    client: fixture.client, interaction: nil, openLink: openLink)
         try await capture(view, name: "mobile-review-anchors") { window in
             let page = try await Self.reviewPage(in: window)
             try await Self.until { page.title == "#end" && page.scrollView.contentOffset.y > 0 }

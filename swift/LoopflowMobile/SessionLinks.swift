@@ -9,8 +9,7 @@ public struct MobileLinks {
     }
 
     private let notices: NoticeCenter
-    private var files: Files
-    private var openPage: ((String, String?) -> Void)?
+    private let files: Files
     private let openWork: (URL) -> Void
     private let leave: @MainActor (URL) -> Void
 
@@ -23,22 +22,20 @@ public struct MobileLinks {
     }
 
     public func withFiles(_ files: Files) -> Self {
-        var links = self
-        links.files = files
-        return links
+        Self(notices: notices, files: files, openWork: openWork, leave: leave)
     }
 
-    public func withPages(_ open: @escaping (String, String?) -> Void) -> Self {
-        var links = self
-        links.openPage = open
-        return links
+    public func reviewHandler(openPage: @escaping (String, String?) -> Void) -> @MainActor (TerminalHyperlink) -> Void {
+        { link in
+            if case .page(let path, let fragment) = link { openPage(path, fragment) }
+            else { open(link) }
+        }
     }
 
     public func open(_ link: TerminalHyperlink) {
         switch link {
-        case .page(let path, let fragment):
-            if let openPage { openPage(path, fragment) }
-            else { open(TerminalHyperlink(path: path, line: nil)) }
+        case .page(let path, _):
+            open(TerminalHyperlink(path: path, line: nil))
         case .file(let file):
             switch files {
             case .unavailable(let reason):

@@ -172,8 +172,8 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 `ViewAddress` pairs a Desktop Place (**All repositories** / **All Work**, Work, Workspace, or Session) with
 an optional Companion target. A file target identifies its Machine and
 Workspace. A review target addresses either a compiled page (`machine`,
-`workspace`, `path`, and optional arrival `fragment`) or a landed Work (`work`). A turn comparison keeps the
-original before and after revisions.
+`workspace`, `path`, and optional `fragment`) or a landed Work (`work`).
+A turn comparison keeps the original before and after revisions.
 Each `WorkVisit` pairs that Place with a scope. An open Work keeps its existing
 window scope when its last child ends. If the scope itself ends or disappears,
 resolve to the nearest eligible Work on the Place's path or **All repositories**,

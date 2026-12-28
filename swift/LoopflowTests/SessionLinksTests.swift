@@ -95,10 +95,14 @@ struct SessionLinksTests {
                                 openWork: { _ in Issue.record("Unexpected Work link") },
                                 leave: { _ in Issue.record("Unexpected system open") })
         let sibling = TerminalHyperlink.page(path: "topics.html", fragment: "topic:7")
-        let review = links.withPages { sheet.push(.reviewPage(path: $0, fragment: $1)) }
-        review.withFiles(.unavailable("Open this page’s Work to view files.")).open(sibling)
+        let review = links.withFiles(.unavailable("Open this page’s Work to view files."))
+        let open = review.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
+        open(.page(path: "map.html", fragment: "node:work"))
+        open(sibling)
         #expect(sheet.top == .reviewPage(path: "topics.html", fragment: "topic:7"))
         #expect(notices.current == nil)
+        sheet.pop()
+        #expect(sheet.top == .reviewPage(path: "map.html", fragment: "node:work"))
         links.open(sibling)
         #expect(sheet.top == .fileReference(.init(path: "topics.html")))
         links.withFiles(.unavailable(ReviewLanding.filesUnavailable)).open(sibling)

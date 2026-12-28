@@ -38,8 +38,9 @@ actor HeldServer: ServerCarrier {
         archiveSource = source
     }
 
-    func addOfflinePeer() {
-        offlinePeer = true
+    func setPeerOnline(_ online: Bool) {
+        offlinePeer = !online
+        peerExecution = online ? executions[0] : nil
         for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
     }
 
@@ -478,6 +479,9 @@ actor HeldServer: ServerCarrier {
             steps[3]["stop"] = Self.checkpoint.merging(["kind": "checkpoint"]) { _, kind in kind }
             run["steps"] = steps
             answer(id, result: run)
+        case "request" where offlinePeer && operation?["machine"] as? String == "mini"
+            && ["workspace.file.read", "work.review.page"].contains(kind):
+            notFound(id)
         case "request" where kind == "work.review":
             reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             let page: [String: Any] = ["work_id": Self.task(1), "work_title": "Session input study",
@@ -566,8 +570,8 @@ actor HeldServer: ServerCarrier {
                 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>body{font:17px/1.5 system-ui;margin:16px}h1{font-size:21px}</style>
                 \(ReviewPageBridge.stamp){}</script>
-                <h1>Delivery checks</h1>
-                \((1...20).map { "<p>Reply \($0) arrived once after the phone reconnected.</p>" }.joined())
+                <h1 id="heading">Delivery checks</h1>
+                \((1...20).map { "<p id='check\($0)'>Reply \($0) arrived once after the phone reconnected.</p>" }.joined())
                 """
             default: "First line\nRequested line\nThird line"
             }

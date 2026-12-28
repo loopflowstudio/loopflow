@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
@@ -24,6 +25,24 @@ struct HarnessModelSwitcherTests {
         try checkName()
         await HarnessCatalogStore.shared.load(machine) { _ in catalog }
         try checkName()
+    }
+
+    @Test func clearingTheModelFilterHighlightsTheFirstModel() async throws {
+        let (picker, _) = try setup(.piOpus, capability: .liveModelSwitch, catalog: filterableHarnessCatalog())
+        let (window, host) = CompanionFixture.mount(picker, width: 360, height: 520)
+        defer { window.contentView = nil }
+        window.layoutIfNeeded()
+        let field = try #require(host.firstDescendant(ofType: NSTextField.self) { $0.isEditable })
+        try #require(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor())
+        editor.insertText("17")
+        try await eventually { picker.selection.highlighted == "pi:model-17" }
+        try await host.waitForAX("model-17")
+        #expect(host.axElement("model-1") == nil)
+        try await host.pressAX("Clear")
+        try await host.waitForAX("model-1")
+        #expect(picker.selection.highlighted == "pi:model-1")
+        #expect(field.stringValue.isEmpty)
     }
 
     @Test func aLiveChoiceSendsWithoutConfirmation() throws {
@@ -104,12 +123,14 @@ struct HarnessModelSwitcherTests {
         var retries = 0
     }
 
-    private func setup(_ agent: HarnessModel, capability: ModelSwitchCapability?, busy: Bool = false)
+    private func setup(_ agent: HarnessModel, capability: ModelSwitchCapability?, busy: Bool = false,
+                       catalog: HarnessCatalog? = nil)
         throws -> (HarnessModelPicker, Writes) {
         let writes = Writes()
         let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
                                         agent: agent, modelSwitch: capability)
-        return (HarnessModelPicker(session: session, busy: busy, catalog: .available(try catalog()), loading: false,
+        let catalog = try catalog ?? self.catalog()
+        return (HarnessModelPicker(session: session, busy: busy, catalog: .available(catalog), loading: false,
                                    selection: HarnessModelSelection(), close: { writes.closed += 1 },
                                    retry: { writes.retries += 1 }, pick: { choice, confirmed in
                                        writes.agents.append(choice.id)

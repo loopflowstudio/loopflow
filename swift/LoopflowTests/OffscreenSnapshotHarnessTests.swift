@@ -249,7 +249,8 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720), ("terminal-prompt", 520, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
-            Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
+            Surface(group: "desktop", name: "switcher", scene: .picker,
+                    viewports: [("popover", 360, 520), ("filter", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
             Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
         ]
@@ -746,7 +747,7 @@ struct OffscreenSnapshotHarnessTests {
             case .workArea:
                 WorkWindowView(window: try #require(fixture.page))
             case .chat: try chat(terminalPrompt: viewport == "terminal-prompt")
-            case .picker: try picker()
+            case .picker: try picker(filtered: viewport == "filter")
             case .settings:
                 SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
@@ -945,8 +946,9 @@ struct OffscreenSnapshotHarnessTests {
             ), waitingInTerminal: terminalPrompt ? status.blockedPrompt : nil)
         }
 
-        private func picker() throws -> some View {
-            let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
+        private func picker(filtered: Bool) throws -> some View {
+            let catalog = try filtered ? filterableHarnessCatalog()
+                : JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
             let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
                                             agent: .piOpus, modelSwitch: .liveModelSwitch)
             return HarnessModelPicker(session: session, busy: false, catalog: .available(catalog), loading: false,

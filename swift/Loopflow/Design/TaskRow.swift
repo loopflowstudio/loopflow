@@ -2,18 +2,13 @@ import LoopflowDesign
 import SwiftUI
 
 public enum TaskRowStatus: Equatable, Sendable {
-    case execution(word: String, tone: WorkTone?, sentence: String?)
+    case execution(word: String, mark: StatusDot.Mark, sentence: String?)
     case pending(String, reason: String? = nil)
     case unavailable(String)
 
     public init?(_ execution: WorkExecution) {
         guard let word = execution.statusWord else { return nil }
-        let tone: WorkTone? = switch execution.status {
-        case .waiting: .warning
-        case .stopped where execution.failed: .failure
-        default: nil
-        }
-        self = .execution(word: word, tone: tone, sentence: execution.sentence)
+        self = .execution(word: word, mark: execution.statusMark, sentence: execution.sentence)
     }
 
     public var word: String {
@@ -23,12 +18,14 @@ public enum TaskRowStatus: Equatable, Sendable {
         }
     }
 
+    public var mark: StatusDot.Mark {
+        if case .execution(_, let mark, _) = self { return mark }
+        return .none
+    }
+
     public var tone: WorkTone? {
-        switch self {
-        case .execution(_, let tone, _): tone
-        case .pending(_, .some): .warning
-        default: nil
-        }
+        if case .pending(_, .some) = self { return .warning }
+        return mark.tone
     }
 
     public var detail: String? {

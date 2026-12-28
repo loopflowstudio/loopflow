@@ -1,8 +1,13 @@
 import SwiftUI
 
 public struct StatusDot: View {
-    public enum Mark {
+    public enum Mark: Equatable, Sendable {
         case filled(WorkTone), hollow, muted, none
+
+        public var tone: WorkTone? {
+            if case .filled(let tone) = self { return tone }
+            return nil
+        }
     }
 
     let mark: Mark

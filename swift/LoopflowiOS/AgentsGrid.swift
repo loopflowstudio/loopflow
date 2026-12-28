@@ -69,7 +69,7 @@ private struct AgentTile: View {
         return Button(action: open) {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 HStack(spacing: Spacing.xs) {
-                    StatusDot(status?.tone.map { .filled($0) } ?? (row.state == .working ? .hollow : .muted))
+                    StatusDot(status?.mark ?? .none)
                     Text(status?.word ?? "Status unavailable")
                         .font(Typography.meta)
                         .foregroundStyle(status?.tone?.ink(in: palette) ?? secondary)

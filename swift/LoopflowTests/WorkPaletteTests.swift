@@ -188,7 +188,7 @@ struct WorkPaletteTests {
         #expect(palette.keyboardFocus != palette.selectionEdge)
         #expect(palette.keyboardFocus != palette.failure)
         for focused in [false, true] {
-            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(word: "Waiting", tone: .warning, sentence: nil))
+            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
                 .keyboardFocusRing(focused)
                 .modifier(AppAppearance(appearance: appearance))
             let inspected = try row.inspect()

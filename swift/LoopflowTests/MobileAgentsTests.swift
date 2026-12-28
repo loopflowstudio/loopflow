@@ -50,6 +50,42 @@ struct MobileAgentsTests {
         #expect(labels == [nil, nil, "Workshop", "unlabelled", "Workshop"])
     }
 
+    @Test func agentRowsUseTheExecutionMarkAndItsTone() throws {
+        let cases: [(WorkExecutionStatus, Bool, StatusDot.Mark, WorkTone?)] = [
+            (.waiting, false, .filled(.warning), .warning),
+            (.stopped, true, .filled(.failure), .failure),
+            (.working, false, .hollow, nil),
+            (.stopped, false, .muted, nil),
+            (.idle, false, .none, nil),
+        ]
+        for (state, failed, mark, tone) in cases {
+            let task = try row(1, session: nil, machine: "local", status: state, failed: failed)
+            let execution = try #require(task.visibleExecution)
+            #expect(execution.statusMark == mark)
+            #expect(execution.statusMark.tone == tone)
+            if state == .idle {
+                #expect(task.status == nil)
+            } else {
+                #expect(task.status?.mark == execution.statusMark)
+                #expect(task.status?.tone == tone)
+            }
+        }
+    }
+
+    @Test func pendingAndUnavailableRowsLeaveTheMarkEmpty() throws {
+        let live = try row(1, session: nil, machine: "local")
+        let unread = MobileTaskRow(id: live.id, title: live.title, placements: live.placements, unread: "Offline")
+        let unavailable = try #require(unread.status)
+        let pending = TaskRowStatus.pending("Starting")
+        let refused = TaskRowStatus.pending("Refused", reason: "Start refused")
+        #expect(unavailable.mark == .none)
+        #expect(unavailable.tone == nil)
+        #expect(pending.mark == .none)
+        #expect(pending.tone == nil)
+        #expect(refused.mark == .none)
+        #expect(refused.tone == .warning)
+    }
+
     @Test func headingCountsEachTileOnceAndSeparatesFailuresFromOtherStops() throws {
         let rows = try [
             row(1, session: nil, machine: "local", status: .stopped),
@@ -60,6 +96,7 @@ struct MobileAgentsTests {
         ]
         let facts = rows.agentStatusFacts
         #expect(rows[2].status?.word == "Failed")
+        #expect(rows[2].status?.mark == .filled(.failure))
         #expect(rows[2].status?.tone == .failure)
         #expect(facts.map(\.text) == ["2 waiting", "1 failed", "1 working", "1 stopped"])
         #expect(facts.map(\.tone) == [.warning, .failure, nil, nil])

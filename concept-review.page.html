@@ -1,0 +1,128 @@
+<h1>Concept review: link-return recovery on Loopflow Mobile</h1>
+
+<p>Area: how one phone paired to one Mac recovers an unconfirmed checkpoint reply or an unsent New Work request after the Mac answers again. This is a plan review. The branch has no code yet (<code>HEAD</code> equals the base), so every excerpt below is the code as it stands and every "after" is the plan.</p>
+
+<p><strong>Verdict:</strong> the plan's central move is right and stays. Two pieces of it were unnecessary and are now out of <code>plan.md</code>, which brings the product change to about 15 lines. Nothing here needs a decision before <code>implement</code>.</p>
+
+<h2>Domain and code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>In code today</th><th>Match</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>The link to the Machine</td>
+      <td><code>PendingChanges.link</code> and <code>linkGeneration</code>, reported by <code>RemoteMobileClient.connection()</code></td>
+      <td>One owner. It shares a type with "changes shown early", so a model that only cares about the link must take a <code>PendingChanges</code> (deferred, see below).</td>
+    </tr>
+    <tr>
+      <td>The Machine answered again</td>
+      <td><code>PendingChanges.linkReturned()</code>, with no way for a model to hear it. <code>MobileDeckView</code> watches <code>link</code> through SwiftUI instead.</td>
+      <td><strong>Mismatch.</strong> A transition owned by the model is observed by a view. This is what the plan fixes with <code>whenLinkReturns</code>.</td>
+    </tr>
+    <tr>
+      <td>The app came to the foreground</td>
+      <td><code>TaskFeed.start()</code> retries saved requests; <code>MobileDeckView</code>'s <code>scenePhase</code> hook retries replies, guarded by <code>followsReady</code>.</td>
+      <td><strong>Mismatch.</strong> One event, two owners. The plan moves the reply retry into <code>start()</code> beside the request retry.</td>
+    </tr>
+    <tr>
+      <td>An unconfirmed reply</td>
+      <td><code>MobileReadyFeed</code> entries, retried by <code>checkPending()</code></td>
+      <td>Matches. The retry is idempotent and skips while the link is down.</td>
+    </tr>
+    <tr>
+      <td>An unsent or unconfirmed New Work request</td>
+      <td><code>MobileSubmissions.pending</code>, retried by <code>reconcile()</code></td>
+      <td>Matches. Same act as the row above under a different name (deferred).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> has no <code>## Review targets</code> section; this is the first review pass and no code exists. None were added, because no finding blocks the outcome.</p>
+
+<h2>Biggest mismatch: a view hears the link return</h2>
+
+<p>The plan's fix is sound. <code>PendingChanges</code> already keeps a list of things to tell when the link changes (<code>centers</code>, for the away Notice), so a list of recovery callbacks follows a pattern the type already has. Both retries are safe to call at any time, so the callback needs no token, no ordering and no state.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>The deck owns both recovery triggers.</p>
+    <lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="151-171"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Each model registers once; <code>start()</code> is the one foreground entry.</p>
+    <pre><code>// PendingChanges
+public func whenLinkReturns(_ recover: @escaping @MainActor () -&gt; Void) {
+    returns.append(recover)
+}
+// linkReturned(), last line:   for recover in returns { recover() }
+// invalidate():                returns.removeAll()
+
+// MobileReadyFeed.init
+changes.whenLinkReturns { [weak self] in self?.checkPending() }
+
+// MobileSubmissions.init
+changes.whenLinkReturns { [weak self] in self?.reconcile() }
+
+// TaskFeed.start(), after reportControlLink
+ready.checkPending()</code></pre>
+  </div>
+</lf-component>
+
+<p>Where the callback fires, as the code stands:</p>
+<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="225-235"></lf-file>
+
+<h2>What this review changed in the plan</h2>
+
+<lf-component name="decision" id="f1" title="Keep submissions lazy; drop the eager instantiation" recommendation="Fix here">
+  <p><em>This work. Applied to <code>plan.md</code>.</em></p>
+  <p>The plan ended <code>TaskFeed.init</code> with <code>_ = submissions</code> so the request listener registers before <code>start()</code> waits on disk, and reordered a snapshot test's setup to survive that. Neither is needed. Whatever first touches <code>submissions</code>, <code>start()</code> then calls <code>submissions.reconcile()</code> after its wait, with the listener registered by then. A link return before registration loses nothing.</p>
+  <lf-file path="swift/LoopflowiOS/TaskListView.swift" lines="43-45"></lf-file>
+  <lf-file path="swift/LoopflowiOS/TaskListView.swift" lines="200-204"></lf-file>
+  <p>Result: one line and one test edit removed, and <code>MobileTaskCreationTests</code> stays as written.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="No new invalidated guards on the callback" recommendation="Fix here">
+  <p><em>This work. Applied to <code>plan.md</code>.</em></p>
+  <p>The plan added <code>guard !invalidated</code> to both <code>whenLinkReturns</code> and <code>linkReturned</code>, plus a test for registering after invalidation. No real path reaches either guard: <code>invalidate()</code> empties the list, <code>RemoteMobileClient.invalidate()</code> drops its <code>linkObserver</code>, and both listeners do nothing once their models are invalidated. The plan now keeps only <code>returns.removeAll()</code> and the test that a return after <code>invalidate()</code> runs nothing.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="The Simulator demo does not tell old from new" recommendation="Fix here">
+  <p><em>This work. Applied to <code>plan.md</code> as wording.</em></p>
+  <p>The demo switches to the Work list so Waiting is unmounted, then restores the link. That already works on <code>main</code>: <code>MobileDeckView</code> is the paired root and stays mounted across panels.</p>
+  <lf-file path="swift/LoopflowiOS/MachineConnectionView.swift" lines="78-82"></lf-file>
+  <p>What a person sees does not change. The check that fails before and passes after is headless: back-to-back <code>linkLost(); linkReturned()</code> with no view. The plan now calls the Simulator walk a regression walk and names the headless test as the acceptance check.</p>
+</lf-component>
+
+<h2>Noun inventory</h2>
+
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td><code>MobileDeckView.onChange(of: link)</code></td><td>Deleted</td><td>The model hears its own transition.</td></tr>
+    <tr><td><code>scenePhase</code> <code>if !followsReady { checkPending() }</code></td><td>Deleted</td><td>Folds into <code>TaskFeed.start()</code>; the guard goes with it at the cost of one deduplicated read.</td></tr>
+    <tr><td><code>PendingChanges.whenLinkReturns</code></td><td>Survives (new)</td><td>Tested collapsing it into Observation: that fires before the value changes, needs re-arming and a task hop, and misses a loss and return inside one turn.</td></tr>
+    <tr><td><code>MobileSubmissions.init(changes:)</code></td><td>Survives (new)</td><td>Tested one registration in <code>TaskFeed</code> instead: the model tests drive both models without a <code>TaskFeed</code>, and the brief puts recovery in the models.</td></tr>
+    <tr><td><code>TaskFeed.init</code> <code>_ = submissions</code></td><td>Deleted from the plan</td><td>See f1.</td></tr>
+    <tr><td><code>invalidated</code> guards on the callback</td><td>Deleted from the plan</td><td>See f2.</td></tr>
+    <tr><td><code>ready.checkPending()</code> in views</td><td>Survives</td><td>Retries a read that failed while connected. Outside the brief; deferred.</td></tr>
+  </tbody>
+</table>
+
+<h2>Deferred findings and notes</h2>
+
+<p>All recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>. None is irreversible.</p>
+
+<ul>
+  <li><strong>The link has no type of its own</strong> (separate outcome, roughly 150 lines). <code>PendingChanges</code> holds both the early-shown changes and the link. <code>MobileSubmissions</code> will take a <code>PendingChanges</code> it never stores, only to hear the link. A split touches the client, <code>TaskFeed</code>, <code>MobileReadyFeed</code>, Desktop's <code>WorkMemoryView</code> and tests.</li>
+  <li><strong>Two names for one act</strong> (separate outcome, about ten call sites). <code>MobileReadyFeed.checkPending()</code> and <code>MobileSubmissions.reconcile()</code> are the same kick; <code>MobileSubmissions.checkPending()</code> is a private loop body with the other's name.</li>
+  <li><strong>Recovery after a read that failed while connected still depends on a view</strong> (separate outcome). <code>MobileReadyView</code> and <code>TaskWorkspaceView</code> retry when a receipt appears. The brief scopes this work to link return, and the receipt offers "Check status".</li>
+  <li><strong>Pull-to-refresh on Work retries requests but not replies</strong> (one line, separate outcome). <code>TaskFeed.refresh()</code> calls <code>submissions.reconcile()</code> only.</li>
+  <li><em>Note:</em> <code>ready.checkPending()</code> goes at the top of <code>start()</code> and <code>submissions.reconcile()</code> stays at the end. Putting both together would read better; the top placement avoids waiting on disk.</li>
+  <li><em>Note:</em> <code>link</code> starts as <code>.connected</code> before any connection opens, so the first open is not a "return" and launch needs the explicit calls in <code>start()</code>. An honest initial state would let one trigger serve both, but it changes what <code>acceptsChanges</code> and <code>isCurrent</code> mean at launch.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<p>None that block. The assumptions taken are in <code>.lf/scratch/questions.md</code>; item 4 now records that <code>submissions</code> stays lazy.</p>

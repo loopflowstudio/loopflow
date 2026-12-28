@@ -1,0 +1,15 @@
+at: d5210b7965e70cac72cf1ca124a873232fcd7af7
+first:
+  - path: rust/loopflow-storage/src/sqlite/work_detail.rs
+    why: work_kind_sql, the single kind rule
+  - path: rust/loopflow-model/src/contract/work.rs
+    why: WorkKind wire type
+  - path: swift/Loopflow/Models/WorkScopes.swift
+    why: Swift scope use of kind
+  - path: swift/LoopflowMac/Services/SettingsProjects.swift
+    why: Waves picker now via WorkScopes
+hide:
+  - path: tests/fixtures/dto/
+    why: fixture updates for rev 50
+  - path: rust/loopflow/tests/fixtures/dto/server/
+    why: fixture updates for rev 50

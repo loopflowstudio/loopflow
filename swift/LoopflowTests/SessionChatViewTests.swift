@@ -1032,13 +1032,15 @@ struct SessionChatViewTests {
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
                                  output: ChatText("The requested line"), duration: nil))
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([read])])))
-        let view = SessionChatView(model: model, actions: actions())
+        let palette = LoopflowPalette.dark
+        let view = SessionChatView(model: model, actions: actions()).environment(\.palette, palette)
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
         model.openFind()
         model.queryFind("requested")
         await model.refreshFind(referencePrefixes: [])
         _ = try view.inspect().find(text: "1 of 1")
-        _ = try view.inspect().find(text: "The requested line")
+        let output = try view.inspect().find(text: "The requested line")
+        try expectHighlights(output, [("requested", palette.keyboardFocus.opacity(0.45))])
         model.closeFind()
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
     }

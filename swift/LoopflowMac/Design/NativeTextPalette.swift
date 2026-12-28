@@ -105,8 +105,8 @@ extension NSTextView {
         textColor = NSColor(palette.text)
         insertionPointColor = NSColor(palette.keyboardFocus)
         selectedTextAttributes = [
-            .backgroundColor: NSColor(palette.workSelectedFill),
-            .foregroundColor: NSColor(palette.workSelectedText),
+            .backgroundColor: NSColor(palette.textSelectionFill),
+            .foregroundColor: NSColor(palette.textSelectionInk),
         ]
         linkTextAttributes = [.foregroundColor: NSColor(palette.linkInk)]
     }

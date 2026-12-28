@@ -18,6 +18,7 @@ use time::Date;
 
 use super::plan_carriers;
 use super::planning_write::WriteOrigin;
+use super::work_detail::work_kind_sql;
 use super::SqliteStore;
 use crate::work::ancestry::spend_subtree;
 use crate::{StoreError, StoreResult};
@@ -882,12 +883,12 @@ fn usage_report_in(
         "{window}, work_totals(work_id,input,cached,output,cost) AS (
             SELECT u.work_id,{ROLLUP_USAGE} FROM window u
             CROSS JOIN tasks t ON t.id=u.work_id
-            WHERE t.id<>t.repository_id
-              AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)
+            WHERE {kind}='task'
             GROUP BY u.work_id
         )
         SELECT work_id,input,cached,output,cost,COUNT(*) OVER (),COUNT(cost) OVER (),AVG(cost) OVER ()
-        FROM work_totals ORDER BY cost DESC,work_id LIMIT 10"
+        FROM work_totals ORDER BY cost DESC,work_id LIMIT 10",
+        kind = work_kind_sql("t")
     ))?;
     let mut costs = query.query(bind)?;
     let mut report = UsageReport {

@@ -40,8 +40,8 @@ struct ThemeEditor: View {
                                 .frame(maxWidth: 220)
                                 .accessibilityLabel("Row selection opacity")
                         }
-                        ThemeColorPicker(title: "Text selection fill", rgb: paletteField(\.workSelectedFill))
-                        ThemeColorPicker(title: "Selected text", rgb: paletteField(\.workSelectedText))
+                        ThemeColorPicker(title: "Text selection fill", rgb: paletteField(\.textSelectionFill))
+                        ThemeColorPicker(title: "Selected text", rgb: paletteField(\.textSelectionInk))
                     }
                 }
                 colors("Activity", fields: [

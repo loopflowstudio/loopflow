@@ -8,6 +8,7 @@ loopflow.studio uses Loopflow Light. Edit other themes in the specs below.
 """
 from __future__ import annotations
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -25,8 +26,8 @@ ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
     "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "emphasis-ink",
-    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink", "work-selected-fill",
-    "work-selected-text", "work-selected-secondary-text", "selection-fill",
+    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
+    "text-selection-fill", "text-selection-ink", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
     "diff-added", "diff-removed",
@@ -39,8 +40,7 @@ PROTOTYPE_ROLES = {
     "text": "text", "text-secondary": "text-secondary", "text-tertiary": "text-tertiary",
     "link-ink": "link-ink",
     "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text",
-    "keyboard-focus": "accent-ink", "work-selected-fill": "work-selected-fill",
-    "work-selected-text": "work-selected-text", "work-selected-secondary": "work-selected-secondary-text",
+    "keyboard-focus": "accent-ink", "selection-fill": "selection-fill",
     "working": "working-ink", "waiting": "warning-ink", "available": "available-ink",
     "failure": "failure-ink", "success": "success-ink",
 }
@@ -260,12 +260,12 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selection = [mix(base, text, opacity) for base in (desk, stage)]
+    selected_rows = [mix(base, text, opacity) for base in (desk, stage)]
     insets = [mix(stage, text, amount) for amount in (0.05, 0.085)]
 
     tL, tC, th = spec["text"]
     secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
-                         grounds + selection, dark, ratio)
+                         grounds + selected_rows, dark, ratio)
     # Tertiary: as far toward the ground as it can go and still read.
     tertiary = secondary
     for amount in [x / 100 for x in range(45, 4, -1)]:
@@ -288,17 +288,15 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
-    # Work selection: far enough from the ground to show, near enough that focus still reads on it.
-    selected = None
-    for amount in [x / 100 for x in range(36 if ratio > 5 else 18, 6, -1)]:
-        candidate = ok(L0 + (amount if dark else -amount), max(C0, 0.012) + 0.008, h0)
-        if cr(ink, candidate) >= 3.05 and cr(candidate, ladder[1]) >= 1.25:
-            selected = candidate
+    # Keep the former row's accent contrast target to preserve existing selection colors.
+    for percent in range(36 if ratio > 5 else 18, 6, -1):
+        offset = (percent if dark else -percent) / 100
+        text_selection_fill = ok(L0 + offset, max(C0, 0.012) + 0.008, h0)
+        if cr(ink, text_selection_fill) >= 3.05 and cr(text_selection_fill, ladder[1]) >= 1.25:
             break
-    selected = selected or ok(L0 + (0.12 if dark else -0.08), C0, h0)
-    sel_dark = prefers_light_text(selected)
-    sel_text = readable(text, [selected], sel_dark, ratio)
-    sel_secondary = readable(mix(sel_text, selected, 0.2), [selected], sel_dark, ratio)
+    else:
+        text_selection_fill = ok(L0 + (0.12 if dark else -0.08), C0, h0)
+    text_selection_ink = readable(text, [text_selection_fill], prefers_light_text(text_selection_fill), ratio)
 
     hues = dict(HUES, **spec["hues"])
     roles = {
@@ -309,7 +307,7 @@ def generate(spec, dark):
         "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
         "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
-        "work-selected-fill": selected, "work-selected-text": sel_text, "work-selected-secondary-text": sel_secondary,
+        "text-selection-fill": text_selection_fill, "text-selection-ink": text_selection_ink,
         "selection-fill": text,
     }
 
@@ -403,6 +401,8 @@ def read_theme(path):
             t["term"][key] = value.lower()
         elif key == "loopflow-appearance":
             t["dark"] = value == "dark"
+        elif key == "loopflow-selection-opacity":
+            t["selection-opacity"] = float(value)
         elif key.startswith("loopflow-"):
             t["roles"][key[len("loopflow-"):]] = value.lower()
     t["ansi"] = [ansi[i] for i in range(16)]
@@ -411,16 +411,18 @@ def read_theme(path):
 
 def prototype(themes: list[dict]) -> str:
     """`desktop-themes.js`: the roles the prototypes paint, in the app's order: Loopflow, then by name."""
-    blocks = []
+    tokens = {}
     for t in themes:
-        rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
-        rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
-        blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
+        tokens[t["name"]] = {
+            "_mode": "dark" if t["dark"] else "light",
+            **{key: t["roles"][role] for key, role in PROTOTYPE_ROLES.items()},
+            "selection-opacity": f'{t["selection-opacity"]:g}',
+        }
     header = (
         "// Written by scripts/theme_catalogue.py from "
         "swift/LoopflowDesign/Themes/Catalogue; do not edit.\n"
     )
-    return header + "var THEMES = {\n" + ",\n".join(blocks) + "\n};\n"
+    return header + "var THEMES = " + json.dumps(tokens, indent=0) + ";\n"
 
 
 def website(light: dict) -> str:

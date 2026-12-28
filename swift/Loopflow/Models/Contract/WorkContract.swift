@@ -18,10 +18,17 @@ public struct WorkList: Codable, Equatable, Sendable {
     }
 }
 
-/// Planning only. A Workspace or Run can make a node a Task in a client
-/// without changing the node itself.
+public enum WorkKind: String, Codable, Sendable {
+    case personalRoot = "personal_root"
+    case repository
+    case area
+    case task
+}
+
+/// Planning kind is independent of Workspace and Run state.
 public struct Work: Codable, Equatable, Sendable {
     public let id: WorkId
+    public let kind: WorkKind
     public let parentId: WorkId?
     public let shortName: String?
     public let title: String
@@ -33,10 +40,11 @@ public struct Work: Codable, Equatable, Sendable {
     public let rank: UInt32
     public let owner: WorkOwner?
 
-    public var isRepository: Bool { repository != nil }
+    public var isRepository: Bool { kind == .repository }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id
+        case kind
         case parentId = "parent_id"
         case shortName = "short_name"
         case title
@@ -52,6 +60,7 @@ public struct Work: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         id = try fields.decode(WorkId.self, forKey: .id)
+        kind = try fields.decode(WorkKind.self, forKey: .kind)
         parentId = try fields.decode(WorkId?.self, forKey: .parentId)
         shortName = try fields.decode(String?.self, forKey: .shortName)
         title = try fields.decode(String.self, forKey: .title)
@@ -67,6 +76,7 @@ public struct Work: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(id, forKey: .id)
+        try fields.encode(kind, forKey: .kind)
         try fields.encode(parentId, forKey: .parentId)
         try fields.encode(shortName, forKey: .shortName)
         try fields.encode(title, forKey: .title)

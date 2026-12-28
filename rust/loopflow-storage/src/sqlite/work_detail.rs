@@ -4,12 +4,14 @@ use std::{collections::HashMap, path::Path};
 
 use loopflow_model::contract::{
     ChatBinding, Comment, ConfigValue, DocBinding, MemoryNote, ProviderTimestamp, Repository,
-    Setting, TrackerBinding, UnixSeconds, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,
-    WorkOwner, WorkSpend,
+    Setting, TrackerBinding, UnixSeconds, Work, WorkDetail, WorkEnd, WorkEndReason, WorkKind,
+    WorkList, WorkOwner, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
+use serde::de::value::{Error as ValueError, StrDeserializer};
+use serde::Deserialize;
 
 use super::revisions::planning_revision;
 use super::usage_rollups::subtree_spend;
@@ -133,8 +135,18 @@ pub(super) fn registry_exists(path: &Path) -> StoreResult<bool> {
 pub(super) const WORK_COLUMNS: &str =
     "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.short_name,w.issue_identifier)";
 
+pub(super) fn work_kind_sql(alias: &str) -> String {
+    format!(
+        "CASE WHEN {alias}.id='{}' THEN 'personal_root'
+              WHEN {alias}.id IS {alias}.sync_channel THEN 'repository'
+              WHEN {alias}.short_name IS NOT NULL AND {alias}.external_issue_id IS NULL THEN 'area'
+              ELSE 'task' END",
+        WorkId::PERSONAL_ROOT_ID
+    )
+}
+
 // A retirement from the tracker is an abandonment when no explicit end is stored.
-const WORK_FACETS: &str = "w.id IS w.sync_channel,w.remote_url,
+const WORK_FACETS: &str = "w.remote_url,
     CASE
         WHEN w.superseded_by_id IS NOT NULL THEN 'superseded'
         WHEN w.abandoned_at IS NOT NULL THEN 'abandoned'
@@ -166,9 +178,10 @@ impl super::SqliteStore {
                 CROSS JOIN tasks w ON w.parent_task_id=s.id
                 WHERE s.depth<?2 AND s.walk AND (?3 OR ({WORK_OPEN}))
              )
-             SELECT {WORK_COLUMNS},{WORK_FACETS},NULL
+             SELECT {WORK_COLUMNS},{kind},{WORK_FACETS},NULL
              FROM subtree s CROSS JOIN tasks w ON w.id=s.id
              ORDER BY s.depth,w.planning_rank,w.id",
+            kind = work_kind_sql("w"),
         ))?;
         let entities = query
             .query_and_then(
@@ -189,6 +202,7 @@ impl super::SqliteStore {
 }
 
 struct WorkEntity {
+    kind: WorkKind,
     id: WorkId,
     parent_id: Option<WorkId>,
     short_name: Option<String>,
@@ -202,7 +216,12 @@ struct WorkEntity {
 impl WorkEntity {
     fn read(conn: &Connection, row: &Row<'_>) -> StoreResult<Self> {
         let id: WorkId = row.get(0)?;
-        let is_repository: bool = row.get(4)?;
+        let raw = row
+            .get_ref(4)?
+            .as_str()
+            .map_err(|e| StoreError::InvalidData(e.to_string()))?;
+        let kind = WorkKind::deserialize(StrDeserializer::<ValueError>::new(raw))
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         let remote_url = row.get(5)?;
         let at = row.get(7)?;
         let ended = row.get::<_, Option<String>>(6)?.map(|reason| WorkEnd {
@@ -223,7 +242,8 @@ impl WorkEntity {
             id,
             parent_id: row.get(1)?,
             short_name: row.get(2)?,
-            repository: is_repository.then_some(Repository { remote_url }),
+            kind,
+            repository: (kind == WorkKind::Repository).then_some(Repository { remote_url }),
             ended,
             rank: row.get(8)?,
             brief: row.get(9)?,
@@ -234,6 +254,7 @@ impl WorkEntity {
 fn project_work(entity: WorkEntity, links: Vec<WorkLink>, owner: Option<TaskOwner>) -> Work {
     let mut work = Work {
         id: entity.id,
+        kind: entity.kind,
         parent_id: entity.parent_id,
         short_name: entity.short_name,
         title: entity.title,
@@ -337,10 +358,11 @@ fn direct_modalities(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId
 
 fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
     let mut query = conn.prepare_cached(&format!(
-        "{} SELECT {WORK_COLUMNS},{WORK_FACETS},
+        "{} SELECT {WORK_COLUMNS},{kind},{WORK_FACETS},
               CASE WHEN l.depth=0 THEN w.issue_description END
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
         full_lineage("?1"),
+        kind = work_kind_sql("w"),
     ))?;
     let mut entities = query
         .query_and_then([id], |row| WorkEntity::read(conn, row))?
@@ -476,6 +498,64 @@ mod tests {
                 .unwrap();
         }
         id
+    }
+
+    #[test]
+    fn work_kind_drives_order_and_usage_even_when_the_latest_link_is_a_project() {
+        let (_home, store, repo) = fixture();
+        let area = create(&store, &repo, "local", None);
+        let issue = create(&store, &repo, "issue", None);
+        let task = create(&store, &repo, "unnamed", None);
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute("UPDATE tasks SET short_name=NULL WHERE id=?1", [&task])
+                .unwrap();
+            conn.execute(
+                "UPDATE tasks SET external_issue_id='ticket' WHERE id=?1",
+                [&issue],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,created_at,updated_at)
+                 VALUES('issue',?1,?2,'tracker','linear','issue','ticket',1,1),
+                       ('project',?1,?2,'tracker','linear','project','project',2,2)",
+                params![repo, issue],
+            ).unwrap();
+            let members =
+                crate::sqlite::planning_order::members_in(&conn, repo.as_str(), None).unwrap();
+            assert_eq!(members.len(), 2);
+            assert!(members.iter().any(|id| id == issue.as_str()));
+            assert!(members.iter().any(|id| id == task.as_str()));
+            conn.execute(
+                "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,turn_count,
+                 priced_turns,metered_turns,input_tokens,cached_input_tokens,cache_write_tokens,
+                 output_tokens,reasoning_tokens,cost_usd,updated_at)
+                 SELECT m.id,'2026-12-05',t.id,'','',1,1,1,0,0,0,0,0,1,17
+                 FROM machines m CROSS JOIN tasks t WHERE m.is_local=1",
+                [],
+            )
+            .unwrap();
+        }
+        let tree = store.planning_tree(None, None, false).unwrap();
+        let work = |id: &WorkId| tree.works.iter().find(|w| &w.id == id).unwrap();
+        assert_eq!(work(&area).kind, WorkKind::Area);
+        assert_eq!(work(&task).kind, WorkKind::Task);
+        assert_eq!(work(&issue).kind, WorkKind::Task);
+        assert_eq!(work(&issue).tracker.as_ref().unwrap().kind, "project");
+        let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
+        let report = crate::sqlite::usage_rollups::usage_report(
+            &store.path().unwrap(),
+            None,
+            day,
+            day.next_day().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(report.work_count, 2);
+        assert_eq!(report.top_works.len(), 2);
+        assert!(report
+            .top_works
+            .iter()
+            .all(|w| w.work_id == issue || w.work_id == task));
     }
 
     #[test]
@@ -652,6 +732,11 @@ mod tests {
         assert_eq!(
             detail.lineage.iter().map(|w| &w.id).collect::<Vec<_>>(),
             [&personal, &org, &root, &area, &leaf]
+        );
+        use WorkKind::{Area, PersonalRoot, Repository};
+        assert_eq!(
+            detail.lineage.iter().map(|w| w.kind).collect::<Vec<_>>(),
+            [PersonalRoot, Area, Repository, Area, Area]
         );
         assert_eq!(detail.lineage[0].title, "My Work");
         assert_eq!(detail.lineage[0].parent_id, None);

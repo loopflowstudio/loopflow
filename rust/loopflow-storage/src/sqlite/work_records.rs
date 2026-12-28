@@ -1013,19 +1013,12 @@ fn queue_work_changes(
                     field!(before, Parent).and_then(Option::as_ref),
                     parent.as_ref(),
                 )?;
-                let parent = parent
-                    .as_ref()
-                    .map(|parent| {
-                        conn.prepare_cached(
-                            "SELECT CASE WHEN id<>repository_id AND
-                            (short_name IS NULL OR external_issue_id IS NOT NULL) THEN id END
-                         FROM tasks WHERE id=?1",
-                        )?
-                        .query_row([parent], |row| row.get::<_, Option<String>>(0))
-                        .map_err(StoreError::from)
-                    })
-                    .transpose()?
-                    .flatten();
+                let parent = if let Some(parent) = parent {
+                    conn.prepare_cached(&planning_write::task_parent_sql("?1"))?
+                        .query_row([parent], |row| row.get(0))?
+                } else {
+                    None
+                };
                 WorkValue::TaskParent(parent)
             }
             PlanField::Status(state) => {
@@ -1059,15 +1052,17 @@ pub(super) fn queue_creation(
     id: &str,
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    let inserted = conn.prepare_cached(
+    let inserted = conn
+        .prepare_cached(&format!(
             "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
              SELECT w.id,w.project_id,COALESCE(w.issue_title,w.id),COALESCE(w.issue_description,''),
-                    w.planning_due_date,w.repository_id,
-                    CASE WHEN parent.id<>parent.repository_id AND
-                        (parent.short_name IS NULL OR parent.external_issue_id IS NOT NULL) THEN parent.id END
-             FROM tasks w LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL"
-        )?.execute([id])?;
+                    w.planning_due_date,w.repository_id,({parent})
+             FROM tasks w
+             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL
+               AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL",
+            parent = planning_write::task_parent_sql("w.parent_task_id")
+        ))?
+        .execute([id])?;
     if let Some(tracker) = tracker.filter(|_| inserted != 0) {
         super::tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;
     }

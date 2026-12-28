@@ -165,9 +165,9 @@ final class TwoMachines {
 func eventually(_ what: String, timeout: Duration = .seconds(20),
                         at location: SourceLocation = #_sourceLocation,
                         showing state: () -> String = { "" },
-                        _ condition: () -> Bool) async throws {
+                        _ condition: () async throws -> Bool) async throws {
     let deadline = ContinuousClock.now + timeout
-    while !condition() {
+    while try await !condition() {
         try #require(ContinuousClock.now < deadline, "Timed out: \(what) \(state())", sourceLocation: location)
         try await Task.sleep(for: .milliseconds(50))
     }

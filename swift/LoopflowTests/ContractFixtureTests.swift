@@ -8,6 +8,7 @@ struct ContractFixtureTests {
     @Test func workPreservesItsTreeAndExplicitTombstones() throws {
         let work = try check(WorkFixture.self, "work", openObjects: ["/list/revisions"])
         let root = try #require(work.list.works.first)
+        #expect(work.list.works.map(\.kind) == [.personalRoot, .repository, .area, .task])
         #expect(root.title == "My Work")
         #expect(root.parentId == nil)
         #expect(work.list.works[1].repository?.remoteUrl == "https://example.com/studio.git")
@@ -29,10 +30,20 @@ struct ContractFixtureTests {
         #expect(spend.usage.costUsd == nil)
     }
 
+    @Test func workRejectsUnknownKind() throws {
+        let fixture = try loadFixture("contract_work.json")
+        let detail = try #require(fixture["detail"] as? [String: Any])
+        var work = try #require(detail["work"] as? [String: Any])
+        work["kind"] = "project"
+        let data = try JSONSerialization.data(withJSONObject: work)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(Work.self, from: data) }
+    }
+
     @Test func repositoryWorkDoesNotNeedARemote() throws {
         let work = try JSONDecoder().decode(Work.self, from: Data("""
         {
           "id": "repo_00000000000000000000000000000002",
+          "kind": "repository",
           "parent_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769",
           "short_name": null,
           "title": "local-only",

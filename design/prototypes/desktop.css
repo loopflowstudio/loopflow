@@ -1,4 +1,5 @@
   :root {
+    --row-selection: color-mix(in srgb, var(--selection-fill) calc(var(--selection-opacity) * 100%), transparent);
     --display: 34px; --title: 26px; --lede: 17px; --text-size: 13px; --meta: 11px; --mono-size: 12px;
     --terminal: 13px; /* the terminal's default cell size; a person's Ghostty config overrides it */
     --xxs: 2px; --xs: 4px; --sm: 8px; --md: 12px; --lg: 16px; --xl: 20px; --xxl: 24px; --xxxl: 32px;
@@ -96,18 +97,16 @@
   .side .tasks p:last-child { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sm); margin-top: var(--xs); color: var(--text-secondary); }
   .side .tasks .st { font-size: var(--meta); white-space: nowrap; }
   .side .tasks .st.blocked { color: var(--waiting); } .side .tasks .st.available { color: var(--available); }
-  .side .tasks a[aria-current] { background: var(--work-selected-fill); color: var(--work-selected-text); }
+  .side .tasks a[aria-current] { background: var(--row-selection); color: var(--text); }
   .side .tasks a[aria-current] p:first-child { font-weight: var(--strong); }
   .side .tasks .ask { margin-top: var(--xs); color: var(--text-secondary); }
-  .side .tasks a[aria-current] .ask { color: var(--work-selected-secondary); }
-  .side .tasks a[aria-current] p:last-child, .side .tasks a[aria-current] .st { color: var(--work-selected-secondary); }
-  .side .tasks a[aria-current] .st { color: var(--work-selected-text); font-weight: var(--strong); }
+  .side .tasks a[aria-current] .st { color: var(--text); font-weight: var(--strong); }
   .side .waves { border-top: 1px solid var(--border); padding-top: var(--xs); }
   .side .waves a, .side .new { display: flex; align-items: center; gap: var(--sm); height: var(--hit-comfortable); padding: 0 var(--md); border-radius: var(--r-row); color: inherit; text-decoration: none; width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
   .side .waves a:hover, .side .new:hover { background: var(--surface-element); }
   .side .n { margin-left: auto; color: var(--text-secondary); font-size: var(--meta); }
-  .side .waves a[aria-current] { background: var(--work-selected-fill); color: var(--work-selected-text); font-weight: var(--strong); }
-  .side .waves a[aria-current] .n { color: var(--work-selected-secondary); font-weight: 400; }
+  .side .waves a[aria-current] { background: var(--row-selection); color: var(--text); font-weight: var(--strong); }
+  .side .waves a[aria-current] .n { font-weight: 400; }
 
   .work { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
   .flow { min-height: 40px; }
@@ -169,7 +168,7 @@
   .seg { display: flex; border: 1px solid var(--border-strong); border-radius: var(--r-control); overflow: hidden; }
   .seg button { height: var(--hit); padding: 0 var(--md); border: 0; border-right: 1px solid var(--border-strong); background: var(--surface); cursor: pointer; }
   .seg button:last-child { border-right: 0; }
-  .seg button[aria-pressed="true"] { background: var(--work-selected-fill); color: var(--work-selected-text); font-weight: var(--strong); }
+  .seg button[aria-pressed="true"] { background: var(--row-selection); color: var(--text); font-weight: var(--strong); }
   .seg button span { color: var(--text-secondary); font-weight: 400; margin-left: var(--xs); }
   .find { display: flex; align-items: center; gap: var(--sm); height: var(--hit); padding: 0 var(--sm); border: 1px solid var(--border-strong); border-radius: var(--r-control); background: var(--surface); width: 280px; color: var(--text-secondary); }
   .find input { border: 0; background: none; outline: 0; flex: 1; min-width: 0; color: var(--text); }
@@ -237,12 +236,12 @@
   .chooser .names p { color: var(--text-secondary); padding: var(--sm) var(--sm) var(--xs); }
   .chooser .names button { display: block; width: 100%; text-align: left; height: var(--hit); padding: 0 var(--sm); border: 0; background: none; border-radius: var(--r-control); cursor: pointer; }
   .chooser .names button:hover { background: var(--surface-element); }
-  .chooser .names button[aria-pressed="true"] { background: var(--work-selected-fill); color: var(--work-selected-text); font-weight: var(--strong); }
+  .chooser .names button[aria-pressed="true"] { background: var(--row-selection); color: var(--text); font-weight: var(--strong); }
   .sample { border: 1px solid var(--border); border-radius: var(--r-row); overflow: hidden; background: var(--background); }
   .sample .bar { background: var(--desk); color: var(--text); padding: var(--sm) var(--md); font-weight: var(--strong); }
   .sample .rows { padding: var(--sm); display: grid; gap: var(--xxs); background: var(--surface-muted); }
   .sample .rows p { display: flex; justify-content: space-between; padding: var(--sm) var(--md); border-radius: var(--r-row); }
-  .sample .rows p.sel { background: var(--work-selected-fill); color: var(--work-selected-text); font-weight: var(--strong); }
+  .sample .rows p.sel { background: var(--row-selection); color: var(--text); font-weight: var(--strong); }
   .sample .tt { padding: var(--md); font: 400 var(--terminal)/1.45 var(--mono); background: var(--surface); }
   .chooser .seg { width: max-content; margin-bottom: var(--md); }
   .pair.one { grid-template-columns: minmax(0, 1fr); }

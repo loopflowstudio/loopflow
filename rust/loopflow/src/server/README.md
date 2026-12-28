@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 49 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 50 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -80,8 +80,10 @@ Session-addressed operations carry their ID alongside required-nullable
 supports live subscriptions (`Watch::Planning`). `root: null` starts at
 `My Work`. Depth counts levels below the root, defaults to 64, and is capped
 at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
-Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
-`chat`) plus `ended`, `rank`, and `owner`.
+Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`,
+or `task`, with `kind == "repository"` agreeing with `repository != null`),
+optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and
+`ended`, `rank`, and `owner`.
 
 ```json
 {"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"}}

@@ -43,21 +43,6 @@ actor HeldServer: ServerCarrier {
     }
 
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
-    private var fileReaders: Set<String> = []
-    private var topicsBuild = 1
-
-    func rebuildTopics() {
-        topicsBuild += 1
-        for id in fileReaders { readFiles(id) }
-    }
-
-    private func readFiles(_ id: String) {
-        reading(id, body: [
-            "task_id": Self.task(1), "machine_id": machineID, "machine_label": "studio",
-            "checkout": "/co", "revision": "unchanged",
-            "scratch_files": [["path": "tech-topics.html", "stamp": String(topicsBuild)]]
-        ] as [String: Any])
-    }
 
     private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
@@ -98,7 +83,7 @@ actor HeldServer: ServerCarrier {
          leadingRepository: (name: String, titles: [String])? = nil) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
-        var works = [Self.work(Self.repository, parent: nil, title: "fixture", repository: true)]
+        var works = [Self.work(Self.repository, parent: nil, title: "fixture", kind: .repository)]
         var executions: [[String: Any]] = []
         for (index, title) in ["Session input study", "Review a change", "Session unavailable"].enumerated() {
             let number = index + 1
@@ -106,7 +91,7 @@ actor HeldServer: ServerCarrier {
                                    owner: number == 1 ? placement?.machine ?? machineID : machineID))
             for child in 0..<(openChildren[index] ?? 0) {
                 works.append(Self.work("task_child_\(number)_\(child)", parent: Self.task(number), title: "Child",
-                                       kind: "project"))
+                                       kind: .area))
             }
             executions.append(Self.execution(
                 number, status: paused ? "stopped" : number == 1 ? "working" : "idle",
@@ -124,13 +109,13 @@ actor HeldServer: ServerCarrier {
             executions[0]["sentence"] = "Waiting for review before publishing."
             executions[0]["checkpoints"] = [Self.checkpoint]
         }
-        works.append(Self.work(Self.archive, parent: nil, title: "archive", repository: true))
+        works.append(Self.work(Self.archive, parent: nil, title: "archive", kind: .repository))
         works.append(Self.work(Self.task(4), parent: Self.archive, title: "Archived study", identifier: "LOO-4"))
         if let leadingRepository {
             let repository = "repo_leading"
             let project = "project_delivery"
-            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true),
-                         Self.work(project, parent: repository, title: "Delivery", kind: "project")]
+            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, kind: .repository),
+                         Self.work(project, parent: repository, title: "Delivery", kind: .area)]
             for (index, title) in leadingRepository.titles.enumerated() {
                 let number = index + 5 // Tasks 1–4 belong to fixture and archive.
                 group.append(Self.work(Self.task(number), parent: project, title: title, owner: machineID))
@@ -159,7 +144,7 @@ actor HeldServer: ServerCarrier {
         let parent = Self.task(5)
         works[0]["title"] = "loopflow"
         for index in 1...3 { works[index]["parent_id"] = parent }
-        works.append(Self.work(project, parent: Self.repository, title: "flow", kind: "project"))
+        works.append(Self.work(project, parent: Self.repository, title: "flow", kind: .area))
         works.append(Self.work(parent, parent: project, title: "LOO-1270"))
         if quiet {
             executions[0]["status"] = "idle"
@@ -223,13 +208,16 @@ actor HeldServer: ServerCarrier {
     }
 
     private static func work(_ id: String, parent: String?, title: String, identifier: String? = nil,
-                             kind: String = "issue", owner: String? = nil, repository: Bool = false) -> [String: Any] {
-        let tracker: Any = repository ? NSNull() : ["provider": "linear", "kind": kind, "external_id": id,
-                                                    "identifier": identifier as Any? ?? NSNull(), "url": NSNull()]
+                             kind: WorkKind = .task, owner: String? = nil) -> [String: Any] {
+        let tracker: Any = kind == .repository ? NSNull() : [
+            "provider": "linear", "kind": kind == .area ? "project" : "issue", "external_id": id,
+            "identifier": identifier as Any? ?? NSNull(), "url": NSNull()
+        ]
         let owned: Any = owner.map { ["person": NSNull(), "person_key": NSNull(), "person_id": NSNull(),
                                       "machine_id": $0] as [String: Any] } ?? NSNull()
-        return ["id": id, "parent_id": parent as Any? ?? NSNull(), "short_name": NSNull(), "title": title,
-                "repository": repository ? ["remote_url": NSNull()] as Any : NSNull(), "tracker": tracker,
+        return ["id": id, "kind": kind.rawValue, "parent_id": parent as Any? ?? NSNull(), "title": title,
+                "short_name": kind == .area ? title as Any : NSNull(),
+                "repository": kind == .repository ? ["remote_url": NSNull()] as Any : NSNull(), "tracker": tracker,
                 "doc": NSNull(), "chat": NSNull(), "ended": NSNull(), "rank": 0, "owner": owned]
     }
 
@@ -360,11 +348,6 @@ actor HeldServer: ServerCarrier {
         case "subscribe":
             subscriptions.append(kind)
             switch kind {
-            case "workspace.files.watch":
-                let id = try XCTUnwrap(id)
-                fileReaders.insert(id)
-                answer(id, result: NSNull())
-                readFiles(id)
             case "work.ls", "machines.state":
                 let id = try XCTUnwrap(id)
                 let filter = operation?["status"] as? [String] == ["waiting"] ? "waiting" : kind
@@ -393,7 +376,6 @@ actor HeldServer: ServerCarrier {
                 notFound(id)
             }
         case "cancel":
-            if let id { fileReaders.remove(id) }
             transcriptReaders = transcriptReaders.filter { $0.value != id }
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
@@ -558,17 +540,6 @@ actor HeldServer: ServerCarrier {
                 2. Send it once.
                 3. Reconnect the phone.
                 4. Check for duplicate replies.
-                """
-            case "tech-topics.html":
-                """
-                <!doctype html><meta name="viewport" content="width=device-width">
-                \(ReviewPageBridge.stamp){}</script>
-                <style>body{font:17px/1.5 system-ui;margin:16px}h1{font-size:21px}</style>
-                <h1>Topics</h1><p>Build \(topicsBuild)</p>
-                <script>addEventListener("hashchange", () => {
-                    document.title = "Build \(topicsBuild) " + location.hash;
-                    document.querySelector("h1").textContent = "Topic " + location.hash.split(":")[1];
-                });</script>
                 """
             case "study.html":
                 """

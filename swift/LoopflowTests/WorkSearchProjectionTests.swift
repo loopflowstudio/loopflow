@@ -113,13 +113,13 @@ struct WorkSearchProjectionTests {
 
     @MainActor @Test func projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() async throws {
         let works = try [
-            makeWork(id: "root_alpha", parent: nil, shortName: "platform", title: "Alpha Root", rank: 1),
-            makeWork(id: "child_cafe", parent: "root_alpha", shortName: "cafe-area", title: "Café — ⌘K Palette", rank: 2),
+            makeWork(id: "root_alpha", kind: .area, parent: nil, shortName: "platform", title: "Alpha Root", rank: 1),
+            makeWork(id: "child_cafe", kind: .area, parent: "root_alpha", shortName: "cafe-area", title: "Café — ⌘K Palette", rank: 2),
             makeWork(id: "leaf_zeta", parent: "child_cafe", shortName: nil, title: "Zeta Leaf", rank: 3),
             makeWork(id: "parent_id_only", parent: nil, shortName: "ops", title: "Unrelated Parent", identifier: "LOO-913", rank: 4),
             makeWork(id: "child_under_id_parent", parent: "parent_id_only", shortName: nil, title: "Unrelated Child", rank: 5),
-            makeWork(id: "deep_target_99", parent: "child_under_id_parent", shortName: "Straße", title: "Deep Target", rank: 6),
-            makeWork(id: "ended_item", parent: "parent_id_only", shortName: "archived", title: "Archived Done Item", ended: true, rank: 7),
+            makeWork(id: "deep_target_99", kind: .area, parent: "child_under_id_parent", shortName: "Straße", title: "Deep Target", rank: 6),
+            makeWork(id: "ended_item", kind: .area, parent: "parent_id_only", shortName: "archived", title: "Archived Done Item", ended: true, rank: 7),
         ]
 
         let projection = WorkTreeProjection(works: works, machines: [:])
@@ -260,6 +260,7 @@ struct WorkSearchProjectionTests {
 
     private func makeWork(
         id: String,
+        kind: WorkKind = .task,
         parent: String?,
         shortName: String?,
         title: String,
@@ -269,6 +270,7 @@ struct WorkSearchProjectionTests {
     ) throws -> Work {
         let json: [String: Any] = [
             "id": id,
+            "kind": kind.rawValue,
             "parent_id": parent ?? NSNull(),
             "short_name": shortName ?? NSNull(),
             "title": title,

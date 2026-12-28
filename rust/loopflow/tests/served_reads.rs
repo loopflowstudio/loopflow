@@ -1151,7 +1151,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     assert_eq!(
         running["session"],
         serde_json::json!({"interactive": false, "title": "Retained", "skill": "implement", "ended_at": null,
-                           "harness": null, "model": null, "model_switch": null})
+                           "agent": null, "model_switch": null})
     );
     assert!(running["conversation"].is_null());
     let write = |message: &str| Write::SteerSend {

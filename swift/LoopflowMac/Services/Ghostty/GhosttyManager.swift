@@ -303,14 +303,14 @@ final class GhosttyManager: ObservableObject {
             }
             switch action.tag {
             case GHOSTTY_ACTION_PWD:
-                let directory = action.action.pwd.pwd.flatMap { String(validatingCString: $0) }
-                MainActor.assumeIsolated { view.reportedDirectory = directory == "" ? nil : directory }
+                let directory = TerminalHyperlink.copyDirectory(action.action.pwd.pwd)
+                MainActor.assumeIsolated { view.reportedDirectory = directory }
                 return true
             case GHOSTTY_ACTION_OPEN_URL:
                 let request = action.action.open_url
                 let target = TerminalHyperlink.copyTarget(request.url, count: Int(request.len))
                 let link = MainActor.assumeIsolated {
-                    TerminalHyperlink(target: target).printed(in: view.reportedDirectory)
+                    TerminalHyperlink(target: target, directory: view.reportedDirectory)
                 }
                 Task { @MainActor [weak view] in await view?.openLink(link) }
                 return true

@@ -123,9 +123,7 @@ struct SessionFileReferenceView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let sheet: MobileSheetStack
-    let path: String
-    let fallback: String?
-    let line: Int?
+    let reference: CheckoutFileReference
     let machine: String?
     @State private var failure: String?
 
@@ -148,14 +146,14 @@ struct SessionFileReferenceView: View {
             let changes = try await client.query.workChanges(work: WorkId(task.id), machine: machine)
             guard !Task.isCancelled else { return }
             func changed(_ path: String) -> Bool { changes.files.contains { $0.path == path } }
-            let candidates = [path, fallback].compactMap { $0 }
-            let chosen = try await presentCandidate(candidates) { candidate in
-                if changed(candidate) { return .text }
-                return try await client.file(task: task.id, path: candidate, maxBytes: 0).state
+            let primaryChanged = changed(reference.path)
+            let path = primaryChanged ? reference.path : try await reference.resolvedPath {
+                try await client.file(task: task.id, path: $0, maxBytes: 0).state
             }
-            guard let chosen, !Task.isCancelled else { return }
-            sheet.replace(.fileReference(path: path, fallback: fallback, line: line),
-                          with: changed(chosen) ? .diff(path: chosen, line: line) : .file(path: chosen, line: line))
+            guard !Task.isCancelled else { return }
+            let showDiff = path == reference.path ? primaryChanged : changed(path)
+            sheet.replace(.fileReference(reference),
+                          with: showDiff ? .diff(path: path, line: reference.line) : .file(path: path, line: reference.line))
         } catch {
             if !Task.isCancelled { failure = machineConnectionMessage(error) }
         }

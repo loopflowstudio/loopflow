@@ -36,8 +36,7 @@ actor HeldServer: ServerCarrier {
         for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
     }
 
-    private(set) var fileReads: [String] = []
-    private(set) var fileProbes: [String] = []
+    private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
     private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
@@ -469,18 +468,8 @@ actor HeldServer: ServerCarrier {
             answer(json["id"] as? String, result: ["workspaces": workspaces])
         case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
-            fileReads.append(path)
-            if operation?["max_bytes"] as? Int == 0 {
-                fileProbes.append(path)
-                let missing = path == "swift/src/changed.swift"
-                answer(id, result: [
-                    "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
-                    "state": missing ? "missing" : "truncated", "size_bytes": missing ? 0 : 32,
-                    "content": NSNull(), "revision": NSNull(), "recoveries": [],
-                    "data": NSNull(), "read_only_reason": NSNull(),
-                ])
-                return
-            }
+            let maxBytes = operation?["max_bytes"] as? Int
+            fileReads.append((path, maxBytes))
             let content = switch path {
             case Self.changedPath:
                 (["// Reconnect", "enum Step {", "    case start"] + Self.changedLines + ["}"]).joined(separator: "\n")
@@ -511,9 +500,12 @@ actor HeldServer: ServerCarrier {
                 """
             default: "First line\nRequested line\nThird line"
             }
+            let missing = path == "swift/\(Self.changedPath)"
+            let state: TaskFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
-                "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,
+                "state": state.rawValue, "content": state == .text ? content as Any : NSNull(),
+                "revision": "revision", "size_bytes": missing ? 0 : content.utf8.count,
                 "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
             ])
         case "request" where kind == "session.turn_diffs":

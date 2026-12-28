@@ -5,7 +5,16 @@ public enum TerminalHyperlink: Equatable, Sendable {
         public let path: String
         public let host: String?
         public let line: Int?
-        public internal(set) var directory: String?
+        var directory: String?
+
+        public func reference(in checkout: String) -> CheckoutFileReference? {
+            guard let direct = checkoutRelativePath(path, in: checkout) else { return nil }
+            guard let directory, let subdir = checkoutRelativePath(directory, in: checkout),
+                  let nested = checkoutRelativePath(subdir + "/" + direct, in: checkout) else {
+                return CheckoutFileReference(path: direct, line: line)
+            }
+            return CheckoutFileReference(path: nested, fallback: direct, line: line)
+        }
     }
 
     case defaultApp(URL)
@@ -13,12 +22,6 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case file(File)
     case externalScheme(URL)
     case refused(String)
-
-    public func printed(in directory: String?) -> Self {
-        guard case .file(var file) = self, !file.path.hasPrefix("/") else { return self }
-        file.directory = directory.flatMap { Self.hasUnsafeCharacters($0) ? nil : $0 }
-        return .file(file)
-    }
 
     /// Only a fragment on the current document stays in WebKit.
     public init?(pageLink url: URL, from path: String, in document: URL) {
@@ -87,12 +90,17 @@ public enum TerminalHyperlink: Equatable, Sendable {
         self = Self.fileLink(path: path, host: nil, line: line)
     }
 
-    public init(target: String?) {
+    public init(target: String?, directory: String? = nil) {
         guard let target, !target.isEmpty, !Self.hasUnsafeCharacters(target) else {
             self = .refused("Invalid link.")
             return
         }
         self = Self.rawFileLink(target) ?? Self.urlLink(target)
+        if case .file(var file) = self, !file.path.hasPrefix("/"),
+           let directory, directory.hasPrefix("/"), !Self.hasUnsafeCharacters(directory) {
+            file.directory = directory
+            self = .file(file)
+        }
     }
 
     // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
@@ -147,6 +155,11 @@ public enum TerminalHyperlink: Equatable, Sendable {
     public var refusal: String? {
         if case .refused(let reason) = self { return reason }
         return nil
+    }
+
+    public static func copyDirectory(_ bytes: UnsafePointer<CChar>?) -> String? {
+        guard let bytes, let path = String(validatingCString: bytes), !path.isEmpty else { return nil }
+        return path
     }
 
     public static func copyTarget(_ bytes: UnsafePointer<CChar>?, count: Int) -> String? {
@@ -214,21 +227,24 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 }
 
-/// A terminal may print paths relative to its prompt or to the checkout (e.g. git diff).
-public func checkoutCandidates(_ file: TerminalHyperlink.File, in checkout: String) -> [String] {
-    guard let direct = checkoutRelativePath(file.path, in: checkout) else { return [] }
-    guard let directory = file.directory, directory.hasPrefix("/"), !file.path.hasPrefix("/"),
-          let subdir = checkoutRelativePath(directory, in: checkout),
-          let nested = checkoutRelativePath(subdir + "/" + direct, in: checkout) else { return [direct] }
-    return [nested, direct]
-}
+/// A terminal may print a path relative to its prompt or to the checkout (e.g. git diff).
+public struct CheckoutFileReference: Hashable, Sendable {
+    public let path: String
+    public let fallback: String?
+    public let line: Int?
 
-/// Only a confirmed absence justifies switching to the checkout root.
-public nonisolated(nonsending) func presentCandidate(
-    _ candidates: [String], state: (String) async throws -> TaskFileState
-) async rethrows -> String? {
-    guard let first = candidates.first, candidates.count == 2 else { return candidates.first }
-    return try await state(first) == .missing ? candidates[1] : first
+    public init(path: String, fallback: String? = nil, line: Int? = nil) {
+        self.path = path
+        self.fallback = fallback
+        self.line = line
+    }
+
+    public nonisolated(nonsending) func resolvedPath(
+        state: (String) async throws -> TaskFileState
+    ) async rethrows -> String {
+        guard let fallback, try await state(path) == .missing else { return path }
+        return fallback
+    }
 }
 
 /// Resolve a printed or linked path from the checkout root on its owning Machine.

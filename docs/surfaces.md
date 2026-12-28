@@ -1038,20 +1038,20 @@ Desktop’s bottom Notice bar.
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
 
-Relative paths start at the checkout root in Chat and Brief and at the page’s
-directory in a Review page. A Session **TUI** or **Shell** pane uses the latest
-working directory reported via OSC 7, local or remote. If that directory is
-unknown or outside the checkout, or the file is missing there, Loopflow tries
-the checkout root. From `swift/`, clicking `Loopflow/Models/TerminalHyperlink.swift:4`
-opens `swift/Loopflow/Models/TerminalHyperlink.swift` at line 4. A path like
-`rust/loopflow/src/lib.rs` in `git diff --stat` still opens from the checkout root.
+Chat and Brief resolve relative paths from the checkout root. Review pages
+use the page’s directory. Links to sibling pages open their source.
 
-Links to sibling pages open their source. Include a slash in plain terminal
-output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept `AGENTS.md:12`.
-In Markdown, wrap paths with spaces in angle brackets, as in
-`[notes](<doc set/my file.md>)`. Loopflow
-uses the starting line and ignores the column, so `src/lib.rs:12:3` and
-`src/lib.rs#L12-L20` both open at line 12.
+Local and remote **TUI** and **Shell** panes use the last working directory
+reported via OSC 7. From `swift/`, ⌘-click `./Package.swift:4` to open
+`swift/Package.swift` at line 4. If the directory is unknown or outside the
+checkout, or the file is missing there, Loopflow tries the checkout root.
+That keeps paths from `git diff --stat` working in subdirectories.
+
+Include a slash in plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown
+links also accept `AGENTS.md:12`. In Markdown, wrap paths with spaces in angle
+brackets, as in `[notes](<doc set/my file.md>)`. Loopflow uses the starting
+line and ignores the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20`
+both open at line 12.
 
 Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
 suffixes, `file://other-host/…` links in a local Session, web URLs with
@@ -1595,13 +1595,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   | File link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
   | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
-  Relative paths start at the checkout root in Chat and Brief and at the page’s
-  directory in a Review page. A raw Session or **Companion → Shell** uses the
-  latest working directory reported via OSC 7. If that directory is unknown or
-  outside the checkout, or the file is missing there, Loopflow tries the checkout
-  root. From `swift/`, tapping `Loopflow/Models/TerminalHyperlink.swift:4` opens
-  `swift/Loopflow/Models/TerminalHyperlink.swift` at line 4. A path like
-  `rust/loopflow/src/lib.rs` in `git diff --stat` still opens from the checkout root.
+  Chat and Brief resolve relative paths from the checkout root. Review pages
+  use the page’s directory. A raw Session or **Companion → Shell** first tries
+  the working directory reported via OSC 7, then the checkout root if the
+  directory is unknown or outside the checkout, or the file is missing there.
+  See [terminal link examples](#links-in-chat-and-terminal-panes).
 
   Links to sibling pages open their source in the file sheet. Include a slash
   in plain terminal output (`./AGENTS.md:12`). Markdown and OSC 8 links also

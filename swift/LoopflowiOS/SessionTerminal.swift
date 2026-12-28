@@ -207,7 +207,7 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
         for dy in row > 0 ? [0, -row, row] : [0] {
             let probe = CGPoint(x: point.x, y: point.y + dy)
             guard terminal.bounds.contains(probe), let target = terminal.linkTarget(at: probe) else { continue }
-            onLink?(TerminalHyperlink(target: target).printed(in: terminal.reportedDirectory))
+            onLink?(TerminalHyperlink(target: target, directory: terminal.reportedDirectory))
             return
         }
         if hardwareKeyboardConnected { terminal.becomeFirstResponder() }

@@ -476,14 +476,12 @@ struct GhosttyTerminalInputTests {
         }
         report("file://localhost/checkout/swift")
         #expect(view.reportedDirectory == "/checkout/swift")
-        for uri in ["file://remote.invalid/checkout/My%20App/", "kitty-shell-cwd://remote.invalid/checkout/My App"] {
-            report("")
-            #expect(view.reportedDirectory == nil)
-            report(uri)
-            let link = TerminalHyperlink(target: "./Foo.swift:42").printed(in: view.reportedDirectory)
-            guard case .file(let file) = link else { Issue.record("Expected a file link"); return }
-            #expect(checkoutCandidates(file, in: "/checkout") == ["My App/Foo.swift", "Foo.swift"])
-        }
+        report("file://remote.invalid/checkout/My%20App/")
+        #expect(view.reportedDirectory == "/checkout/My App/")
+        report("")
+        #expect(view.reportedDirectory == nil)
+        report("kitty-shell-cwd://remote.invalid/checkout/My App")
+        #expect(view.reportedDirectory == "/checkout/My App")
     }
 
     @Test("Off-window retained terminals report invisibility and keep their children alive")

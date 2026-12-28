@@ -57,7 +57,7 @@ struct SessionLinksTests {
         let url = try #require(URL(string: "loopflow://open/task/LOO-1"))
         links.open(.init(url: url))
         links.open(.init(path: "/repo/README.md", line: 8))
-        #expect(sheet.pages == [.fileReference(path: "README.md", line: 8)])
+        #expect(sheet.pages == [.fileReference(.init(path: "README.md", line: 8))])
         links.open(.init(target: "src/parser.rs:12"))
         #expect(notices.current == nil)
         for (target, reason) in [
@@ -70,7 +70,10 @@ struct SessionLinksTests {
             #expect(notices.current?.action == nil)
         }
         #expect(work == [url])
-        #expect(sheet.pages == [.fileReference(path: "README.md", line: 8), .fileReference(path: "src/parser.rs", line: 12)])
+        #expect(sheet.pages == [
+            .fileReference(.init(path: "README.md", line: 8)),
+            .fileReference(.init(path: "src/parser.rs", line: 12)),
+        ])
     }
 
     @MainActor @Test func terminalFilesCarryBothCheckoutPathsToTheSheet() {
@@ -78,11 +81,11 @@ struct SessionLinksTests {
         let links = MobileLinks(notices: NoticeCenter(), files: .workspace(checkout: "/repo", sheet: sheet),
                                 openWork: { _ in Issue.record("Unexpected navigation") },
                                 leave: { _ in Issue.record("Unexpected system open") })
-        let link = TerminalHyperlink(target: "Loopflow/Foo.swift:42")
-        links.open(link.printed(in: "/repo/swift"))
-        #expect(sheet.top == .fileReference(path: "swift/Loopflow/Foo.swift", fallback: "Loopflow/Foo.swift", line: 42))
-        links.open(link.printed(in: "/repo-other/swift"))
-        #expect(sheet.top == .fileReference(path: "Loopflow/Foo.swift", line: 42))
+        let target = "Loopflow/Foo.swift:42"
+        links.open(.init(target: target, directory: "/repo/swift"))
+        #expect(sheet.top == .fileReference(.init(path: "swift/Loopflow/Foo.swift", fallback: "Loopflow/Foo.swift", line: 42)))
+        links.open(.init(target: target, directory: "/repo-other/swift"))
+        #expect(sheet.top == .fileReference(.init(path: "Loopflow/Foo.swift", line: 42)))
     }
 
     @MainActor @Test func retainedPagesOnlyChangeFileHandling() throws {

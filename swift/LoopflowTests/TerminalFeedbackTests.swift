@@ -168,11 +168,7 @@ struct TerminalFeedbackTests {
         view.onOpenLink = { opened = $0 }
         view.mouseDown(with: try mouse(.leftMouseDown, command))
         view.mouseUp(with: try mouse(.leftMouseUp, command))
-        let clickDeadline = ContinuousClock.now + .seconds(2)
-        while opened == nil {
-            try #require(ContinuousClock.now < clickDeadline, "Ghostty did not deliver the OSC 8 click.")
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually { opened != nil }
         #expect(opened == .defaultApp(try #require(URL(string: "https://example.com"))))
 
         // A prompt arriving between mouse-up and delivery cannot move the link.
@@ -188,7 +184,7 @@ struct TerminalFeedbackTests {
         output("\u{1b}]7;file://remote.invalid/checkout/rust/\u{7}")
         #expect(view.reportedDirectory == "/checkout/rust/")
         try await eventually { opened != nil }
-        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42").printed(in: "/checkout/swift/"))
+        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42", directory: "/checkout/swift/"))
     }
 
     @Test("A mouse-reporting TUI still previews and opens OSC 8 links on bare ⌘", .requiresDisplay)

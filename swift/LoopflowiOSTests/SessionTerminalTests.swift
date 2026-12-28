@@ -213,7 +213,7 @@ final class SessionTerminalTests: XCTestCase {
                     return workspace.terminal.link == nil && sheet.transitionCoordinator == nil
                 }
             }
-            let observed = await server.fileProbes
+            let observed = await server.fileReads.filter { $0.maxBytes == 0 }.map(\.path)
             XCTAssertEqual(observed, probes)
         }
     }
@@ -256,7 +256,7 @@ final class SessionTerminalTests: XCTestCase {
                         XCTAssertEqual(opened?.absoluteString, url)
                     case .file:
                         self.tap(controller, row: 8)
-                        XCTAssertEqual(workspace.sheet.top, .fileReference(path: "AGENTS.md", line: 12))
+                        XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "AGENTS.md", line: 12)))
                         try await self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
                         try await self.until { workspace.terminal.link == nil }
                     case .diff:
@@ -267,7 +267,7 @@ final class SessionTerminalTests: XCTestCase {
                 }
                 if scene == .file {
                     let reads = await server.fileReads
-                    XCTAssertTrue(reads.contains("AGENTS.md"))
+                    XCTAssertTrue(reads.contains { $0.path == "AGENTS.md" })
                 }
             }
         }

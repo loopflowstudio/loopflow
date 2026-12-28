@@ -95,8 +95,7 @@ final class GhosttyRuntime {
                 guard let view = GhosttyRuntime.view(ghostty_surface_userdata(surface)) else { return false }
                 switch action.tag {
                 case GHOSTTY_ACTION_PWD:
-                    let directory = action.action.pwd.pwd.flatMap { String(validatingCString: $0) }
-                    view.reportedDirectory = directory == "" ? nil : directory
+                    view.reportedDirectory = TerminalHyperlink.copyDirectory(action.action.pwd.pwd)
                     return true
                 case GHOSTTY_ACTION_MOUSE_OVER_LINK:
                     let link = action.action.mouse_over_link

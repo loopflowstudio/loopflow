@@ -139,45 +139,38 @@ struct TerminalHyperlinkTests {
     }
 
     @Test func terminalPathsTryOnlyDirectoriesInsideTheCheckout() {
-        let link = TerminalHyperlink(target: "./Loopflow/Foo.swift:42")
-        func candidates(_ directory: String?) -> [String] {
-            guard case .file(let file) = link.printed(in: directory) else {
-                Issue.record("Expected a relative file")
-                return []
-            }
-            #expect(file.line == 42)
-            return checkoutCandidates(file, in: "/work/task/")
+        func reference(_ directory: String?) -> CheckoutFileReference? {
+            let link = TerminalHyperlink(target: "./Loopflow/Foo.swift:42", directory: directory)
+            guard case .file(let file) = link else { return nil }
+            return file.reference(in: "/work/task/")
         }
-        #expect(candidates("/work/task/swift/./") == ["swift/Loopflow/Foo.swift", "Loopflow/Foo.swift"])
+        let path = "Loopflow/Foo.swift"
+        #expect(reference("/work/task/swift/./") == .init(path: "swift/" + path, fallback: path, line: 42))
         for directory in [nil, "", "swift", "/work/task", "/work/task/", "/work/task-old/swift",
                           "/work/task/../other", "/work/task/bad\0name", "/work/task/\u{202e}swift"] {
-            #expect(candidates(directory) == ["Loopflow/Foo.swift"])
+            #expect(reference(directory) == .init(path: path, line: 42))
         }
         for target in ["/work/task/file:9", "file:///outside", "https://example.com", "../file"] {
-            let other = TerminalHyperlink(target: target)
-            #expect(other.printed(in: "/work/task/swift") == other)
+            #expect(TerminalHyperlink(target: target, directory: "/work/task/swift") == TerminalHyperlink(target: target))
         }
-        #expect(checkoutCandidates(.init(path: "/outside", host: nil, line: nil), in: "/work/task") == [])
+        let outside = TerminalHyperlink.File(path: "/outside", host: nil, line: nil)
+        #expect(outside.reference(in: "/work/task") == nil)
     }
 
     @Test func onlyMissingFilesFallBackToTheCheckoutRoot() async {
-        let paths = ["swift/README.md", "README.md"]
-        for single in [[], ["README.md"]] {
-            let chosen = await presentCandidate(single) { _ in
-                Issue.record("Unexpected file read")
-                return .missing
-            }
-            #expect(chosen == single.first)
+        let single = CheckoutFileReference(path: "README.md")
+        let chosen = await single.resolvedPath { _ in
+            Issue.record("Unexpected file read")
+            return .missing
         }
+        #expect(chosen == single.path)
+        let reference = CheckoutFileReference(path: "swift/README.md", fallback: "README.md")
         for state in [TaskFileState.text, .truncated, .binary, .unsupportedEncoding, .missing] {
-            let chosen = await presentCandidate(paths) { path in
-                #expect(path == "swift/README.md")
-                return state
-            }
-            #expect(chosen == (state == .missing ? "README.md" : "swift/README.md"))
+            let path = await reference.resolvedPath { _ in state }
+            #expect(path == (state == .missing ? "README.md" : "swift/README.md"))
         }
         await #expect(throws: RegistryQueryError.self) {
-            try await presentCandidate(paths) { _ in throw RegistryQueryError("Machine unavailable") }
+            try await reference.resolvedPath { _ in throw RegistryQueryError("Machine unavailable") }
         }
     }
 

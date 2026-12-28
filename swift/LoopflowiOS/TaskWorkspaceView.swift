@@ -589,9 +589,9 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
-        case .fileReference(let path, let fallback, let line):
-            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path,
-                                     fallback: fallback, line: line, machine: workspace?.machineId)
+        case .fileReference(let reference):
+            SessionFileReferenceView(client: client, task: task, sheet: sheet, reference: reference,
+                                     machine: workspace?.machineId)
         case .file(let path, let line):
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path):

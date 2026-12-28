@@ -384,8 +384,13 @@ struct TaskListView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $feed.search, prompt: "Search Work")
-        .textInputAutocapitalization(.never)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            InputField.search("Search Work", text: $feed.search)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.vertical, Spacing.sm)
+                .background(theme.palette.stage)
+        }
+        .scrollDismissesKeyboard(.interactively)
         .sheet(item: $creation, onDismiss: {
             if let created { open(created) }
             created = nil

@@ -201,21 +201,15 @@ struct MachineAddressView: View {
                             .buttonStyle(LoopflowButtonStyle(.accent))
                         }
                         if enteringAddress {
-                            TextField("machine.tailnet.ts.net", text: $address)
-                                .textSelectionTint()
-                                .textContentType(.URL)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .font(Typography.text)
-                                .padding(.horizontal, Spacing.md)
-                                .frame(minHeight: HitTarget.touch)
-                                .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
-                                .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
-                                .focused($addressFocused)
-                                .submitLabel(.continue)
-                                .onSubmit { accept(address) }
-                                .accessibilityLabel("Machine address")
+                            InputField("machine.tailnet.ts.net", text: $address, on: \.background, focus: $addressFocused) {
+                                accept(address)
+                            }
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.continue)
+                            .accessibilityLabel("Machine address")
                         } else {
                             Button("Enter address") {
                                 address = endpoint?.absoluteString ?? address

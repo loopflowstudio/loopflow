@@ -67,8 +67,12 @@ struct MobileRepositoryPicker: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Repository name or path")
-        .textInputAutocapitalization(.never)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            InputField.search("Repository name or path", text: $search, on: \.background)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.vertical, Spacing.sm)
+                .background(theme.palette.background)
+        }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.refreshDestinations() }
         .navigationTitle("Repository")

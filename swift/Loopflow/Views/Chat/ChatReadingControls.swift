@@ -59,16 +59,14 @@ struct ChatFindBar: View {
                                                             in: viewport, rightToLeft: rightToLeft)
                         }
                     })
-            TextField("Find in transcript", text: query)
-            .textSelectionTint()
-            .textFieldStyle(.plain)
-            .focused($focused)
+            InputField("Find in transcript", text: query, style: .bare, on: \.surface, focus: $focused) {
+                model.stepFind(1)
+            }
             .onKeyPress(keys: [.return]) { key in
                 guard hardwareKeyboardConnected else { return .ignored }
                 model.stepFind(key.modifiers.contains(.shift) ? -1 : 1)
                 return .handled
             }
-            .onSubmit { model.stepFind(1) }
             .onKeyPress(.escape) {
                 hardwareKeyboardConnected && model.dismissReadingLayer() ? .handled : .ignored
             }
@@ -130,19 +128,15 @@ struct ChatCommandList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            TextField("Find a Chat command", text: $query)
-                .textSelectionTint()
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .onChange(of: query) { _, _ in index = 0 }
-                .onSubmit {
-                    let matches = filtered
-                    if matches.indices.contains(index) { run(matches[index]) }
-                }
-                .onKeyPress(.upArrow) { keyCommand { move(-1) } }
-                .onKeyPress(.downArrow) { keyCommand { move(1) } }
-                .onKeyPress(.escape) { keyCommand(close) }
-                .padding(Spacing.sm)
+            InputField("Find a Chat command", text: $query, style: .bare, on: \.surface, focus: $focused) {
+                let matches = filtered
+                if matches.indices.contains(index) { run(matches[index]) }
+            }
+            .onChange(of: query) { _, _ in index = 0 }
+            .onKeyPress(.upArrow) { keyCommand { move(-1) } }
+            .onKeyPress(.downArrow) { keyCommand { move(1) } }
+            .onKeyPress(.escape) { keyCommand(close) }
+            .padding(Spacing.sm)
             Divider()
             if filtered.isEmpty {
                 Text("No commands match")

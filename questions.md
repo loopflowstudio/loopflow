@@ -56,3 +56,8 @@
     the test (64–80 changed corner pixels). Other differences were field
     position during keyboard presentation and a partially clipped editor
     selection handle. The selected fills passed in every capture.
+
+11. **CI repair.** Remove the timed during-debounce case in
+    WorkReviewTests. It requires two WebKit round trips to complete before
+    an 800 ms production debounce expires. Keep the live fragment and
+    scroll restoration scenario with the fragment observed before rewriting.

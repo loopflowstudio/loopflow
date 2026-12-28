@@ -11,3 +11,5 @@ Kickoff assumptions 1 and 4 were replaced by the concept review; 2 and 3 stand.
 4. **No `Checkpoint.workspace_id`, no protocol bump** (concept review, replaces the kickoff 52 → 53 bump):
    - The Task brief says to "send the checkpoint Workspace alongside page_path". The Machine already sends it: `Workspace.primary_run_id` in `machine.state` and `Run.workspace_id` in `run.get`, both from `runs.workspace_id`. Clients join `workspace.primaryRunId == checkpoint.runId`. The wire schema stays as it is. Reversible: the field can be added later; adding it now and removing it later would cost two protocol bumps.
    - Consequence accepted: a pre-change Desktop or Mobile build keeps fanning a page out across every live Workspace of a multi-Workspace Work until it updates.
+
+5. For standalone Flows, use the checkout root that `graph.rs` saves as `run_attempts.cwd`. This keeps a caller in another checkout from changing what counts as inside the Run. The private Machine demo lives alongside the existing Run admission and waiting helpers in `step4_single_writer_e2e.rs`. Caller isolation is in `page_tests.rs`.

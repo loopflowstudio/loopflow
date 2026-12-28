@@ -14,7 +14,7 @@ The wire schema does not change. `Checkpoint.page_path` already exists and start
      - cmd: page show .lf/scratch/review.html --print
      - checkpoint: review
      ```
-   - Wait for the checkpoint, then read `lf machine state --json` and `lf run <run_id> --json`.
+   - Wait for the checkpoint, then read `lf machine state --json` and `lf run show <run_id> --json`.
    - Verify the waiting checkpoint carries `"page_path": ".lf/scratch/review.html"` in both responses.
    - Verify the Workspace link clients use: in `machine.state`, exactly one entry of the execution's `workspaces` has `primary_run_id == checkpoint.run_id` and it is the Task's Workspace; in `run.get`, `Run.workspace_id` is that same Workspace.
    - Verify a second step calling `lf page show` with `LF_AGENT_CALLER.origin_lf_process_id` set to an active step's `lf_process_id` (matching every harness launch path) records `page_path`, while calls from a plain terminal, an interactive chat Session not backing an open Run step, an already-ended Run step, a non-HTML file, or a file outside the Run's Workspace leave `page_path` unchanged.
@@ -59,9 +59,9 @@ The wire schema does not change. `Checkpoint.page_path` already exists and start
     1. `journal::agent_caller().map(|c| c.origin_lf_process_id)` — set by every harness on skill steps.
     2. Fallback `std::env::var(journal::LF_EXECUTION_ID_ENV)` — set by `graph.rs::spawn` on direct Flow command steps (`- cmd: page show ...`), since `Commands::Page` dispatches in `lf.rs` before `journal::admit_process`.
   - If no step process ID is present (plain terminal call), returns immediately without opening SQLite.
-  - Opens the existing local store the way `page.rs::load_session` already does (`store::read_existing_registry()`), returning early when there is none. Queries the open `run_steps` row (`WHERE s.lf_process_id = ?1 AND s.ended_at IS NULL`) joined to `runs` and live `workspaces` (`w.ended_at IS NULL`) to obtain the Run's Workspace checkout path.
+  - The planned `store::read_existing_registry()` opens read-only. Use `store::open_sqlite` on the existing database after checking it exists. Queries the open `run_steps` row (`WHERE s.lf_process_id = ?1 AND s.ended_at IS NULL`) joined to `runs` and live `workspaces` (`w.ended_at IS NULL`) to obtain the Run's Workspace checkout path.
   - If no open `run_steps` row matches (ordinary interactive chat Session, already-ended Run step, or headless child Session spawned via `lf -b` with its own `origin_lf_process_id`), does nothing.
-  - Canonicalizes the Workspace path (falling back to `repo::working_directory_in` only when `runs.workspace_id` is NULL), strips that prefix from `resolved`, rejects paths outside the root or containing `..`/leading `/`/non-UTF-8, normalizes separators to `/`, and runs `UPDATE run_steps SET page_path = ?2 WHERE lf_process_id = ?1 AND ended_at IS NULL`. Last `lf page show` in a step wins.
+  - Canonicalizes the Workspace path (using the Graph’s recorded checkout root in `run_attempts.cwd` only when `runs.workspace_id` is NULL), strips that prefix from `resolved`, rejects paths outside the root or containing `..`/leading `/`/non-UTF-8, normalizes separators to `/`, and runs `UPDATE run_steps SET page_path = ?2 WHERE lf_process_id = ?1 AND ended_at IS NULL`. Last `lf page show` in a step wins.
   - Best-effort recording: any SQLite error logs `tracing::warn!` without breaking `lf page show` or its printed loopback URL.
 - **Checkpoint page is derived, never copied:**
   - A checkpoint's page is `(SELECT p.page_path FROM run_steps p WHERE p.lf_process_id = json_extract(s.stop_payload, '$.cursor.producer'))`. `park_in` and the reopen trigger stay as they are.
@@ -100,12 +100,7 @@ The wire schema does not change. `Checkpoint.page_path` already exists and start
 
 ## Passes
 
-### Pass 1: Storage migration, `lf page show` recording, and served `page_path` (end-to-end Rust vertical slice)
-1. Create migration via `uv run python scripts/new_migration.py run_step_page_path` adding `run_steps.page_path`; regenerate `rust/loopflow-storage/SCHEMA.md`.
-2. Add `SqliteStore` helpers for reading an open step's Workspace checkout path and recording `run_steps.page_path`; add the producer subquery to `waiting_checkpoints_in` and `run_in` and carry it through `RecordedCheckpoint::into_checkpoint`.
-3. Wire `record_step_page` into `rust/loopflow/src/lf/commands/page.rs` (handling both `agent_caller().origin_lf_process_id` and `LF_EXECUTION_ID_ENV`, canonical Workspace containment, compiled HTML check, and `tracing::warn!` on store error).
-4. Add unit tests in `runs.rs` (checkpoint reads its producer's page, overwrite within a step, no leakage from an earlier step, reopened checkpoint still reads the page, checkpoint with no producer reads `None`) and an end-to-end integration test in `rust/loopflow/tests/page_tests.rs` executing the `- cmd: page show ...` + `- checkpoint` Flow and verifying `machine.state`, `run.get`, the `primary_run_id` link, `LF_AGENT_CALLER` recording, and negative cases (chat/ended/outside-workspace/non-HTML).
-5. Run focused Cargo tests (`loopflow-storage` `sqlite::runs::`, `dto_fixtures::`, `page_tests`) and `scripts/check_migrations.py`; confirm `tests/fixtures/dto/server_schema.json` is unchanged.
+Pass 1 complete in `53fd2e6cd`. Private Machine demo in `step4_single_writer_e2e.rs` verified both served paths and exactly one Workspace by primary Run. Caller isolation, storage including reopen and query plans, DTOs, migration and formatting passed. The writable store uses `open_sqlite` and standalone Flows use `run_attempts.cwd`.
 
 ### Pass 2: Exact-Workspace Review targeting in Swift, docs, and repo checks
 1. Update `ReviewCheckpoints.add` in `swift/Loopflow/Views/ReviewContents.swift` and **Open full page** in `WorkDetailView.swift` to use the live Workspace with `primaryRunId == checkpoint.runId`.

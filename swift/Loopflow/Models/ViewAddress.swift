@@ -66,14 +66,19 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         case review
         case landed(work: WorkId)
         case retainedPage(machineId: String, work: WorkId, path: String)
-        case page(machineId: String, workspace: WorkspaceId?, path: String)
+        case page(machineId: String, workspace: WorkspaceId?, path: String, fragment: String? = nil)
         case files
         case file(machineId: String, workspace: WorkspaceId, path: String, line: Int?, revision: String?)
+
+        public var withoutFragment: Self {
+            guard case .page(let machine, let workspace, let path, _) = self else { return self }
+            return .page(machineId: machine, workspace: workspace, path: path)
+        }
 
         private enum Key: String, CodingKey {
             case brief, workflow, changes, pages, review, landed, retainedPage, page, files, file
         }
-        private enum Field: String, CodingKey { case work, machineId, workspace, path, turn, line, revision }
+        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, turn, line, revision }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
@@ -97,7 +102,8 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .page:
                 self = try .page(machineId: payload.decode(String.self, forKey: .machineId),
                                  workspace: payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace),
-                                 path: payload.decode(String.self, forKey: .path))
+                                 path: payload.decode(String.self, forKey: .path),
+                                 fragment: payload.decodeIfPresent(String.self, forKey: .fragment))
             case .file:
                 self = try .file(machineId: payload.decode(String.self, forKey: .machineId),
                                  workspace: payload.decode(WorkspaceId.self, forKey: .workspace),

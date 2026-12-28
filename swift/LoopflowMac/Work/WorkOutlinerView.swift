@@ -8,17 +8,6 @@ extension Work {
     }
 }
 
-extension WorkExecution {
-    var statusMark: StatusDot.Mark {
-        switch status {
-        case .waiting: .filled(.warning)
-        case .working: .hollow
-        case .stopped: failed ? .filled(.failure) : .muted
-        case .idle: .none
-        }
-    }
-}
-
 struct UnboundRow {
     let place: ViewAddress.Place
     let title: String

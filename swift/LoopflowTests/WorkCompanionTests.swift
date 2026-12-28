@@ -640,6 +640,7 @@ enum CompanionFixture {
             case .workspaceFileRead(_, _, let path, _, _) where path.hasSuffix(".html"):
                 let html = """
                     <!doctype html><title>Reconnect review</title>
+                    <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
                     <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
                     h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>
                     <h1>Reconnect review</h1>

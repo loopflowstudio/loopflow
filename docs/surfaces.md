@@ -105,10 +105,13 @@ On the page:
   switch `data-panel` views in place. Active non-default selections sync to the
   URL hash (`#node:work`, `#view:api&node:run`). In a browser, open each sibling
   page with `lf page show` because a loopback token only serves its own HTML
-  file and stamped `.lf/scratch/` images. In Desktop and Mobile, `#section`
-  scrolls in place. A link to `tech-topics.html#topic:7` from
-  `.lf/scratch/tech-map.html` opens the source file `.lf/scratch/tech-topics.html`
-  in Files or the file sheet. Only line numbers (`#L12`) carry over to another file.
+  file and stamped `.lf/scratch/` images.
+  In Desktop and Mobile, `#section` scrolls in place. In a live Review,
+  `tech-topics.html#topic:7` opens the sibling page at topic 7 and
+  `tech-map.html#node:work` returns to the map with the Work panel open.
+  Comments, choices, and replies go to the Work that owns the linked page
+  and cite its path. Links to `.page.html` sources and other files carry
+  only line numbers (`#L12`).
   Notes stay anchored to their enclosing panel even while it is hidden. Line
   notes include the panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``).
   Clicking a note in the **Comments** sidebar or a chip in the dock switches
@@ -1040,14 +1043,15 @@ Desktop’s bottom Notice bar.
 | `https://…`, `http://…`, `mailto:…`, or a matching PR reference in Chat | Opens the default browser or mail app, or posts `No app could open the link.` if none handles it |
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
-| A relative path, absolute path, or `file://…` URL inside the active Workspace | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
-| A file link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
+| A compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
+| A relative path, absolute path, or `file://…` URL inside the active Workspace (including `.page.html` sources) | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
+| A file or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
 
 Chat and Brief resolve relative paths from the checkout root. Review pages
-use the page’s directory. Links to sibling pages open their source.
+use the page’s directory.
 
 Local and remote **TUI** and **Shell** panes use the last working directory
 reported via OSC 7. From `swift/`, ⌘-click `./Package.swift:4` to open
@@ -1610,9 +1614,10 @@ steering and switching Work preserve the terminal grid on your Machine.
   | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
+  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, **Back** restores the previous page at its original fragment. |
+  | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
-  | File link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
+  | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
   | File outside the checkout, `..` outside relative terminal paths, `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
   Chat and Brief resolve relative paths from the checkout root. Review pages
@@ -1622,10 +1627,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   Only relative terminal paths with a reported directory can use `..`, and
   they must stay inside the checkout. See [terminal link examples](#links-in-chat-and-terminal-panes).
 
-  Links to sibling pages open their source in the file sheet. Include a slash
-  in plain terminal output (`./AGENTS.md:12`). Markdown and OSC 8 links also
-  accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump
-  to line 12.
+  Include a slash in plain terminal output (`./AGENTS.md:12`). Markdown and
+  OSC 8 links also accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and
+  `scripts/test.py#L12` jump to line 12.
 
   In a raw Session or **Companion → Shell**, tapping a link sends nothing to
   the running program. Links work when a program captures clicks. They pause

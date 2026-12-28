@@ -228,6 +228,18 @@ public struct MobileWorkTree: Equatable, Sendable {
         }
     }
 
+    public func reviewOwner(of address: WorkspaceAddress, in root: WorkId) -> WorkId? {
+        for node in scopes.subtree(of: root) {
+            guard let row = rows[node.id] else { continue }
+            for placement in row.placements where placement.machine == address.machine && placement.cachedAt == nil {
+                if placement.execution.workspaces.contains(where: { $0.id == address.workspace && $0.endedAt == nil }) {
+                    return row.id
+                }
+            }
+        }
+        return nil
+    }
+
     public func reviewCheckpoints(in root: WorkId) -> [ReviewPageItem] {
         guard rows[root] != nil else { return [] }
         var pointers: [ReviewPageItem] = []

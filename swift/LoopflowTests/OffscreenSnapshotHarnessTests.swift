@@ -971,13 +971,13 @@ struct OffscreenSnapshotHarnessTests {
         private func mobileTaskRows() -> some View {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 TaskRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
-                        status: .execution(word: "Working", tone: nil, sentence: nil), auto: true)
+                        status: .execution(word: "Working", mark: .hollow, sentence: nil), auto: true)
                 TaskRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
-                        identifier: "LOO-2", status: .execution(word: "Waiting", tone: .warning, sentence: nil))
+                        identifier: "LOO-2", status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
                 TaskRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
                         status: .unavailable("Its Machine is unreachable"))
                 TaskRow(id: "failed", title: "Verify the release build", identifier: "LOO-4",
-                        status: .execution(word: "Failed", tone: .failure, sentence: "Gate failed."))
+                        status: .execution(word: "Failed", mark: .filled(.failure), sentence: "Gate failed."))
                 TaskRow(id: "idle", title: "Update the setup guide", identifier: "LOO-5", status: nil)
                 Divider()
                 StateView("No sessions yet", sentence: "Start a conversation to work through this Task.")

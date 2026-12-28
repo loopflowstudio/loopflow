@@ -123,12 +123,14 @@ struct WorkReviewView: View {
                 TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
             }
             .id(selected)
-        } else if case .page(let machine, let id, let path) = selected {
+        } else if case .page(let machine, let id, let path, let fragment) = selected {
             let files = id.map { WorkspaceAddress(workspace: $0, machine: machine) }
             let workspace = files.flatMap { store.projection.workspace($0.place)?.value }
-            let listed = review.pages.first { $0.id == selected }
+            let pageID = selected.withoutFragment
+            let listed = review.pages.first { $0.id == pageID }
             if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
-                reader(files, workspace: workspace, path: path, owner: owner).id(selected)
+                reader(files, workspace: workspace, path: path, fragment: fragment, owner: owner)
+                    .id(pageID)
             } else {
                 unavailable("This page is no longer available")
             }
@@ -174,7 +176,8 @@ struct WorkReviewView: View {
         return URL(fileURLWithPath: directory).appending(path: path)
     }
 
-    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String, owner: WorkId) -> some View {
+    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
+                        fragment: String?, owner: WorkId) -> some View {
         let query = window.deck.query
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
             let base = workspace.flatMap {
@@ -188,7 +191,7 @@ struct WorkReviewView: View {
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
-            TaskHTMLView(path: path, html: html, baseURL: base, bridge: bridge) {
+            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge) {
                 window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,
                                                       workspace: files.workspace))
             }

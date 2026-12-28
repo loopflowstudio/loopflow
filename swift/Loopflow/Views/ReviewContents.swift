@@ -17,9 +17,10 @@ public struct ReviewContents: Sendable {
             // Opening the list alone must never trigger a GitHub read.
             guard let first = landed.first, first.row.summary != nil else { return nil }
             return first.target
-        case .page(let machine, nil, let path):
+        case .page(let machine, nil, let path, let fragment):
             let matches = pages.filter { $0.address.machine == machine && $0.path == path }
-            return matches.count > 1 ? nil : matches.first?.id ?? target
+            guard matches.count <= 1 else { return nil }
+            return .page(machineId: machine, workspace: matches.first?.address.workspace, path: path, fragment: fragment)
         default: return target
         }
     }

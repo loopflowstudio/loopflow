@@ -9,6 +9,16 @@ public struct ReviewContents: Sendable {
     public private(set) var unavailableMachines: [String] = []
     public private(set) var hasAnswer = false
 
+    /// A retained page can outlive the checkpoint that marked it waiting.
+    public func pages(waitingOn checkpoints: Set<ViewAddress.Target>) -> [ReviewPageItem] {
+        var result = pages
+        for (index, page) in pages.enumerated() {
+            let waiting = checkpoints.contains(page.id)
+            if page.waiting != waiting { result[index].waiting = waiting }
+        }
+        return result
+    }
+
     public func selection(_ target: ViewAddress.Target, wide: Bool) -> ViewAddress.Target? {
         switch target {
         case .review:

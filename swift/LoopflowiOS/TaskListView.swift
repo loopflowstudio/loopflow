@@ -9,8 +9,9 @@ import LoopflowMobile
 @Observable
 final class TaskFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
-    private(set) var tasks: Reading<MobileWorkTree> = .loading {
+    private var tasks: Reading<MobileWorkTree> = .loading {
         didSet {
+            cachedTree = nil
             notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
@@ -24,14 +25,18 @@ final class TaskFeed {
     var reviewQueues: ReviewQueues { sessionChats.reviewQueues }
     let ready: MobileReadyFeed
     private var readingLink: Int?
+    @ObservationIgnored private var cachedTree: MobileWorkTree?
 
     /// A reconnect alone doesn't refresh the fleet. Wait for a reading on this link.
-    var machines: [String: MachineReport] {
-        guard let reports = tree?.machines else { return [:] }
-        guard !failed, pendingChanges.link == .connected,
-              readingLink == pendingChanges.linkGeneration else { return reports.mapValues(\.cached) }
-        return reports
+    var tree: MobileWorkTree? {
+        if let current = tasks.current, pendingChanges.link == .connected,
+           readingLink == pendingChanges.linkGeneration { return current }
+        if cachedTree == nil { cachedTree = tasks.value?.cached }
+        return cachedTree
     }
+
+    var machines: [String: MachineReport] { tree?.machines ?? [:] }
+    var machineLabels: [String: String] { tree?.machineLabels ?? [:] }
 
     var liveMachines: Set<String> {
         Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
@@ -69,12 +74,9 @@ final class TaskFeed {
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
-    var tree: MobileWorkTree? { tasks.value }
-    var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
-
     func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
         MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
-            self.tree?.destinations(on: self.client.machineID, liveMachines: self.liveMachines)
+            self.tree?.destinations(on: self.client.machineID)
         }, refresh: {
             await self.refresh()
             if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
@@ -115,7 +117,7 @@ final class TaskFeed {
                 || row.identifier?.localizedStandardContains(term) == true
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
-        guard term.isEmpty, !failed, pendingChanges.link == .connected else { return ([], rows) }
+        guard term.isEmpty else { return ([], rows) }
         let agents = tree.agents(under: scope) { pendingChanges.apply(to: $0, readAt: tasks.readAt) }
         return (agents, rows)
     }
@@ -151,11 +153,6 @@ final class TaskFeed {
         }
     }
 
-    /// A read failed: the list keeps what it showed.
-    private func failed(_ message: String) {
-        tasks = tasks.failed(message)
-    }
-
     func start() async {
         guard lifetime == .active else { return }
         client.reportControlLink(to: pendingChanges)
@@ -186,7 +183,7 @@ final class TaskFeed {
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
-                        self.failed(reason)
+                        self.tasks = self.tasks.failed(reason)
                         return
                     }
                     guard self.tasks.yields(to: update) else { return }
@@ -201,7 +198,7 @@ final class TaskFeed {
                 case .failure(let error):
                     self.waiting?.finish(.failed)
                     self.stop()
-                    self.failed(machineConnectionMessage(error))
+                    self.tasks = self.tasks.failed(machineConnectionMessage(error))
                 }
             }
         }
@@ -224,7 +221,7 @@ final class TaskFeed {
         submissions.reconcile()
         do { try await observation.refresh() } catch {
             guard self.observation === observation, !Task.isCancelled else { return }
-            failed(machineConnectionMessage(error))
+            tasks = tasks.failed(machineConnectionMessage(error))
         }
     }
 
@@ -511,12 +508,17 @@ struct TaskListView: View {
     func link(_ task: MobileTaskRow) -> some View {
         let parent = feed.browsingTree ? feed.tree?.parentRollup(task.id) : nil
         let status = parent?.strongest.map(TaskRowStatus.init) ?? task.status
+        let context: String? = if case .unavailable(let reason) = status {
+            feed.submissions.note(for: task.id) ?? reason
+        } else if parent == nil {
+            task.context ?? feed.submissions.note(for: task.id)
+        } else { nil }
         let title = parent == nil ? task.title : task.displayName
         return Button {
             if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
         } label: {
             TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
-                    auto: task.auto, context: parent == nil ? (task.context ?? feed.submissions.note(for: task.id)) : nil,
+                    auto: task.auto, context: context,
                     openCount: parent?.open, selected: task.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)

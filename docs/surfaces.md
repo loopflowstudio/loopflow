@@ -1675,15 +1675,24 @@ steering and switching Work preserve the terminal grid on your Machine.
   the Work moves can save a second steer on the new Machine. **Dismiss**
   clears the local copy.
 - **Read while disconnected.** The line above the panels says **Reconnecting**
-  and shows when the visible data was last read, if known. Longer outages
-  also show **Retry**. Chat and Files keep cached contents and reconnect
-  automatically, even if the app opens offline. Backgrounding the app pauses
-  retries. Chat clears the live tail and disables **Send**, **Steer**, and
-  **Resend** until it gets a live reading. If the connected server reports
-  the Work’s Machine offline, Chat shows the reason with **Retry**. A refusal
-  such as **Session not found** stops automatic retries. If the last
-  reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
-  **Nothing here says it stopped**.
+  and shows the last read time, if known. Longer outages also show **Retry**.
+  **Agents** disappears and the **Waiting**, **Working**, **Stopped**, and
+  **Idle** filters empty out. Choose **All** to see open Work. Cached rows show
+  **Unavailable** with an **as of** time.
+
+  An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
+  The `···` menu shows the last report time in place of Run controls until a
+  longer outage hides Work edits. **Companion → Review** keeps the page list,
+  clears waiting marks, and shows **Review unavailable on …**.
+
+  Mobile reconnects automatically, even if it opens offline. Live status returns
+  with the first fresh reading. Backgrounding the app pauses retries.
+  Chat clears the live tail and disables **Send**, **Steer**, and **Resend**
+  until it gets a live reading. If the connected server reports the Work’s
+  Machine offline, Chat shows the reason with **Retry**. A refusal such as
+  **Session not found** stops automatic retries. If the last reading has no
+  recorded end, Chat says **Was working as of HH:MM:SS** or **Nothing here
+  says it stopped**.
 - **Read a Session with missing history.** An empty interactive Session opens
   directly above the composer. A running headless Session awaiting its provider
   thread shows **No conversation yet**. An empty ended headless Session

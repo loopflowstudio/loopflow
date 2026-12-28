@@ -53,6 +53,42 @@ final class TaskActionsTests: XCTestCase {
         XCTAssertThrowsError(try workspace.find(button: "Abandon Work…"))
     }
 
+    func testLinkLossReplacesRunControlsWithoutReloadingTheOpenWork() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        let work = WorkId(HeldServer.task(1))
+        let row = try XCTUnwrap(feed.row(work))
+        root.deck.select(MobileTask(row))
+        root.deck.mode = .brief
+        root.deck.rest(on: .companion)
+        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+        try await ViewHosting.host(workspace) {
+            // Proof is only read once the brief has rendered.
+            try await until { await server.requestCounts["work.proof"] == 1 }
+            XCTAssertNoThrow(try workspace.inspect().find(button: "Pause"))
+            feed.pendingChanges.linkLost()
+            let unread = try XCTUnwrap(feed.row(work)?.unread)
+            XCTAssertTrue(unread.hasPrefix("as of "))
+            let refusal = try workspace.inspect().find(text: unread)
+            XCTAssertEqual(try refusal.accessibilityIdentifier(), "task-actions-refusal")
+            XCTAssertThrowsError(try workspace.inspect().find(button: "Pause"))
+            XCTAssertThrowsError(try workspace.inspect().find(button: "Interrupt step"))
+            XCTAssertThrowsError(try workspace.inspect().find(TaskStartFromMenu.self))
+
+            root.deck.mode = .workflow
+            try await until { await server.requestCounts["run.ls"] != nil }
+            root.deck.mode = .brief
+            try await until { await server.requestCounts["work.proof"] == 2 }
+            let counts = await server.requestCounts
+            XCTAssertEqual(counts["work.show"], 1)
+            XCTAssertEqual(counts["run.show"], 1)
+        }
+    }
+
     func testARunningRunIsPausedByItsID() async throws {
         let operation = try await sent(by: "Pause", run: "running")
         XCTAssertEqual(operation["kind"], .string("run.pause"))

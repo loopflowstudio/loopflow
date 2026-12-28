@@ -30,6 +30,7 @@ struct MobileReviewView: View {
         let machines = feed.machines.keys
         let live = feed.liveMachines
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? []
+        let waiting = Set(checkpoints.map(\.id))
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
@@ -65,7 +66,7 @@ struct MobileReviewView: View {
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
                 }
             } else {
-                ReviewList(pages: review.pages, queues: feed.reviewQueues, groups: groups, selected: nil,
+                ReviewList(pages: review.pages(waitingOn: waiting), queues: feed.reviewQueues, groups: groups, selected: nil,
                            machineName: feed.machineName, select: { target = $0 }, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .refreshable { reload() }
@@ -74,7 +75,7 @@ struct MobileReviewView: View {
         .onChange(of: machines) { reload() }
         .onChange(of: live) { reload() }
         .onChange(of: connectionRetry) { reload() }
-        .onChange(of: Set(checkpoints.map(\.id))) { reload() }
+        .onChange(of: waiting) { reload() }
         .task(id: request) { [request, query] in
             loading = true
             let after = request.earlier ? groups.resumeAfter : nil

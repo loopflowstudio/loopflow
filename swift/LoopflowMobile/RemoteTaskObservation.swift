@@ -121,7 +121,7 @@ public final class RemoteTaskObservation {
                   let content = try? decode(part, .reading(ReadOutput(wire))).content else { return nil }
             latest[part] = content
         }
-        return join(latest, machine: saved.machine, restored: true)
+        return join(latest, machine: saved.machine)?.map(\.cached)
     }
 
     private nonisolated static func decode(_ part: Part, _ update: ServerSubscriptionUpdate) throws -> (answers: UInt64?, content: Content) {
@@ -139,7 +139,7 @@ public final class RemoteTaskObservation {
 
     /// Nil until both subscriptions have answered. The reading is as old as the
     /// older of the Work tree and the paired Machine's own state.
-    private nonisolated static func join(_ latest: [Part: Content], machine: String, restored: Bool = false) -> Reading<MobileWorkTree>? {
+    private nonisolated static func join(_ latest: [Part: Content], machine: String) -> Reading<MobileWorkTree>? {
         for part in Part.allCases {
             if case .unavailable(let reason) = latest[part] {
                 return .unavailable(lastGood: nil, reason: reason)
@@ -155,6 +155,6 @@ public final class RemoteTaskObservation {
                 }
             }
         }
-        return .available(MobileWorkTree(works: list.works, fleet: fleet, restored: restored), readAt: readAt)
+        return .available(MobileWorkTree(works: list.works, fleet: fleet), readAt: readAt)
     }
 }

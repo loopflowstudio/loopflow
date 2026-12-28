@@ -67,9 +67,7 @@ struct MobileRepositoryPicker: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Repository name or path")
-        .textInputAutocapitalization(.never)
-        .scrollDismissesKeyboard(.interactively)
+        .modifier(MobileListSearch(prompt: "Repository name or path", text: $search, ground: \.background))
         .refreshable { await model.refreshDestinations() }
         .navigationTitle("Repository")
         .navigationBarTitleDisplayMode(.inline)

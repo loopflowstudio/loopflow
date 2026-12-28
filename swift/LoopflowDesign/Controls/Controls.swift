@@ -218,41 +218,63 @@ extension SegmentedSwitch.Item: Sendable where Option: Sendable {}
 
 public extension View {
     /// Scope the tint to the input so nearby buttons keep their action color.
-    func textSelectionTint(on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.surface) -> some View {
-        #if os(iOS)
-        modifier(TextSelectionTint(ground: ground))
-        #else
-        self
-        #endif
+    func textSelectionTint(on ground: KeyPath<PaletteDefinition, ThemeRGB>) -> some View {
+        modifier(TextSelectionTint(ground: ground, style: .bare))
     }
 }
 
 private struct TextSelectionTint: ViewModifier {
     let ground: KeyPath<PaletteDefinition, ThemeRGB>
+    let style: InputField.Style
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {
+        #if os(iOS)
         let colors = palette.definition
-        content.tint(colors.textSelectionTint(on: colors[keyPath: ground]).color)
+        let base = colors[keyPath: ground]
+        content.tint(colors.textSelectionTint(on: style == .well ? colors.well(on: base) : base).color)
+        #else
+        content
+        #endif
     }
 }
 
-/// Single-line input styled with the design system's well and hairline border (never a stock bezel).
 public struct InputField: View {
+    public enum Lines: Equatable, Sendable {
+        case one
+        case growing(ClosedRange<Int>)
+        case editor
+    }
+
+    public enum Style: Sendable {
+        case well
+        case bare
+    }
+
     let placeholder: String
     @Binding var text: String
+    let lines: Lines
+    let style: Style
+    let ground: KeyPath<PaletteDefinition, ThemeRGB>
     let leadingIcon: String?
     let trailingHint: String?
     let onSubmit: (() -> Void)?
     let focus: FocusState<Bool>.Binding?
+    private var clearable = false
     @Environment(\.palette) private var palette
     @FocusState private var isFocused: Bool
 
-    public init(_ placeholder: String, text: Binding<String>, leadingIcon: String? = nil,
-                trailingHint: String? = nil, focus: FocusState<Bool>.Binding? = nil,
-                onSubmit: (() -> Void)? = nil) {
+    /// Name the ground behind the field, before the well's translucent fill.
+    /// For an editor, the placeholder serves as its accessibility label.
+    public init(_ placeholder: String, text: Binding<String>, lines: Lines = .one, style: Style = .well,
+                on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage,
+                leadingIcon: String? = nil, trailingHint: String? = nil,
+                focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) {
         self.placeholder = placeholder
         self._text = text
+        self.lines = lines
+        self.style = style
+        self.ground = ground
         self.leadingIcon = leadingIcon
         self.trailingHint = trailingHint
         self.focus = focus
@@ -260,23 +282,69 @@ public struct InputField: View {
     }
 
     public var body: some View {
-        HStack(spacing: Spacing.xs) {
-            if let leadingIcon {
-                Image(systemName: leadingIcon)
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityHidden(true)
+        switch style {
+        case .bare:
+            if let focus {
+                input.focused(focus)
+            } else {
+                input
             }
-            TextField(placeholder, text: $text)
-                .textSelectionTint()
-                .textFieldStyle(.plain)
-                .font(Typography.text)
-                .foregroundStyle(palette.text)
-                .focused(focus ?? $isFocused)
-                .onSubmit { onSubmit?() }
-            if let trailingHint, text.isEmpty { Keycap(trailingHint) }
+        case .well:
+            let focus = focus ?? $isFocused
+            HStack(spacing: Spacing.xs) {
+                if let leadingIcon {
+                    Image(systemName: leadingIcon)
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityHidden(true)
+                }
+                input
+                    .font(Typography.text)
+                    .foregroundStyle(palette.text)
+                    .focused(focus)
+                if let trailingHint, text.isEmpty { Keycap(trailingHint) }
+                if clearable && !text.isEmpty {
+                    RexIconButton("xmark.circle.fill", "Clear") { text = "" }
+                }
+            }
+            .modifier(InputWell(focused: focus.wrappedValue, multiline: lines != .one))
         }
-        .modifier(InputWell(focused: focus?.wrappedValue ?? isFocused))
+    }
+
+    @ViewBuilder private var input: some View {
+        let field = control.modifier(TextSelectionTint(ground: ground, style: style))
+        if let onSubmit, lines != .editor {
+            field.onSubmit(onSubmit)
+        } else {
+            field
+        }
+    }
+
+    @ViewBuilder private var control: some View {
+        let prompt = Text(verbatim: placeholder).foregroundStyle(palette.textSecondary)
+        switch lines {
+        case .one:
+            TextField(placeholder, text: $text, prompt: prompt).textFieldStyle(.plain)
+        case .growing(let range):
+            TextField(placeholder, text: $text, prompt: prompt, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(range)
+        case .editor:
+            TextEditor(text: $text)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)
+        }
+    }
+
+    public static func search(_ prompt: String, text: Binding<String>,
+                              on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage) -> some View {
+        var field = InputField(prompt, text: text, on: ground, leadingIcon: "magnifyingglass")
+        field.clearable = true
+        #if os(iOS)
+        return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+        #else
+        return field
+        #endif
     }
 
     public static func trigger(_ title: String, leadingIcon: String, shortcut: String,
@@ -313,14 +381,18 @@ private struct InputTrigger: View {
 
 private struct InputWell: ViewModifier {
     let focused: Bool
+    var multiline = false
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        let height = max(density.controlHeight, HitTarget.control)
+        let flexible = multiline || height > density.controlHeight
         content
             .padding(.horizontal, Spacing.sm)
-            .frame(height: density.controlHeight)
+            .padding(.vertical, flexible ? Spacing.xs : 0)
+            .frame(minHeight: height, maxHeight: flexible ? nil : height)
             .background(palette.codeWell, in: shape)
             .overlay { shape.strokeBorder(focused ? palette.keyboardFocus : palette.border, lineWidth: Mark.hairline) }
             .contentShape(shape)

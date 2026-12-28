@@ -105,6 +105,19 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("InputField owns SwiftUI text input and selection tint on Mobile")
+    func everyTextInputIsAnInputField() throws {
+        let targets = ["LoopflowDesign", "Loopflow", "LoopflowMobile", "LoopflowiOS"]
+        let calls = try Self.violations(in: targets, [
+            (#"(?:\b(?:TextField|TextEditor|SecureField)|\.searchable)\s*\("#, "use InputField", false),
+            (#"\.textSelectionTint\s*\("#, "InputField owns selection tint", false),
+        ]).filter { !$0.hasPrefix("LoopflowDesign/Controls/Controls.swift:") }
+
+        let composer = try #require(calls.count == 1 ? calls.first : nil, "\(calls.joined(separator: "\n"))")
+        #expect(composer.hasPrefix("Loopflow/Views/Chat/ChatComposerInputIOS.swift:"))
+        #expect(composer.contains(#".textSelectionTint(on: \.stage)"#))
+    }
+
     @Test("Work frame composition uses the scaffold and framed panes")
     func noRetiredFrameParts() throws {
         let violations = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS", Self.catalog], [

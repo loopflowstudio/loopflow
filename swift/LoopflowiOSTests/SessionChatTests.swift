@@ -12,6 +12,25 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testModelFilterTakesKeyboardFocus() async throws {
+        let models = (1...17).map { ["id": "model-\($0)", "monospace": false, "is_default": false] as [String: Any] }
+        let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: JSONSerialization.data(withJSONObject: [
+            "observed_at": 1, "harnesses": [["harness": "pi", "label": "Pi", "installed": true,
+                "model_switch": "live_model_switch", "models": models, "models_error": NSNull()]]
+        ]))
+        let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil, agent: nil, modelSwitch: nil)
+        let selection = HarnessModelSelection()
+        let picker = HarnessModelPicker(session: session, busy: false, catalog: .available(catalog), loading: false,
+                                        selection: selection, close: {}, retry: {}, pick: { _, _ in })
+            .environment(\.hardwareKeyboardConnected, true)
+        try await capture(picker, name: "model-filter") { window in
+            let field = try XCTUnwrap(window.firstView(UITextField.self))
+            try await Self.until { field.isFirstResponder }
+            field.insertText("17")
+            try await Self.until { selection.highlighted == "pi:model-17" }
+        }
+    }
+
     func testFindEarlierHistoryAndFollowAHandoffInLongChat() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {

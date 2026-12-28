@@ -601,7 +601,7 @@ fn page_facts(
 }
 
 fn session_agent(provider: Option<&str>, model: Option<&str>) -> Option<HarnessModel> {
-    loopflow_harness::named_model(bounded_label(provider?), model.map(bounded_label))
+    loopflow_harness::named_model(provider.map(bounded_label), model.map(bounded_label))
 }
 
 fn label(s: &str) -> String {

@@ -607,40 +607,34 @@ An unknown ticket and a ticket issued to another admission both return
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
-Every surface uses one Rust-formatted agent name: **`{Harness} · {model}`**, or
-**`{Harness}`** alone when running the harness's default without an explicit
-model choice (for example `"Claude"`). Known harnesses display as `Claude`,
-`Codex`, `OpenCode`, `Pi`, and `Antigravity`; unknown harness names fall back
-to their trimmed identifier.
+Rust formats `agent.label` as `{Harness} · {model}`. With no explicit model,
+`model` is `null` and the label is just the harness name, such as `Claude`.
+Unknown harnesses keep their trimmed identifier.
 
-`TranscriptSession.agent` (`session.transcript`) and
-`SessionSwitchResult.agent` (`session.restart`) carry this name as a
-required-nullable `HarnessModel` (`HarnessModel | null`):
+`TranscriptSession.agent` (`session.transcript`) and `SessionSwitchResult.agent`
+(`session.restart`) are required. Each contains a `HarnessModel` like the one
+below, or `null` if the Session has no harness.
 
 ```json
 {"harness": "codex", "model": "gpt-6.2-sol", "harness_label": "Codex", "label": "Codex · gpt-6.2-sol"}
 ```
 
-`SessionSwitchResult.receipt` names the target with `agent.label` (such as
-`"continues on Codex · gpt-6.2-sol after its turn"`) and is `null` when
-`agent` is `null`. In `harness.catalog`, each discovered `HarnessModelOption`
-carries `id`, `monospace`, and `is_default`, so picker rows display the same
-model ID shown in `agent.label` and used in `-a harness:model`.
+`SessionSwitchResult.receipt` uses `agent.label` and is `null` when `agent` is
+`null`. The model ID matches the picker row, `HarnessModelOption.id` in
+`harness.catalog`, and the model in `-a harness:model`.
 
-`WorkExecution.agent` is required-nullable (`WorkAgent | null`) and reports the
-live agent running the primary Run's current step on that Machine using the
-same `label` format. Read it at `.execution.agent` in `lf work show <ID> --json`
-or at `.machines[].reading.value.works[].agent` in `lf machine state --json` for
+`WorkExecution.agent` is required-nullable (`WorkAgent | null`). It identifies
+the live agent running the primary Run's current step on that Machine.
+Read it at `.execution.agent` in `lf work show <ID> --json` or at
+`.machines[].reading.value.works[].agent` in `lf machine state --json` for
 Machines with a reading.
 
 ```json
 {"session_id": "session_…", "harness": "codex", "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"}
 ```
 
-`model` is `null` when the harness runs its default without an explicit model
-choice, and `label` falls back to the harness display name alone. Waiting,
-stopped, between-steps, and idle rows report `agent: null`, even when the
-Work's primary conversation is open.
+Waiting, stopped, between-steps, and idle rows report `agent: null`, even
+when the Work's primary conversation is open.
 
 Rust uses the first matching row to set the Run fields on `WorkExecution`.
 
@@ -784,10 +778,9 @@ feature ended.
   2. ship-review (Interrupted) · step_18a2… · generation 1
 ```
 
-When a step is actively running (`agent` is non-null), plain `lf machine state`
-(not `--ready`) and `lf work show` append ` · <agent.label>` to the execution
-sentence (before ` · auto: …` in `lf work show`). Waiting, stopped, and idle
-rows omit it.
+When `agent` is present, plain `lf machine state` and `lf work show` append
+` · <agent.label>` to the execution sentence. `lf machine state --ready`
+omits the agent.
 
 `run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
 once a newer primary Run supersedes it. Run detail also includes each step's

@@ -110,12 +110,14 @@ public enum SessionSwitchOutcome: String, Codable, Sendable {
     case restarted
 }
 
-public struct SessionSwitchResult: Codable, Equatable, Sendable {
+public struct SessionSwitchResult: Equatable, Sendable {
     public let sessionId: String
     public let outcome: SessionSwitchOutcome
     public let agent: HarnessModel?
     public let receipt: String?
+}
 
+extension SessionSwitchResult: Codable {
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case sessionId = "session_id", outcome, agent, receipt
     }

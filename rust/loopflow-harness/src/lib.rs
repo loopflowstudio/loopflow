@@ -77,10 +77,6 @@ impl HarnessKind {
         }
     }
 
-    pub fn named_model(self, model: Option<&str>) -> HarnessModel {
-        format_model(self.as_str(), self.display_name(), model)
-    }
-
     /// What this client writes and where; launching it is execution's
     /// `harness::launcher`.
     pub fn harness(self) -> &'static dyn Harness {
@@ -95,20 +91,13 @@ impl HarnessKind {
 }
 
 /// Preserve unknown provider IDs in recorded Sessions.
-pub fn named_model(harness: &str, model: Option<&str>) -> Option<HarnessModel> {
-    let harness = harness.trim();
-    if harness.is_empty() {
-        return None;
-    }
+pub fn named_model(harness: Option<&str>, model: Option<&str>) -> Option<HarnessModel> {
+    let harness = harness.map(str::trim).filter(|id| !id.is_empty())?;
+    let model = model.map(str::trim).filter(|id| !id.is_empty());
     let name = HarnessKind::parse(harness)
         .map(HarnessKind::display_name)
         .unwrap_or(harness);
-    Some(format_model(harness, name, model))
-}
-
-fn format_model(harness: &str, name: &str, model: Option<&str>) -> HarnessModel {
-    let model = model.map(str::trim).filter(|id| !id.is_empty());
-    HarnessModel {
+    Some(HarnessModel {
         harness: harness.to_owned(),
         model: model.map(str::to_owned),
         harness_label: name.to_owned(),
@@ -116,7 +105,7 @@ fn format_model(harness: &str, name: &str, model: Option<&str>) -> HarnessModel 
             Some(id) => format!("{name} · {id}"),
             None => name.to_owned(),
         },
-    }
+    })
 }
 
 #[derive(Debug)]
@@ -216,31 +205,29 @@ fn home_from_env(variable: &str, default: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{HarnessKind, ModelSwitchCapability};
+    use super::{named_model, HarnessKind, ModelSwitchCapability};
 
     #[test]
     fn named_model_uses_the_recorded_id_or_just_the_harness_name() {
         for kind in HarnessKind::ALL {
-            let default = kind.named_model(None);
-            assert_eq!(default.harness, kind.as_str());
+            let harness = Some(kind.as_str());
+            let default = named_model(harness, None).unwrap();
             assert_eq!(default.harness_label, kind.display_name());
             assert_eq!(default.label, kind.display_name());
             assert_eq!(default.model, None);
-            assert_eq!(super::named_model(kind.as_str(), Some("  ")), Some(default));
+            assert_eq!(named_model(harness, Some("  ")), Some(default));
 
-            let agent = kind.named_model(Some("vendor/model"));
+            let agent = named_model(harness, Some(" vendor/model ")).unwrap();
+            assert_eq!(agent.harness, kind.as_str());
+            assert_eq!(agent.model.as_deref(), Some("vendor/model"));
             assert_eq!(
                 agent.label,
                 format!("{} · vendor/model", kind.display_name())
             );
-            assert_eq!(agent.model.as_deref(), Some("vendor/model"));
-            assert_eq!(
-                super::named_model(&format!(" {} ", kind.as_str()), Some(" vendor/model ")),
-                Some(agent)
-            );
         }
-        assert_eq!(super::named_model(" ", Some("model")), None);
-        let unknown = super::named_model(" other ", Some("x")).unwrap();
+        assert_eq!(named_model(None, Some("model")), None);
+        assert_eq!(named_model(Some(" "), Some("model")), None);
+        let unknown = named_model(Some(" other "), Some("x")).unwrap();
         assert_eq!(unknown.harness, "other");
         assert_eq!(unknown.label, "other · x");
     }

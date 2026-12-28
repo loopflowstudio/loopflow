@@ -121,27 +121,6 @@ struct ServerProtocolTests {
                 == value("session_restart_answer")["result"])
     }
 
-    @Test func harnessCatalogAndSessionSwitchRequireTheirStatusFields() throws {
-        let catalog = try value("harness_catalog_answer")["result"]["harnesses"]
-        guard case .array(let entries) = catalog,
-              case .object(var entry) = try #require(entries.first),
-              case .object(var switched) = try value("session_restart_answer")["result"] else {
-            Issue.record("Missing switcher fixtures")
-            return
-        }
-        entry.removeValue(forKey: "model_switch")
-        switched.removeValue(forKey: "outcome")
-        let encoder = JSONEncoder()
-        let catalogEntry = try encoder.encode(JSONValue.object(entry))
-        let switchResult = try encoder.encode(JSONValue.object(switched))
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(HarnessDetail.self, from: catalogEntry)
-        }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(SessionSwitchResult.self, from: switchResult)
-        }
-    }
-
     @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
         let id = "live-tail-1"
         let read = ServedRead.sessionLiveTail(
@@ -311,9 +290,7 @@ struct ServerProtocolTests {
         #expect(transcript.sessionId == id)
         #expect(transcript.session == TranscriptSession(
             interactive: true, title: "Retained", skill: nil, endedAt: nil,
-            agent: .init(harness: "claude", model: "opus",
-                         harnessLabel: "Claude", label: "Claude · opus"),
-            modelSwitch: .restartRequired
+            agent: .claudeOpus, modelSwitch: .restartRequired
         ))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }

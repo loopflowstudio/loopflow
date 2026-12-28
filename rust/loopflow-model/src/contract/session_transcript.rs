@@ -4,8 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{HarnessModel, ModelSwitchCapability};
-use super::{ProviderTimestamp, TokenUsage, UnixSeconds};
+use super::{HarnessModel, ModelSwitchCapability, ProviderTimestamp, TokenUsage, UnixSeconds};
 use crate::chat::types::Lifecycle;
 use crate::id::{AgentSessionId, LfSessionId};
 

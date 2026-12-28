@@ -78,30 +78,32 @@ struct SessionChatModelTests {
         #expect(model.lastSeenKey == latest.key)
     }
 
-    @Test(arguments: [SessionSwitchOutcome.switchedLive, .restarted, .afterTurn, .updatedForNextStart])
-    func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(outcome: SessionSwitchOutcome) async throws {
+    @Test(arguments: [
+        (SessionSwitchOutcome.alreadyActive, HarnessModel.piOpus, "already on Pi · anthropic/opus", nil as String?),
+        (.switchedLive, .piSonnet, "switched live to Pi · anthropic/sonnet, same process",
+         "Switched to Pi · anthropic/sonnet · same process, draft kept"),
+        (.restarted, .openCodeSonnet, "restarted on OpenCode · anthropic/sonnet",
+         "Restarted with OpenCode · anthropic/sonnet · transcript & draft kept"),
+        (.afterTurn, .claudeSonnet, "continues on Claude · sonnet after its turn",
+         "Continues on Claude · sonnet after its turn"),
+        (.updatedForNextStart, .claudeSonnet, "continues on Claude · sonnet at its next open",
+         "Continues on Claude · sonnet at its next open"),
+    ])
+    func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(
+        _ outcome: SessionSwitchOutcome, _ target: HarnessModel, _ receipt: String, _ feedback: String?
+    ) async throws {
         let model = SessionChatModel()
         let active = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
-                                       agent: .init(harness: "pi", model: "anthropic/opus",
-                                                    harnessLabel: "Pi", label: "Pi · anthropic/opus"),
-                                       modelSwitch: outcome == .updatedForNextStart ? nil : .liveModelSwitch)
+                                       agent: .piOpus, modelSwitch: outcome == .updatedForNextStart ? nil : .liveModelSwitch)
         model.apply(.available(ChatTranscript(source: .read, session: active)))
         model.draft = "Finish the"
         let attachment = ChatAttachment.shell(command: "pwd", output: "/tmp", exitCode: 0, truncated: false)
         model.composerDraft.attachments.append(attachment)
-        let (target, name, nextModel) = switch outcome {
-        case .switchedLive: ("codex", "Codex", "gpt-6")
-        case .restarted: ("opencode", "OpenCode", "anthropic/sonnet")
-        default: ("claude", "Claude", "sonnet")
-        }
-        let result = try JSONDecoder().decode(SessionSwitchResult.self, from: Data("""
-            {"session_id":"session","outcome":"\(outcome.rawValue)",
-             "agent":{"harness":"\(target)","model":"\(nextModel)","harness_label":"\(name)","label":"\(name) · \(nextModel)"},
-             "receipt":"continues on Claude · sonnet after its turn"}
-            """.utf8))
+        let result = SessionSwitchResult(sessionId: "session", outcome: outcome, agent: target, receipt: receipt)
         let confirmed = outcome == .restarted || outcome == .afterTurn
-        await model.switchAgent("\(target):\(nextModel)", confirmed: confirmed, session: active) { agent, confirm in
-            #expect(agent == "\(target):\(nextModel)")
+        let spec = "\(target.harness):\(try #require(target.model))"
+        await model.switchAgent(spec, confirmed: confirmed, session: active) { agent, confirm in
+            #expect(agent == spec)
             #expect(confirm == confirmed)
             #expect(model.switchingAgent)
             #expect(model.session == active)
@@ -115,16 +117,8 @@ struct SessionChatModelTests {
             return result
         }
         #expect(model.session?.agent == (outcome == .afterTurn ? active.agent : result.agent))
-        if outcome == .afterTurn {
-            #expect(model.switchFeedback == .receipt("Continues on Claude · sonnet after its turn"))
-        }
-        if outcome == .switchedLive {
-            #expect(model.switchFeedback == .receipt("Switched to Codex · gpt-6 · same process, draft kept"))
-        }
-        if outcome == .restarted {
-            #expect(model.session?.modelSwitch == .liveModelSwitch)
-            #expect(model.switchFeedback == .receipt("Restarted with OpenCode · anthropic/sonnet · transcript & draft kept"))
-        }
+        #expect(model.switchFeedback == feedback.map(SessionChatModel.SwitchFeedback.receipt))
+        if outcome == .restarted { #expect(model.session?.modelSwitch == .liveModelSwitch) }
         #expect(model.draft == "Finish the draft.")
         #expect(model.composerDraft.attachments == [attachment])
         #expect(model.timeline.rows.isEmpty)

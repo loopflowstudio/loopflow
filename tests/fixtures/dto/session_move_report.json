@@ -3,14 +3,14 @@
     {
       "id": "session_00000000000000000000000000000001",
       "title": "Simplify cross-Work questions",
-      "how": "continues on claude:opus at its next open"
+      "how": "continues on Claude · opus at its next open"
     }
   ],
   "pending": [
     {
       "id": "session_00000000000000000000000000000002",
       "title": "Rebuild the sidebar",
-      "how": "continues on claude:opus after its turn"
+      "how": "continues on Claude · opus after its turn"
     }
   ],
   "skipped": [

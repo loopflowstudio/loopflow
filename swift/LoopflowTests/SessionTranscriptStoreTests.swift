@@ -87,13 +87,9 @@ final class SessionTranscriptStoreTests {
         store.activate(host, as: .terminal)
         defer { store.deactivate(host); pages.finish() }
         let before = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
-                                       agent: .init(harness: "pi", model: "anthropic/opus",
-                                                    harnessLabel: "Pi", label: "Pi · anthropic/opus"),
-                                       modelSwitch: .liveModelSwitch)
+                                       agent: .piOpus, modelSwitch: .liveModelSwitch)
         let after = TranscriptSession(interactive: true, title: "Fixture", skill: nil, endedAt: nil,
-                                      agent: .init(harness: "pi", model: "anthropic/sonnet",
-                                                   harnessLabel: "Pi", label: "Pi · anthropic/sonnet"),
-                                      modelSwitch: .liveModelSwitch)
+                                      agent: .piSonnet, modelSwitch: .liveModelSwitch)
         pages.yield(try frame(page(items: [message(1, "Ready")], session: before)))
         try await eventually { store.model.session == before }
         pages.yield(try frame(page(items: [message(1, "Ready")], session: after)))

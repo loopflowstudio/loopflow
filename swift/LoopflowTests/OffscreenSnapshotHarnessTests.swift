@@ -728,10 +728,7 @@ struct OffscreenSnapshotHarnessTests {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
                 let session = TranscriptSession(interactive: true, title: "Roadmap review", skill: nil,
-                                                endedAt: nil,
-                                                agent: .init(harness: "pi", model: "anthropic/opus",
-                                                             harnessLabel: "Pi", label: "Pi · anthropic/opus"),
-                                                modelSwitch: nil)
+                                                endedAt: nil, agent: .piOpus, modelSwitch: nil)
                 model.apply(.available(ChatTranscript(source: .read, session: session, turns: [turn])))
                 let actions = SessionChatActions(
                     steer: { _, _, _ in throw CancellationError() },
@@ -886,9 +883,7 @@ struct OffscreenSnapshotHarnessTests {
         private func picker() throws -> some View {
             let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
             let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
-                                            agent: .init(harness: "pi", model: "anthropic/opus",
-                                                         harnessLabel: "Pi", label: "Pi · anthropic/opus"),
-                                            modelSwitch: .liveModelSwitch)
+                                            agent: .piOpus, modelSwitch: .liveModelSwitch)
             return HarnessModelPicker(session: session, busy: false, catalog: .available(catalog), loading: false,
                                       selection: HarnessModelSelection(), close: {}, retry: {}, pick: { _, _ in })
                 .padding(Spacing.md)
@@ -914,9 +909,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             return ChatTranscript(source: .read,
                 session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil,
-                    agent: .init(harness: "pi", model: "anthropic/opus",
-                                 harnessLabel: "Pi", label: "Pi · anthropic/opus"),
-                    modelSwitch: .liveModelSwitch),
+                    agent: .piOpus, modelSwitch: .liveModelSwitch),
                 turns: [
                     turn(0, [
                         .request(from: .person, body: ChatText("Where does the roadmap get its Task status?")),

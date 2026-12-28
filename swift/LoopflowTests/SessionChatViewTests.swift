@@ -16,9 +16,7 @@ struct SessionChatViewTests {
                                                           { _, _ in throw CancellationError() }))
         let identifier = "harness-model-switcher"
         let interactive = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
-                                            agent: .init(harness: "pi", model: "anthropic/opus",
-                                                         harnessLabel: "Pi", label: "Pi · anthropic/opus"),
-                                            modelSwitch: .liveModelSwitch)
+                                            agent: .piOpus, modelSwitch: .liveModelSwitch)
         let connected = try SessionChatView(model: model, actions: actions, session: interactive).inspect()
         let control = try connected.find(viewWithAccessibilityIdentifier: identifier)
         _ = try control.find(text: "anthropic/opus")

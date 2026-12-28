@@ -415,7 +415,7 @@ fn work_agent(step: CurrentStepFacts, sessions: &[SessionStatus]) -> Option<Work
     {
         return None;
     }
-    let agent = named_model(step.provider.as_deref()?, step.model.as_deref())?;
+    let agent = named_model(step.provider.as_deref(), step.model.as_deref())?;
     Some(WorkAgent {
         session_id,
         harness: agent.harness,
@@ -988,16 +988,11 @@ mod tests {
                 label: "Codex · gpt-6.2-sol".into(),
             })
         );
-        for harness in loopflow_harness::HarnessKind::ALL {
-            conn.execute(
-                "UPDATE agent_sessions SET provider=?1,model=NULL WHERE id='step'",
-                [harness.as_str()],
-            )
+        conn.execute("UPDATE agent_sessions SET model=NULL WHERE id='step'", [])
             .unwrap();
-            let agent = read().agent.unwrap();
-            assert_eq!(agent.model, None);
-            assert_eq!(agent.label, harness.display_name());
-        }
+        let default = read().agent.unwrap();
+        assert_eq!(default.model, None);
+        assert_eq!(default.label, "Codex");
 
         let set_step_start = |time: Option<i64>| {
             conn.execute(

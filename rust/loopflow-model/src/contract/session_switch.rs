@@ -16,7 +16,16 @@ pub enum SessionSwitchOutcome {
 }
 
 impl SessionSwitchOutcome {
-    pub fn receipt(self, target: &str) -> String {
+    pub fn result(self, id: &LfSessionId, agent: Option<HarnessModel>) -> SessionSwitchResult {
+        SessionSwitchResult {
+            session_id: id.clone(),
+            outcome: self,
+            receipt: agent.as_ref().map(|agent| self.receipt(&agent.label)),
+            agent,
+        }
+    }
+
+    fn receipt(self, target: &str) -> String {
         match self {
             Self::AlreadyActive => format!("already on {target}"),
             Self::SwitchedLive => format!("switched live to {target}, same process"),

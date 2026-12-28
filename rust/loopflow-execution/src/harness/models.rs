@@ -50,7 +50,7 @@ async fn discover_harness(kind: HarnessKind) -> HarnessDetail {
             .harness()
             .model_rungs()
             .iter()
-            .map(|id| model(id, false))
+            .map(|&id| model(id, false))
             .collect()),
         HarnessKind::Antigravity => {
             command_models(program, "models", |line| {
@@ -153,13 +153,12 @@ fn pi_model(line: &str) -> Option<HarnessModelOption> {
     if !context.starts_with(|ch: char| ch.is_ascii_digit()) {
         return None;
     }
-    let id = format!("{provider}/{name}");
-    Some(model(&id, true))
+    Some(model(format!("{provider}/{name}"), true))
 }
 
-fn model(id: &str, monospace: bool) -> HarnessModelOption {
+fn model(id: impl Into<String>, monospace: bool) -> HarnessModelOption {
     HarnessModelOption {
-        id: id.to_owned(),
+        id: id.into(),
         monospace,
         is_default: false,
     }

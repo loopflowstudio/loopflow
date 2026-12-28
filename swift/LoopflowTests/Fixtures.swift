@@ -4,6 +4,15 @@ import Testing
 @testable import Loopflow
 @testable import LoopflowMac
 
+extension HarnessModel {
+    static let piOpus = HarnessModel(harness: "pi", model: "anthropic/opus", harnessLabel: "Pi", label: "Pi · anthropic/opus")
+    static let piSonnet = HarnessModel(harness: "pi", model: "anthropic/sonnet", harnessLabel: "Pi", label: "Pi · anthropic/sonnet")
+    static let openCodeSonnet = HarnessModel(harness: "opencode", model: "anthropic/sonnet",
+                                             harnessLabel: "OpenCode", label: "OpenCode · anthropic/sonnet")
+    static let claudeOpus = HarnessModel(harness: "claude", model: "opus", harnessLabel: "Claude", label: "Claude · opus")
+    static let claudeSonnet = HarnessModel(harness: "claude", model: "sonnet", harnessLabel: "Claude", label: "Claude · sonnet")
+}
+
 let fixtureMachineId = "home_00000000000000000000000000000001"
 func fixtureWorkspace(_ path: String) -> WorkspaceIdentity {
     WorkspaceIdentity(machineId: fixtureMachineId, worktree: path)

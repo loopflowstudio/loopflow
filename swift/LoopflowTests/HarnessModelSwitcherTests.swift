@@ -27,7 +27,7 @@ struct HarnessModelSwitcherTests {
     }
 
     @Test func aLiveChoiceSendsWithoutConfirmation() throws {
-        let (picker, writes) = try setup(harness: "pi", model: "anthropic/opus", capability: .liveModelSwitch)
+        let (picker, writes) = try setup(.piOpus, capability: .liveModelSwitch)
         let canvas = try picker.inspect()
         _ = try canvas.find(text: "live · same process")
         _ = try canvas.find(text: "Not installed")
@@ -40,8 +40,8 @@ struct HarnessModelSwitcherTests {
     @Test(arguments: [false, true])
     func restartConfirmationKeepsTheMenuOpenOnFirstEscape(crossHarness: Bool) throws {
         let (picker, writes) = try crossHarness
-            ? setup(harness: "claude", model: "sonnet", capability: .restartRequired, busy: true)
-            : setup(harness: "pi", model: "anthropic/opus", capability: .restartRequired)
+            ? setup(.claudeSonnet, capability: .restartRequired, busy: true)
+            : setup(.piOpus, capability: .restartRequired)
         let canvas = try picker.inspect()
         _ = try canvas.find(text: "model change restarts")
         _ = try canvas.find(text: "restarts process")
@@ -66,7 +66,7 @@ struct HarnessModelSwitcherTests {
     }
 
     @Test func stoppedSessionPicksAcrossHarnessesAndKeepsDiscoveryErrorsVisible() throws {
-        let (picker, writes) = try setup(harness: "claude", model: "opus", capability: nil)
+        let (picker, writes) = try setup(.claudeOpus, capability: nil)
         let canvas = try picker.inspect()
         _ = try canvas.find(text: "Applies at next start")
         _ = try canvas.find(text: "Antigravity: model discovery timed out")
@@ -104,16 +104,12 @@ struct HarnessModelSwitcherTests {
         var retries = 0
     }
 
-    private func setup(harness: String, model: String, capability: ModelSwitchCapability?, busy: Bool = false)
+    private func setup(_ agent: HarnessModel, capability: ModelSwitchCapability?, busy: Bool = false)
         throws -> (HarnessModelPicker, Writes) {
         let writes = Writes()
-        let catalog = try catalog()
-        let name = try #require(catalog.harnesses.first { $0.harness == harness }?.label)
         let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
-                                        agent: .init(harness: harness, model: model,
-                                                     harnessLabel: name, label: "\(name) · \(model)"),
-                                        modelSwitch: capability)
-        return (HarnessModelPicker(session: session, busy: busy, catalog: .available(catalog), loading: false,
+                                        agent: agent, modelSwitch: capability)
+        return (HarnessModelPicker(session: session, busy: busy, catalog: .available(try catalog()), loading: false,
                                    selection: HarnessModelSelection(), close: { writes.closed += 1 },
                                    retry: { writes.retries += 1 }, pick: { choice, confirmed in
                                        writes.agents.append(choice.id)

@@ -108,16 +108,11 @@ fn switch_locked(
             store.sqlite.clear_session_move(id, &pending)?;
         }
     }
-    let agent = target.harness.named_model(match outcome {
+    let model = match outcome {
         AlreadyActive => session.model.as_deref(),
         _ => target.model.as_deref(),
-    });
-    Ok(SessionSwitchResult {
-        session_id: id.clone(),
-        outcome,
-        receipt: Some(outcome.receipt(&agent.label)),
-        agent: Some(agent),
-    })
+    };
+    Ok(outcome.result(id, named_model(Some(target.harness.as_str()), model)))
 }
 
 /// Continue the Session on a fresh provider thread, which starts at its next
@@ -141,17 +136,8 @@ pub async fn fresh_thread(
         creation_id,
     )
     .await?;
-    let outcome = SessionSwitchOutcome::UpdatedForNextStart;
-    let agent = next
-        .provider
-        .as_deref()
-        .and_then(|harness| named_model(harness, next.model.as_deref()));
-    Ok(SessionSwitchResult {
-        session_id: id.clone(),
-        outcome,
-        receipt: agent.as_ref().map(|agent| outcome.receipt(&agent.label)),
-        agent,
-    })
+    let agent = named_model(next.provider.as_deref(), next.model.as_deref());
+    Ok(SessionSwitchOutcome::UpdatedForNextStart.result(id, agent))
 }
 
 fn restart_required(message: &str) -> anyhow::Error {

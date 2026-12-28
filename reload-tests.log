@@ -1,0 +1,107 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Compiling Loopflow ReviewPageRules.swift
+[5/10] Emitting module Loopflow
+[5/10] Write Objects.LinkFileList
+[6/10] Linking LoopflowMac
+[7/10] Applying LoopflowMac
+[9/12] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1107:24: warning: no calls to throwing functions occur within 'try' expression
+1105 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1106 |             }
+1107 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1108 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1109 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[10/12] Compiling LoopflowTests WorkReviewTests.swift
+[10/12] Write Objects.LinkFileList
+[11/12] Linking LoopflowSwiftPackageTests
+Build complete! (10.61s)
+Test Suite 'Selected tests' started at 2026-12-27 20:47:12.610.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 20:47:12.611.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 20:47:12.611.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 20:47:12.611.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test localPageBuildProbe() started.
+◇ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() started.
+◇ Test case passing 1 argument duringDebounce → false to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 1 argument duringDebounce → true to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+depart ObjectIdentifier(0x0000000a4a82e3a0)
+depart ObjectIdentifier(0x0000000a4a82d1d0)
+depart ObjectIdentifier(0x0000000a4a82d400)
+observe ObjectIdentifier(0x0000000a4a82d400) false Optional(file:///Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/.lf/scratch/panel-probe.html)
+observe ObjectIdentifier(0x0000000a4a82d1d0) false Optional(about:blank)
+observe ObjectIdentifier(0x0000000a4a82e3a0) false Optional(about:blank)
+depart ObjectIdentifier(0x0000000a4ac2cff0)
+observe ObjectIdentifier(0x0000000a4ac2cff0) false Optional(about:blank)
+arrive ObjectIdentifier(0x0000000a4a82d1d0)
+observe ObjectIdentifier(0x0000000a4a82e3a0) false Optional(about:blank%23end)
+observe ObjectIdentifier(0x0000000a4a82d1d0) true Optional(about:blank%23end)
+observe ObjectIdentifier(0x0000000a4ac2cff0) false Optional(about:blank%23topic:7)
+arrive ObjectIdentifier(0x0000000a4ac2cff0)
+arrive ObjectIdentifier(0x0000000a4a82d400)
+observe ObjectIdentifier(0x0000000a4ac2cff0) true Optional(about:blank%23topic:8)
+observe ObjectIdentifier(0x0000000a4a82d400) true Optional(file:///Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/.lf/scratch/panel-probe.html#topic:8)
+depart ObjectIdentifier(0x0000000a4a82e3a0)
+observe ObjectIdentifier(0x0000000a4a82e3a0) false Optional(about:blank)
+depart ObjectIdentifier(0x0000000a4a82d1d0)
+observe ObjectIdentifier(0x0000000a4a82d1d0) false Optional(about:blank)
+arrive ObjectIdentifier(0x0000000a4a82e3a0)
+arrive ObjectIdentifier(0x0000000a4a82d1d0)
+observe ObjectIdentifier(0x0000000a4a82d1d0) true Optional(about:blank%23end)
+depart ObjectIdentifier(0x0000000a4ac2cff0)
+depart ObjectIdentifier(0x0000000a4a82d400)
+observe ObjectIdentifier(0x0000000a4ac2cff0) false Optional(about:blank)
+observe ObjectIdentifier(0x0000000a4a82d400) false Optional(file:///Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/.lf/scratch/panel-probe.html)
+observe ObjectIdentifier(0x0000000a4a82d1d0) true Optional(about:blank%23)
+arrive ObjectIdentifier(0x0000000a4ac2cff0)
+observe ObjectIdentifier(0x0000000a4ac2cff0) true Optional(about:blank%23topic:8)
+arrive ObjectIdentifier(0x0000000a4a82d400)
+observe ObjectIdentifier(0x0000000a4a82d400) true Optional(file:///Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/.lf/scratch/panel-probe.html#topic:8)
+✔ Test localPageBuildProbe() passed after 1.622 seconds.
+✔ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() passed after 1.625 seconds.
+✘ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) recorded an issue with 1 argument duringDebounce → true at WorkReviewTests.swift:261:29: Expectation failed: (ContinuousClock.now → Instant(_value: 963274.848920333 seconds)) < (deadline → Instant(_value: 963274.706951041 seconds))
+↳ Timed out: live selection [] about:blank%23end
+✘ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) with 2 test cases failed after 3.518 seconds with 1 issue.
+✘ Suite WorkReviewTests failed after 3.518 seconds with 1 issue.
+✘ Test run with 3 tests in 1 suite failed after 3.518 seconds with 1 issue.

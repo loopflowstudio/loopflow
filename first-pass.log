@@ -1,0 +1,140 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Emitting module Loopflow
+[5/10] Compiling Loopflow ReviewPageRules.swift
+[6/10] Compiling Loopflow TaskWorkspace.swift
+[7/13] Compiling Loopflow WorkTransport.swift
+[8/13] Compiling Loopflow PageReader.swift
+[9/13] Compiling Loopflow RegistryQuery.swift
+[10/21] Compiling LoopflowMobile TaskFilesTree.swift
+[11/21] Emitting module LoopflowMobile
+[12/21] Compiling LoopflowMac WorkReviewView.swift
+[13/21] Compiling LoopflowMac TaskHTMLView.swift
+[14/21] Compiling LoopflowMac LiveWorkTransport.swift
+[15/21] Compiling LoopflowMac WorkFilesView.swift
+[16/21] Emitting module LoopflowMac
+[16/21] Write Objects.LinkFileList
+[17/21] Linking LoopflowMac
+[18/21] Applying LoopflowMac
+[20/30] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1107:24: warning: no calls to throwing functions occur within 'try' expression
+1105 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1106 |             }
+1107 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1108 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1109 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[21/30] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/WorkCompanionTests.swift:578:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+576 | enum CompanionFixture {
+577 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+578 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+579 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+580 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[22/30] Compiling LoopflowTests DesktopLatencyMeasurement.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[23/30] Compiling LoopflowTests SessionConnectionProofTests.swift
+[24/30] Compiling LoopflowTests ServerClientTests.swift
+[25/30] Compiling LoopflowTests WorkReviewTests.swift
+[26/30] Compiling LoopflowTests WorkFixtureTransport.swift
+[27/30] Compiling LoopflowTests LiveWorkTransportTests.swift
+[28/30] Compiling LoopflowTests WorkShellDockTests.swift
+[28/30] Write Objects.LinkFileList
+[29/30] Linking LoopflowSwiftPackageTests
+Build complete! (13.26s)
+Test Suite 'Selected tests' started at 2026-12-27 20:48:34.372.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 20:48:34.373.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 20:48:34.373.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 20:48:34.373.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Suite WorkCompanionTests started.
+◇ Suite "Terminal links" started.
+◇ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() started.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+◇ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 1 argument duringDebounce → false to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 3 arguments base → "about:blank", url → "about:blank%23topic:7&node:work", anchor → "topic:7&node:work" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 1 argument duringDebounce → true to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 3 arguments base → "file:///p.html", url → "file:///p.html#", anchor → "" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 3 arguments base → "file:///p.html", url → "file:///p.html%23end", anchor → nil to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments base → "file:///p.html", url → "file:///p.html", anchor → nil to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments base → "file:///p.html", url → "file:///p.html#a%20b", anchor → "a%20b" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments base → "about:blank", url → "about:blank%23", anchor → "" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:blank%23end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 3 arguments base → "file:///p.html", url → "file:///p.html.other#end", anchor → nil to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) started.
+◇ Test case passing 2 arguments base → "file:///co/.lf/scratch/tech-map.html", target → "file:///co/.lf/scratch/tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "file:///co/page.html", target → "file:///co/page.html#end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:/tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:blank#end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+✔ Test reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:_:) with 7 test cases passed after 0.001 seconds.
+✔ Test onlyPageAnchorsStayInWebKit(_:_:) with 3 test cases passed after 0.001 seconds.
+✔ Test siblingPagesResolveBesideThePageOnEveryHost(_:_:) with 3 test cases passed after 0.001 seconds.
+✔ Suite "Terminal links" passed after 0.001 seconds.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 0.582 seconds.
+✔ Suite WorkCompanionTests passed after 0.582 seconds.
+✔ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.713 seconds.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases passed after 0.824 seconds.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 1.601 seconds.
+✔ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) with 2 test cases passed after 1.806 seconds.
+✔ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() passed after 2.305 seconds.
+✔ Suite WorkReviewTests passed after 2.305 seconds.
+✔ Test run with 9 tests in 3 suites passed after 2.305 seconds.

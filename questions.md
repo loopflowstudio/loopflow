@@ -30,3 +30,5 @@ Assumptions taken headless; each is reversible.
    `MobileSheetStack.noteReviewFragment` on iPhone, not through `navigate` or a
    `push:` flag. Reversible; revert to `select(.page(...))` if moving focus to
    the Companion on a panel click was wanted.
+9. Both Review hosts already pass a subscription-capable RegistryQuery to PageReader. Watch the open file there to share cancellation and stamp comparison, using a fixture query instead of adding a second watch hook to WorkFixtureTransport. Retained pages use the load-only initializer.
+10. Share the same-document anchor check with TerminalHyperlink. An empty string means an empty anchor, and the exact document URL clears the fragment too. Pass the current report closure to observe to avoid a stale SwiftUI capture.

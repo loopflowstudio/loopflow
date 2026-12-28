@@ -1,0 +1,89 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[4/11] Emitting module Loopflow
+[5/11] Compiling Loopflow PageReader.swift
+[6/11] Compiling Loopflow ReviewPageRules.swift
+[7/13] Compiling LoopflowMac TaskHTMLView.swift
+[8/13] Emitting module LoopflowMac
+[9/14] Compiling LoopflowMac WorkReviewView.swift
+[9/14] Write Objects.LinkFileList
+[10/14] Linking LoopflowMac
+[11/14] Applying LoopflowMac
+[13/16] Compiling LoopflowTests WorkReviewTests.swift
+[14/16] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1107:24: warning: no calls to throwing functions occur within 'try' expression
+1105 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1106 |             }
+1107 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1108 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1109 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[14/16] Write Objects.LinkFileList
+[15/16] Linking LoopflowSwiftPackageTests
+Build complete! (10.96s)
+Test Suite 'Selected tests' started at 2026-12-27 20:47:48.198.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 20:47:48.199.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 20:47:48.199.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 20:47:48.199.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Suite WorkReviewTests started.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+◇ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test localPageBuildProbe() started.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+◇ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+◇ Test case passing 1 argument duringDebounce → false to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 1 argument duringDebounce → true to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() started.
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 0.453 seconds.
+✔ Suite WorkCompanionTests passed after 0.453 seconds.
+✔ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.580 seconds.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases passed after 0.684 seconds.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 1.161 seconds.
+✔ Test localPageBuildProbe() passed after 1.629 seconds.
+✔ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) with 2 test cases passed after 1.719 seconds.
+✔ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() passed after 1.731 seconds.
+✔ Suite WorkReviewTests passed after 1.731 seconds.
+✔ Test run with 7 tests in 2 suites passed after 1.731 seconds.

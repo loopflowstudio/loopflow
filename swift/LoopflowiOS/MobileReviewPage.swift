@@ -94,12 +94,10 @@ struct MobileReviewPage: View {
             let view = WKWebView(frame: .zero, configuration: configuration)
             view.navigationDelegate = coordinator.links
             coordinator.state = state
-            if page.interaction != nil {
-                coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in
-                    MainActor.assumeIsolated {
-                        guard let coordinator else { return }
-                        coordinator.links.observe(view.url, report: coordinator.page.fragmentChanged)
-                    }
+            coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in
+                MainActor.assumeIsolated {
+                    guard let coordinator else { return }
+                    coordinator.links.observe(view.url, report: coordinator.page.fragmentChanged)
                 }
             }
             view.loadHTMLString(page.html, baseURL: nil)

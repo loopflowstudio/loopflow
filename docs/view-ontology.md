@@ -266,8 +266,13 @@ above the tabs, narrowing to `Overview · Review` (no **Shell**) on repositories
 **Shell** follows the live terminal on bound Work and stays out of saved
 reading modes. **Review** (`MobileReviewView`) hosts the shared `ReviewList`
 and `LandedDetail` with in-panel back navigation (`‹ All N` / `Back to landed
-Work`). Nested readers use `MobileSheetContainerView`. Failed reads show dated
-cached content or a `StateView` with recovery actions. See
+Work`). Nested readers use `MobileSheetContainerView`. On link loss, a failed read, or
+before the first reading on a new link, `TaskFeed.tree` demotes the
+`MobileWorkTree` to its cached state (`MobileWorkTree.cached`, matching
+cold-start restore) so rows, **Agents**, Run controls, **Review**, and
+**Reconnect** share one freshness owner while last-read `Brief` and `Workflow`
+identity stays on screen; other failed reads show dated cached content or a
+`StateView` with recovery actions. See
 [Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier

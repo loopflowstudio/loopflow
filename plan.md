@@ -2,7 +2,9 @@
 
 ## Outcome & demo
 
-Clicking an in-page `#anchor` link on a compiled Review page keeps every currently open `data-panel` active instead of resetting panel groups back to their defaults. If the `#anchor` targets an element inside a hidden panel (on a live click or on initial load/rebuild), that panel and its ancestor panels open while unrelated panel groups stay untouched and `location.hash` remains `#anchor`. Explicit panel hashes (`#topic:2`, `#view:api&node:run`) and empty hashes (`""`, from Browser Back or Desktop/Mobile clearing `fragment = nil`) still resolve from group defaults.
+Clicking an in-page `#anchor` link on a compiled Review page keeps every open `data-panel` open in the live document. If the anchor sits inside a hidden panel, that panel and its ancestor panels open, the page scrolls to the anchor, other panel groups stay as they were, and `location.hash` stays `#anchor`. Panel hashes (`#topic:2`, `#view:api&node:run`) and the empty hash still resolve from group defaults.
+
+What this does **not** deliver (see `## Deferred findings` 1): once the address is `#anchor`, a *new* document opened at that address (rebuild, relaunch, shared link) shows group defaults plus the anchor's enclosing panels. The panels the reader had open in other groups are not in the address, so they are gone.
 
 **Headless acceptance check (demo):**
 
@@ -11,27 +13,35 @@ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow --test integration page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange < /dev/null
 ```
 
-This builds a multi-group Review page with `lf page build`, extracts the compiled runtime script, executes it in `node` (verified available locally at v24.9.0, on `ubuntu-latest` CI, and under `scripts/test_network.py`), and asserts all 9 panel/hash transitions.
+## Concepts
+
+- **The fragment is one address with two meanings.** `#group:key&…` names panel state; `#id` names an element. The browser gives a page one fragment, so a page is at a panel address *or* an anchor address, never both.
+- **A panel address is complete**: it resets every group to its default, then applies the named keys. That is what makes `#topic:2` mean the same thing on a fresh load and on a live page.
+- **An anchor address is relative**: it means "show this element". It changes only the groups that hide the element. On a fresh document "what was open" is the defaults, so one rule covers load and `hashchange`.
+- `active` is the single owner of live panel state. Seeding it with `defaults` removes the load-versus-`hashchange` distinction the earlier draft carried as an `initial` flag.
 
 ## Noun inventory
 
 | Noun | Disposition | Role / reason |
 | --- | --- | --- |
-| `panels` (`Map<string, Element>`) | survives | Canonical map of authored `data-panel` keys to elements inside `mainEl`. |
-| `defaults` (`Map<string, string>`) | survives | First `data-panel` key per group in source order; used on initial load, panel hashes, and empty hash. |
-| `active` (`Map<string, string>`) | survives | Currently displayed `data-panel` key per group; preserved across non-panel `hashchange`. |
-| `panelKeysFor(target)` | collapsed (extracted from `revealElement`) | Shared ancestor-panel walk used by both `revealElement(target)` and `applyHash(initial)`. |
-| `hashTarget(hash)` | survives (helper inside `wirePanels`) | Resolves a non-panel fragment (`decodeURIComponent` with raw fallback) to an element contained in `mainEl`, or `null`. |
-| `applyHash(initial)` | survives (reshaped) | Single hash-to-panel handler distinguishing empty/panel hashes from in-page anchor hashes. |
-| Separate panel persistence store / Swift hash filter | deleted (not added) | Rejected: rewriting `location.hash` breaks `:target` and browser history; adding Swift-side state duplicates URL fragment ownership from PR #2330. |
+| `panels` (`Map<string, Element>`) | survives | Authored `data-panel` keys to elements inside `mainEl`. |
+| `defaults` (`Map<string, string>`) | survives | First key per group in source order; the base of every panel address. |
+| `active` (`Map<string, string>`) | survives, now seeded from `defaults` | Displayed key per group. An anchor address edits it; a panel address replaces it. |
+| `panelKeysFor(target)` | extracted from `revealElement` | The one ancestor-panel walk, shared by note jumps (`revealElement`, which also writes the panel hash) and anchor addresses (which must leave the hash alone). |
+| `applyHash()` | survives, reshaped, no parameter | Reads the fragment as a panel address or an anchor address. |
+| `applyHash(initial)` flag | deleted | `active = new Map(defaults)` makes load and `hashchange` the same case. |
+| `hashTarget(hash)` helper | deleted | Three inline lines. The `mainEl.contains` guard it carried is redundant: `panelScope` already returns `mainEl` for any element outside it, so `panelKeysFor` is `[]` and nothing changes. |
+| `revealed` + conditional `apply` | collapsed | `apply(enclosing)` always runs (idempotent); only the extra scroll is conditional. |
+| `lf page build` inside the runtime test | deleted | Node has no HTML parser, so the built page contributed only the runtime text. The test runs `PAGE_RUNTIME_JS` itself. |
+| Panel persistence store / Swift hash filter / rewriting `location.hash` | not added | Rewriting breaks `:target` and anchor history; Swift state would duplicate the fragment the hosts already carry. |
 
 No storage tables, migrations, CLI flags, or wire DTOs change.
 
 ## Mechanism
 
-In `rust/loopflow-definitions/src/builtins/page/runtime.js`:
+In `rust/loopflow-definitions/src/builtins/page/runtime.js` (verified against the spike in `.lf/scratch/spike/panels.mjs`):
 
-1. Extract `panelKeysFor(target)` from `revealElement(target)` (lines 175–181):
+1. Extract the walk from `revealElement`:
    ```js
    function panelKeysFor(target) {
      const keys = [];
@@ -46,77 +56,77 @@ In `rust/loopflow-definitions/src/builtins/page/runtime.js`:
      if (keys.length) selectPanels(keys);
    }
    ```
-2. Inside `wirePanels(redrawMaps)`, replace the 3-line `applyHash()` with:
+2. In `wirePanels`, seed `const active = new Map(defaults);` and replace `applyHash`:
    ```js
-   function hashTarget(hash) {
-     let decoded = hash;
-     try {
-       decoded = decodeURIComponent(hash);
-     } catch (_) {}
-     const target = document.getElementById(decoded) || document.getElementById(hash);
-     return target && mainEl.contains(target) ? target : null;
-   }
-
-   function applyHash(initial) {
+   function applyHash() {
      const hash = window.location.hash.slice(1);
-     const keys = hash ? hash.split("&").filter((key) => panels.has(key)) : [];
-     if (!hash || keys.length) {
-       apply([...defaults.values(), ...keys]);
-       return;
-     }
-     const target = hashTarget(hash);
+     const keys = hash.split("&").filter((key) => panels.has(key));
+     if (!hash || keys.length) return apply([...defaults.values(), ...keys]);
+     let id = hash;
+     try {
+       id = decodeURIComponent(hash);
+     } catch (_) {}
+     const target = document.getElementById(id);
      const enclosing = target ? panelKeysFor(target) : [];
-     const revealed = enclosing.some(
-       (key) => (initial ? defaults.get(groupOf(key)) : active.get(groupOf(key))) !== key
-     );
-     if (initial) apply([...defaults.values(), ...enclosing]);
-     else if (revealed) apply(enclosing);
-     if (revealed) {
-       try { target.scrollIntoView(); } catch (_) {}
-     }
+     const hidden = enclosing.some((key) => active.get(groupOf(key)) !== key);
+     apply(enclosing);
+     // The browser already tried to scroll and found the target hidden.
+     if (hidden) target.scrollIntoView();
    }
-   window.addEventListener("hashchange", () => applyHash(false));
-   applyHash(true);
+   window.addEventListener("hashchange", applyHash);
+   applyHash();
    ```
 
-**Transition matrix:**
-- **Initial load, `""` or `#topic:2` / `#view:b&topic:2`**: applies `[...defaults.values(), ...keys]` (unchanged).
-- **Initial load, `#outside` or `#inside-1` (inside default panel)**: applies `defaults`, no extra `scrollIntoView`.
-- **Initial load, `#inside-2` (inside non-default panel, e.g. deep link or rebuild)**: applies `[...defaults.values(), "topic:2"]` and calls `target.scrollIntoView()`.
-- **`hashchange`, `""`** (Browser Back to bare URL, or Desktop/Mobile `fragment = nil` running `location.hash = ''`): resets to `defaults`.
-- **`hashchange`, `#topic:2`** (panel link or host `ReviewPageLinks.show`): applies `[...defaults.values(), "topic:2"]`.
-- **`hashchange`, `#outside` or `#missing`** (non-panel anchor outside panels or unmatched): no-op; every active panel stays open and `location.hash` stays intact.
-- **`hashchange`, `#inside-2`** while `topic:2` is already active: no-op; `topic:2` stays open and browser handles scroll.
-- **`hashchange`, `#inside-1`** while `view:b` + `topic:2` are active: `apply(["topic:1"])` reveals `topic:1` without resetting `view:b`, calls `target.scrollIntoView()`, and keeps `location.hash` as `#inside-1`.
+**Transitions (spike output with this shape, groups `view:a|b`, `topic:1|2`):**
+
+| Start | Fragment | Open panels after | Extra scroll |
+| --- | --- | --- | --- |
+| load | `""` | `view:a topic:1` | no |
+| load | `#topic:2&view:b` | `view:b topic:2` | no |
+| load | `#outside` or `#inside-1` | `view:a topic:1` | no |
+| load | `#inside-2` | `view:a topic:2` | yes |
+| `view:b topic:2` | `#outside`, `#missing`, `#%zz`, `#lf-page` | `view:b topic:2` | no |
+| `view:b topic:2` | `#inside-2` | `view:b topic:2` | no |
+| `view:b topic:2` | `#inside-1` | `view:b topic:1`, hash stays `#inside-1` | yes |
+| `view:b topic:1` | `#topic:2` | `view:a topic:2` | no |
+| any | `""` | `view:a topic:1` | no |
 
 ## Source of truth & affected surfaces
 
-- **Canonical implementation:** `rust/loopflow-definitions/src/builtins/page/runtime.js` (compiled into `PAGE_RUNTIME_JS` via `include_str!` in `rust/loopflow-definitions/src/builtins.rs` and embedded into `.html` by `rust/loopflow/src/lf/commands/page/build.rs`).
-- **Consumers (all three hosts share this single runtime):**
-  - **Browser (loopback `lf page show` and static file):** runs `runtime.js` directly. Clicking `<a href="#anchor">` fires `hashchange` natively.
-  - **Loopflow Desktop (`TaskHTMLView` + `ReviewPageLinks`):** `ReviewPageLinks` lets `#...` clicks stay in WebKit, applies `fragment` changes via `location.hash = fragment ? '#' + fragment : ''`, and restores scroll offset on rewrites after `applyFragment`. No Swift changes needed.
-  - **Loopflow Mobile (`MobileReviewPage` + `ReviewPageLinks`):** same `ReviewPageLinks` contract (`location.hash = ...` on fragment updates, native in-page `#...` handling). No Swift changes needed.
-- **Docs:** `docs/surfaces.md` already documents "`#section` scrolls in place" and active non-default panels syncing to `#group:key`; no doc edits required.
-- **Absent / error states:** malformed percent-encoding in `hash` falls back to raw `hash` in `hashTarget`; unknown IDs or elements outside `mainEl` (such as `<script id="lf-page">` or runtime chrome) resolve to `null` and leave active panels untouched.
+- **Implementation:** `runtime.js`, compiled in as `loopflow_definitions::builtins::PAGE_RUNTIME_JS` and embedded by `rust/loopflow/src/lf/commands/page/build.rs`.
+- **Hosts (one runtime, no Swift changes):**
+  - **Browser:** an `<a href="#anchor">` click fires `hashchange` natively.
+  - **Desktop / Mobile (`ReviewPageLinks`):** `#…` clicks stay in WebKit. The host loads the document *without* a fragment and then runs `location.hash = '#' + fragment`, so a host-supplied anchor always arrives as `hashchange` on a page at defaults.
+- **PR #2330 (fa3fd8) is open and not on this base.** It makes the hosts observe the live fragment and re-apply it after a rebuild or relaunch. It touches no file this Task touches, so no stacking; the two land in either order. This Task is the runtime half of that behavior.
+- **Docs:** `docs/surfaces.md` already says "`#section` scrolls in place"; no edit.
 
 ## Boundaries & security
 
-- **Security:** `lf security-review` is not needed. No auth, secrets, outbound data, loopback grants, or trust boundaries change. `hashTarget` checks `mainEl.contains(target)` so fragments matching runtime/stamp IDs outside `<main class="lf-page">` cannot trigger panel switches or scrolling, and `decodeURIComponent` is wrapped in `try/catch`.
-- **Known limitation (kept deliberate):** if an anchor lives *outside* all `data-panel` elements and a Desktop/Mobile host later reloads the page from `fragment = "outside"` (PR #2330), the rebuilt document has only `#outside` in its URL and opens group defaults. Anchors *inside* a panel do restore their enclosing panel on rebuild because `applyHash` resolves `hashTarget` on both initial load and `hashchange`.
-- **CI scope:** editing only `rust/loopflow-definitions/src/builtins/page/runtime.js` and `rust/loopflow/tests/page_tests.rs` triggers `architecture` and `rust` suites in `scripts/test.py` (no Swift/iOS/website suites).
+- No `lf security-review`: no auth, secrets, outbound data, or trust boundary changes. A fragment can only select among panels the author wrote and scroll to an element that exists. Malformed percent-encoding falls back to the raw fragment.
+- **CI scope:** `runtime.js` and `page_tests.rs` trigger `architecture` and `rust` in `scripts/test.py`.
 
 ## What goes
 
-- Nothing deleted; no obsolete files, symbols, tests, or fixtures.
-- Exclusions: no Swift host changes (`ReviewPageRules.swift`, `TaskHTMLView.swift`, `MobileReviewPage.swift`), no `base.css` or `panels.rs` changes, no docs edits.
+- Nothing deleted from production. No Swift, `base.css`, `panels.rs`, or docs changes.
+- Delete `.lf/scratch/spike/` once the test lands.
 
 ## Passes
 
-### Pass 1: Preserve active panels on non-panel hashchange and verify compiled runtime
+### Pass 1: anchor addresses edit panel state instead of resetting it
 
-- Edit `rust/loopflow-definitions/src/builtins/page/runtime.js`: extract `panelKeysFor(target)`, add `hashTarget(hash)`, and update `applyHash(initial)` inside `wirePanels`.
-- Add integration test `page_runtime_preserves_active_panels_on_anchor_hashchange` in `rust/loopflow/tests/page_tests.rs` that compiles a two-group page via `lf page build`, extracts its embedded runtime script, and runs it in `node` against all 9 transitions (initial defaults, multi-group `data-show` click, `#outside` anchor, `#inside-2` anchor in active panel, `#inside-1` anchor in hidden panel preserving sibling group, `#missing` anchor, explicit `#topic:2` panel hash resetting sibling group, empty `""` hash resetting all groups, and fresh load at `#inside-2` revealing the enclosing panel).
-- Verify with:
+- Edit `runtime.js` as in `## Mechanism`.
+- Add `page_runtime_preserves_active_panels_on_anchor_hashchange` to `rust/loopflow/tests/page_tests.rs`:
+  - Write `PAGE_RUNTIME_JS` and a probe to a temp directory and run `node` (as `session_steers.rs` does). Do not call `lf page build`.
+  - Port the fake DOM from `.lf/scratch/spike/panels.mjs` (about 60 lines; it starts the unmodified runtime today and reproduces the bug). It answers `[attr]` selectors and returns nothing for the rest.
+  - Keep `window.webkit.messageHandlers.loopflow` defined so startup takes the Desktop branch and never opens the loopback socket.
+  - Assert every row of the transition table with `node:assert`, including `scrollIntoView` call counts and that `location.hash` is still `#inside-1` after the reveal.
+- Verify:
   - `node --check rust/loopflow-definitions/src/builtins/page/runtime.js`
-  - `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange < /dev/null`
-  - Optional browser spot-check via Playwright (`.lf/qa/review-pages.md`) during QA.
+  - the acceptance command above
+  - Browser spot-check during QA (`.lf/qa/review-pages.md`): real `hashchange`, real scroll, `:target`.
+
+## Deferred findings
+
+1. **Panel state is lost when a new document opens at an anchor address** (*separate outcome*, ~15 runtime lines plus a product choice). Example with #2330 landed: open `view:b`, click `#outside`, run `lf page build`. The live page kept `view:b`; the rebuilt page shows `view:a`. The earlier draft called this a limitation of anchors outside every panel; it applies to every group that does not enclose the anchor. Recorded direction (fa3fd8 ship-review 2a: "keep currently open panels on non-panel hashchange") scopes this Task to the live document, so it stays. Alternative for later: the runtime handles `a[href^="#"]` clicks itself (reveal, scroll, leave the fragment on the panel address). Rebuilds would then restore panels, and Desktop already restores scroll. Cost: no `:target` styling and no Back-to-previous-anchor for in-page links. It builds on this Task's `hashchange` path, which host-supplied and deep-link anchors still need.
+2. **No real page was found with an anchor into a non-default panel** (note). Searched `.lf/scratch` pages in this repository and its workspaces. The reveal is kept because without it such a link silently does nothing, and it costs two lines once `panelKeysFor` exists.
+3. **Nothing in CI runs `runtime.js` in a real DOM** (*separate outcome*). The new test is the first automated execution of the runtime at all, and it uses a fake DOM. Real-browser checks live in `.lf/qa/review-marks.py` and run by hand.

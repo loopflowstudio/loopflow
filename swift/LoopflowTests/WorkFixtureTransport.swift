@@ -6,9 +6,11 @@ import Loopflow
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
     private var workListFailure: String?
-    private let list: WorkList
-    private let listIncludingEnded: WorkList
-    private let works: [WorkId: Work]
+    private let workOrder: [WorkId]
+    private var works: [WorkId: Work]
+    private var workRevisions: Revisions
+    private typealias WorkFeed = AsyncThrowingStream<Reading<WorkList>, any Error>
+    private var workFeeds: [UUID: (includeEnded: Bool, stream: WorkFeed.Continuation)] = [:]
     private let fixtureDetail: WorkDetail
     private let emptyProof: WorkProof
     private var workProofs: [WorkId: WorkProof]
@@ -80,9 +82,6 @@ actor WorkFixtureTransport: WorkTransport {
             }
             nodes.append(sibling)
         }
-        listObject["works"] = nodes
-        let workList: WorkList = try Self.decode(listObject)
-        list = workList
         var ended = task
         ended["id"] = String(format: "00000000-0000-4000-8000-%012d", total + 1)
         ended["short_name"] = "retired-fixture"
@@ -90,7 +89,8 @@ actor WorkFixtureTransport: WorkTransport {
         ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
         listObject["works"] = nodes + [ended]
         let archived: WorkList = try Self.decode(listObject)
-        listIncludingEnded = archived
+        workOrder = archived.works.map(\.id)
+        workRevisions = archived.revisions
         works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
@@ -237,8 +237,8 @@ actor WorkFixtureTransport: WorkTransport {
         stage.populate(&nodes)
         tree["works"] = nodes
         let all: WorkList = try Self.decode(tree)
-        list = all
-        listIncludingEnded = all
+        workOrder = all.works.map(\.id)
+        workRevisions = all.revisions
         works = Dictionary(uniqueKeysWithValues: all.works.map { ($0.id, $0) })
         let lineage = nodes.prefix(4)
         var detail: Fields = try Self.cast(work["detail"])
@@ -312,22 +312,34 @@ actor WorkFixtureTransport: WorkTransport {
         readings = [laptop: .init(label: "MacBook", state: state)]
     }
 
+    private func workList(includeEnded: Bool) -> WorkList {
+        let rows = workOrder.compactMap { works[$0] }
+        return WorkList(works: includeEnded ? rows : rows.filter { $0.ended == nil }, revisions: workRevisions)
+    }
+
     /// Bare fixtures for preparing a demo cache without first opening feeds.
     func snapshot() -> DesktopSnapshotCache.Snapshot {
-        .init(work: list, machines: readings, setAside: setAside)
+        .init(work: workList(includeEnded: false), machines: readings, setAside: setAside)
     }
 
     func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
         workTreeScopes.append(includeEnded)
-        return AsyncThrowingStream { continuation in
-            if let workListFailure {
-                continuation.finish(throwing: RegistryQueryError(workListFailure))
-            } else {
-                continuation.yield(.available(includeEnded ? listIncludingEnded : list))
-            }
+        let (stream, continuation) = WorkFeed.makeStream(bufferingPolicy: .bufferingNewest(1))
+        if let workListFailure {
+            continuation.finish(throwing: RegistryQueryError(workListFailure))
+            return stream
         }
+        let token = UUID()
+        workFeeds[token] = (includeEnded, continuation)
+        continuation.yield(.available(workList(includeEnded: includeEnded)))
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeWorkFeed(token) }
+        }
+        return stream
     }
+
+    private func removeWorkFeed(_ token: UUID) { workFeeds[token] = nil }
 
     func localMachine() -> String { localMachineId }
 
@@ -340,8 +352,29 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
-    func completeWork(_ work: WorkId) async throws { try await recordTriage("complete", work) }
-    func reopenWork(_ work: WorkId) async throws { try await recordTriage("reopen", work) }
+
+    func completeWork(_ work: WorkId) async throws -> Revisions? {
+        try await recordTriage("complete", work)
+        return try setWorkEnded(work, ended: true)
+    }
+
+    func reopenWork(_ work: WorkId) async throws -> Revisions? {
+        try await recordTriage("reopen", work)
+        return try setWorkEnded(work, ended: false)
+    }
+
+    @discardableResult
+    func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        var fields = try Self.fields(node)
+        fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
+        works[work] = try Self.decode(fields) as Work
+        workRevisions.domains["planning", default: 0] += 1
+        for feed in workFeeds.values {
+            feed.stream.yield(.available(workList(includeEnded: feed.includeEnded)))
+        }
+        return workRevisions
+    }
 
     private func recordTriage(_ action: String, _ work: WorkId) async throws {
         try await triageWrite?(action, work)
@@ -405,6 +438,15 @@ actor WorkFixtureTransport: WorkTransport {
 
     static func reviewWindow(_ edit: (inout [String: Any]) throws -> Void = { _ in }) throws -> WorkReview {
         var fields = try loadFixture("contract_work_review.json")
+        // The contract's closed Work 5 collides with an open sibling in both generated trees.
+        let closed = "00000000-0000-4000-8000-999999999999"
+        var rows: [[String: Any]] = try cast(fields["landed"])
+        var links: [[String: Any]] = try cast(fields["follow_ups"])
+        rows[0]["work_id"] = closed
+        for index in links.indices { links[index]["follows"] = closed }
+        fields["landed"] = rows
+        fields["landed_next"] = closed
+        fields["follow_ups"] = links
         try edit(&fields)
         return try decode(fields)
     }
@@ -728,7 +770,7 @@ extension WorkFixtureTransport {
             machine.stateReach = .live
             return machine
         }
-        let projection = WorkTreeProjection(works: list.works,
+        let projection = WorkTreeProjection(works: workList(includeEnded: false).works,
             machines: reachable)
         let ids: [String]
         switch target {

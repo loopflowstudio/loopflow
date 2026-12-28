@@ -18,7 +18,6 @@ final class WorkStore {
     let imageDirectory: URL
     private let transcripts: SessionTranscriptRegistry
     private let attentionNotifications: AttentionNotificationService?
-    private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 
     private(set) var repositoryUsage = Reading<RepositoryUsageSeries>.loading
@@ -27,6 +26,9 @@ final class WorkStore {
     @ObservationIgnored private var nextUsageRefresh: ContinuousClock.Instant?
 
     private var workList: WorkList?
+    private var projectionRevisions: Revisions?
+    var publishedWorkTree: Bool { projectionRevisions != nil }
+    private var confirmedEnded: [WorkId: (ended: Bool, at: Revisions?)] = [:]
     var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
     @ObservationIgnored private var setAside: SetAside?
@@ -223,7 +225,7 @@ final class WorkStore {
 
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
-        publishedWorkTree = snapshot?.work != nil
+        projectionRevisions = snapshot?.work?.revisions
         fleet = cachedMachines
         setAside = snapshot?.setAside
         projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines,
@@ -281,6 +283,18 @@ final class WorkStore {
 
     private func identifyLocalMachine() async {
         if let id = try? await transport.localMachine() { localMachineId = id }
+    }
+
+    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {
+        confirmedEnded[id] = (ended, revisions)
+    }
+
+    func ended(_ id: WorkId) -> Bool? {
+        let listed = projection.work(id).map { $0.ended != nil }
+        guard let write = confirmedEnded[id] else { return listed }
+        if let at = write.at, projectionRevisions?.covers(at) != true { return write.ended }
+        // The open-only tree also omits open children of ended parents.
+        return listed ?? (write.ended ? true : nil)
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
@@ -680,11 +694,11 @@ final class WorkStore {
     private func rebuildProjection() async {
         projectionGeneration += 1
         let generation = projectionGeneration
-        let works = workList?.works ?? []
+        let list = workList
         let machines = fleet, setAside = self.setAside
         let previous = projection
         let next = await Task.detached(priority: .userInitiated) {
-            WorkTreeProjection(works: works, machines: machines, setAside: setAside, carrying: previous)
+            WorkTreeProjection(works: list?.works ?? [], machines: machines, setAside: setAside, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
         reconcileAttendance(with: next)
@@ -697,8 +711,8 @@ final class WorkStore {
             } else { nil }
             attentionNotifications.publish(from: projection, to: next, focused: focused)
         }
-        publishedWorkTree = workList != nil
         projection = next
+        projectionRevisions = list?.revisions
         for window in openWindows {
             if window.state.expandedWork == nil { window.state.seedExpansion(in: next) }
             if let id = next.workID(for: window.canvas), previous.work(id) == nil { window.reveal(id) }

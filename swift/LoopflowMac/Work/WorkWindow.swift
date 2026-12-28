@@ -27,7 +27,6 @@ final class WorkWindow {
     private var selectedWorkIDs: Set<WorkId> = []
     private var undoBatches: [(action: WorkTriageAction, works: [WorkId])] = []
     private(set) var triaging = false
-    private(set) var completed: Set<WorkId> = []
     let notices = NoticeCenter()
 
     var canvas: ViewAddress.Place { restoringVisit.canvas }
@@ -129,8 +128,8 @@ final class WorkWindow {
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
                 case .complete:
-                    try await store.transport.completeWork(id)
-                    completed.insert(id)
+                    let revisions = try await store.transport.completeWork(id)
+                    store.confirm(id, ended: true, at: revisions)
                 }
                 selectedWorkIDs.remove(id)
                 if action != .pause { undoable.append(id) }
@@ -162,8 +161,8 @@ final class WorkWindow {
                 if !(await write.value) { remaining.append(id) }
             } else {
                 do {
-                    try await store.transport.reopenWork(id)
-                    completed.remove(id)
+                    let revisions = try await store.transport.reopenWork(id)
+                    store.confirm(id, ended: false, at: revisions)
                 } catch {
                     store.reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription, notices: notices)
                     remaining.append(id)

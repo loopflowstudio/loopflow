@@ -561,13 +561,15 @@ workflow alongside it.
       pages move to its entry under **Open merged** or **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
-      checkmark to move a row into **Landed** by merge time. Selection and
-      detail stay put. For older merges, use **Show earlier** to reach the
-      row. Press **⌘Z** to reopen the Work and return it to **Open merged**.
+      checkmark to move a row into **Landed** in all Desktop windows.
+      Selection and detail stay put. Use **Show earlier** for older merges.
+      Reopen with **⌘Z** or `lf work reopen` and the row returns to **Open
+      merged** in all windows without a reload.
       The checkmark is disabled during triage or when Work is unavailable.
-      If children are still open, Desktop explains why the Work stayed open.
-      Use [`lf work complete`](work.md#finish) to choose what happens to the
-      children. Reload Review to see completions made outside this window.
+      If open children block completion, Desktop explains why. Use
+      [`lf work complete`](work.md#finish) to choose what happens to them.
+      With **Done** off in every window, Work completed outside Desktop
+      can stay here with a disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first
       (falling back to completion time for completed Work without a synced merge
       time, then undated Work). **Show earlier** loads more. Select a row in
@@ -1448,8 +1450,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   [pages and merged PRs](work.md#review-pages-and-landed-work) for the open
   Work and its descendants across Machines. Pages appear by title or filename.
   Tap a live page to annotate it. Notes go to the Work that owns the page.
-  Under **Open merged**, tap **Complete**. If children are open, choose
-  **Move Children Up** or **Abandon Children**.
+  Under **Open merged**, tap **Complete** to move a row into **Landed**.
+  If children are open, choose **Move Children Up** or **Abandon Children**.
+  Reopening the Work returns it to **Open merged** without reloading Review.
   Tap a merged PR to read its summary, read-only retained pages and receipts,
   or choose **File follow-up** or **Revert…**. **Show earlier** loads older
   merges. Use **‹ All N** or **Back to landed Work** to return. If a Machine

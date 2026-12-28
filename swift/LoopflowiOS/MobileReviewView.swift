@@ -29,7 +29,7 @@ struct MobileReviewView: View {
         let machines = feed.machineLabels.keys
         let live: Set<String> = feed.pendingChanges.link == .away ? [] : tree?.liveMachines ?? []
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? []
-        let groups = ReviewGroups(review.landed, completed: { feed.row($0)?.ended == true }, next: review.next)
+        let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(feed.machineName).formatted()

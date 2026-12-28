@@ -221,5 +221,3 @@ For `ship-review`; none blocks the outcome.
   reader and the cost is one line.
 - **Two code wells publish for no field** (`ChatTimelineRowViews:433`,
   `ProofOfWorkStrip:65`). Kept so the lint is one rule with no judgment.
-- **The brief names a `LandedDetail` fix.** The baseline and migrated Mobile
-  follow-up both rendered #D8C2B6. Describe this as preserving the correct fill.

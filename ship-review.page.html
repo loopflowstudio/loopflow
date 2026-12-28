@@ -1,0 +1,221 @@
+<h1>Ship review: publish surface ground through SwiftUI environment</h1>
+
+<p>Task <code>f34cd8</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2361">#2361</a> · commit <code>419f63544a</code> (3 commits ahead of <code>origin/main</code>). Concept review recommended <strong>advance</strong>; this review fixed stale PR copy and leaves two follow-up calls below.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Every opaque surface (<code>stage</code>, <code>background</code>, <code>surface</code>, <code>desk</code>) and container code well now publishes the resolved <code>ThemeRGB</code> behind it through <code>@Environment(\.ground)</code>, and <code>InputField</code> plus the Mobile Chat composer read that ground directly. No call site names a ground with <code>on:</code> or <code>ground:</code>, so moving a field onto a different surface or inside a nested code well can no longer drift onto the wrong selection tint.</p>
+
+<p>Visible UI on Mobile and Desktop stays unchanged where grounds already matched — including <code>FollowUpForm</code> on <code>LandedDetail</code>, which already sat on <code>TaskWorkspaceView</code>’s <code>stage</code> and rendered <code>#D8C2B6</code> in Terracotta Light both before and after. What changes is that a wrong ground can no longer be written, and <code>DesignDisciplineTests.surfacesPublishTheirGround</code> blocks direct <code>.background(palette.*)</code> calls for these tokens across every Swift target.</p>
+
+<p>Try the Simulator selection check across Loopflow Dark, Loopflow Light, Terracotta, and Terracotta Light:</p>
+
+<pre><code>uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests</code></pre>
+
+<h3>Rendered QA screenshots</h3>
+
+<p>Verified in dark (<code>Loopflow Dark</code>), light (<code>Loopflow Light</code>), and non-default bundled themes (<code>Terracotta</code> and <code>Terracotta Light</code>) across iOS 26.5 Simulator and Desktop <code>--catalog</code> captures:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> Desktop <code>WindowHeader</code> and <code>Pane</code> seams hold clean <code>6 pt</code> gutters and <code>1 pt</code> borders across dark, light, and Terracotta; Mobile <code>ChatTurnDiffCard</code>, <code>FollowUpForm</code>, <code>BorderedSurface</code> editor, <code>ChatComposerCard</code>, and <code>TaskListView</code> search inset align with zero safe-area bleed or clipped controls.</li>
+  <li><strong>Control styling from <code>LoopflowDesign/</code>:</strong> <code>InputField</code> wells, <code>.bare</code> editors, <code>Keycap</code> badges, buttons, <code>SegmentedSwitch</code>, <code>FilterChip</code>, <code>SettingRow</code> toggles, and diff line highlights render from design tokens with zero stock blue controls.</li>
+  <li><strong>Hierarchy &amp; selection fill:</strong> Typography, spacing, and contrast stay unchanged across comfortable and compact densities; Mobile selections hit <code>textSelectionFill</code> across all four themes (Terracotta Light bare stage/surface keeps the expected <code>#D8C2BA</code> blue-channel clamp).</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> Zero UUIDs, worktree paths, or internal identifiers appear in any rendered control, header, breadcrumb, or Mobile view.</li>
+</ul>
+
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+  <figure>
+    <img src="screenshots/catalog/controls-loopflow-dark-comfortable.png" alt="Desktop controls catalog in Loopflow Dark">
+    <figcaption>Desktop controls — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/controls-loopflow-light-comfortable.png" alt="Desktop controls catalog in Loopflow Light">
+    <figcaption>Desktop controls — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/controls-terracotta-comfortable.png" alt="Desktop controls catalog in Terracotta">
+    <figcaption>Desktop controls — Terracotta</figcaption>
+  </figure>
+</div>
+
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px;">
+  <figure>
+    <img src="screenshots/catalog/frame-and-chrome-loopflow-dark-comfortable.png" alt="Desktop frame and chrome in Loopflow Dark">
+    <figcaption>Desktop panes — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/frame-and-chrome-loopflow-light-comfortable.png" alt="Desktop frame and chrome in Loopflow Light">
+    <figcaption>Desktop panes — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/frame-and-chrome-terracotta-comfortable.png" alt="Desktop frame and chrome in Terracotta">
+    <figcaption>Desktop panes — Terracotta</figcaption>
+  </figure>
+</div>
+
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px;">
+  <figure>
+    <img src="screenshots/mobile/selection-note-Loopflow-Dark.png" alt="Mobile diff note selection in Loopflow Dark">
+    <figcaption>Mobile nested well — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile/selection-note-Loopflow-Light.png" alt="Mobile diff note selection in Loopflow Light">
+    <figcaption>Mobile nested well — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile/selection-note-Terracotta.png" alt="Mobile diff note selection in Terracotta">
+    <figcaption>Mobile nested well — Terracotta</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile/selection-note-Terracotta-Light.png" alt="Mobile diff note selection in Terracotta Light">
+    <figcaption>Mobile nested well — Terracotta Light</figcaption>
+  </figure>
+</div>
+
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px;">
+  <figure>
+    <img src="screenshots/mobile/selection-follow-up-Terracotta-Light.png" alt="Mobile FollowUpForm selection in Terracotta Light">
+    <figcaption>FollowUpForm (stage) — Terracotta Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile/selection-editor-Terracotta-Light.png" alt="Mobile BorderedSurface editor selection in Terracotta Light">
+    <figcaption>BorderedSurface editor — Terracotta Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile/selection-chat-Terracotta-Light.png" alt="Mobile Chat composer selection in Terracotta Light">
+    <figcaption>Chat composer (stage) — Terracotta Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile/selection-search-Terracotta-Light.png" alt="Mobile Work search selection in Terracotta Light">
+    <figcaption>Work search inset — Terracotta Light</figcaption>
+  </figure>
+</div>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="lint" title="DesignDisciplineTests" kicker="Guard" diff="added">Blocks unpublished .background(palette.*)</lf-node>
+      <lf-node key="ground" title=".ground(_:)" kicker="Painter" diff="added">Paints &amp; publishes opaque token</lf-node>
+      <lf-node key="well" title=".codeWell(in:)" kicker="Painter" diff="added">Paints &amp; composites ThemePaint</lf-node>
+      <lf-node key="pane" title="Pane" kicker="Painter" diff="changed">Publishes animated stage focus</lf-node>
+      <lf-node key="env" title="\.ground" kicker="Environment" diff="added">Non-optional ThemeRGB</lf-node>
+      <lf-node key="tint" title="TextSelectionTint" kicker="Reader" diff="changed">Computes iOS UIKit tint</lf-node>
+      <lf-node key="search" title="MobileListSearch" kicker="Reader" diff="changed">Paints opaque search inset</lf-node>
+
+      <lf-tier label="Enforce">lint</lf-tier>
+      <lf-tier label="Publish">ground well pane</lf-tier>
+      <lf-tier label="Carry">env</lf-tier>
+      <lf-tier label="Consume">tint search</lf-tier>
+
+      <lf-edge from="lint" to="ground"></lf-edge>
+      <lf-edge from="lint" to="well"></lf-edge>
+      <lf-edge from="ground" to="env"></lf-edge>
+      <lf-edge from="well" to="env"></lf-edge>
+      <lf-edge from="pane" to="env"></lf-edge>
+      <lf-edge from="env" to="tint"></lf-edge>
+      <lf-edge from="env" to="search"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:lint">
+      <h3>Lint enforcement</h3>
+      <p>One regex across all six Swift targets blocks direct <code>.background(palette.stage|background|surface|desk|codeWell)</code> calls (including inside <code>Ground.swift</code>), while <code>everyTextInputIsAnInputField</code> pins <code>ChatComposerInputIOS.swift</code> as the only external <code>.textSelectionTint()</code> caller.</p>
+      <lf-diff path="swift/LoopflowTests/DesignDisciplineTests.swift"></lf-diff>
+    </section>
+
+    <section data-panel="node:ground">
+      <h3>Surface ground modifier</h3>
+      <p><code>.ground(_:)</code> preserves SwiftUI’s default safe-area bleed; <code>.ground(_:in:)</code> clips to a shape. Both resolve the token from <code>@Environment(\.palette)</code> so live theme switches recompute automatically.</p>
+      <lf-file path="swift/LoopflowDesign/Tokens/Ground.swift" lines="13-41">
+        <lf-note line="34">Publishes the resolved ThemeRGB before painting so every descendant sees the exact fill color.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:well">
+      <h3>Code well modifier &amp; single ThemePaint</h3>
+      <p><code>PaletteDefinition.codeWell</code> is now one <code>ThemePaint(rgb: text, opacity: 0.05)</code>. <code>.codeWell(in:)</code> defaults to <code>RoundedRectangle(cornerRadius: CornerRadius.row)</code>, paints <code>well.color</code>, and publishes <code>well.over(ground)</code> — so a field’s <code>InputWell</code> inside a diff card’s <code>.codeWell()</code> composes both 5% ink layers over <code>stage</code> without naming <code>stageWell</code>.</p>
+      <lf-file path="swift/LoopflowDesign/Tokens/Ground.swift" lines="43-55">
+        <lf-note line="51">Arbitrary nesting works with zero extra palette tokens because ground is already a resolved ThemeRGB.</lf-note>
+      </lf-file>
+      <lf-diff path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift"></lf-diff>
+    </section>
+
+    <section data-panel="node:pane">
+      <h3>Desktop Pane exception</h3>
+      <p><code>Pane</code> animates its fill between <code>stage</code> and <code>stageUnfocused</code>, so it keeps its animated shape fill and writes <code>\.ground</code> directly via the <code>internal(set)</code> setter. That keeps <code>\.ground</code> accurate inside Desktop panes instead of leaking <code>WindowScaffold</code>’s <code>desk</code>.</p>
+      <lf-diff path="swift/LoopflowDesign/Frame/Pane.swift"></lf-diff>
+    </section>
+
+    <section data-panel="node:env">
+      <h3>Non-optional <code>\.ground</code> carrier</h3>
+      <p>Backed by a file-private <code>@Entry private var paintedGround: ThemeRGB?</code>. Readers always get a <code>ThemeRGB</code>, falling back to <code>palette.definition.stage</code> when no ancestor painted a ground, and tracking live theme switches because the getter reads <code>\.palette</code>.</p>
+      <lf-file path="swift/LoopflowDesign/Tokens/Ground.swift" lines="1-12">
+        <lf-note line="7">Setter is internal to LoopflowDesign so app targets must paint through .ground or .codeWell.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:tint">
+      <h3><code>TextSelectionTint</code> &amp; <code>InputField</code></h3>
+      <p><code>InputField</code>, <code>InputField.search</code>, and <code>InputField.code</code> drop <code>on:</code>. <code>InputWell</code> delegates fill + ground publication to <code>.codeWell(in: shape)</code>, so <code>TextSelectionTint</code> always reads <code>\.ground</code> directly on iOS and is a compile-time no-op on macOS.</p>
+      <lf-diff path="swift/LoopflowDesign/Controls/Controls.swift" lines="215-285">
+        <lf-note line="236">Single tint calculation for bare fields, welled fields, nested code wells, and the Chat composer.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:search">
+      <h3><code>MobileListSearch</code></h3>
+      <p>Dropped its <code>ground:</code> parameter. The bar reads <code>@Environment(\.ground)</code> to paint an opaque top safe-area inset over scrolling rows; <code>TaskListView</code> and <code>MobileRepositoryPicker</code> apply <code>.ground(...)</code> outside the modifier so the inset inherits the list’s color.</p>
+      <lf-diff path="swift/LoopflowiOS/MobileListHeading.swift"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key types &amp; contracts future work builds on</h3>
+
+<ul>
+  <li><code>EnvironmentValues.ground: ThemeRGB</code> (<code>swift/LoopflowDesign/Tokens/Ground.swift</code>) — non-optional, <code>internal(set)</code>, defaults to <code>palette.definition.stage</code>.</li>
+  <li><code>View.ground(_:)</code>, <code>View.ground(_:in:)</code>, <code>View.codeWell(in:)</code> — the single sanctioned way to paint <code>stage</code>, <code>background</code>, <code>surface</code>, <code>desk</code>, and container <code>codeWell</code> fills.</li>
+  <li><code>PaletteDefinition.codeWell: ThemePaint</code> (<code>swift/LoopflowDesign/Tokens/BrandColors.swift</code>) — one paint driving both the SwiftUI fill and <code>well.over(ground)</code> selection compositing; <code>stageWell</code>, <code>well(on:)</code>, and <code>wellOpacity</code> are gone.</li>
+  <li><code>DESIGN.md</code> &amp; <code>swift/README.md</code> — document the surface publication rule, <code>MobileListSearch</code> modifier ordering, and presented sheet inheritance.</li>
+</ul>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Resolved <code>ThemeRGB</code> over a <code>Ground</code> enum:</strong> passing a resolved color composes arbitrary <code>.codeWell()</code> nesting with zero combinatoric tokens and zero optional unwrapping.</li>
+  <li><strong>No dark <code>well(on: surface)</code> contrast check:</strong> probing all 24 built-ins showed 5 dark themes (<code>Contrast</code> 1.179, <code>Fjord</code> 1.204, <code>Moss</code> 1.158, <code>Signal</code> 1.204, <code>Tannin</code> 1.159) fall below <code>1.25:1</code> on <code>well(on: surface)</code>, and no Mobile <code>.well</code> field sits on <code>surface</code>. <code>mobileTextSelectionGrounds</code> keeps exact parity with <code>scripts/theme_catalogue.py</code>.</li>
+  <li><strong>Terracotta Light bare-field clamp unchanged:</strong> high-chroma light themes still clamp the extrapolated blue channel to <code>#D8C2BA</code> on bare <code>stage</code>/<code>surface</code> (including the Chat composer).</li>
+  <li><strong>Security &amp; review scope:</strong> Pure SwiftUI styling and environment refactor with no auth, secrets, storage, wire DTOs, or outbound data. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Updated PR <a href="https://github.com/loopflowstudio/loopflow/pull/2361">#2361</a> description: corrected the stale claim that the Chat composer sits in a code well (<code>ChatComposerCard</code> paints <code>.ground(\.stage, in: outline)</code>; <code>ChatTurnDiffCard</code> holds the nested well), replaced the "I have not run this" / unverified-screenshots note with the actual Simulator and Desktop <code>--catalog</code> verification, and framed <code>FollowUpForm</code> as preserving <code>#D8C2B6</code> while preventing future drift.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. List rows (23 Mobile sites) and surfaceMuted/surfaceElement (7 sites) paint without publishing" recommendation="Drop">
+  <p><code>.listRowBackground(palette.*)</code> (for example <code>MobileRepositoryPicker</code> painting <code>surface</code> rows inside a <code>background</code> list) and 7 <code>surfaceMuted</code>/<code>surfaceElement</code> backgrounds do not publish <code>\.ground</code>. None hosts an <code>InputField</code> today, so the gap is dormant. Adding <code>.listRowGround(_:)</code> when a field lands in a row is ~30 lines plus 23 renames.</p>
+  <p><strong>Choices:</strong> <strong>1a</strong> Drop until a field sits in a painted row (recommended) · <strong>1b</strong> File a follow-up Task to add <code>.listRowGround(_:)</code> and extend the discipline lint.</p>
+  <button data-lf='{"kind":"work.create","title":"Add .listRowGround(_:) for painted Mobile list rows and surfaceMuted/surfaceElement"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. LoopflowPalette.commandBarBase duplicates codeWell" recommendation="File Task">
+  <p><code>LoopflowPalette.commandBarBase</code> returns <code>codeWell</code> and predates this branch (2 production sites: <code>Composer.swift:17</code> and <code>ChatComposerView.swift:379</code>, plus <code>WorkPaletteTests.swift:89</code> and <code>DESIGN.md:103</code>). Retiring the alias removes a second name for the same 5% ink paint.</p>
+  <p><strong>Choices:</strong> <strong>2a</strong> File a small follow-up Task to retire <code>commandBarBase</code> in favor of <code>codeWell</code> (recommended) · <strong>2b</strong> Drop and keep <code>commandBarBase</code> as a semantic alias.</p>
+  <button data-lf='{"kind":"work.create","title":"Retire LoopflowPalette.commandBarBase alias in favor of codeWell"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped without action</h3>
+
+<ul>
+  <li><strong>Selected <code>BorderedSurface</code> publishes <code>surface</code>, not <code>selectionFill</code> over <code>surface</code>:</strong> matches prior <code>on: \.surface</code>; no selected card contains a field.</li>
+  <li><strong><code>Pane</code> writes <code>\.ground</code> directly instead of calling <code>.ground(_:)</code>:</strong> preserves animated focus transitions while keeping the setter <code>internal</code> to <code>LoopflowDesign</code> and Desktop’s ground honest.</li>
+  <li><strong>Presented sheets/popovers inherit the presenter’s ground until their root paints:</strong> SwiftUI behavior; every sheet root paints today (<code>MobileSheetContainerView</code>, <code>SheetSurface</code>) and <code>DESIGN.md</code> documents the rule.</li>
+  <li><strong>Two code wells without fields publish anyway</strong> (<code>ChatTimelineRowViews:433</code>, <code>ProofOfWorkStrip:65</code>): keeps <code>surfacesPublishTheirGround</code> a single mechanical rule with zero exceptions.</li>
+</ul>

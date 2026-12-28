@@ -31,10 +31,11 @@ Each Page keeps its draft across navigation. A visible, editable Chat pane
 reserves the composer while its transcript opens; an active TUI pane keeps its
 slim model dock without mounting the bottom input line, which returns when a
 receipt is active or no live interactive Session pane is visible.
-`WorkSessionDeckStore` retains pane layouts, Chat/TUI mode, review
-comments, and Ghostty surfaces. Sessions open in Chat and attach a terminal
-on demand. `SessionTranscriptRegistry` shares transcripts across mounts.
-Executable Work pages read `work.proof` through `WorkTransport`.
+`WorkSessionDeckStore` retains pane layouts, Chat/TUI mode, and Ghostty
+surfaces. Sessions open in Chat and attach a terminal on demand.
+`SessionTranscriptRegistry` shares transcripts and per-Work Review queues
+across windows. Executable Work pages read `work.proof` through
+`WorkTransport`.
 Tests use `WorkFixtureTransport` for offline scenarios and offscreen snapshots.
 
 ```bash

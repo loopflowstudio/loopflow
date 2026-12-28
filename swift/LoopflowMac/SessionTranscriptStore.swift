@@ -37,6 +37,7 @@ final class SessionTranscriptRegistry {
         return registry
     }()
 
+    let reviewQueues = ReviewQueues()
     private let directory: URL
     @ObservationIgnored private var states: [SessionTranscriptKey: SessionChatStateStore] = [:]
     private var stores: [SessionTranscriptKey: SessionTranscriptStore] = [:]
@@ -72,6 +73,7 @@ final class SessionTranscriptRegistry {
         if let existing = store(for: key) { return existing }
         let draftURL = key.file(in: directory.appending(path: "session-chat-drafts"))
         let store = SessionTranscriptStore(key: key, query: query, draftURL: draftURL,
+                                           review: key.task.map { reviewQueues[WorkId($0)] },
                                            state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
@@ -117,10 +119,10 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
-    init(key: SessionTranscriptKey, query: RegistryQuery, draftURL: URL,
+    init(key: SessionTranscriptKey, query: RegistryQuery, draftURL: URL, review: ReviewComments?,
          state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil,
          saved: ChatTranscriptTailCache.Tail? = nil) {
-        let model = SessionChatModel()
+        let model = SessionChatModel(review: review)
         self.model = model
         self.key = key
         self.query = query

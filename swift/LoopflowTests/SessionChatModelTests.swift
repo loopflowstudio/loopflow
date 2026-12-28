@@ -27,16 +27,32 @@ struct SessionChatModelTests {
         #expect(model.canSubmit == cancel)
     }
 
-    @Test func heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() async throws {
-        let model = SessionChatModel()
+    @Test func resettingOneChatKeepsOtherSessionsSentTints() async throws {
         let comments = ReviewComments()
+        let first = SessionChatModel(review: comments)
+        let second = SessionChatModel(review: comments)
+        for (line, chat) in [(1, first), (2, second)] {
+            chat.apply(.available(ChatTranscript(source: .read)))
+            let range = ReviewSelection(path: "retry", side: .new, revision: "head", first: line, last: line)
+            comments.items = [ReviewComment(selection: range, text: "Wait here", anchor: ["wait()"])]
+            await chat.submit { _, id, _ in .init(steerID: id, sentence: "Saved") }
+        }
+        #expect(comments.sent.count == 2)
+        first.resetComposer()
+        #expect(comments.deliveries.map(\.id) == second.submissions.map(\.id))
+        #expect(comments.sent.count == 1)
+    }
+
+    @Test func heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() async throws {
+        let comments = ReviewComments()
+        let model = SessionChatModel(review: comments)
         let range = ReviewSelection(path: "retry", side: .new, revision: "head", first: 1, last: 1)
         let note = ReviewComment(selection: range, text: "Wait here", anchor: ["wait()"])
         let text = ReviewComment.message([note])
         let reject: SessionChatModel.Steer = { _, _, _ in throw SessionChatModel.SteerRejected("Unavailable") }
         comments.items = [note]
         model.beginWaking()
-        await model.submit(including: comments, using: reject)
+        await model.submit(using: reject)
         let held = try #require(model.submissions.first)
         #expect(comments.deliveries.first?.id == held.id && comments.sent.isEmpty)
         model.stopWaitingForMachine()
@@ -45,7 +61,7 @@ struct SessionChatModelTests {
         model.apply(.available(ChatTranscript(source: .read)))
         model.draft = ""
         comments.items = [note]
-        await model.submit(including: comments, using: reject)
+        await model.submit(using: reject)
         #expect(comments.deliveries.isEmpty && model.draft == text)
     }
 

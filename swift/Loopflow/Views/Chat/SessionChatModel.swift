@@ -56,7 +56,6 @@ public final class SessionChatModel {
         public fileprivate(set) var state: State
         fileprivate var lineNotes: [ReviewComment] = []
         fileprivate var savedAt: Date?
-        fileprivate var confirmedRevision: String?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -83,13 +82,13 @@ public final class SessionChatModel {
     weak var draftFile: ChatDraftFile?
     var isDraftLoaded: Bool { draftFile?.isLoaded ?? true }
     private(set) var draftID: String?
-    private(set) var confirmedDraftRevision: String?
+    private(set) var isDraftConfirmed = false
     private var draftContents = ChatDraft()
     var composerDraft: ChatDraft {
         get { draftContents }
         set {
             let textChanged = !newValue.text.utf8.elementsEqual(draftContents.text.utf8)
-            restoreDraft(newValue, id: draftID, revision: textChanged ? nil : confirmedDraftRevision)
+            restoreDraft(newValue, id: draftID, confirmed: !textChanged && isDraftConfirmed)
             if textChanged { continuityController?.composerChanged() }
         }
     }
@@ -119,13 +118,9 @@ public final class SessionChatModel {
     func savedDraft(pending: [PendingSessionSteer]) -> SavedChatDraft {
         let held = heldSubmission
         var value = composerDraft
-        var revision = confirmedDraftRevision
-        if let held {
-            revision = draft.isEmpty ? held.confirmedRevision : nil
-            value.prepend(held.draft)
-        }
+        if let held { value.prepend(held.draft) }
         return SavedChatDraft(id: held?.id ?? draftID, text: value.text, attachments: value.attachments,
-                              confirmedRevision: revision, pending: pending)
+                              confirmed: held == nil && isDraftConfirmed, pending: pending)
     }
 
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
@@ -328,17 +323,17 @@ public final class SessionChatModel {
     }
 
     /// Claims and local restores install the whole draft without reporting an edit.
-    func restoreDraft(_ value: ChatDraft, id: String?, revision: String?) {
+    func restoreDraft(_ value: ChatDraft, id: String?, confirmed: Bool) {
         if imageError != nil, !value.text.utf8.elementsEqual(draftContents.text.utf8) { imageError = nil }
         draftContents = value
         draftID = value.isEmpty ? nil : id ?? UUID().uuidString
-        confirmedDraftRevision = revision
+        isDraftConfirmed = !value.text.isEmpty && confirmed
         draftFile?.scheduleSave()
     }
 
-    func confirmDraft(_ revision: String?) {
-        guard revision != confirmedDraftRevision else { return }
-        confirmedDraftRevision = revision
+    func confirmDraft(_ confirmed: Bool) {
+        guard confirmed != isDraftConfirmed else { return }
+        isDraftConfirmed = confirmed
         draftFile?.scheduleSave()
     }
 
@@ -517,7 +512,7 @@ public final class SessionChatModel {
         let previous = stash
         stash = draftID.map { ($0, composerDraft) }
         let hadText = !draft.isEmpty
-        restoreDraft(previous?.draft ?? ChatDraft(), id: previous?.id, revision: nil)
+        restoreDraft(previous?.draft ?? ChatDraft(), id: previous?.id, confirmed: false)
         if hadText || !draft.isEmpty { continuityController?.composerChanged() }
     }
 
@@ -816,8 +811,7 @@ public final class SessionChatModel {
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: id, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes,
-                                    confirmedRevision: draft.text.utf8.elementsEqual(original.text.utf8) ? confirmedDraftRevision : nil)
+                                    draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold {
@@ -876,7 +870,6 @@ public final class SessionChatModel {
             heldSteer = nil
             draftID = removed.id
             composerDraft.prepend(removed.draft)
-            if draft.utf8.elementsEqual(removed.draft.text.utf8) { confirmedDraftRevision = removed.confirmedRevision }
         }
         draftFile?.resolve(id)
         delivery?.refresh()

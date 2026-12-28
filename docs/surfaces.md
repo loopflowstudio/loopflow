@@ -1702,13 +1702,14 @@ Tap **Continue here** to move the text into the phone’s composer. If it alread
 contains text, Chat asks before replacing it. Attachments and stashed drafts
 stay on their device.
 
-A claim clears the previous device’s confirmed copy. If you edited it
-locally, Chat keeps your changes. The Machine remembers which drafts it
-sent even after a server restart.
+A claim clears the previous device’s confirmed copy without a notice, even if
+the other device later empties the draft. If you edited it locally, Chat keeps
+your changes as a new draft. The Machine remembers which drafts it sent, so
+reopening after a send behaves the same whether or not the server restarted:
 
-- If you quit Desktop, continue on iPhone and send, Desktop keeps any local
-  attachments when you reopen it. If the server restarted, Desktop checks the
-  receipt and shows `This draft was already sent.` The message appears once.
+- If you quit Desktop, continue on iPhone, and send, Desktop clears the text,
+  keeps any local attachments, and shows `This draft was already sent.` The
+  message appears once.
 - If your device still has unconfirmed edits, Chat keeps them as a new draft
   and shows `An earlier version of this draft was already sent.`
 - If you try to send before the devices catch up, a conflicting request shows

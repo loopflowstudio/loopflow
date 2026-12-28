@@ -1700,8 +1700,12 @@ steering and switching Work preserve the terminal grid on your Machine.
 
   An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
   The `···` menu shows the last report time in place of Run controls until a
-  longer outage hides Work edits. **Companion → Review** keeps the page list,
-  clears waiting marks, and shows **Review unavailable on …**.
+  longer outage hides Work edits. **Companion → Review** keeps the page list
+  and any open Review page—opened from the list or an in-page `.html` link—at
+  its scroll position, clears waiting marks, and shows
+  **Review unavailable on …**. Following a new `.html` link while its Machine
+  is disconnected shows **This page is no longer available** until a live
+  reading returns.
 
   Mobile reconnects automatically, even if it opens offline. Live status returns
   with the first fresh reading. Backgrounding the app pauses retries.

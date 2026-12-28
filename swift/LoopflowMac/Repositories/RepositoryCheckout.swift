@@ -16,6 +16,7 @@ struct RepositoryCheckout: View {
     @FocusState private var editing: Bool
 
     private var local: Bool { report.machine == store.work.localMachineId }
+    private var launchable: Bool { report.value.launchable && report.cachedAt == nil }
     private var missing: Bool { report.value.standing == .checkoutMissing }
     private var disabled: Bool { store.changing || report.cachedAt != nil }
     private var removeLabel: String { missing ? "Remove" : "Remove from this Mac" }
@@ -27,7 +28,7 @@ struct RepositoryCheckout: View {
                 Spacer(minLength: 0)
                 controls.disabled(disabled)
             }
-            if report.value.standing == .current && report.cachedAt == nil {
+            if report.value.standing == .current && launchable {
                 Text(verbatim: report.value.path).font(Typography.mono).textSelection(.enabled)
             } else {
                 MetaText(report.value.sentence).textSelection(.enabled)
@@ -73,9 +74,11 @@ struct RepositoryCheckout: View {
             }
             Button("Locate…") { locate() }
             Button(removeLabel) { action = .remove }
-        } else if local && report.value.standing == .current {
-            RexIconButton("folder", "Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: report.value.path)])
+        } else if local {
+            if launchable {
+                RexIconButton("folder", "Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: report.value.path)])
+                }
             }
             if manuallyListed {
                 Button(removeLabel) { action = .remove }

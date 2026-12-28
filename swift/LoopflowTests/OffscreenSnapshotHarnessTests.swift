@@ -157,7 +157,7 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
-        var checkout: (local: RegistrationStanding, peer: RegistrationStanding?, foundAt: [String],
+        var checkout: (local: PortfolioFixture.Checkout, peer: PortfolioFixture.Checkout?, foundAt: [String],
                        press: String?, visible: String)? {
             switch scene {
             case .checkoutLocal: (.checkoutMissing, .current, [], "Fix or remove", "Show 1 more")
@@ -1091,7 +1091,8 @@ final class WorkWindowSnapshotFixture {
         return (AnyView(dock), paths.isEmpty ? "Open Repositories" : "Reconnect /src/studio")
     }
 
-    fileprivate func seedCheckouts(local: RegistrationStanding, peer: RegistrationStanding?, foundAt: [String]) async throws {
+    fileprivate func seedCheckouts(local: PortfolioFixture.Checkout, peer: PortfolioFixture.Checkout?,
+                                   foundAt: [String]) async throws {
         let transport = try WorkFixtureTransport()
         let desk = await transport.localMachine()
         let snapshot = try PortfolioFixture.checkouts(local: local, peer: peer, desk: desk, foundAt: foundAt)

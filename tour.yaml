@@ -1,6 +1,8 @@
-- file: rust/loopflow-definitions/src/builtins/page/runtime.js
-  note: Anchor hashes keep active panels and open the panels hiding the target.
-- file: rust/loopflow/tests/fixtures/page_panels.mjs
-  note: Node probe with a fake DOM.
-- file: rust/loopflow/tests/page_tests.rs
-  note: Runs the probe against the embedded runtime.
+at: 6f40592d0f6d42f78f9eca22c753fc2fb2e9751f
+first:
+  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
+    why: anchor hashes keep panels and reveal targets
+  - path: rust/loopflow/tests/fixtures/page_panels.mjs
+    why: node probe with fake DOM
+  - path: rust/loopflow/tests/page_tests.rs
+    why: runs the probe

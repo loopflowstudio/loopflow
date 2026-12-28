@@ -1,7 +1,7 @@
-# Unified harness/model wire format requires protocol revision 47
+# Unified harness/model wire format requires protocol revision 48
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 47 requires an exact match; older clients
+servers together. Protocol revision 48 requires an exact match; older clients
 receive `incompatible` at handshake.
 
 `TranscriptSession` (`session.transcript`) and `SessionSwitchResult`

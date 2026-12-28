@@ -252,6 +252,7 @@ struct ServerProtocolTests {
         #expect(handoff.lastReadKey == key)
         #expect(handoff.recordedAt == Date(timeIntervalSince1970: 1_796_507_004))
         let claim = try claimed.decode(SessionDraftClaim.self)
+        #expect(state.claimedDraftId == nil && claim.continuity.claimedDraftId == draftID)
         #expect(claim.text == "Check the retry budget before landing.")
         #expect(claim.continuity.draft?.holder == phone)
         #expect(state.draft?.id == draftID && claim.continuity.draft?.id == draftID)

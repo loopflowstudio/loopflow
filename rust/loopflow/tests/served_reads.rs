@@ -1871,7 +1871,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let mac_stream = mac.subscribe(query.clone()).unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
-    let empty = json!({"session_id": session, "machine_id": store.saved_local_machine().unwrap().id, "draft": null, "handoff": null, "claimed_draft_revision": null});
+    let empty = json!({"session_id": session, "machine_id": store.saved_local_machine().unwrap().id, "draft": null, "handoff": null, "claimed_draft_id": null});
     assert_eq!(reading(&mut phone, &stream), empty);
     assert_eq!(reading(&mut mac, &mac_stream), empty);
     assert_eq!(mac.query(&query).unwrap().result, empty);
@@ -1951,8 +1951,8 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     assert_eq!(claimed["continuity"]["draft"]["id"], "draft");
     assert_eq!(claimed["continuity"]["handoff"], stamped["handoff"]);
     assert_eq!(
-        claimed["continuity"]["claimed_draft_revision"],
-        saved["draft"]["revision"]
+        claimed["continuity"]["claimed_draft_id"],
+        saved["draft"]["id"]
     );
     assert_eq!(
         reading(&mut mac, &mac_stream)["draft"]["holder"],
@@ -1966,10 +1966,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     );
     let cleared = phone.request(set(&phone_seat, "")).unwrap().result;
     assert!(cleared["draft"].is_null());
-    assert_eq!(
-        cleared["claimed_draft_revision"],
-        saved["draft"]["revision"]
-    );
+    assert_eq!(cleared["claimed_draft_id"], saved["draft"]["id"]);
     let reopened = mac.subscribe(&query).unwrap();
     assert_eq!(reading(&mut mac, &reopened), cleared);
     assert_eq!(
@@ -2029,28 +2026,28 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let key = claimed["continuity"]["draft"]["id"].as_str().unwrap();
     let receipt = phone.request_with_key(&send, key).unwrap().result;
     let cleared = reading(&mut mac, &stream);
-    assert!(cleared["draft"].is_null());
-    assert_eq!(
-        cleared["claimed_draft_revision"],
-        claimed["continuity"]["claimed_draft_revision"]
-    );
+    assert_eq!(cleared, empty);
+    let assert_sent = |mac: &mut Connection| {
+        let late = handoff(session.clone(), Some("late edit"));
+        for operation in [set(&mac_seat, text), late] {
+            let error = mac
+                .request(operation)
+                .unwrap_err()
+                .downcast::<Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::Conflict);
+            assert_eq!(error.data.unwrap()["reason"], "draft_sent");
+            assert_eq!(mac.query(&query).unwrap().result, empty);
+        }
+    };
+    assert_sent(&mut mac);
 
     drop(phone);
     drop(mac);
     drop(restarted);
     let _after_send = Server::start(repo.path(), home.path());
     let mut mac = connect();
-    let late = handoff(session.clone(), Some("late edit"));
-    for operation in [set(&mac_seat, text), late] {
-        let error = mac
-            .request(operation)
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(error.code, ErrorCode::Conflict);
-        assert_eq!(error.data.unwrap()["reason"], "draft_sent");
-        assert_eq!(mac.query(&query).unwrap().result, empty);
-    }
+    assert_sent(&mut mac);
     assert_eq!(mac.request_with_key(&send, key).unwrap().result, receipt);
     assert_eq!(
         store

@@ -110,17 +110,17 @@ final class SessionTranscriptStoreTests {
         let host = UUID()
         mac.activate(host)
         defer { mac.deactivate(host) }
-        try await eventually { mac.model.confirmedDraftRevision != nil }
+        try await eventually { mac.model.isDraftConfirmed }
         #expect(machine.saves == ["Review"])
         try composer.moveDraft(to: mac, appending: "Review")
-        #expect(mac.model.confirmedDraftRevision == nil)
-        try await eventually { mac.model.confirmedDraftRevision != nil }
+        #expect(!mac.model.isDraftConfirmed)
+        try await eventually { mac.model.isDraftConfirmed }
         #expect(machine.saves == ["Review", "Review\n\nReview"])
         #expect(mac.model.draftID == id)
     }
 
-    @Test(arguments: [false, true])
-    func relaunchAfterPhoneSendAndServerRestartKeepsOnlyLocalChanges(edited: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func relaunchAfterPhoneSendKeepsOnlyLocalChanges(restarted: Bool, edited: Bool) async throws {
         let machine = ContinuityMachine()
         let identity = SessionTranscriptKey(machineId: nil, sessionId: machine.session, task: machine.route)
         let query = machine.query(transcript: try frame(page(items: [message(1, "Before quitting")])))
@@ -136,7 +136,7 @@ final class SessionTranscriptStoreTests {
             mac.model.composerDraft = ChatDraft(text: "v1", attachments: [quote])
             original = try #require(mac.model.draftID)
             try await eventually {
-                phone.controller.remoteDraft?.id == original && mac.model.confirmedDraftRevision != nil
+                phone.controller.remoteDraft?.id == original && mac.model.isDraftConfirmed
             }
             mac.deactivate(host)
             if edited {
@@ -147,11 +147,11 @@ final class SessionTranscriptStoreTests {
         try await phone.controller.claimDraft()
         await phone.model.submit { body, request, _ in
             #expect(body == "v1" && request == original)
-            machine.admitted.insert(request)
+            try machine.send(request)
             return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
         }
         try await phone.controller.flushDraft()
-        try machine.restart()
+        if restarted { try machine.restart() }
 
         let reopened = await SessionTranscriptRegistry(directory: directory).open(identity, query: query)
         let restored = reopened.model

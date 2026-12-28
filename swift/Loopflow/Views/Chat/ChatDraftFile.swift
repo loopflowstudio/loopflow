@@ -28,7 +28,7 @@ struct SavedChatDraft: Codable, Equatable {
     var id: String?
     var text = ""
     var attachments: [ChatAttachment] = []
-    var confirmedRevision: String?
+    var confirmed = false
     var pending: [PendingSessionSteer] = []
 }
 
@@ -40,7 +40,7 @@ extension SavedChatDraft {
         // The original iPhone file contained just text and pending requests.
         attachments = try fields.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
         id = try fields.decodeIfPresent(String.self, forKey: .id)
-        confirmedRevision = try fields.decodeIfPresent(String.self, forKey: .confirmedRevision)
+        confirmed = try fields.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
     }
 }
 
@@ -77,7 +77,7 @@ public final class ChatDraftFile {
             }) else { throw RegistryQueryError("Invalid saved steers.") }
             if let id = decoded.id {
                 guard !ids.contains(id), (1...128).contains(id.utf8.count) else { throw RegistryQueryError("Invalid draft ID.") }
-            } else if decoded.confirmedRevision != nil {
+            } else if decoded.confirmed {
                 throw RegistryQueryError("Missing confirmed draft ID.")
             }
             value = decoded
@@ -92,7 +92,7 @@ public final class ChatDraftFile {
         let merged = !local.text.isEmpty && !local.text.utf8.elementsEqual(value.text.utf8)
         local.text = merged ? ChatDraft.join(local.text, value.text) : value.text
         local.attachments += value.attachments
-        model.restoreDraft(local, id: value.id ?? model.draftID, revision: merged ? nil : value.confirmedRevision)
+        model.restoreDraft(local, id: value.id ?? model.draftID, confirmed: !merged && value.confirmed)
         for pending in value.pending {
             model.restoreSubmission(id: pending.id, body: pending.body, state: pending.rejection.map { .failed(reason: $0) }
                 ?? .unconfirmed(reason: "No receipt was saved on this device."),

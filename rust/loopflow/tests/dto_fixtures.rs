@@ -178,7 +178,7 @@ fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() 
     let mut missing_id = wire.clone();
     missing_id["draft"].as_object_mut().unwrap().remove("id");
     assert!(from_value::<SessionContinuity>(missing_id).is_err());
-    for field in ["machine_id", "draft", "handoff", "claimed_draft_revision"] {
+    for field in ["machine_id", "draft", "handoff", "claimed_draft_id"] {
         let mut missing = wire.clone();
         missing[field] = Value::Null;
         assert!(from_value::<SessionContinuity>(missing.clone()).is_ok());
@@ -190,6 +190,10 @@ fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() 
     ))
     .unwrap();
     let claim: SessionDraftClaim = from_value(answer["result"].clone()).unwrap();
+    assert_eq!(
+        claim.continuity.claimed_draft_id.as_ref(),
+        Some(&claim.continuity.draft.as_ref().unwrap().id)
+    );
     assert!(!format!("{claim:?}").contains(&claim.text.0));
     assert_eq!(to_value(claim).unwrap(), answer["result"]);
     let mut leaked = wire;

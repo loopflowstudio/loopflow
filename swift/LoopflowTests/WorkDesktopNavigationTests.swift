@@ -867,7 +867,7 @@ struct WorkDesktopNavigationTests {
             let directory = window.store.imageDirectory.deletingLastPathComponent()
             let url = key.file(in: directory.appending(path: "session-chat-drafts"))
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let saved = try JSONEncoder().encode(SavedChatDraft(id: "D1", text: "v1", confirmedRevision: "R1"))
+            let saved = try JSONEncoder().encode(SavedChatDraft(id: "D1", text: "v1", confirmed: true))
             let corrupt = Data("damaged".utf8)
             try (damaged ? corrupt : saved).write(to: url)
             let composer = window.composer(for: selection)
@@ -885,7 +885,7 @@ struct WorkDesktopNavigationTests {
             }
             let joined = try JSONDecoder().decode(SavedChatDraft.self, from: Data(contentsOf: url))
             #expect(joined.text == (damaged ? "carry\n\nv2\n\nv1" : "v1\n\ncarry\n\nv2"))
-            #expect(joined.id == "D1" && joined.confirmedRevision == nil)
+            #expect(joined.id == "D1" && !joined.confirmed)
             await #expect(throws: WorkDrop.Failure.tooLarge) {
                 try await window.stageDrop(.text(String(repeating: "é", count: 16_384)), onto: work)
             }

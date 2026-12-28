@@ -19,9 +19,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 47 names Session agents and lists catalog models by ID.
-pub const REVISION: u32 = 47;
-pub const MIN_REVISION: u32 = 47;
+/// Revision 48 names Session agents, lists catalog models by ID,
+/// and identifies claimed drafts by ID across saves.
+pub const REVISION: u32 = 48;
+pub const MIN_REVISION: u32 = 48;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

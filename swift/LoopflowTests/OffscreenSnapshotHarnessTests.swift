@@ -764,7 +764,7 @@ struct OffscreenSnapshotHarnessTests {
                     .shell(command: "git status --short", output: " M TaskRow.swift", exitCode: 0, truncated: false)
                 ])
                 let id = "snapshot-draft"
-                model.restoreDraft(draft, id: id, revision: "confirmed")
+                model.restoreDraft(draft, id: id, confirmed: true)
                 if scene == .restoredDraft {
                     #expect(model.composerDraft == draft)
                     return make([request, message], visible: "Jump to quote: \(quote)",
@@ -774,7 +774,7 @@ struct OffscreenSnapshotHarnessTests {
                 let card = make([request, message, sent], visible: "This draft was already sent.",
                                 alsoVisible: "Jump to quote: \(quote)")
                 let machine = ContinuityMachine()
-                machine.admitted.insert(id)
+                try machine.send(id)
                 let controller = SessionContinuityController(model: model, query: machine.query(), session: machine.session,
                     task: machine.route, seat: ContinuitySeat(id: "desktop", device: "Mac"))
                 controller.start()

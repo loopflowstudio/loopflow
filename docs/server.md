@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 47 requires an exact match
-(`x-revision: 47`, `x-min-revision: 47`). Older clients receive `incompatible`.
+servers together. Protocol revision 48 requires an exact match
+(`x-revision: 48`, `x-min-revision: 48`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -394,14 +394,19 @@ peer reply and stops. Check the Task or Session before sending again.
 #### Draft identity and sent-draft fencing
 
 Generate a stable `SessionDraft.id` (1–128 UTF-8 bytes) for each draft.
-A claim preserves it. Include `draft_id` in every `session.draft.set` and
-`session.reading.handoff` request. Use the ID for nonempty text and `null`
-when clearing or omitting the draft.
+Include `draft_id` in every `session.draft.set` and `session.reading.handoff`
+request. Use `null` when clearing or omitting the draft.
+
+A transfer preserves the ID, assigns a fresh `revision`, and records the ID
+in `SessionContinuity.claimed_draft_id`. A manual clear leaves this marker
+in place. On reconnect, keep your draft if you still hold that ID. If another
+seat holds it or the marker matches, clear confirmed text and keep any
+unsaved edits under a new ID.
 
 Send with that ID as the `steer.send` envelope’s `idempotency_key`. The
-Machine clears the matching live draft and uses the saved receipt to reject
-later draft writes, even after restart. For example, saving a sent draft
-returns the following conflict.
+Machine clears the matching live draft and `claimed_draft_id` and uses the
+saved receipt to reject later draft writes, whether or not the server
+restarted. For example, saving a sent draft returns the following conflict.
 
 ```json
 {

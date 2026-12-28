@@ -244,8 +244,8 @@ struct SessionTranscriptStreamTests {
         let claimed = fixture.stream().model
         #expect(claimed.draft == "Pick up here")
         #expect(claimed.draftID == phone.model.draftID)
-        #expect(claimed.confirmedDraftRevision == phone.model.confirmedDraftRevision)
-        #expect(claimed.confirmedDraftRevision != nil)
+        #expect(phone.model.isDraftConfirmed)
+        #expect(claimed.isDraftConfirmed)
         if !interactive {
             phone.model.lastVisibleKey = phone.model.latestKey
             #expect(phone.model.canHandoffReading)
@@ -1241,7 +1241,7 @@ private actor TranscriptPeer: ServerCarrier {
             #expect(op["session_id"] == .string(sessionID) && op["work_id"] == .string(taskID))
             let holder = try JSONSerialization.jsonObject(with: JSONEncoder().encode(op["seat"]))
             try response(id, ["text": "Pick up here", "continuity": ["session_id": sessionID, "handoff": NSNull(),
-                "machine_id": NSNull(), "claimed_draft_revision": "mac-draft",
+                "machine_id": NSNull(), "claimed_draft_id": "shared-draft",
                 "draft": ["id": "shared-draft", "holder": holder, "char_count": 12, "updated_at": 0, "revision": "phone-draft"]]])
         case (.string("subscribe"), .string("session.transcript")):
             #expect(op["work_id"] == (transcriptMachine == nil ? .string(taskID) : .null))
@@ -1324,7 +1324,7 @@ private actor TranscriptPeer: ServerCarrier {
         let mac = ["id": "other-install", "device": "Mac"]
         let stamp = Int64((receipt.timeIntervalSince1970 * 1000).rounded(.down)) + 1
         let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(cursor))
-        try reading(id: #require(continuitySubscription), body: ["session_id": sessionID, "machine_id": NSNull(), "claimed_draft_revision": NSNull(),
+        try reading(id: #require(continuitySubscription), body: ["session_id": sessionID, "machine_id": NSNull(), "claimed_draft_id": NSNull(),
             "draft": ["id": "shared-draft", "holder": mac, "char_count": 12, "updated_at": stamp, "revision": "mac-draft"],
             "handoff": ["from": mac, "last_read_key": key, "handed_off_at": stamp]])
     }

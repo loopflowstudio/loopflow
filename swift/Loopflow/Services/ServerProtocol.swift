@@ -4,9 +4,10 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 47 names Session agents and lists catalog models by ID.
-    public static let revision = 47
-    public static let minRevision = 47
+    /// Revision 48 names Session agents, lists catalog models by ID,
+    /// and identifies claimed drafts by ID across saves.
+    public static let revision = 48
+    public static let minRevision = 48
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

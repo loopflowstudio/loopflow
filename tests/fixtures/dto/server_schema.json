@@ -6778,7 +6778,7 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
-            "claimed_draft_revision": null,
+            "claimed_draft_id": null,
             "draft": {
               "char_count": 38,
               "holder": {
@@ -12289,7 +12289,7 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
-            "claimed_draft_revision": null,
+            "claimed_draft_id": null,
             "draft": {
               "char_count": 38,
               "holder": {
@@ -12369,7 +12369,7 @@
           },
           "x-result-example": {
             "continuity": {
-              "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
+              "claimed_draft_id": "019a0000-0000-7000-8000-000000000001",
               "draft": {
                 "char_count": 38,
                 "holder": {
@@ -12498,7 +12498,7 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
-            "claimed_draft_revision": null,
+            "claimed_draft_id": null,
             "draft": {
               "char_count": 38,
               "holder": {
@@ -13486,8 +13486,8 @@
     "SessionContinuity": {
       "additionalProperties": false,
       "properties": {
-        "claimed_draft_revision": {
-          "description": "The outgoing draft revision from the most recent ownership transfer.",
+        "claimed_draft_id": {
+          "description": "The most recently transferred draft ID, cleared when that draft is sent.",
           "type": [
             "string",
             "null"
@@ -13528,7 +13528,7 @@
         "machine_id",
         "draft",
         "handoff",
-        "claimed_draft_revision"
+        "claimed_draft_id"
       ],
       "type": "object"
     },
@@ -22104,8 +22104,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 47,
-  "x-revision": 47,
+  "x-min-revision": 48,
+  "x-revision": 48,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -1043,9 +1043,14 @@ use the page’s directory. Links to sibling pages open their source.
 
 Local and remote **TUI** and **Shell** panes use the last working directory
 reported via OSC 7. From `swift/`, ⌘-click `./Package.swift:4` to open
-`swift/Package.swift` at line 4. If the directory is unknown or outside the
-checkout, or the file is missing there, Loopflow tries the checkout root.
-That keeps paths from `git diff --stat` working in subdirectories.
+`swift/Package.swift` at line 4, or `../AGENTS.md:12` to open `AGENTS.md` at
+line 12. Relative terminal paths with `..` require a reported directory,
+resolve lexically from it, and must stay inside the checkout—targets that step
+past or land on the checkout root (such as `../../outside.txt` or `..` from
+`swift/`) are rejected. If the directory is unknown or outside the checkout, or
+the file is missing there, Loopflow falls back to the checkout root when the
+path stays inside it from there. That keeps paths from `git diff --stat`
+working in subdirectories.
 
 Include a slash in plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown
 links also accept `AGENTS.md:12`. In Markdown, wrap paths with spaces in angle
@@ -1053,8 +1058,9 @@ brackets, as in `[notes](<doc set/my file.md>)`. Loopflow uses the starting
 line and ignores the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20`
 both open at line 12.
 
-Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
-suffixes, `file://other-host/…` links in a local Session, web URLs with
+Desktop refuses malformed links, `..` outside relative terminal paths (in Chat,
+Brief, Review, absolute paths, or `file://` URLs), `~/…`, mixed `:line` and
+`#L` suffixes, `file://other-host/…` links in a local Session, web URLs with
 embedded credentials (`https://user@example.com`), and links containing
 control or bidirectional formatting characters. A landed Work’s header shows
 the PR number as plain text if its web URL is invalid.
@@ -1593,13 +1599,17 @@ steering and switching Work preserve the terminal grid on your Machine.
   | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
-  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
+  | File outside the checkout, `..` outside relative terminal paths, `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
   Chat and Brief resolve relative paths from the checkout root. Review pages
-  use the page’s directory. A raw Session or **Companion → Shell** first tries
-  the working directory reported via OSC 7, then the checkout root if the
-  directory is unknown or outside the checkout, or the file is missing there.
-  See [terminal link examples](#links-in-chat-and-terminal-panes).
+  use the page’s directory. A raw Session or **Companion → Shell** resolves
+  relative paths—including `..` segments that stay inside the checkout—from
+  the working directory reported via OSC 7 (for example, `../AGENTS.md:12` from
+  `swift/` opens `AGENTS.md` at line 12), then falls back to the checkout root
+  when the path stays inside it from there and the directory is unknown,
+  outside the checkout, or missing the file. `..` requires a reported directory
+  in terminals and stays refused in Chat, Brief, Review, absolute paths, and
+  `file://` URLs. See [terminal link examples](#links-in-chat-and-terminal-panes).
 
   Links to sibling pages open their source in the file sheet. Include a slash
   in plain terminal output (`./AGENTS.md:12`). Markdown and OSC 8 links also

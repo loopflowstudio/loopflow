@@ -1153,131 +1153,223 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: the ground behind a Mobile text field</h1>
 
-<p>Area: how a text field on Loopflow Mobile learns the opaque color behind it, so its selection highlight lands on the theme's fill. Setup: one iPhone on a light theme such as Terracotta Light, where <code>stage</code>, <code>surface</code> and <code>background</code> differ. This is a plan review; no code exists on the branch yet. <code>plan.md</code> has no <code>## Review targets</code> section.</p>
+<p>Area: how a text field on Loopflow Mobile learns the opaque color behind it, so its selection highlight lands on the theme's fill. Setup: one iPhone on Terracotta Light, where <code>stage</code>, <code>surface</code> and <code>background</code> differ. This is a built review of <code data-no-check>419f63544a</code>, three commits ahead of <code>origin/main</code>. <code>plan.md</code> has no <code>## Review targets</code> section, so there are none to mark.</p>
 
-<p><strong>Verdict:</strong> the plan's central concept is right and matches recorded direction (choice 2a). Three places still let a caller or reader restate the ground. I fixed all three in <code>plan.md</code>; each is reversible. Nothing needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says: whoever paints a surface publishes its color, and a field reads it. No call site names a ground. Nothing found blocks the outcome or contradicts recorded direction. Five items wait for <code>ship-review</code>.</p>
 
 <h2>Domain and code concepts</h2>
 
 <table>
-<thead><tr><th>Domain fact</th><th>At HEAD</th><th>In the plan after this review</th></tr></thead>
+<thead><tr><th>Domain fact</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>UIKit overlays the selection tint at 20% or 35%, so the tint depends on the color underneath.</td><td>Matches. <code>textSelectionTint(on:)</code> does the math.</td><td>Unchanged.</td></tr>
-<tr><td>The color underneath is a fact about whoever painted it.</td><td>Mismatch. Each field restates it as <code>on:</code>, 14 times, and <code>stageWell</code> exists to spell one nested case.</td><td>The painter publishes it: <code>.ground(_:)</code> and <code>.codeWell(in:)</code>.</td></tr>
-<tr><td>There is always some color underneath.</td><td>Matches by default argument (<code>on: \.stage</code>).</td><td>Was <code>ThemeRGB?</code> plus an unwrap helper. Now a computed <code>ThemeRGB</code>.</td></tr>
-<tr><td>A search bar pinned above a list sits on the screen's ground.</td><td>Mismatch. <code>MobileListSearch</code> takes <code>ground:</code> and repaints it.</td><td>Was kept. Now deleted; the bar reads the environment.</td></tr>
-<tr><td>A code well changes the ground for what sits inside it.</td><td>Mismatch. Only <code>InputWell</code> knows; a diff card needs <code>\.stageWell</code>.</td><td>Every code well background publishes. One lint rule, no container-versus-mark judgment.</td></tr>
+<tr><td>UIKit overlays the selection tint, so the tint depends on the color underneath.</td><td><code>PaletteDefinition.textSelectionTint(on:)</code> takes a resolved <code>ThemeRGB</code>.</td><td>Yes, unchanged.</td></tr>
+<tr><td>The color underneath belongs to whoever painted it.</td><td><code>.ground(_:)</code>, <code>.ground(_:in:)</code> and <code>.codeWell(in:)</code> paint and publish in one call. <code>InputField</code> has no <code>on:</code>; <code>MobileListSearch</code> has no <code>ground:</code>.</td><td>Yes.</td></tr>
+<tr><td>There is always some color underneath.</td><td><code>\.ground</code> is a non-optional <code>ThemeRGB</code>, falling back to the current palette's <code>stage</code>.</td><td>Yes. No reader handles "unpublished".</td></tr>
+<tr><td>A code well is 5% ink over whatever it sits on, and wells nest.</td><td>One <code>ThemePaint</code> (<code>definition.codeWell</code>) gives both the displayed color and <code>well.over(ground)</code>. <code>stageWell</code> and <code>well(on:)</code> are gone.</td><td>Yes. One paint, two uses.</td></tr>
+<tr><td>Only opaque fills change the ground.</td><td>The lint covers <code>.background(palette.stage|background|surface|desk|codeWell)</code>. Translucent row highlights stay ordinary backgrounds.</td><td>Yes, with the gap below.</td></tr>
+<tr><td>A list row paints its own color.</td><td>23 <code>.listRowBackground(palette.*)</code> sites paint without publishing.</td><td>Mismatch, dormant: no row holds a field.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the ground was still an argument in one place and an optional in every reader</h2>
-
-<p>The plan removed <code>on:</code> from fields but kept the same idea twice. <code>MobileListSearch</code> kept a <code>ground:</code> key path, and the environment value was optional, which added a third thing named "ground" just to unwrap it.</p>
+<h2>The mismatch this branch closed</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>The search bar at HEAD. The caller names the ground, the bar passes it to the field and paints it again.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileListHeading.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileListHeading.swift</span><span class="lf-codeblock-range">:17-33</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>struct MobileListSearch: ViewModifier {</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    let prompt: String</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    @Binding var text: String</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    var ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    @Environment(\.palette) private var palette</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td></td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    func body(content: Content) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        content</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            .safeAreaInset(edge: .top, spacing: 0) {</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                InputField.search(prompt, text: $text, on: ground)</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>                    .padding(.horizontal, Spacing.lg)</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>                    .padding(.vertical, Spacing.sm)</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>                    .background(palette.definition[keyPath: ground].color)</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            .scrollDismissesKeyboard(.interactively)</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>}</td></tr>
+<p>Each field restated the surface behind it. A field moved to another surface kept the old claim.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:219-240 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="219"><td class="lf-ln lf-ln-single">219</td><td>public extension View {</td></tr>
+<tr class="lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-single">220</td><td>    /// Scope the tint to the input so nearby buttons keep their action color.</td></tr>
+<tr class="lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-single">221</td><td>    func textSelectionTint(on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="222"><td class="lf-ln lf-ln-single">222</td><td>        modifier(TextSelectionTint(ground: ground, style: .bare))</td></tr>
+<tr class="lf-code-row" data-old-line="223"><td class="lf-ln lf-ln-single">223</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="224"><td class="lf-ln lf-ln-single">224</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="225"><td class="lf-ln lf-ln-single">225</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="226"><td class="lf-ln lf-ln-single">226</td><td>private struct TextSelectionTint: ViewModifier {</td></tr>
+<tr class="lf-code-row" data-old-line="227"><td class="lf-ln lf-ln-single">227</td><td>    let ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="228"><td class="lf-ln lf-ln-single">228</td><td>    let style: InputField.Style</td></tr>
+<tr class="lf-code-row" data-old-line="229"><td class="lf-ln lf-ln-single">229</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-old-line="230"><td class="lf-ln lf-ln-single">230</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="231"><td class="lf-ln lf-ln-single">231</td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="232"><td class="lf-ln lf-ln-single">232</td><td>        #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-old-line="233"><td class="lf-ln lf-ln-single">233</td><td>        let colors = palette.definition</td></tr>
+<tr class="lf-code-row" data-old-line="234"><td class="lf-ln lf-ln-single">234</td><td>        let base = colors[keyPath: ground]</td></tr>
+<tr class="lf-code-row" data-old-line="235"><td class="lf-ln lf-ln-single">235</td><td>        content.tint(colors.textSelectionTint(on: style == .well ? colors.well(on: base) : base).color)</td></tr>
+<tr class="lf-code-row" data-old-line="236"><td class="lf-ln lf-ln-single">236</td><td>        #else</td></tr>
+<tr class="lf-code-row" data-old-line="237"><td class="lf-ln lf-ln-single">237</td><td>        content</td></tr>
+<tr class="lf-code-row" data-old-line="238"><td class="lf-ln lf-ln-single">238</td><td>        #endif</td></tr>
+<tr class="lf-code-row" data-old-line="239"><td class="lf-ln lf-ln-single">239</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="240"><td class="lf-ln lf-ln-single">240</td><td>}</td></tr>
 </tbody></table></div></div>
-<p>The plan as written kept line 20 and added:</p>
-<pre><code>@Entry var ground: ThemeRGB? = nil
-extension PaletteDefinition {
-    func ground(_ published: ThemeRGB?) -> ThemeRGB { published ?? stage }
-}</code></pre>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>One value, never absent. The fallback lives in the getter and follows the theme.</p>
-<pre><code>extension EnvironmentValues {
-    @Entry fileprivate var paintedGround: ThemeRGB?
-    public var ground: ThemeRGB {
-        get { paintedGround ?? palette.definition.stage }
-        set { paintedGround = newValue }
-    }
-}</code></pre>
-<p>The bar reads it. No parameter.</p>
-<pre><code>struct MobileListSearch: ViewModifier {
-    let prompt: String
-    @Binding var text: String
-    @Environment(\.ground) private var ground
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            InputField.search(prompt, text: $text)
-                .padding(.horizontal, Spacing.lg)
-                .padding(.vertical, Spacing.sm)
-                .background(ground.color)
-        }
-        .scrollDismissesKeyboard(.interactively)
-    }
-}</code></pre>
-<p>Each screen paints after the modifier, so the inset is inside the ground:</p>
-<pre><code>.modifier(MobileListSearch(prompt: "Repository name or path", text: $search))
-.ground(\.background)</code></pre>
+<p>The modifier reads what the painter published. The well is just another painter.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:219-239</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>public extension View {</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    /// Scope the tint to the input so nearby buttons keep their action color.</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>    func textSelectionTint() -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>        #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        modifier(TextSelectionTint())</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        #else</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        self</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        #endif</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td></td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>#if os(iOS)</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>private struct TextSelectionTint: ViewModifier {</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>    @Environment(\.ground) private var ground</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td></td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        content.tint(palette.definition.textSelectionTint(on: ground).color)</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>#endif</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>What a person sees: nothing different. What an author sees: there is no place left to type a ground for a field or a search bar.</p>
-
-<p>One assumption rides on this. SwiftUI must re-read a computed environment value when <code>\.palette</code> changes. Pass 3 now captures a field with no <code>.ground</code> ancestor across a live theme switch. If that fails, the fallback is the optional with one private unwrap inside <code>Ground.swift</code>.</p>
-
-<h2>One real example, creation through reporting</h2>
-
-<p>The brief says this fixes <code>LandedDetail</code> on Mobile light themes. I traced it.</p>
-<ol>
-<li><code>TaskWorkspaceView</code> paints <code>stage</code> behind the companion panel.</li>
-<li><code>MobileReviewView</code> and <code>LandedDetail</code> paint nothing between.</li>
-<li><code>FollowUpForm</code>'s field takes the default, <code>on: \.stage</code>.</li>
-</ol>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:137-143</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td></td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            VStack(spacing: 0) {</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                panelHeader(.companion, row: current)</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>                companion.frame(maxWidth: .infinity, maxHeight: .infinity)</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            .background(theme.palette.stage)</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            .mobilePanel(.companion, in: deck, width: width, covered: inSheet)</td></tr>
+<p>The whole concept fits in one file:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/Ground.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/Ground.swift</span><span class="lf-codeblock-range">:1-55</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>import SwiftUI</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td></td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>extension EnvironmentValues {</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    @Entry private var paintedGround: ThemeRGB?</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td></td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    /// The opaque color underneath the content, including any intervening wells.</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public internal(set) var ground: ThemeRGB {</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        get { paintedGround ?? palette.definition.stage }</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>        set { paintedGround = newValue }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td></td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>public extension View {</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        modifier(SurfaceGround&lt;Rectangle&gt;(token: token, shape: nil))</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;, in shape: some Shape) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        modifier(SurfaceGround(token: token, shape: shape))</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    func codeWell(in shape: some Shape = RoundedRectangle(cornerRadius: CornerRadius.row)) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        modifier(CodeWell(shape: shape))</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td></td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>private struct SurfaceGround&lt;S: Shape&gt;: ViewModifier {</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    let token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    let shape: S?</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td></td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        let ground = palette.definition[keyPath: token]</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        let surface = content.environment(\.ground, ground)</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        if let shape {</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>            surface.background(ground.color, in: shape)</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>            // Preserve the default safe-area extension of an unshaped background.</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>            surface.background(ground.color)</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td></td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>private struct CodeWell&lt;S: Shape&gt;: ViewModifier {</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    let shape: S</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    @Environment(\.ground) private var ground</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td></td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        let well = palette.definition.codeWell</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        content</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>            .environment(\.ground, well.over(ground))</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            .background(well.color, in: shape)</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/LandedDetail.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/LandedDetail.swift</span><span class="lf-codeblock-range">:211</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>            InputField(reverting ? &quot;Reason (optional)&quot; : &quot;What needs following up?&quot;, text: $note, focus: $focused)</td></tr>
+
+<p>The nested case that needed its own token name now needs no name:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -56,7 +56,7 @@ struct ChatTurnDiffCard: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="56"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>                    VStack(alignment: .leading, spacing: Spacing.sm) { content }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>                        .padding(Spacing.sm)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>                        .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>                        .codeWell()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="60"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>                        .padding(.leading, density.textInset)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>            } else {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -193,7 +193,7 @@ struct ChatTurnDiffFile: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="193"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>        @Bindable var comments = comments</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="194"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>        return VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="195"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>            Text(verbatim: &quot;\(selection.path):\(selection.range)&quot;).font(Typography.mono)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            InputField(&quot;Note for your next message&quot;, text: $comments.draft, lines: .growing(1...6), on: \.stageWell)</td></tr>
+<tr class="lf-add lf-code-row" data-line="196"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign">+</td><td>            InputField(&quot;Note for your next message&quot;, text: $comments.draft, lines: .growing(1...6))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="197"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>            HStack {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="198" data-line="198"><td class="lf-ln lf-ln-old">198</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>                Button(&quot;Pin note&quot;) { comments.pin(in: file) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="199" data-line="199"><td class="lf-ln lf-ln-old">199</td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign"> </td><td>                    .disabled(comments.draft.allSatisfy(\.isWhitespace))</td></tr>
 </tbody></table></div></div>
 
-<p>By source, that field is already tinted for the right ground. I found no Mobile field at HEAD that declares the wrong one. So the honest outcome is that nothing visible changes, and a wrong ground stops being writable. <code>plan.md</code> now says this. Pass 1 still takes the Simulator capture, and the PR claims a fix only if the capture shows one.</p>
+<h2>What I checked</h2>
+<ul>
+<li>All ten Mobile-reachable <code>InputField</code> sites sit under a publisher or on bare stage: <code>TerminalView</code>, <code>MachineConnectionView</code> and <code>MobileNewTaskView</code> under <code>.ground(\.background)</code>; find bar and command list under <code>.ground(\.surface, in:)</code>; the diff note under <code>.codeWell()</code>; <code>FollowUpForm</code> and <code>ChatPageCard</code> on stage.</li>
+<li><code>MobileListSearch</code> reads the ground of the place it is applied, and both screens apply <code>.ground(...)</code> after the modifier, so the opaque bar and the field agree.</li>
+<li><code>AppAppearance</code> and <code>ThemeCard</code> apply <code>.ground</code> inside their palette injection, so the published color comes from the right theme.</li>
+<li>The plan's acceptance grep returns nothing. After the compress commit, 5 focused Swift tests and 4 Simulator tests passed (<code>.lf/scratch/compress-swift.log</code>, <code>.lf/scratch/compress-ios.log</code>). The full 16-test <code>MachineThemeTests</code> run was last green on <code data-no-check>99a7628ed0</code>; the rerun at HEAD belongs to gate.</li>
+</ul>
+
+<h2>Biggest remaining mismatch and recommendation</h2>
+
+<p>"Painting a surface" has one spelling the rule does not reach: <code>.listRowBackground</code>. <code>MobileRepositoryPicker</code> paints <code>surface</code> rows inside a <code>background</code> list. A field placed in such a row would tint for the list, not the row.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileRepositoryPicker.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileRepositoryPicker.swift</span><span class="lf-codeblock-range">:22-48</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td></td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        List {</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            if let error = model.error {</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>                    .listRowBackground(theme.palette.surface)</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            ForEach(matches) { repository in</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                Group {</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                    let label = row(repository, selected: repository.id == selected, live: destinations?.live == true)</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                    if repository.registration.launchable {</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>                        Button {</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>                            model.selectRepository(repository.id)</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>                            if model.saveDraft() { dismiss() }</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>                        } label: {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>                            label</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>                        .disabled(model.busy)</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>                        .accessibilityAddTraits(repository.id == selected ? .isSelected : [])</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>                    } else {</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                        label</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>                .listRowBackground(theme.palette.background)</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        .listStyle(.plain)</td></tr>
+</tbody></table></div></div>
+<p><strong>Recommendation:</strong> leave it. No row holds a field, and a row publisher is new behavior. If a field ever lands in a row, add <code>.listRowGround(_:)</code> beside <code>.ground</code> and extend the lint pattern in the same change. About 30 lines and 23 call-site renames.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Make the ground non-optional</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">List rows paint without publishing (23 Mobile sites)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>. Deletes <code>PaletteDefinition.ground(_:)</code> before it is written. Reversible. Rides on the theme-switch check above.</p>
+<p><em>Separate outcome, note only.</em> Dormant today. Cost if wanted: one modifier, one lint alternation, 23 renames.</p>
 </div>
-  <div data-choice="f1" data-label="Make the ground non-optional">
+  <div data-choice="f1" data-label="List rows paint without publishing (23 Mobile sites)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1287,13 +1379,13 @@ extension PaletteDefinition {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Delete MobileListSearch.ground</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">commandBarBase and codeWell are two names for one paint</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>. Costs a modifier reorder in <code>TaskListView</code> and <code>MobileRepositoryPicker</code>, plus one test row: the bar under <code>.ground(\.background)</code> in Terracotta Light paints <code>background</code>. If a screen forgets to wrap the inset, the bar paints <code>stage</code>, the same failure as today's default argument.</p>
+<p><em>Separate outcome.</em> <code>LoopflowPalette.commandBarBase</code> returns <code>codeWell</code>. The alias predates this branch (it ran the other way). Deleting it touches the command bar call sites and the <code>readabilityErrors</code> wording in <code>DESIGN.md</code>; small, but outside this outcome.</p>
 </div>
-  <div data-choice="f2" data-label="Delete MobileListSearch.ground">
+  <div data-choice="f2" data-label="commandBarBase and codeWell are two names for one paint">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1303,13 +1395,13 @@ extension PaletteDefinition {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Lint every code well background, Keycap included</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A selected BorderedSurface publishes surface, not surface under selectionFill</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>. The plan's lint covered four surface tokens and left code wells to a "container or mark" judgment. A field in an unpublished well is the bug that created <code>stageWell</code>. The rule is now mechanical: no <code>.background(palette.codeWell</code> outside <code>Ground.swift</code>. <code>Keycap</code> converts; its pixels do not move because it already clips to the same shape.</p>
+<p><em>Note.</em> Same value the old <code>on: \.surface</code> gave. No selected card holds a field. If one does, <code>selectionFill</code> can publish through the same <code>ThemePaint.over</code> path the code well uses.</p>
 </div>
-  <div data-choice="f3" data-label="Lint every code well background, Keycap included">
+  <div data-choice="f3" data-label="A selected BorderedSurface publishes surface, not surface under selectionFill">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1319,13 +1411,13 @@ extension PaletteDefinition {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Pane publishes a ground nobody reads</span>
+    <span class="lf-decision-title">Pane writes the environment directly instead of calling .ground</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, deferred to ship-review.</em> <code>Pane</code> is Desktop-only and Desktop's tint is a no-op. I kept the one line: once <code>WindowScaffold</code> publishes <code>desk</code>, every pane would otherwise carry a wrong value for the first Desktop reader to trip on. "Drop" here means drop the finding.</p>
+<p><em>Note.</em> <code>Pane</code> animates its fill between <code>stage</code> and <code>stageUnfocused</code>, so it keeps its own background and sets <code>\.ground</code> by hand. The setter is <code>internal</code> to <code>LoopflowDesign</code>, so no app target can do the same. One exception, with a reason.</p>
 </div>
-  <div data-choice="f4" data-label="Pane publishes a ground nobody reads">
+  <div data-choice="f4" data-label="Pane writes the environment directly instead of calling .ground">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1335,53 +1427,24 @@ extension PaletteDefinition {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">List rows and muted surfaces paint without publishing</span>
+    <span class="lf-decision-title">A sheet starts with its presenter&#39;s ground until its root paints</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, speculative.</em> 23 <code>listRowBackground(palette.*)</code> sites and 7 <code>surfaceMuted</code> / <code>surfaceElement</code> backgrounds sit outside the lint. None holds a field. <code>MobileRepositoryPicker:27</code> is the one row whose color differs from its list. A row publisher would be new behavior; file it when a field lands in a row.</p>
+<p><em>Note.</em> SwiftUI hands the presenter's environment to presented content. Every sheet root paints today (<code>MobileSheetContainerView</code>, <code>SheetSurface</code>) and <code>DESIGN.md</code> states the rule.</p>
 </div>
-  <div data-choice="f5" data-label="List rows and muted surfaces paint without publishing">
+  <div data-choice="f5" data-label="A sheet starts with its presenter&#39;s ground until its root paints">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Sheets inherit the presenter&#39;s ground until they paint</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> A sheet opened from inside a code well starts with the well's ground. Every sheet root paints its own today.</p>
-</div>
-  <div data-choice="f6" data-label="Sheets inherit the presenter&#39;s ground until they paint">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<h2>Noun inventory verdicts</h2>
-<table>
-<thead><tr><th>Noun</th><th>Plan said</th><th>Verdict</th></tr></thead>
-<tbody>
-<tr><td><code>EnvironmentValues.ground</code></td><td>survives, optional</td><td>survives, computed <code>ThemeRGB</code></td></tr>
-<tr><td><code>PaletteDefinition.ground(_:)</code></td><td>survives</td><td>passed over</td></tr>
-<tr><td><code>MobileListSearch.ground</code></td><td>survives</td><td>deleted</td></tr>
-<tr><td><code>View.codeWell(in:)</code></td><td>4 containers</td><td>every code well background, 5 sites</td></tr>
-<tr><td><code>View.ground(_:)</code>, <code>ground(_:in:)</code>, <code>textSelectionTint()</code>, <code>InputWell</code>, <code>Pane</code></td><td>survive</td><td>survive, unchanged</td></tr>
-<tr><td><code>on:</code>, <code>stageWell</code>, <code>TextSelectionTint.style</code></td><td>deleted</td><td>deleted</td></tr>
-</tbody>
-</table>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. Assumptions 2, 6 and 7 are recorded in <code>questions.md</code>.</p>
+<p>None that need an answer before shipping. Nothing here is irreversible: the API is module-internal Swift with no wire, schema or stored shape.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground","work":{"kind":"task","issue":"f34cd8"},"steer":{"kind":"work","work_id":"f34cd8af-7d5e-85ea-a319-59916c667700"},"operations":[],"images":[],"base":"8cbd2bcda96972582932725ece4458d959c48256","head":"8cbd2bcda9","path":".lf/scratch/concept-review.html","build_id":"c7558b5848e4eaff","controls":[{"kind":"choice","id":"f1","label":"Make the ground non-optional","reference":"`.lf/scratch/concept-review.html` § Make the ground non-optional: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Delete MobileListSearch.ground","reference":"`.lf/scratch/concept-review.html` § Delete MobileListSearch.ground: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Lint every code well background, Keycap included","reference":"`.lf/scratch/concept-review.html` § Lint every code well background, Keycap included: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Pane publishes a ground nobody reads","reference":"`.lf/scratch/concept-review.html` § Pane publishes a ground nobody reads: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"List rows and muted surfaces paint without publishing","reference":"`.lf/scratch/concept-review.html` § List rows and muted surfaces paint without publishing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Sheets inherit the presenter's ground until they paint","reference":"`.lf/scratch/concept-review.html` § Sheets inherit the presenter's ground until they paint: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground","work":{"kind":"task","issue":"f34cd8"},"steer":{"kind":"work","work_id":"f34cd8af-7d5e-85ea-a319-59916c667700"},"operations":[],"images":[],"base":"8cbd2bcda96972582932725ece4458d959c48256","head":"419f63544a","path":".lf/scratch/concept-review.html","build_id":"9ca08399f5d2495f","controls":[{"kind":"choice","id":"f1","label":"List rows paint without publishing (23 Mobile sites)","reference":"`.lf/scratch/concept-review.html` § List rows paint without publishing (23 Mobile sites): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"commandBarBase and codeWell are two names for one paint","reference":"`.lf/scratch/concept-review.html` § commandBarBase and codeWell are two names for one paint: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"A selected BorderedSurface publishes surface, not surface under selectionFill","reference":"`.lf/scratch/concept-review.html` § A selected BorderedSurface publishes surface, not surface under selectionFill: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Pane writes the environment directly instead of calling .ground","reference":"`.lf/scratch/concept-review.html` § Pane writes the environment directly instead of calling .ground: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"A sheet starts with its presenter's ground until its root paints","reference":"`.lf/scratch/concept-review.html` § A sheet starts with its presenter's ground until its root paints: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

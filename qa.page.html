@@ -1,0 +1,18 @@
+<h1>QA — f34cd8 publish surface ground</h1>
+<h2>Walked</h2>
+<ul>
+<li>Mobile (iOS 26.5 Simulator) selected-field captures across Loopflow Dark, Loopflow Light, Terracotta, Terracotta Light: fields on stage, background, BorderedSurface, .codeWell, composer, Work search, FollowUpForm. 25 captures in <code>.lf/scratch/compressed</code>; every selected fill matched <code>textSelectionFill</code>.</li>
+<li>Live theme switch with an active selection (Dark → Terracotta): tint updated immediately; the drawn selection follows on the next UIKit update. Test waits for that.</li>
+<li>Desktop <code>--catalog</code> screenshots in both densities (<code>.lf/scratch/screenshots/catalog</code>): fields that dropped <code>on: \.desk</code> render unchanged.</li>
+<li>FollowUpForm before/after: #D8C2B6 on Terracotta Light both times, as expected.</li>
+</ul>
+<h2>Checks</h2>
+<ul>
+<li>Leftover-API grep (<code>stageWell</code>, <code>on:</code> arguments, <code>MobileListSearch(ground:)</code>) returns nothing.</li>
+<li>Last logged runs: iOS suite <code>TEST SUCCEEDED</code>; Swift DesignDisciplineTests / DesignRatchetTests passed.</li>
+</ul>
+<h2>Not reached</h2>
+<ul><li>Physical iPhone (Simulator only).</li><li>Rendered PNGs were inspected in earlier passes; this pass re-ran the grep and read the logs, not new captures.</li></ul>
+<h2>Still rough</h2>
+<ul><li>Terracotta Light bare fields clip to #D8C2BA (channel clamp); unchanged from baseline.</li>
+<li>Deferred: <code>listRowBackground</code> and surfaceMuted/Element backgrounds don't publish (no field sits on them today).</li></ul>

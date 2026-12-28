@@ -62,7 +62,7 @@ Pass 1 complete in `4e5a0a77be`. Desktop and Mobile consume `.web` and `.mail` d
 
 ## Deferred findings
 
-Plan review (concept-review, before code): the split matches the domain and no finding blocks it. For `ship-review`:
+Built review (concept-review, `4e5a0a77be`): the code matches the plan and the domain; no review targets. For `ship-review`:
 
 - **Note, separate outcome (small):** the iPhone "Open link" Notice names a mail link by its recipient path only, so `mailto:team@example.com?cc=…&body=…` shows `team@example.com` and hides the rest. Existing behavior, pinned by `SessionLinksTests.confirmationNamesTheDestinationAndKeepsTheFullURL`; the mail app still shows the draft before anything sends. After the split this is a one-line change in the `.mail` arm if it is ever wanted.
 - **Note, no action:** `.web(URL)` and `.mail(URL)` are public cases, so a caller can build one around an unvalidated URL (tests do). `webDestination` keeps its `absoluteString` fallback for that reason. Making the payload a validated type would be more machinery than six readers justify.

@@ -1,53 +1,37 @@
 <h1>Concept review: link destinations in <code>TerminalHyperlink</code></h1>
-<p>Area: how a clicked link in a terminal, Chat, Review page or Landed row is classified and opened, on Loopflow Desktop and on Loopflow Mobile (iPhone). Reviewed before code exists, against the plan in <code>.lf/scratch/plan.md</code> at the checkout base.</p>
-<p><strong>Verdict: the plan holds.</strong> Splitting <code>.defaultApp(URL)</code> into <code>.web(URL)</code> and <code>.mail(URL)</code> puts the distinction where it is decided, and two consumers stop re-deriving it. Two small clarifications went into the plan; nothing needs a decision.</p>
+<p>Area: how a clicked link in a terminal, Chat, Review page or Landed row is classified and opened, on Loopflow Desktop and on Loopflow Mobile (iPhone). Built review of commit <code>4e5a0a77be</code> against the plan in <code>.lf/scratch/plan.md</code>.</p>
+<p><strong>Verdict: advance.</strong> The code is the plan. The parser emits <code>.web(URL)</code> or <code>.mail(URL)</code>, <code>webURL</code> is a case projection, and iPhone names each destination from its own arm. No reader asks "which kind?" a second time. The 102 focused tests pass, the Swift boundary check passes, and no <code>.defaultApp</code> remains under <code>swift/</code> or <code>docs/</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>What a person means</th><th>Code today</th><th>Match</th></tr></thead>
+<thead><tr><th>What a person means</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>A web address (opens the browser; PR links, Landed rows, Chat URL chips read it)</td><td><code>.defaultApp(url)</code> plus a host check in <code>webURL</code></td><td>Mismatch: "is this web?" is asked again after the parser already answered it by scheme</td></tr>
-<tr><td>An email address (opens the mail app; iPhone names the recipient)</td><td><code>.defaultApp(url)</code> plus a <code>mailto</code> scheme check in <code>MobileLinks.destination</code></td><td>Mismatch: same question, asked a second way</td></tr>
+<tr><td>A web address (opens the browser; PR links, Landed rows, Chat URL chips read it)</td><td><code>.web(url)</code>; <code>webURL</code> projects it</td><td>Matches (was <code>.defaultApp</code> plus a host check)</td></tr>
+<tr><td>An email address (opens the mail app; iPhone names the recipient)</td><td><code>.mail(url)</code>; the iPhone arm reads the recipient</td><td>Matches (was <code>.defaultApp</code> plus a <code>mailto</code> scheme check)</td></tr>
 <tr><td>A Loopflow link</td><td><code>.work(url)</code></td><td>Matches</td></tr>
 <tr><td>A file in the Workspace, a compiled Review page</td><td><code>.file</code>, <code>.page</code></td><td>Matches</td></tr>
 <tr><td>Another app's scheme (blocked), an invalid link (refused with a reason)</td><td><code>.externalScheme</code>, <code>.refused</code></td><td>Matches</td></tr>
 </tbody>
 </table>
-<p>"Default app" names the Desktop mechanism (<code>NSWorkspace.open</code>), which is the only place the two kinds behave alike. Every other reader wants one kind: six call sites read <code>webURL</code>, and the iPhone Notice formats each differently. After the split Desktop says so in one pattern, <code>case (.web(let url), _), (.mail(let url), _)</code>, which reads as the true statement that Desktop treats them the same.</p>
+<p>"Default app" names the Desktop mechanism (<code>NSWorkspace.open</code>), which is the only place the two kinds behave alike. Every other reader wants one kind: six call sites read <code>webURL</code>, and the iPhone Notice formats each differently. Desktop now says so in one pattern, <code>case (.web(let url), _), (.mail(let url), _)</code>, which reads as the true statement that Desktop treats them the same.</p>
 
 <h2>Review targets</h2>
-<p>The plan has no <code>## Review targets</code> section, and this pass adds none: no finding meets that bar.</p>
+<p>The plan has no <code>## Review targets</code> section, and this built pass adds none: nothing blocks the outcome, contradicts direction, or shows the model wrong.</p>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>The parser knows the scheme and then discards it. Recommendation: build as planned.</p>
+<h2>Biggest mismatch, now closed</h2>
+<p>The parser knew the scheme and then discarded it. It now keeps it.</p>
 <lf-component name="before-after">
 <div slot="before">
-<p>The parser merges the two, and <code>webURL</code> recovers web links by noticing that mail has no host.</p>
-<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="161-168"></lf-file>
-<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="183-187"></lf-file>
-<p>iPhone recovers mail links by reading the scheme again.</p>
-<lf-file path="swift/LoopflowMobile/SessionLinks.swift" lines="58-60"></lf-file>
-<lf-file path="swift/LoopflowMobile/SessionLinks.swift" lines="68-75"></lf-file>
+<p>The parser merged the two, <code>webURL</code> recovered web links by noticing that mail has no host, and iPhone recovered mail links by reading the scheme again.</p>
+<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="161-168" rev="base"></lf-file>
+<lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="183-187" rev="base"></lf-file>
+<lf-file path="swift/LoopflowMobile/SessionLinks.swift" lines="58-75" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p><strong>Proposed, not yet written.</strong></p>
-<pre><code>case "http", "https":
-    guard let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil else {
-        return .refused("Invalid web link.")
-    }
-    return .web(url)
-case "mailto":
-    return parts.host == nil &amp;&amp; !parts.path.isEmpty ? .mail(url) : .refused("Invalid mail link.")
-
-public var webURL: URL? {
-    if case .web(let url) = self { return url }
-    return nil
-}</code></pre>
-<pre><code>case .web(let url):
-    confirmLeave(url, named: Self.webDestination(url))
-case .mail(let url):
-    confirmLeave(url, named: URLComponents(url: url, resolvingAgainstBaseURL: false)?.path
-        ?? url.absoluteString)</code></pre>
+<p>Committed in <code>4e5a0a77be</code>.</p>
+<lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMobile/SessionLinks.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift"></lf-diff>
 </div>
 </lf-component>
 
@@ -55,14 +39,9 @@ case .mail(let url):
 <p>All five verdicts in the plan stand. <code>webURL</code> survives on distinct behavior: six readers (<code>ChatToolPresentation</code>, <code>LandedDetail</code>, <code>WorkDetailView</code>, <code>TaskWorkspaceView</code>, <code>MobileLinks.openPullRequest</code>, <code>init(pullRequest:beside:)</code>) want an optional in an expression, and it now mirrors <code>refusal</code> directly below it. <code>destination(_:)</code> collapses because its only branch was the scheme check.</p>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="Test name keeps the deleted noun" recommendation="Fix here">
-<p><em>This work.</em> <code>mailOpensInTheDefaultAppButHasNoWebURL</code> in <code>TerminalHyperlinkTests.swift</code> would outlive the case it names. The plan now renames it with the expectation change.</p>
-</lf-component>
-<lf-component name="decision" id="f2" title="Plan wording on init(pullRequest:beside:)" recommendation="Fix here">
-<p><em>This work.</em> The plan said to "match <code>.web</code> cleanly" there, but that initializer reads <code>.webURL</code> and needs no edit. The plan now says so.</p>
-</lf-component>
+<p>The two plan-review fixes landed: the test is now <code>mailLinksHaveNoWebURL</code>, and <code>init(pullRequest:beside:)</code> was left reading <code>webURL</code>. The commit also added two refused-mail rows to <code>SessionLinksTests</code> (<code>mailto:?subject=Review</code>, <code>mailto://example.com/team</code>), which pin the validation the <code>.mail</code> payload relies on. The remaining items are notes for <code>ship-review</code>.</p>
 <lf-component name="decision" id="f3" title="iPhone Notice shows only the mail recipient" recommendation="Drop">
-<p><em>Note, separate outcome (small).</em> <code>mailto:team@example.com?cc=…&amp;body=…</code> is named as <code>team@example.com</code>. This is existing behavior that <code>SessionLinksTests</code> pins, and the mail app shows the draft before anything sends. No real case found. After the split it is a one-line change in the <code>.mail</code> arm.</p>
+<p><em>Note, separate outcome (small).</em> <code>mailto:team@example.com?cc=…&amp;body=…</code> is named as <code>team@example.com</code>. This is existing behavior that <code>SessionLinksTests</code> pins, and the mail app shows the draft before anything sends. No real case found. It is now a one-line change in the <code>.mail</code> arm.</p>
 </lf-component>
 <lf-component name="decision" id="f4" title="Public cases accept an unvalidated URL" recommendation="Drop">
 <p><em>Note.</em> A caller can write <code>.web(anyURL)</code>; tests do. <code>webDestination</code> keeps its <code>absoluteString</code> fallback for that. A validated payload type would cost more than six readers repay.</p>

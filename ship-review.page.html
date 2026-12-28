@@ -1,0 +1,169 @@
+<h1>Ship review: Resolve relative Session links from tool-call working directory</h1>
+
+<p>Task <code>e90bba</code> · PR #2348 · Reading order in <a href="tour.yaml"><code>.lf/scratch/tour.yaml</code></a>.</p>
+
+<p>When an agent runs a command inside a subdirectory during a Session — via a leading <code>cd subdir &amp;&amp; …</code> or an explicit working-directory argument — relative file links in Session Chat and Session TUI now resolve against those recorded tool directories before falling back to OSC 7 and the checkout root. No UI layout, theme, or visual chrome changed.</p>
+
+<h2>What changes for the person</h2>
+
+<p>After an agent runs <code>cd swift &amp;&amp; swift test</code>, clicking <code>./Package.swift:4</code> in <strong>Chat</strong> or ⌘-clicking it in <strong>Desktop TUI</strong> (or tapping it in <strong>Mobile</strong>) opens <code>swift/Package.swift</code> at line 4, and <code>../AGENTS.md:12</code> opens <code>AGENTS.md</code> at line 12 — even though the terminal’s OSC 7 stays at the provider launch root. Scrolling up in Chat uses only tools before the clicked message or file chip, so a later command in another directory cannot redirect an earlier link.</p>
+
+<p>Inspect the new field on any Session’s transcript:</p>
+<pre><code>lf session transcript &lt;session-id&gt; --json | jq '.conversation.content.turns[].items[].content | select(.kind=="tool" and .working_directory!=null) | {name, subject, working_directory}'</code></pre>
+
+<p>Live output from this checkout’s debug binary after running <code>cd swift &amp;&amp; head -n 1 Package.swift</code>:</p>
+<pre><code>{
+  "name": "run_command",
+  "effect": "runs",
+  "subject": {
+    "kind": "command",
+    "text": "cd swift &amp;&amp; head -n 1 Package.swift"
+  },
+  "working_directory": "swift"
+}</code></pre>
+
+<table>
+<tr><th>Surface</th><th>Relative link resolution order</th></tr>
+<tr><td><strong>Session Chat</strong> (Desktop &amp; Mobile)</td><td>Up to 8 distinct recorded tool directories before the clicked message or <code>.file</code> tool chip (newest first) → checkout root. Raw tool output wells stay plain mono text.</td></tr>
+<tr><td><strong>Session TUI</strong> (Desktop &amp; Mobile)</td><td>Up to 8 distinct recorded tool directories across the loaded transcript (newest first) → OSC 7 → checkout root.</td></tr>
+<tr><td><strong>Shell pane</strong> (<code>⌘J</code> / Companion → Shell)</td><td>Unchanged: OSC 7 → checkout root.</td></tr>
+<tr><td><strong>Brief</strong> / <strong>Review</strong> / <strong>External terminals</strong> (<code>lf open</code>)</td><td>Unchanged: checkout root / page directory / external terminal’s own OSC 7.</td></tr>
+</table>
+
+<h2>How it works</h2>
+
+<p>Select a stage in the map to inspect the code and contract that future work builds on.</p>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map>
+  <lf-node key="transcript" title="Transcript producer" kicker="loopflow-harness" delta="+working_directory" diff="changed">Extracts recorded base + leading literal cd</lf-node>
+  <lf-node key="wire" title="Wire contract" kicker="Rev 51 → 52" delta="required-nullable" diff="changed">SessionTranscript + ServerProtocol</lf-node>
+  <lf-node key="resolver" title="Candidate resolver" kicker="Loopflow Swift" delta="directories[] + fallbacks[]" diff="changed">ChatTranscript + TerminalHyperlink</lf-node>
+  <lf-node key="chat" title="Session Chat" kicker="Desktop &amp; Mobile" delta="per-item openURL" diff="changed">Tools preceding the clicked item</lf-node>
+  <lf-node key="tui" title="Session TUI &amp; probes" kicker="Desktop &amp; Mobile" delta="chatModel + probes" diff="changed">Finder / workChanges shortcuts</lf-node>
+  <lf-tier label="Machine">transcript</lf-tier>
+  <lf-tier label="Wire">wire</lf-tier>
+  <lf-tier label="Shared Swift">resolver</lf-tier>
+  <lf-tier label="Hosts">chat tui</lf-tier>
+  <lf-edge from="transcript" to="wire" diff="changed"/>
+  <lf-edge from="wire" to="resolver" diff="changed"/>
+  <lf-edge from="resolver" to="chat" diff="changed"/>
+  <lf-edge from="resolver" to="tui" diff="changed"/>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="node:transcript">
+<h3>1. Machine transcript producer (<code>loopflow-harness</code>)</h3>
+<p><code>tool_working_directory</code> runs only for <code>TranscriptToolEffect::Runs</code> tools. It starts from the recorded base (explicit <code>workdir</code>, <code>cwd</code>, <code>Cwd</code>, <code>working_directory</code>, <code>workingDirectory</code>, or Claude’s record <code>cwd</code>) and joins one leading literal <code>cd</code> followed by <code>&amp;&amp;</code> or <code>;</code> (after unwrapping <code>bash|sh|zsh -lc/-c</code>). Dynamic targets (<code>$VAR</code>, <code>~</code>, <code>-</code>, globs) return <code>None</code> rather than guessing the base.</p>
+
+<lf-diff path="rust/loopflow-harness/src/transcript/mod.rs" lines="835-875">
+  <lf-note line="848">When there is no leading <code>cd</code>, a recorded base (for example Claude’s record <code>cwd</code> after an earlier persistent <code>cd</code>) survives as-is.</lf-note>
+  <lf-note line="863">A dynamic or malformed leading <code>cd</code> drops even a known base so links never resolve against a stale pre-<code>cd</code> directory.</lf-note>
+</lf-diff>
+
+<table>
+<tr><th>Provider</th><th>Recorded directory source</th></tr>
+<tr><td>Claude</td><td>Top-level record <code>cwd</code> + leading <code>cd</code> in <code>Bash</code> command.</td></tr>
+<tr><td>Codex</td><td>Structured <code>workdir</code> / <code>cwd</code> + leading <code>cd</code> in <code>cmd</code> / <code>command</code> (including argv arrays). Custom JS <code>exec</code> scripts remain opaque.</td></tr>
+<tr><td>OpenCode</td><td><code>workdir</code> / <code>cwd</code> + leading <code>cd</code> in SQLite rows, including oversized-row JSON projection (<code>&gt; 512 KiB</code>, capped at 1024 B + 64 B margin).</td></tr>
+<tr><td>Pi &amp; copied turns</td><td>Leading <code>cd</code> in command input (no record base, emits relative path).</td></tr>
+<tr><td>Antigravity</td><td><code>Cwd</code> + leading <code>cd</code> in <code>CommandLine</code>.</td></tr>
+</table>
+</section>
+
+<section data-panel="node:wire">
+<h3>2. Wire contract (Protocol rev 52)</h3>
+<p><code>working_directory</code> is required-nullable in both Rust and Swift, with zero defaults. Protocol <code>REVISION</code> and <code>MIN_REVISION</code> bump together from <code>51</code> to <code>52</code> in <code>rust/loopflow-execution/src/machine/wire.rs</code> and <code>swift/Loopflow/Services/ServerProtocol.swift</code>, with upgrade note <lf-file path="release/unreleased/transcript-tool-working-directory.md" lines="1-3"></lf-file>No SQLite schema or storage tables changed.</p>
+
+<lf-diff path="rust/loopflow-model/src/contract/session_transcript.rs" lines="186-196">
+  <lf-note line="191">Required-nullable wire key: absent keys fail deserialization in both Rust and Swift so mismatched clients cannot silently drop directories.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="node:resolver">
+<h3>3. Candidate collection &amp; resolution (<code>Loopflow</code>)</h3>
+<p><code>ChatTranscript.toolWorkingDirectories(before:)</code> walks backwards through the loaded window, taking up to 8 distinct non-null <code>working_directory</code> strings without synthesizing anything from <code>null</code>. <code>TerminalHyperlink.File.directories</code> replaces the old OSC 7 scalar so callers compose one ordered list; <code>reference(in:)</code> normalizes and confines every candidate through <code>checkoutRelativePath</code> and appends the checkout root last.</p>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTranscript.swift" lines="15-34">
+  <lf-note line="28">Cap is fixed at 8 distinct directories; repeated directories dedupe keeping the most recent position.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="17-34">
+  <lf-note line="29">Every base is joined and confined through <code>checkoutRelativePath</code>; directories outside the checkout or escaping via <code>..</code> are dropped.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="276-299">
+  <lf-note line="290">Only probes candidates before the last one. When <code>fallbacks</code> is empty, zero Machine RPCs run. Non-<code>.missing</code> errors rethrow verbatim.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="node:chat">
+<h3>4. Session Chat per-item routing</h3>
+<p><code>SessionChatView</code> injects a per-item <code>openURL</code> action on each Markdown prose block and tool row, passing <code>toolWorkingDirectories(before: item.key)</code> so bare paths, Markdown relative links, and <code>.file</code> tool chips all resolve against earlier tools only. <code>SessionChatActions</code> swaps <code>openReference</code> for <code>openTask</code> and <code>openPullRequest</code> so file-reference routing stays owned once in Chat.</p>
+
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="286-306">
+  <lf-note line="290">Only tools before <code>item.key</code> enter <code>directories</code>; a later turn’s <code>cd</code> cannot redirect an earlier message’s link.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="node:tui">
+<h3>5. Desktop &amp; Mobile TUI hosts and platform shortcuts</h3>
+<p>Both <code>GhosttyTerminalView</code> (Desktop) and <code>SessionTerminalController</code> (Mobile) hold a weak <code>SessionChatModel</code> to read the loaded transcript alongside OSC 7 at click/tap time without forcing SwiftUI refreshes per transcript push. Platform shortcuts (Desktop local-folder Finder reveal, Mobile <code>workChanges</code> diff check) live inside <code>resolvedPath(isMissing:)</code> so they answer for one candidate without reordering the list.</p>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift" lines="415-432">
+  <lf-note line="425">Local subdirectory folders stop the search inside <code>isMissing</code> and reveal in Finder instead of failing a file read.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/SessionChatContainerView.swift" lines="124-136">
+  <lf-note line="128">A candidate already present in <code>workChanges</code> short-circuits without a <code>client.file</code> RPC, preserving candidate order.</lf-note>
+</lf-diff>
+</section>
+</div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Transcript DTO over hook-driven OSC 7 mutation:</strong> <code>PostToolUse</code> hooks are skipped by <code>steer_gate</code> on ~99% of Claude/Codex calls and absent in OpenCode; OSC 7 is a single scalar that clobbers earlier subdirectories; mutating <code>output.directory</code> emits <code>Event::Directory</code> and <code>chdir</code>s CLI relays; and OSC 7 does nothing for Chat.</li>
+  <li><strong>Recorded-only recency order:</strong> Measuring 400 local Claude transcripts (2,175 <code>Bash</code> calls) showed that after a relative leading <code>cd</code>, Claude’s shell stayed in the subdirectory in 33 of 62 calls. Treating <code>working_directory: null</code> as “ran at root” was therefore wrong half the time. Every recorded directory now ranks strictly by recency, with the checkout root last. Intentional collision trade-off: on Claude/Codex, a later command recorded back at the root wins over an earlier subdirectory on <code>README.md</code>; on Pi/OpenCode (which record no per-call directory), a later root command leaves the earlier subdirectory ahead on collisions.</li>
+  <li><strong>Protocol rev 52 lockstep bump:</strong> Desktop, Mobile, CLI, and Machine servers must upgrade together (<code>MIN_REVISION = 52</code>). This matches the repository rule for required-nullable wire fields. Recheck <code>REVISION</code> against <code>main</code> at merge time (currently <code>51</code> on <code>origin/main</code>).</li>
+  <li><strong>Security &amp; confinement:</strong> Tool inputs are treated as untrusted data. Rust never executes shell syntax, rejects control/bidi/NUL characters, non-literal <code>cd</code> targets, and paths over 1024 bytes. Swift confines every candidate and <code>..</code> segment inside <code>checkoutRelativePath</code>; existing symlink and executable guards stay intact. No auth, credentials, or outbound data changed, so <code>lf security-review</code> is not needed. Run <code>lf tech-review</code> only if the transcript wire contract expands further.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><strong>Desktop compile break:</strong> Fixed <code>WorkSessionPane.chatActions(for:)</code> in <code>swift/LoopflowMac/Work/WorkSessionDeckView.swift</code> to reference <code>self.checkout?.pullRequest?.url</code> instead of the shadowed local <code>WorkspaceIdentity</code> binding caught by CI <code>macos / loopflow-ui-test</code> (committed in <code>a0ce3f1ff</code>).</li>
+  <li><strong>PR copy:</strong> Fixed inaccurate statements in the PR #2348 description (corrected the initial ordering description and replaced <code>lf publish</code>’s claim that iOS was not covered with accurate Desktop + Mobile coverage).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Batched remote candidate lookup (probe cost &amp; root-relative prose after cd)" recommendation="Drop">
+<p>A link miss probes up to 8 <code>workspaceFile</code> RPCs on a remote Machine, and root-relative prose written after <code>cd swift &amp;&amp; …</code> (such as <code>swift/Loopflow/Foo.swift</code>) tries <code>swift/swift/Loopflow/Foo.swift</code> first (1 extra RPC). Zero extra RPCs occur when all tools ran at the root or when a Mobile link hits <code>workChanges</code>.</p>
+<p><strong>Choices:</strong> <strong>1a</strong> File one Task for batched candidate lookup if remote click latency is felt · <strong>1b</strong> Drop (recommended).</p>
+<button data-lf='{"kind":"work.create","title":"Batch candidate path resolution for remote Session links"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Resolve relative working_directory against launch dir for non-root Sessions" recommendation="Drop">
+<p>Pi and copied transcripts emit relative paths like <code>"swift"</code>; the wire defines them as relative to the Session’s launch directory while Swift joins them to the checkout root. These only diverge if a Session launches below the checkout root (none observed today).</p>
+<p><strong>Choices:</strong> <strong>2a</strong> File a Task to resolve relative directories on the Machine or send launch directory · <strong>2b</strong> Drop (recommended).</p>
+<button data-lf='{"kind":"work.create","title":"Resolve relative tool working_directory against Session launch directory"}'>File Task</button>
+</lf-component>
+
+<h3>Clear drops</h3>
+<ul>
+  <li><strong>Later-only and chained <code>cd</code></strong> (31 + 12 of 2,175 local calls) — stays unread by design; output falls back to earlier directories or root.</li>
+  <li><strong>Older transcript pages</strong> — <code>toolWorkingDirectories</code> reads only the loaded transcript window; older subdirectories fall back to OSC 7 / checkout root.</li>
+  <li><strong>External terminals</strong> (<code>lf open</code> in Rex/Ghostty/cmux) — intentionally left at launch-root OSC 7 so CLI relays do not <code>chdir</code>.</li>
+  <li><strong>Hover walk</strong> (<code>GhosttyMetalView.showLinkTarget</code>) — bounded window, pattern match only; optimize only if it shows up in a profile.</li>
+  <li><strong><code>chatModel</code> naming on terminal hosts</strong> — weak ref avoids SwiftUI refreshes per push; rename only if a second reader appears.</li>
+</ul>
+
+<h3>Open verification &amp; notes</h3>
+<ul>
+  <li><strong>Swift 6.2 CI run:</strong> This Machine runs Swift 6.1.2, so <code>swift-test</code> and <code>loopflow-ui-test</code> run on CI against the pushed fix (<code>a0ce3f1ff</code>).</li>
+  <li><strong>OpenCode &amp; Codex JS coverage:</strong> OpenCode was verified with native-format SQLite fixtures (no local store on this host), and Codex custom JS <code>exec</code> scripts remain opaque.</li>
+</ul>

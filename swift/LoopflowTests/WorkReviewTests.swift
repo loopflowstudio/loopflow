@@ -257,7 +257,10 @@ struct WorkReviewTests {
             #expect(comments.items.isEmpty)
             #expect(deck.mode(for: address) == .tui)
             #expect(window.firstResponder === view)
-            #expect(host.axElement("Insert") == nil)
+            try await eventually("Insert line unmounts once the queue is empty") {
+                window.layoutIfNeeded()
+                return host.axElement("Insert") == nil
+            }
         }
     }
 

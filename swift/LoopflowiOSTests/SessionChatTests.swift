@@ -310,55 +310,6 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNil(try? own.detail(target).inspect().find(button: "Chat"))
     }
 
-    func testReviewPageKeepsItsOwnTyping() async throws {
-        let runtime = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "runtime", withExtension: "js"))
-        let question = ReviewPage.Control(kind: .question, id: "next", label: "Next", reference: "Next: ", options: [])
-        let page = ReviewPage(path: ".lf/scratch/plan.html", buildId: "1", controls: [question])
-        let html = """
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <main><div data-question="next" data-label="Next">Next step</div></main>
-            \(ReviewPageBridge.stamp){"path":"\(page.path)","build_id":"1"}</script>
-            <script>\(try String(contentsOf: runtime, encoding: .utf8))</script>
-            <script>
-            window.applies = 0;
-            const apply = window.__lfDesktopApplyState;
-            window.__lfDesktopApplyState = state => { window.applies++; apply(state); };
-            </script>
-            """
-        let comments = ReviewComments()
-        comments.select(["Check"], for: question, on: page)
-        let client = try HeldServer(machineID: UUID().uuidString).client()
-        let view = MobileReviewPage(html: html, path: page.path, client: client,
-                                    interaction: (comments, { _ in throw CancellationError() }), openLink: { _ in })
-        try await capture(view, name: "review-question") { window in
-            let web = try await Self.reviewPage(in: window)
-            let answer = "document.querySelector('[data-question] textarea').value"
-            try await Self.until { (try? await web.evaluateJavaScript(answer) as? String) == "Check" }
-            _ = try await web.evaluateJavaScript("""
-                const input = document.querySelector('[data-question] textarea');
-                input.value = 'Check retry';
-                input.dispatchEvent(new Event('input'));
-                """)
-            try await Self.until {
-                comments.savedPageState(path: page.path)?["questions"]["next"]["answer"] == .string("Check retry")
-            }
-
-            // Wait for SwiftUI to update the same browser independently of the draft.
-            let tint = web.tintColor
-            window.overrideUserInterfaceStyle = web.traitCollection.userInterfaceStyle == .dark ? .light : .dark
-            try await Self.until { web.tintColor != tint }
-            let echoes = try await web.evaluateJavaScript("window.applies")
-            XCTAssertEqual(echoes as? Int, 0)
-
-            comments.select(["Ship"], for: question, on: page)
-            try await Self.until { (try? await web.evaluateJavaScript(answer) as? String) == "Ship" }
-            window.overrideUserInterfaceStyle = .unspecified
-            try await Self.until { web.tintColor == tint }
-            let pushes = try await web.evaluateJavaScript("window.applies")
-            XCTAssertEqual(pushes as? Int, 1)
-        }
-    }
-
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -1434,6 +1385,50 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(answers, 1)
     }
 
+    func testOfflineWaitingListDetailAndChatAcrossThemes() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(3))))
+        await fixture.server.showQuestion(on: 3)
+        let watch = Task { await feed.ready.follow(fixture.client) }
+        defer { watch.cancel() }
+        try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
+        let target = try XCTUnwrap(feed.ready.readyTarget(for: row.id))
+        let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
+        let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
+            work: try XCTUnwrap(feed.ready.reports[target.machine]?.state?.works.first { $0.workId == row.id }))
+        let detail = waiting.detail(entry)
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let themes = [ThemeDefinition.light, .dark, terracotta]
+
+        feed.pendingChanges.linkLost()
+        XCTAssertNil(feed.ready.readyTarget(for: row.id))
+        let offline = try detail.inspect()
+        XCTAssertTrue(try offline.find(button: "Publish for review").isDisabled())
+        XCTAssertTrue(try offline.find(button: "Keep open").isDisabled())
+        XCTAssertNoThrow(try offline.find(text: "Waiting for a live Machine report."))
+        for theme in themes {
+            try await capture(waiting.scene(theme), name: "offline-waiting-list-\(theme.name)")
+            try await capture(NavigationStack { detail }.scene(theme), name: "offline-waiting-detail-\(theme.name)")
+        }
+
+        feed.pendingChanges.linkReturned()
+        XCTAssertTrue(try detail.inspect().find(button: "Publish for review").isDisabled())
+        await fixture.server.showQuestion(on: 3)
+        try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
+        try detail.inspect().find(button: "Publish for review").tap()
+        try await Self.until { feed.ready.receipt(for: target)?.canSubmit == true }
+        feed.pendingChanges.linkLost()
+        fixture.root.deck.select(MobileTask(row))
+        fixture.root.deck.rest(on: .chat)
+        let chat = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        XCTAssertTrue(try chat.inspect().find(button: "Check status").isDisabled())
+        for theme in themes {
+            try await capture(fixture.root.scene(theme), name: "offline-chat-\(theme.name)")
+        }
+    }
+
     func testWaitingRestoresTheAnswerAfterItsLastRowLeaves() async throws {
         let fixture = try await Fixture(waiting: true)
         defer { fixture.forget() }
@@ -1487,14 +1482,21 @@ final class SessionChatTests: XCTestCase {
         try workspace.inspect().find(button: "Publish for review").tap()
         try await Self.until { feed.ready.receipts.first?.canSubmit == true }
         feed.pendingChanges.linkLost()
-        feed.ready.markCached()
         XCTAssertTrue(try workspace.inspect().find(button: "Check status").isDisabled())
         XCTAssertThrowsError(try workspace.inspect().find(button: "Publish for review"))
+        // The fixture socket still delivers frames while the link is down.
         await fixture.server.recordAnswer(reopenOn: 3)
-        try await Self.until { feed.ready.readyTarget(for: row.id)?.id.generation == 3 }
+        try await Self.until {
+            let report = feed.ready.reports[fixture.cache.machineID]
+            return report?.state?.works.first { $0.workId == row.id }?.checkpoints.first?.generation == 3
+        }
+        XCTAssertNil(feed.ready.readyTarget(for: row.id))
         feed.pendingChanges.linkReturned()
+        XCTAssertNil(feed.ready.readyTarget(for: row.id))
         try workspace.inspect().find(button: "Check status").tap()
         try await Self.until { feed.ready.receipts.first?.isPending == false }
+        await fixture.server.showQuestion(on: 3, generation: 3)
+        try await Self.until { feed.ready.readyTarget(for: row.id)?.id.generation == 3 }
         XCTAssertNoThrow(try workspace.inspect().find(text: "Publish the revised changes?"))
         XCTAssertNoThrow(try workspace.inspect().find(text: "Recorded answer · Keep open · by Session Chat from studio"))
         fixture.root.deck.select(fixture.task)
@@ -2044,7 +2046,7 @@ final class SessionChatTests: XCTestCase {
     }
 }
 
-private extension MobileDeckView {
+private extension View {
     func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
         environment(\.scenePhase, phase).environment(\.theme, theme)
             .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)

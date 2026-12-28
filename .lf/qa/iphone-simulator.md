@@ -2,22 +2,15 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 
 # Fixture screens on a disposable iPhone
 
-For synthetic captures without pairing a Machine, run the native snapshot
-test and export its PNG attachments. Use a fresh result path each time.
+For synthetic captures without pairing a Machine, run the native snapshot test
+with `--screenshots`. It runs headlessly on a disposable Simulator and writes
+the PNGs into `.lf/scratch/screenshots/` (override with `--output`).
 
 ```sh
-mkdir -p .lf/scratch
-capture=$(mktemp -d "$PWD/.lf/scratch/iphone.XXXXXX")
-uv run python scripts/test_ios.py \
+uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
-  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
-  -resultBundlePath "$capture/screens.xcresult"
-xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
-  --output-path "$capture/screens"
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
 ```
-
-Match the scene names to PNGs in `screens/manifest.json`. The runner creates
-and deletes its own Simulator.
 
 To capture recovery, add another SessionChatTests selector. Find the current
 methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.

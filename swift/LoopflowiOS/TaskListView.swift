@@ -27,10 +27,8 @@ final class TaskFeed {
     private var readingLink: Int?
     @ObservationIgnored private var cachedTree: MobileWorkTree?
 
-    /// A reconnect alone doesn't refresh the fleet. Wait for a reading on this link.
     var tree: MobileWorkTree? {
-        if let current = tasks.current, pendingChanges.link == .connected,
-           readingLink == pendingChanges.linkGeneration { return current }
+        if let current = tasks.current, pendingChanges.isCurrent(readingLink) { return current }
         if cachedTree == nil { cachedTree = tasks.value?.cached }
         return cachedTree
     }

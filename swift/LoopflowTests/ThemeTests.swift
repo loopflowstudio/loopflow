@@ -582,8 +582,6 @@ struct ThemeTests {
     @Test func swiftUITextFieldSelectionUsesTheTheme() throws {
         _ = NSApplication.shared
         let palette = ThemeDefinition.dark.palette
-        let painter = TextSelectionPainter { palette }
-        defer { withExtendedLifetime(painter) {} }
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 60),
                               styleMask: .titled, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: InputField("Search", text: .constant("Loopflow")))
@@ -591,10 +589,12 @@ struct ThemeTests {
         defer { window.contentView = nil }
         host.layoutSubtreeIfNeeded()
         let field = try #require(host.firstDescendant(ofType: NSTextField.self))
-        window.makeFirstResponder(field)
-        let editor = try #require(field.currentEditor() as? NSTextView)
-        #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == palette.definition.textSelectionFill.nsColor)
-        #expect(editor.selectedTextAttributes[.foregroundColor] as? NSColor == palette.definition.textSelectionInk.nsColor)
+        try withExtendedLifetime(TextSelectionPainter { palette }) {
+            try #require(window.makeFirstResponder(field))
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == palette.definition.textSelectionFill.nsColor)
+            #expect(editor.selectedTextAttributes[.foregroundColor] as? NSColor == palette.definition.textSelectionInk.nsColor)
+        }
     }
 
     @Test func unreadableTextSelectionBlocksApply() {

@@ -29,7 +29,8 @@ struct WorkPaletteTests {
             #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
         }
         let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
-        #expect(ratio(rgb(palette.textSelectionInk, environment), rgb(palette.textSelectionFill, environment)) >= minimum)
+        let colors = palette.definition
+        #expect(colors.textSelectionInk.contrast(colors.textSelectionFill) >= minimum)
         #expect(definition.terminal.readabilityErrors.isEmpty)
         for surface in surfaces {
             let base = rgb(surface, environment)

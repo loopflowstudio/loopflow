@@ -77,26 +77,22 @@ over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint default
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Edit both under **Selection → Row selection tint** and **Row selection opacity**.
 
-To paint dark `#171615` text on a pale `#dce7f2` highlight across Desktop,
-set **Selection → Text selection fill** and **Selected text**, or add the keys
-to `~/.lf/themes/<name>`:
+For a solid highlight in Desktop fields, editors, and selectable text, set
+**Selection → Text selection fill** and **Selected text** or edit
+`~/.lf/themes/<name>`.
 
 ```text
 loopflow-text-selection-fill = #dce7f2
 loopflow-text-selection-ink = #171615
 ```
 
-The active Desktop window uses `loopflow-text-selection-ink` on a solid
-`loopflow-text-selection-fill` whenever text is selected in the composer,
-search and input fields, editors, or selectable text such as messages, diffs,
-and paths (including live theme editor drafts). Terminal cells still use
-`selection-background` and `selection-foreground`, inactive windows keep
-macOS’s gray highlight, and Loopflow Mobile uses its tint. An unmoved selection
-held across a theme switch updates the next time the selection changes.
+Desktop applies the current theme, including live drafts, when the selection
+changes. After switching themes, reselect the text to see the new colors.
+Inactive windows use macOS gray, terminal cells use `selection-background`
+and `selection-foreground`, and Loopflow Mobile uses its tint.
 
-Selected text needs 4.5:1 contrast on its fill. Derived fills target at least
-1.25:1 against `loopflow-surface` while keeping selected text at the theme’s
-text ratio (4.5:1, or 7:1 in Contrast themes).
+Selected text needs 4.5:1 contrast on its fill (7:1 in the bundled Contrast
+themes). Derived fills target at least 1.25:1 against `loopflow-surface`.
 
 ### Retired and renamed keys
 

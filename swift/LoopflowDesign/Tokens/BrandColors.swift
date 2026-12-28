@@ -84,8 +84,6 @@ public struct LoopflowPalette: Sendable {
     public var accentInk: Color { definition.accentInk.color }
     public var accentText: Color { definition.accentText.color }
     public var emphasisInk: Color { definition.emphasisInk.color }
-    public var textSelectionFill: Color { definition.textSelectionFill.color }
-    public var textSelectionInk: Color { definition.textSelectionInk.color }
     public var shadow: Color { definition.shadow.color }
     public var workingTone: ThemeTone { definition.workingTone }
     public var warningTone: ThemeTone { definition.warningTone }

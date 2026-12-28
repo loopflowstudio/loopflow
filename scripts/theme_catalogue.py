@@ -104,10 +104,6 @@ def ok(L, C, h):
     return "#%02x%02x%02x" % tuple(int(v * 255 + 0.5) for v in out)
 
 
-def prefers_light_text(h):
-    return cr(h, "#ffffff") > cr(h, "#000000")
-
-
 def readable(color, surfaces, dark, ratio=4.5):
     """`ThemeRGB.readable(on:dark:ratio:)`: toward white (dark) or black until every surface reads."""
     end = "#ffffff" if dark else "#000000"
@@ -250,7 +246,7 @@ def generate(spec, dark):
         ladder = [bg, step(0.028), step(0.05), step(0.075)]
     else:
         ladder = [bg, ok(min(L0 + 0.012, 1.0), C0 * 0.6, h0), step(-0.028), step(-0.05)]
-    if spec.get("ratio") == 7:
+    if ratio == 7:
         ladder = [bg, step(0.18 if dark else -0.015), step(0.24 if dark else -0.03), step(0.30 if dark else -0.045)]
     stage = ladder[0] if dark else ladder[1]
     desk = spec.get("desk")
@@ -288,15 +284,13 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
-    # Keep the former row's accent contrast target to preserve existing selection colors.
-    for percent in range(36 if ratio > 5 else 18, 6, -1):
+    for percent in range(36 if ratio == 7 else 18, 6, -1):
         offset = (percent if dark else -percent) / 100
         text_selection_fill = ok(L0 + offset, max(C0, 0.012) + 0.008, h0)
-        if cr(ink, text_selection_fill) >= 3.05 and cr(text_selection_fill, ladder[1]) >= 1.25:
+        if cr(text, text_selection_fill) >= ratio and cr(text_selection_fill, ladder[1]) >= 1.25:
             break
     else:
-        text_selection_fill = ok(L0 + (0.12 if dark else -0.08), C0, h0)
-    text_selection_ink = readable(text, [text_selection_fill], prefers_light_text(text_selection_fill), ratio)
+        raise ValueError(f"{spec['name']} has no readable text selection")
 
     hues = dict(HUES, **spec["hues"])
     roles = {
@@ -307,7 +301,7 @@ def generate(spec, dark):
         "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
         "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
-        "text-selection-fill": text_selection_fill, "text-selection-ink": text_selection_ink,
+        "text-selection-fill": text_selection_fill, "text-selection-ink": text,
         "selection-fill": text,
     }
 

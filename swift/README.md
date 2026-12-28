@@ -39,7 +39,7 @@ Tests use `WorkFixtureTransport` for offline scenarios and offscreen snapshots.
 
 ```bash
 swift test --package-path swift \
-  --filter 'LiveWorkTransportTests|WorkStoreTests|WorkDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|OffscreenSnapshotHarnessTests'
+  --filter 'LiveWorkTransportTests|WorkStoreTests|WorkDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|DesignRatchetTests|OffscreenSnapshotHarnessTests'
 ```
 
 ## macOS & Swift traps

@@ -160,6 +160,8 @@ actor HeldServer: ServerCarrier {
     func showLocalAndRemoteAgents() {
         executions[0]["agent"] = ["session_id": "session_step_1", "harness": "codex",
                                   "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"]
+        works.append(Self.work(Self.task(7), parent: Self.repository, title: "Update the guide", owner: machineID))
+        executions.append(Self.execution(7, status: "stopped", session: nil, workspace: nil, sentence: "Paused."))
         works.append(Self.work(Self.task(6), parent: Self.repository, title: "Check the release", owner: "mini"))
         var remote = Self.execution(6, status: "working", session: nil, workspace: "/checkout/release",
                                     sentence: "Running checks.")

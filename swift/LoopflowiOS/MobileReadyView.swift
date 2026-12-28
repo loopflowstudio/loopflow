@@ -60,7 +60,7 @@ struct MobileReadyView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(palette.stage)
+            .ground(\.stage)
             .overlay {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
@@ -167,7 +167,7 @@ private struct MobileReadyDetail: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(palette.stage)
+        .ground(\.stage)
         .onAppear { ready.checkPending() }
         .navigationTitle(entry.title)
         .navigationBarTitleDisplayMode(.inline)

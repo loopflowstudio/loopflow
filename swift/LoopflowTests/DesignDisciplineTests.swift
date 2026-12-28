@@ -105,6 +105,16 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    @Test("Surfaces publish the ground behind their content")
+    func surfacesPublishTheirGround() throws {
+        let targets = ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS", Self.catalog]
+        let violations = try Self.violations(in: targets, [
+            (#"\.background\s*\(\s*(?:theme\.)?palette\.(?:stage|background|surface|desk|codeWell)\b"#,
+             "use .ground or .codeWell(in:) to publish the background", false),
+        ]).filter { !$0.hasPrefix("LoopflowDesign/Tokens/Ground.swift:") }
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     @Test("InputField owns SwiftUI text input with one external Mobile selection tint caller")
     func everyTextInputIsAnInputField() throws {
         let targets = ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS", Self.catalog]
@@ -115,7 +125,7 @@ struct DesignDisciplineTests {
 
         let composer = try #require(calls.count == 1 ? calls.first : nil, "\(calls.joined(separator: "\n"))")
         #expect(composer.hasPrefix("Loopflow/Views/Chat/ChatComposerInputIOS.swift:"))
-        #expect(composer.contains(#".textSelectionTint(on: \.stage)"#))
+        #expect(composer.contains(".textSelectionTint()"))
     }
 
     @Test("Work frame composition uses the scaffold and framed panes")

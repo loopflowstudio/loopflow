@@ -37,7 +37,7 @@ public struct InlineCallout<Actions: View>: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: shape)
+        .ground(\.surface, in: shape)
         .overlay { shape.strokeBorder(palette.border, lineWidth: Mark.hairline).allowsHitTesting(false) }
     }
 }

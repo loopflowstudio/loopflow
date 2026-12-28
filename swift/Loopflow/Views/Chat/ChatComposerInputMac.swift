@@ -184,7 +184,7 @@ struct ChatComposerControls: View {
         }
         .padding(Spacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 

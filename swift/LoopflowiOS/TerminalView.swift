@@ -51,7 +51,6 @@ final class MobileTerminal {
 /// One terminal of a Task, its Session or its shell: the live terminal, and a
 /// reply field under your thumb.
 struct TerminalView: View {
-    @Environment(\.theme) private var theme
     let link: TerminalLink
     let replyTitle: (TerminalAddress) -> MetaText
     var chatModel: SessionChatModel? = nil
@@ -79,7 +78,7 @@ struct TerminalView: View {
                     .id(address)
             }
         }
-        .background(theme.palette.background)
+        .ground(\.background)
     }
 
     /// Shown only when the terminal is not live here; a healthy terminal has no status chrome.
@@ -112,7 +111,7 @@ struct TerminalView: View {
         StateView(title, sentence: sentence) {
             Button(action, action: perform).buttonStyle(LoopflowButtonStyle(.accent))
         }
-        .background(theme.palette.background)
+        .ground(\.background)
     }
 
     private var keys: some View {
@@ -136,7 +135,7 @@ struct TerminalView: View {
                     .frame(width: HitTarget.touch, height: HitTarget.touch)
             }
             .accessibilityLabel(showingKeys ? "Hide keys" : "Arrow and menu keys")
-            InputField("Reply", text: draft, lines: .growing(1...6), on: \.background, focus: $replying)
+            InputField("Reply", text: draft, lines: .growing(1...6), focus: $replying)
             Button {
                 guard link.address == address else { return }
                 if !actions.reply(draft.wrappedValue) { replying = true }

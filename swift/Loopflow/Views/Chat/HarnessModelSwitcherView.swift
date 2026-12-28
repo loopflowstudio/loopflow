@@ -212,7 +212,7 @@ struct HarnessModelPicker: View {
             if hasFilter {
                 InputField("Filter models", text: $filter, style: .bare, onSubmit: selectHighlighted)
                     .padding(Spacing.sm)
-                    .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                    .ground(\.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                     .focused($focus, equals: .filter)
                     .disabled(selection.confirming != nil)
                     .onKeyPress(keys: [.upArrow, .downArrow, .escape], action: key)
@@ -229,7 +229,7 @@ struct HarnessModelPicker: View {
         .font(Typography.meta)
         .foregroundStyle(palette.text)
         .padding(Spacing.md)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay {
             RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong)
                 .allowsHitTesting(false)

@@ -235,7 +235,8 @@ struct ThemeCard: View {
         }
         .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.background)
+        .ground(\.background)
+        .environment(\.palette, palette)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.row))
     }
 }

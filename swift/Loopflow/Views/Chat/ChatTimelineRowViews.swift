@@ -430,7 +430,7 @@ struct ChatTimelineRowView: View {
                 .textSelection(.enabled)
                 .padding(Spacing.xs)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                .codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.row))
             if body.hasMore { previewFooter(body, key: key, canLoadMore: canLoadMore) }
         }
     }

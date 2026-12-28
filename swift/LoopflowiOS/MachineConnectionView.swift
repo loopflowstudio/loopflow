@@ -201,7 +201,7 @@ struct MachineAddressView: View {
                             .buttonStyle(LoopflowButtonStyle(.accent))
                         }
                         if enteringAddress {
-                            InputField("machine.tailnet.ts.net", text: $address, on: \.background, focus: $addressFocused) {
+                            InputField("machine.tailnet.ts.net", text: $address, focus: $addressFocused) {
                                 accept(address)
                             }
                             .textContentType(.URL)
@@ -232,7 +232,7 @@ struct MachineAddressView: View {
                     }
                     .padding(Spacing.xxl)
                 }
-                .background(theme.palette.background)
+                .ground(\.background)
                 .safeAreaInset(edge: .bottom) {
                     if enteringAddress {
                         VStack(spacing: Spacing.sm) {
@@ -245,7 +245,7 @@ struct MachineAddressView: View {
                                 .disabled(connecting)
                         }
                         .padding(Spacing.lg)
-                        .background(theme.palette.background)
+                        .ground(\.background)
                     }
                 }
                 .onChange(of: error) { _, value in

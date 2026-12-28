@@ -92,7 +92,7 @@ private struct WaitingPopover: View {
             .padding(Spacing.sm)
             .frame(width: 340)
             .frame(maxHeight: 340)
-            .background(palette.surface)
+            .ground(\.surface)
         }
     }
 
@@ -192,7 +192,7 @@ struct MachineHealthPopover: View {
             .padding(Spacing.lg)
             .frame(width: 340)
             .frame(maxHeight: 340)
-            .background(palette.surface)
+            .ground(\.surface)
         }
     }
 

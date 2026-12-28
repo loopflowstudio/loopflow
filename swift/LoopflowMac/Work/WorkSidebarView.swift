@@ -120,7 +120,7 @@ struct WorkSidebarView: View {
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.xs)
         }
-        .background(palette.desk)
+        .ground(\.desk)
         .task(id: window.scope == nil) {
             if window.scope == nil { await window.store.observeRepositoryUsage() }
         }

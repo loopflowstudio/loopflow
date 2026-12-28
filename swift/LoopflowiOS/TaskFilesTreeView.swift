@@ -33,7 +33,7 @@ struct TaskFilesTreeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.stage)
+        .ground(\.stage)
         .task { if tree.listings[path] == nil { await tree.load(path) } }
     }
 

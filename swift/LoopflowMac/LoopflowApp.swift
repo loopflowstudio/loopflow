@@ -385,9 +385,10 @@ struct AppAppearance: ViewModifier {
                     .buttonStyle(LoopflowButtonStyle())
                     .padding(Spacing.sm)
                     .frame(maxWidth: .infinity)
-                    .background(theme.palette.surface)
+                    .ground(\.surface)
                 }
             }
+            .ground(\.background)
             .preferredColorScheme(theme.colorScheme)
             .environment(\.colorScheme, theme.colorScheme)
             .environment(\.palette, theme.palette)
@@ -395,7 +396,6 @@ struct AppAppearance: ViewModifier {
             .persistedTypographyScale()
             .tint(theme.palette.accentInk)
             .foregroundStyle(theme.palette.text)
-            .background(theme.palette.background)
     }
 }
 

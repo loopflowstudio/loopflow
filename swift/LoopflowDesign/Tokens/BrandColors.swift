@@ -137,8 +137,6 @@ public extension EnvironmentValues {
 
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
-    /// The ground inside a code well painted over the stage, including expanded Chat diffs.
-    public var stageWell: ThemeRGB { well(on: stage) }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
 
     /// Keep as much of the underlying color as possible. Each channel bounds
@@ -163,7 +161,7 @@ extension PaletteDefinition {
 
     private var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
         [("background", background), ("surface", surface),
-         ("stage code well", stageWell), ("background code well", well(on: background))]
+         ("stage code well", well(on: stage)), ("background code well", well(on: background))]
     }
 
     func mobileTextSelection(on ground: ThemeRGB) -> ThemeRGB {

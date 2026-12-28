@@ -13,7 +13,7 @@ public struct BorderedSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.pane)
         content
             .background(selected ? palette.selectionFill : .clear, in: shape)
-            .background(palette.surface, in: shape)
+            .ground(\.surface, in: shape)
             .overlay { shape.stroke(palette.border, lineWidth: Mark.hairline).allowsHitTesting(false) }
     }
 }
@@ -25,7 +25,7 @@ public struct SheetSurface: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .background(palette.background)
+            .ground(\.background)
             .foregroundStyle(palette.text)
             .tint(palette.accentInk)
     }

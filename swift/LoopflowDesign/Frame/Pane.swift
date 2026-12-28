@@ -29,10 +29,12 @@ public struct Pane<Content: View>: View {
 
     private func sheet(_ shape: some Shape) -> some View {
         let animation = DesignAnimation.standard(reduceMotion || !windowVisible)
+        let ground = isFocused ? palette.definition.stage : palette.definition.stageUnfocused
         return content
+            .environment(\.ground, ground)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background {
-                shape.fill(isFocused ? palette.stage : palette.stageUnfocused)
+                shape.fill(ground.color)
                     .animation(animation, value: isFocused)
             }
             .overlay {

@@ -165,7 +165,7 @@ struct ThemeTests {
             }
         }
         let warm = terracottaLight.palette.definition
-        for ground in [warm.background, warm.stageWell, warm.well(on: warm.background)] {
+        for ground in [warm.background, warm.well(on: warm.stage), warm.well(on: warm.background)] {
             #expect(warm.mobileTextSelection(on: ground) == warm.textSelectionFill)
         }
         #expect(warm.mobileTextSelection(on: warm.stage) == ThemeRGB(0xD8C2BA))

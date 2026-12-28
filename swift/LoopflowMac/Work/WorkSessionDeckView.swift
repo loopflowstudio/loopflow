@@ -424,12 +424,15 @@ private struct WorkSessionPane: View {
     @State private var attachment: WorkTerminalAttachment?
     @State private var readingAttachment = true
     @State private var message: String?
+    @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
 
     private var address: Address { presentation.address }
     private var remote: Bool { address.machine != window.store.localMachineId }
+    private var reviewComments: ReviewComments? { work.map { deck.reviewQueues[$0] } }
 
     private func switchMode(_ mode: SessionChatStateStore.Mode) {
+        if mode == .chat { cancelInsertion() }
         deck.setMode(mode, for: address, model: presentation.transcript?.model)
         focus(mode == .tui)
     }
@@ -480,6 +483,15 @@ private struct WorkSessionPane: View {
                         HarnessModelSwitchFeedback(model: model).padding(.horizontal, Spacing.paneInset)
                     }
                     terminal()
+                    if let comments = reviewComments, !comments.items.isEmpty {
+                        let blocked = deck.waitingInTerminal(for: address) != nil
+                        QueuedNotesLine.terminal(comments) { insertNotes(comments) }
+                            .disabled(blocked || insertion != nil)
+                            .help(blocked ? "Answer the terminal prompt first" : "")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Spacing.paneInset)
+                            .padding(.bottom, Spacing.xs)
+                    }
                     if let checkpoint {
                         CheckpointCard(title: "", question: checkpoint.checkpoint.question,
                                        detail: window.store.machineName(checkpoint.machine)) { window.focusCheckpoint(checkpoint) }
@@ -620,24 +632,29 @@ private struct WorkSessionPane: View {
         })
     }
 
-    private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
+    private func attachImage(in directory: String?) -> SessionChatActions.AttachImage {
         let query = deck.query
         let key = presentation.key
-        let files = work.flatMap(checkoutFiles)
-        let directory = localDirectory
-        let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
-        let attachImage: SessionChatActions.AttachImage = { payload in
+        return { payload in
             if let directory {
                 guard localDirectory == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed.")
                 }
                 return try await payload.save(in: directory)
             }
-            guard transcript.model.awaitingFirstLive == nil else {
+            guard presentation.transcript?.model.awaitingFirstLive == nil else {
                 throw RegistryQueryError("Wait for the Machine to wake before attaching images.")
             }
             return try await payload.upload(session: key.sessionId, task: key.task, machine: key.machineId, using: query)
         }
+    }
+
+    private func chatActions(for transcript: SessionTranscriptStore) -> SessionChatActions {
+        let query = deck.query
+        let key = presentation.key
+        let files = work.flatMap(checkoutFiles)
+        let directory = localDirectory
+        let checkout = self.checkout.map { WorkspaceIdentity(machineId: address.machine, worktree: $0.path) }
         let runShell = directory.map { directory -> SessionChatActions.RunShell in
             { command in
                 guard localDirectory == directory else {
@@ -656,7 +673,7 @@ private struct WorkSessionPane: View {
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
             openLink: openLink,
-            reviewComments: work.map { deck.reviewQueues[$0] },
+            reviewComments: reviewComments,
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)
@@ -700,7 +717,7 @@ private struct WorkSessionPane: View {
                 }
             },
             completionCheckout: checkout,
-            attachImage: attachImage,
+            attachImage: attachImage(in: directory),
             runShell: runShell,
             shellUnavailable: remote
                 ? "Shell commands run locally. This Session is on \(window.store.machineName(address.machine))."
@@ -762,6 +779,37 @@ private struct WorkSessionPane: View {
         }
     }
 
+    private func cancelInsertion() {
+        insertion?.cancel()
+        insertion = nil
+    }
+
+    private func insertNotes(_ comments: ReviewComments) {
+        guard insertion == nil else { return }
+        let terminal = address.terminal
+        guard let surface = deck.surfaces.surfaceIncarnation(for: terminal) else {
+            message = "Wait for the terminal to open before inserting notes."
+            return
+        }
+        message = nil
+        insertion = Task {
+            defer { if !Task.isCancelled { insertion = nil } }
+            do {
+                let images = try await comments.savedImages(using: attachImage(in: localDirectory))
+                guard !Task.isCancelled, deck.mode(for: address) == .tui,
+                      deck.waitingInTerminal(for: address) == nil else { return }
+                try comments.insert { note in
+                    let line = ReviewComment.line(note, images: images)
+                    try deck.surfaces.insertText(line, terminal: terminal, surface: surface)
+                    return true
+                }
+                focus(true)
+            } catch {
+                if !Task.isCancelled { message = error.localizedDescription }
+            }
+        }
+    }
+
     private func terminal() -> some View {
         VStack(spacing: 0) {
             if let attachment {
@@ -796,7 +844,10 @@ private struct WorkSessionPane: View {
                 if !Task.isCancelled { message = error.localizedDescription }
             }
         }
-        .onDisappear { message = nil }
+        .onDisappear {
+            cancelInsertion()
+            message = nil
+        }
     }
 }
 

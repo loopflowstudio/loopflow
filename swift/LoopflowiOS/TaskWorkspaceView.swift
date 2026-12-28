@@ -549,7 +549,8 @@ struct TaskWorkspaceView: View {
             .id(detailKey)
         case .mode(.review):
             MobileReviewView(feed: feed, work: work, title: task.title, target: $reviewTarget,
-                             connectionRetry: connectionRetry, openWork: openWork, links: links)
+                             connectionRetry: connectionRetry, openWork: openWork, showChat: { showPanel(.chat) },
+                             links: links)
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
                 TerminalView(link: link, replyTitle: replyTitle, openLink: links.open) {

@@ -680,6 +680,10 @@ struct GhosttyTerminalInputTests {
         #expect(view.acceptsFirstResponder && !view.connectionAcceptsInput)
         #expect(view.connectionLabel.stringValue == "Terminal disconnected.")
         #expect(terminalViewport(view).contains("Error: owned opening failed"))
+        let incarnation = try #require(pool.surfaceIncarnation(for: identity))
+        #expect(throws: RegistryQueryError.self) {
+            try pool.insertText("review ", terminal: identity, surface: incarnation)
+        }
     }
 
     @Test("releasing a retained terminal affects only its owning window")

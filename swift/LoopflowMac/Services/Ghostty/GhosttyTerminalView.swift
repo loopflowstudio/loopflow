@@ -217,7 +217,9 @@ final class GhosttySurfacePool {
     func insertText(_ text: String, terminal: TerminalIdentity, surface: String) throws {
         try validateDesktopLiteralText(text)
         let view = try inputView(terminal: terminal, surface: surface)
-        _ = view.insertTerminalText(text)
+        guard view.insertTerminalText(text) else {
+            throw RegistryQueryError("The terminal could not accept the paste.")
+        }
     }
 
     func sendKey(_ key: DesktopKey, terminal: TerminalIdentity, surface: String) throws {

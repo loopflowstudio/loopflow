@@ -3,21 +3,30 @@ import SwiftUI
 
 extension PageReader {
     public func withQueuedNotes(_ comments: ReviewComments, reviewing work: WorkId, owner: WorkId,
-                                title: String?, open: @escaping (WorkId) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+                                title: String?, open: @escaping (WorkId) -> Void, showChat: (() -> Void)? = nil) -> some View {
+        let ownPage = owner == work
+        let action: (() -> Void)? = ownPage ? showChat : { open(owner) }
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
             self
-            if owner != work {
-                QueuedNotesLine(comments: comments, path: path, destination: title) { open(owner) }
+            if let action {
+                QueuedNotesLine(title: ownPage ? "Chat" : "Open", message: {
+                    QueuedNotesLine.sentence(count: comments.queued(onPage: path), destination: ownPage ? nil : title)
+                }, action: action)
             }
         }
     }
 }
 
-struct QueuedNotesLine: View {
-    let comments: ReviewComments
-    let path: String
-    let destination: String?
-    let open: () -> Void
+public struct QueuedNotesLine: View {
+    let title: String
+    let message: () -> String?
+    let action: () -> Void
+
+    public static func terminal(_ comments: ReviewComments, insert: @escaping () -> Void) -> some View {
+        QueuedNotesLine(title: "Insert", message: {
+            countLabel(comments.items.count).map { "\($0) ready for your next message" }
+        }, action: insert)
+    }
 
     static func countLabel(_ count: Int) -> String? {
         guard count > 0 else { return nil }
@@ -32,11 +41,11 @@ struct QueuedNotesLine: View {
         return "\(message) in \(destination)"
     }
 
-    var body: some View {
-        if let message = Self.sentence(count: comments.queued(onPage: path), destination: destination) {
+    public var body: some View {
+        if let message = message() {
             HStack(spacing: Spacing.xs) {
                 MetaText(message).monospacedDigit().lineLimit(2)
-                Button("Open", action: open)
+                Button(title, action: action)
                     .buttonStyle(LoopflowButtonStyle(.quiet))
                     .fixedSize()
             }

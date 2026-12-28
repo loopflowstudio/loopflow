@@ -116,7 +116,8 @@ Desktop and Mobile read `theme:` in `~/.lf/config.yaml` the same way.
 - **Pairs** follow the system appearance. Each side falls back independently.
   With `theme: light:Folio,dark:Onxy`, both apps use Folio in light mode and
   Loopflow Dark in dark mode. Desktop flags the typo `Onxy` in the window
-  banner and **Settings → Appearance**. Mobile stays silent.
+  banner and **Settings → Appearance**; Mobile badges the **Machine** button
+  in the Work list and adds **Theme problem** to its menu.
 - **One known name** such as `theme: Fig` applies in both modes. If the theme
   fails readability checks, both modes use the default for that theme’s
   appearance. For example, an unreadable dark theme uses Loopflow Dark even
@@ -134,6 +135,34 @@ The Machine sends files for the declared names and both defaults in
 `config.theme`, even when `theme:` is unset. Only regular UTF-8 files up to
 256 KiB qualify. The Machine skips symlinks and dotfiles.
 
-Mobile applies the same contrast repairs as Desktop. Fix unknown names in
-`~/.lf/config.yaml` or unreadable files in Desktop’s **Appearance** pane.
-Returning to Mobile updates the colors even if the filename stayed the same.
+Mobile applies the same contrast repairs as Desktop. When a declaration is
+clean, Mobile adds no toolbar or menu chrome. When a declared name is unknown,
+fails readability checks, or has a file that fails to parse, Mobile draws the
+fallback theme, badges the **Machine** button in the Work list, and adds
+**Theme problem** (or **2 theme problems**, etc.) to its menu.
+
+For example, with `theme: light:Folio,dark:Onxy` in `~/.lf/config.yaml`,
+opening **Machine → Theme problem** opens the **Theme** sheet:
+
+```text
+No theme named “Onxy”. Using Loopflow’s default.
+
+Themes come from your Machine. Fix theme: in /Users/me/.lf/config.yaml,
+or choose a theme in Loopflow Desktop’s Settings → Appearance.
+```
+
+Unreadable themes and broken files list each contrast or parse error beneath
+the summary sentence. When a broken file matches a declared name that would
+otherwise be unknown, its parse error replaces the unknown-name notice.
+Personal files in `~/.lf/themes` always report parse errors; a Ghostty file in
+`~/.config/ghostty/themes` reports one only when no personal or built-in theme
+supplies that name.
+
+Fix `theme:` in `~/.lf/config.yaml`, repair the file on the Machine, or choose
+a theme in Desktop’s **Settings → Appearance**, then tap **Check again** (or
+return to Mobile). When the declaration is clean, the **Theme** sheet closes,
+the badge clears, and Mobile redraws in the declared theme even if the
+filename stayed the same. If the Machine is unreachable or runs an older `lf`
+that omits theme files, **Check again** reports the failure while keeping the
+cached colors and last known notice. Cached notices restore offline and clear
+when you switch or forget the Machine.

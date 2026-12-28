@@ -111,17 +111,40 @@ the stage while preserving text contrast. Only derived app text can move.
 
 ## Theme resolution
 
-Desktop and Mobile read `theme:` in `~/.lf/config.yaml` the same way.
+Desktop and Mobile read `theme:` in `~/.lf/config.yaml` the same way and
+report the same problems: only problems that changed what was drawn.
+
+For example, suppose `~/.lf/config.yaml` sets `theme: light:Latte,dark:Onxy`,
+`~/.lf/themes/Latte` contains a syntax error, and an unrelated
+`~/.lf/themes/Scratch` also fails to parse. Both apps draw Loopflow Light and
+Loopflow Dark and report two problems:
+
+```text
+Couldn’t read your theme file “Latte”.
+No theme named “Onxy”. Using Loopflow’s default.
+```
+
+- Desktop shows a single-line window banner (`2 theme problems`, or the
+  problem’s sentence when there is one) beside **Choose Theme…**. **Settings →
+  Appearance** shows a warning callout for each problem with its parse or
+  readability detail and where to fix it. `Scratch` triggers no banner;
+  Desktop lists unrelated files that failed to parse quietly under **Theme
+  files that couldn’t be read** below the theme cards.
+- Mobile badges the **Machine** button in the Work list. **Machine → 2 theme
+  problems** (or **Theme problem** for one) shows the same warnings and
+  details, with fixes worded for working away from the Machine. `Scratch`
+  stays silent.
+
+How declarations resolve:
 
 - **Pairs** follow the system appearance. Each side falls back independently.
   With `theme: light:Folio,dark:Onxy`, both apps use Folio in light mode and
-  Loopflow Dark in dark mode. Desktop flags the typo `Onxy` in the window
-  banner and **Settings → Appearance**. Mobile badges the **Machine** button
-  in the Work list.
+  Loopflow Dark in dark mode, reporting `Onxy`.
 - **One known name** such as `theme: Fig` applies in both modes. If the theme
   fails readability checks, both modes use the default for that theme’s
   appearance. For example, an unreadable dark theme uses Loopflow Dark even
-  in light mode. Desktop keeps the file selected so you can repair it.
+  in light mode. Desktop keeps the parsed file selected so you can repair it
+  with **Customize \<name\>**.
 - **An unknown single name or an unset theme** makes both apps follow the
   system appearance using the defaults.
 
@@ -129,26 +152,44 @@ The defaults are **Loopflow Light** and **Loopflow Dark**. A readable personal
 file with either name overrides the bundled theme, including when a side is
 omitted, unknown, or unreadable.
 
+When a file fails to parse, both apps try the next source for that name
+(personal → built-in → Ghostty) and report the parse error in place of an
+unknown name:
+
+- A broken personal file for a declared name is always reported, even when a
+  built-in or Ghostty theme supplies a stand-in.
+- A broken personal `Loopflow Light` or `Loopflow Dark` file is reported only
+  when a side actually falls back to that default. While a pinned readable
+  theme such as `theme: Fig` draws cleanly, a broken personal default stays
+  silent.
+- A broken Ghostty file is reported only when its name is declared and no
+  personal or built-in theme supplies that name. Broken Ghostty files named
+  `Loopflow Light` or `Loopflow Dark` are shadowed by the built-in defaults
+  and stay silent.
+- Files that fail to parse cannot open in the color editor; each callout
+  directs you to repair or remove the file on disk.
+
+Each warning pairs its sentence with a fix for that kind of problem: a file
+path or folder to repair for parse errors, **Customize \<name\>** (or
+Desktop’s **Settings → Appearance** from Mobile) for readability failures,
+and `theme:` in `config.yaml` for unknown names.
+
 ## Loopflow Mobile
 
 The Machine sends files for the declared names and both defaults in
 `config.theme`, even when `theme:` is unset. Only regular UTF-8 files up to
 256 KiB qualify. The Machine skips symlinks and dotfiles.
 
-Mobile applies the same contrast repairs as Desktop. Open **Machine →
-Theme problem** in the Work list to see unknown names, readability errors,
-and the path to your Machine’s config file.
+Mobile applies the same contrast repairs and theme-problem rules as Desktop.
+Open **Machine → Theme problem** (or **N theme problems**) in the Work list
+to see each warning, its parse or readability detail, and where to fix it on
+your Machine.
 
-If a file fails to parse, Mobile tries the next source for that name. The
-sheet shows the parse error in place of an unknown name. It always reports
-broken personal files, even when another source supplies the theme. It
-reports a broken Ghostty file only when no personal or built-in theme
-supplies that name.
-
-Repair the file on your Machine or choose a theme in Desktop’s **Settings →
-Appearance**. Tap **Check again** or return to Mobile. Once the problems
-clear, the sheet closes, the badge disappears, and the colors update even
-if the filename stayed the same.
+Fix the problem on your Machine—repair or remove the broken theme file,
+update `theme:` in `config.yaml`, or choose or customize a theme in Desktop’s
+**Settings → Appearance**. Tap **Check again** or return to Mobile. Once the
+problems clear, the sheet closes, the badge disappears, and the colors update
+even if the filename stayed the same.
 
 Mobile caches colors and problems per Machine for offline use. If the
 Machine is unreachable or its version of `lf` omits theme files, **Check

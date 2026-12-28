@@ -1322,11 +1322,18 @@ any text colors it adjusted for contrast. **Apply** saves the complete theme to
 `~/.lf/themes/<name>`. **Cancel** restores the previous theme.
 
 Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
-automatically. Selecting a card applies the same repairs silently. Paired
-[Loopflow Mobile](#loopflow-mobile) devices follow the Machine’s `theme:`
-choice, including personal and Ghostty theme files. See the
-[Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
-and color mapping rules.
+automatically. Selecting a card applies the same repairs silently. When a
+declared theme or fallback default is missing, fails readability checks, or
+can’t be parsed, Desktop shows a one-line window banner (the problem’s sentence,
+or `N theme problems`) beside **Choose Theme…**, and **Settings → Appearance**
+lists each warning with its parse or readability detail and where to fix it.
+Other files in those folders that couldn’t be parsed stay out of the banner and
+appear quietly under **Theme files that couldn’t be read** below the theme
+cards. Paired [Loopflow Mobile](#loopflow-mobile) devices follow the Machine’s
+`theme:` choice and report the same drawn-theme problems. See the
+[Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax,
+color mapping, and
+[theme resolution rules](../swift/LoopflowDesign/Themes/README.md#theme-resolution).
 
 **Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are
@@ -1658,9 +1665,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   to see Latte in the Work list, Chat, Companion and Session terminal. Mobile
   saves the theme for offline launches and checks for changes when you return
   to the app. If the **Machine** button in the Work list shows a warning,
-  choose **Theme problem** to see what went wrong. Fix the theme on your
-  Machine, then tap **Check again**. If the Machine sends only theme names,
-  Mobile keeps its cached theme until you update `lf` on the Machine. See the
+  choose **Theme problem** (or **N theme problems**) to see each active warning
+  with its detail and where to fix it on your Machine. Unrelated broken theme
+  files on your Machine stay quiet. Fix the theme on your Machine, then tap
+  **Check again**. If the Machine sends only theme names, Mobile keeps its
+  cached theme until you update `lf` on the Machine. See the
   [theme resolution rules](../swift/LoopflowDesign/Themes/README.md#theme-resolution)
   if a color or theme is missing.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width

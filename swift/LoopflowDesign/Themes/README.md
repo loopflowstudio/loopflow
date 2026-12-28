@@ -116,7 +116,8 @@ Desktop and Mobile read `theme:` in `~/.lf/config.yaml` the same way.
 - **Pairs** follow the system appearance. Each side falls back independently.
   With `theme: light:Folio,dark:Onxy`, both apps use Folio in light mode and
   Loopflow Dark in dark mode. Desktop flags the typo `Onxy` in the window
-  banner and **Settings → Appearance**. Mobile stays silent.
+  banner and **Settings → Appearance**. Mobile badges the **Machine** button
+  in the Work list.
 - **One known name** such as `theme: Fig` applies in both modes. If the theme
   fails readability checks, both modes use the default for that theme’s
   appearance. For example, an unreadable dark theme uses Loopflow Dark even
@@ -134,6 +135,22 @@ The Machine sends files for the declared names and both defaults in
 `config.theme`, even when `theme:` is unset. Only regular UTF-8 files up to
 256 KiB qualify. The Machine skips symlinks and dotfiles.
 
-Mobile applies the same contrast repairs as Desktop. Fix unknown names in
-`~/.lf/config.yaml` or unreadable files in Desktop’s **Appearance** pane.
-Returning to Mobile updates the colors even if the filename stayed the same.
+Mobile applies the same contrast repairs as Desktop. Open **Machine →
+Theme problem** in the Work list to see unknown names, readability errors,
+and the path to your Machine’s config file.
+
+If a file fails to parse, Mobile tries the next source for that name. The
+sheet shows the parse error in place of an unknown name. It always reports
+broken personal files, even when another source supplies the theme. It
+reports a broken Ghostty file only when no personal or built-in theme
+supplies that name.
+
+Repair the file on your Machine or choose a theme in Desktop’s **Settings →
+Appearance**. Tap **Check again** or return to Mobile. Once the problems
+clear, the sheet closes, the badge disappears, and the colors update even
+if the filename stayed the same.
+
+Mobile caches colors and problems per Machine for offline use. If the
+Machine is unreachable or its version of `lf` omits theme files, **Check
+again** explains the failure and keeps the cached theme. **Forget Machine**
+clears that Machine’s cache.

@@ -266,10 +266,15 @@ extension MobileTaskRow {
     var noticeName: String { shortName ?? identifier ?? title }
 }
 
+struct MachineMenu {
+    let themeProblem: Notice.Action?
+    let changeAddress: () -> Void
+    let forget: () -> Void
+}
+
 struct TaskListView: View {
     let feed: TaskFeed
-    let onForget: () -> Void
-    let onChangeAddress: () -> Void
+    let machineMenu: MachineMenu
     let open: (MobileTask) -> Void
     let scope: WorkId?
     let active: String?
@@ -418,6 +423,11 @@ struct TaskListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Text(feed.client.savedMachine.endpoint.host ?? "Machine")
+                    if let problem = machineMenu.themeProblem {
+                        Button(action: problem.perform) {
+                            Label(problem.title, systemImage: "exclamationmark.triangle")
+                        }
+                    }
                     Button(InteractionFrame.isEnabled ? "Stop visual timing" : "Start visual timing…") {
                         Task {
                             do {
@@ -426,10 +436,14 @@ struct TaskListView: View {
                             } catch { captureError = error.localizedDescription }
                         }
                     }
-                    Button("Change address", action: onChangeAddress)
-                    Button("Forget Machine", role: .destructive, action: onForget)
-                } label: { Image(systemName: "desktopcomputer") }
-                    .accessibilityLabel("Machine")
+                    Button("Change address", action: machineMenu.changeAddress)
+                    Button("Forget Machine", role: .destructive, action: machineMenu.forget)
+                } label: {
+                    Image(systemName: machineMenu.themeProblem == nil
+                        ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
+                }
+                .accessibilityLabel("Machine")
+                .accessibilityValue(machineMenu.themeProblem?.title ?? "")
             }
         }
         .alert("Visual timing unavailable", isPresented: Binding(get: { captureError != nil }, set: { if !$0 { captureError = nil } })) {

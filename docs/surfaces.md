@@ -1657,8 +1657,10 @@ steering and switching Work preserve the terminal grid on your Machine.
   import Catppuccin Latte and click **Apply**. Open Mobile in light appearance
   to see Latte in the Work list, Chat, Companion and Session terminal. Mobile
   saves the theme for offline launches and checks for changes when you return
-  to the app. If the Machine sends only theme names, Mobile keeps its cached
-  theme until you update `lf` on the Machine. See the
+  to the app. If the **Machine** button in the Work list shows a warning,
+  choose **Theme problem** to see what went wrong. Fix the theme on your
+  Machine, then tap **Check again**. If the Machine sends only theme names,
+  Mobile keeps its cached theme until you update `lf` on the Machine. See the
   [theme resolution rules](../swift/LoopflowDesign/Themes/README.md#theme-resolution)
   if a color or theme is missing.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width

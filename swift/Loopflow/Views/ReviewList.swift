@@ -142,7 +142,7 @@ public struct ReviewList: View {
                 if !pages.isEmpty {
                     SectionHeading("Review pages").padding(Spacing.sm)
                     ForEach(pages) { page in
-                        PageRow(page: page, comments: queues.comments(for: page.work),
+                        PageRow(page: page, comments: queues[page.work],
                                 machine: machineName(page.address.machine), selected: page.id == selected,
                                 select: { select(page.id) })
                     }
@@ -195,8 +195,7 @@ private struct PageRow: View {
     var body: some View {
         let filename = (page.path as NSString).lastPathComponent
         let subtitle = MetaLine.plainText([page.title == nil ? nil : filename, page.workTitle, machine, page.branch])
-        let count = comments.queued(onPage: page.path)
-        let notes = count > 0 ? QueuedNotesLine.countLabel(count) : nil
+        let notes = QueuedNotesLine.countLabel(comments.queued(onPage: page.path))
         let value = MetaLine.plainText([notes.map { "\($0) queued" }, page.waiting ? "Waiting" : nil, subtitle])
         RowChrome(selected: selected, select: select) {
             RowLabel(page.title ?? filename, subtitle: subtitle, trailing: {

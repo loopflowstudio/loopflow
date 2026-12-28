@@ -695,13 +695,13 @@ final class TaskFeedTests: XCTestCase {
         feed.notices.current?.action?.perform()
         try await until { await server.writes.count == 1 }
         chat.model.draft = "draft"
-        feed.reviewQueues.comments(for: WorkId(work)).items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
+        feed.reviewQueues[WorkId(work)].items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
         chat.suspend()
         XCTAssertTrue(replies.submit("unconfirmed", to: address) { _ in })
         feed.stop()
         XCTAssertEqual(feed.pendingChanges.changes.count, 2)
         XCTAssertEqual(chat.model.draft, "draft")
-        XCTAssertEqual(feed.reviewQueues.comments(for: WorkId(work)).queued(onPage: "study.html"), 1)
+        XCTAssertEqual(feed.reviewQueues[WorkId(work)].queued(onPage: "study.html"), 1)
         replies.edit("next", for: address)
 
         let link = try await client.connection()
@@ -717,7 +717,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
         XCTAssertFalse(feed.pendingChanges.acceptsChanges)
         XCTAssertTrue(chat.model.draft.isEmpty)
-        XCTAssertTrue(feed.reviewQueues.comments(for: WorkId(work)).items.isEmpty)
+        XCTAssertTrue(feed.reviewQueues[WorkId(work)].items.isEmpty)
         XCTAssertEqual(replies.draft(for: address), "")
         let current = reopened.sessionChats.stream(for: "session", task: work)
         let restored = replacement.terminalReplies(for: work)

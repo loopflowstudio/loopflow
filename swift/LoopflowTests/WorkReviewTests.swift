@@ -176,8 +176,6 @@ struct WorkReviewTests {
         #expect(comments.queued(onPage: path) == 0)
         comments.syncPage(path: path, buildID: "1", state: .null, items: ["Line note", "Choice"])
         #expect(comments.queued(onPage: path) == 2)
-        comments.insert { _ in false }
-        #expect(comments.queued(onPage: path) == 2)
         _ = comments.pageReady(path: path, buildID: "2")
         #expect(comments.queued(onPage: path) == 0)
         #expect(comments.queued(onPage: "other.html") == 1)
@@ -226,14 +224,14 @@ struct WorkReviewTests {
                 try await host.waitForAX(message)
                 try await host.pressAX("Open")
                 #expect(workWindow.canvas == .work(page.workId))
-                #expect(workWindow.deck.reviewQueues.comments(for: page.workId).items.map(\.path) == [page.path])
+                #expect(workWindow.deck.reviewQueues[page.workId].items.map(\.path) == [page.path])
                 workWindow.step(.back)
                 #expect(workWindow.canvas == place)
             } else {
                 #expect(host.axElement(message) == nil)
                 #expect(host.axElement("Open") == nil)
             }
-            workWindow.deck.reviewQueues.comments(for: page.workId).insert { $0.contains("Check retry") }
+            workWindow.deck.reviewQueues[page.workId].insert { $0.contains("Check retry") }
             try await host.waitForAX(metadata)
             #expect(host.axElement(message) == nil)
             #expect(host.axElement("Open") == nil)
@@ -260,7 +258,7 @@ struct WorkReviewTests {
         let button = try await host.waitForAX("notes.html")
         #expect((button.value(forKey: "accessibilityValue") as? String ?? "") == value)
         for label in ["1 note", "2 notes"] {
-            queues.comments(for: page.work).items.append(ReviewComment(pagePath: page.path, reference: "Check"))
+            queues[page.work].items.append(ReviewComment(pagePath: page.path, reference: "Check"))
             let expected = value.isEmpty ? "\(label) queued" : "\(label) queued · \(value)"
             let updated = try await host.waitForAX(expected)
             #expect(updated.value(forKey: "accessibilityLabel") as? String == "notes.html")

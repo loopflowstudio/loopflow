@@ -132,25 +132,19 @@ struct MobileReviewView: View {
                 let openLink = fileLinks.reviewHandler {
                     target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)
                 }
-                let comments = feed.reviewQueues.comments(for: owner)
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
-                               message: machineConnectionMessage) { path, html in
-                        MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
-                                         interaction: (comments, {
-                            try await query.workspaceFile(address.workspace, machine: machine, path: $0)
-                        }), openLink: openLink, fragmentChanged: { live in
-                            guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
-                            target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
-                        })
-                    }
-                    if owner != work {
-                        QueuedNotesLine(comments: comments, path: path,
-                                        destination: feed.workTitle(owner) ?? listed?.workTitle) {
-                            open(owner)
-                        }
-                    }
+                let comments = feed.reviewQueues[owner]
+                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
+                           message: machineConnectionMessage) { path, html in
+                    MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
+                                     interaction: (comments, {
+                        try await query.workspaceFile(address.workspace, machine: machine, path: $0)
+                    }), openLink: openLink, fragmentChanged: { live in
+                        guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
+                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
+                    })
                 }
+                .withQueuedNotes(comments, reviewing: work, owner: owner,
+                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open)
                 .id(pageID)
             } else {
                 StateView("This page is no longer available")

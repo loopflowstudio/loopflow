@@ -557,14 +557,12 @@ workflow alongside it.
       newest first. Titled pages show the H1 above the filename. Untitled
       pages show the filename. An amber dot marks an unanswered checkpoint.
       Pages open offline. Comments, choices and confirmed actions go to the
-      page’s Work. Pages with queued notes, marks, or answers show a count on
-      their row (such as `2 notes`). On a descendant Work’s page, a footer
-      below the page reads `2 notes go with your next message in Wire server`
-      with **Open** to jump to that Work in the same window and send them from
-      **Chat**; sending clears both the count and the footer. The open Work’s
-      own pages keep the row count and omit the footer because their notes
-      queue in its **Chat** composer. Once a landed Task’s checkout is pruned,
-      its retained pages move to its entry under **Open merged** or **Landed**.
+      page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
+      On a descendant page, click **Open** in the footer to switch to the
+      owning Work in the same window. Sending your next **Chat** message
+      there clears the count and footer. Once a landed Task’s checkout is
+      pruned, its retained pages move to its entry under **Open merged** or
+      **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
@@ -1454,13 +1452,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   to connect.
 - **Review pages and landed Work.** **Companion → Review** lists
   [pages and merged PRs](work.md#review-pages-and-landed-work) for the open
-  Work and its descendants across Machines. Pages appear by title or filename,
-  with a trailing count (such as `2 notes`) while notes, marks, or answers are
-  queued. Tap a live page to annotate it; notes go to the Work that owns the
-  page, and descendant pages show a footer (`2 notes go with your next message
-  in Wire server`) with **Open** to switch to that Work and send them from
-  **Chat**. Under **Open merged**, tap **Complete** to move a row into
-  **Landed**.
+  Work and its descendants across Machines. Each row shows the page title
+  or filename and a count of queued notes, marks and answers. Tap a live
+  page to annotate it. On a descendant page, tap **Open** in the footer
+  to send your notes from the owning Work’s **Chat**.
+  Under **Open merged**, tap **Complete** to move a row into **Landed**.
   If children are open, choose **Move Children Up** or **Abandon Children**.
   Reopening the Work returns it to **Open merged** without reloading Review.
   Tap a merged PR to read its summary, read-only retained pages and receipts,

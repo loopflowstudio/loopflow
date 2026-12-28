@@ -656,7 +656,7 @@ private struct WorkSessionPane: View {
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
             openLink: openLink,
-            reviewComments: work.map(deck.reviewQueues.comments),
+            reviewComments: work.map { deck.reviewQueues[$0] },
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)

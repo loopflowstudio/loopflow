@@ -292,21 +292,21 @@ final class SessionChatTests: XCTestCase {
             _ = try detail.inspect().find(text: "1 note goes with your next message in \(title)")
             let own = MobileReviewView(feed: fixture.feed, work: owner, title: title, target: $selection.target,
                                        connectionRetry: 0, openWork: { _ in XCTFail() }, links: review.links)
-            XCTAssertNil(try? own.detail(selection.target).inspect().find(QueuedNotesLine.self))
+            XCTAssertNil(try? own.detail(selection.target).inspect().find(button: "Open"))
             try detail.inspect().find(button: "Open").tap()
             XCTAssertEqual(fixture.root.deck.task?.id, fixture.task.id)
             XCTAssertEqual(fixture.root.deck.resting, .chat)
-            XCTAssertEqual(fixture.feed.reviewQueues.comments(for: owner).items.map(\.path), ["tech-topics.html"])
-            XCTAssertTrue(fixture.feed.reviewQueues.comments(for: WorkId(HeldServer.repository)).items.isEmpty)
+            let comments = fixture.feed.reviewQueues[owner]
+            XCTAssertEqual(comments.items.map(\.path), ["tech-topics.html"])
+            XCTAssertTrue(fixture.feed.reviewQueues[WorkId(HeldServer.repository)].items.isEmpty)
+            comments.insert { _ in true }
+            XCTAssertNil(try? detail.inspect().find(button: "Open"))
 
             _ = try await sibling.evaluateJavaScript("history.replaceState(null, '', '#topic:8')")
             try await Self.until { selection.target == topics("topic:8") }
             await fixture.server.rebuildTopics()
             try await Self.until { window.firstView(WKWebView.self)?.title == "Build 2 #topic:8" }
             XCTAssertEqual(selection.target, topics("topic:8"))
-            let comments = fixture.feed.reviewQueues.comments(for: owner)
-            comments.insert { _ in true }
-            XCTAssertNil(try? detail.inspect().find(button: "Open"))
         }
     }
 
@@ -325,7 +325,7 @@ final class SessionChatTests: XCTestCase {
         }
         let page = try XCTUnwrap(contents.pages.first)
         let live = page.id
-        let comments = feed.reviewQueues.comments(for: page.work)
+        let comments = feed.reviewQueues[page.work]
         let landing = try XCTUnwrap(contents.landed.first { !$0.row.open })
         let retained = try XCTUnwrap(landing.retainedPages.first).id
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
@@ -373,8 +373,8 @@ final class SessionChatTests: XCTestCase {
                         _ = try await page.callAsyncJavaScript("""
                             await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:['Check retry']})
                             """, arguments: [:], in: nil, contentWorld: .page)
-                        XCTAssertEqual(feed.reviewQueues.comments(for: WorkId(fixture.task.id)).items.count, 1)
-                        XCTAssertTrue(feed.reviewQueues.comments(for: root).items.isEmpty)
+                        XCTAssertEqual(comments.items.count, 1)
+                        XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
                         _ = try await page.evaluateJavaScript("document.links[0].click()")
                         try await Self.until { feed.notices.current?.text == "github.com/team/repo/pull/42" }
                         XCTAssertEqual(feed.notices.current?.action?.title, "Open link")

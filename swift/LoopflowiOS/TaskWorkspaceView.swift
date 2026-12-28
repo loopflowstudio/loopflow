@@ -20,7 +20,7 @@ struct TaskWorkspaceView: View {
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
     @State private var reviewTarget: ViewAddress.Target = .review
-    private var reviewComments: ReviewComments { feed.reviewQueues.comments(for: work) }
+    private var reviewComments: ReviewComments { feed.reviewQueues[work] }
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL

@@ -143,7 +143,7 @@ public final class ReviewQueues {
 
     public init() {}
 
-    public func comments(for work: WorkId) -> ReviewComments {
+    public subscript(work: WorkId) -> ReviewComments {
         if let existing = queues[work] { return existing }
         let comments = ReviewComments()
         queues[work] = comments

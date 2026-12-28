@@ -1,0 +1,232 @@
+<h1>Ship review: Serve checkpoint <code>page_path</code> and Workspace for Review waiting dots</h1>
+
+<p><strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2366">#2366</a> ·
+<strong>Branch:</strong> <code>jack-heart/025417-serve-checkpoint-page</code> at <code>a0c154ccb</code> ·
+<strong>Base:</strong> <code>910d962f9</code> ·
+<strong>Tour:</strong> <code>.lf/scratch/tour.yaml</code></p>
+
+<p>Checkpoints now carry the last compiled review page that their immediately preceding Flow step showed with
+<code>lf page show</code>. Desktop and Mobile Review lists and Desktop Brief resolve that page against the one
+live Workspace whose <code>primary_run_id</code> matches the checkpoint’s Run—eliminating multi-Workspace phantom
+rows and making the amber <strong>Waiting</strong> dot and <strong>Open full page</strong> work on real Machines
+without changing the wire schema.</p>
+
+<h2>What changes for the person</h2>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Before</strong></p>
+<ul>
+<li><code>Checkpoint.page_path</code> was hardcoded to <code>null</code> on every served read.</li>
+<li>Review waiting dots never fired on a real Machine, and <code>docs/surfaces.md</code> carried a caveat telling people to check <strong>Waiting</strong> instead.</li>
+<li>Client projection fanned a checkpoint page out across every live Workspace of a Work; Brief’s <strong>Open full page</strong> only knew a Workspace when the Work had exactly one.</li>
+</ul>
+</div>
+<div slot="after">
+<p><strong>After</strong></p>
+<ul>
+<li><code>lf machine state --json</code> and <code>lf run show &lt;run-id&gt; --json</code> serve the checkout-relative <code>page_path</code> from the checkpoint’s producer step.</li>
+<li>Desktop and Mobile Review list the page—and show the amber <strong>Waiting</strong> dot—only under the live Workspace hosting that Run.</li>
+<li>Desktop Brief’s <strong>Open full page</strong> navigates directly to that Workspace’s copy, even when sibling checkouts exist.</li>
+</ul>
+</div>
+</lf-component>
+
+<p>Try it end-to-end against any Task with a compiled page under <code>.lf/scratch/</code>:</p>
+
+<pre><code>lf run &lt;work-id&gt; --flow $'- cmd: page show .lf/scratch/review.html --print\n- checkpoint: review' --json
+lf machine state --json   # Checkpoint.page_path == ".lf/scratch/review.html"
+lf run show &lt;run-id&gt; --json</code></pre>
+
+<p>Real wire shape served when the Run parks at <code>review</code> (wire protocol stays at <code>52</code>;
+<code>tests/fixtures/dto/server_schema.json</code> is untouched):</p>
+
+<pre><code>// lf machine state --json (WorkExecution excerpt)
+{
+  "checkpoints": [
+    {
+      "run_id": "run_…",
+      "page_path": ".lf/scratch/review.html",
+      "answer": null,
+      "addressee": { "kind": "person" }
+    }
+  ],
+  "workspaces": [
+    { "id": "ws_host", "primary_run_id": "run_…", "ended_at": null },
+    { "id": "ws_sibling", "primary_run_id": "run_other", "ended_at": null }
+  ]
+}</code></pre>
+
+<p><strong>Swift UI note:</strong> <code>ReviewContents.swift</code> and <code>WorkDetailView.swift</code> change
+only the Workspace-matching predicate and navigation target—no view layout, hierarchy, or <code>Design/</code>
+styling changed, so no rendered QA screenshots apply. <code>WorkScopesTests</code> / <code>WorkReviewTests</code>
+require Swift 6.2 (local Swift is 6.1.2) and are running on CI (<code>CI/macos / swift-test</code>); verify green
+before landing.</p>
+
+<h2>How it works</h2>
+
+<p>One stored fact (<code>run_steps.page_path</code>) drives two derived facts: the checkpoint’s page (from its
+producer step’s <code>lf_process_id</code>) and its hosting Workspace (from <code>Workspace.primary_run_id</code>).
+Select a stage below to inspect the diff and notes.</p>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="stage">
+  <lf-node key="cli" title="lf page show" kicker="Write" delta="records page" diff="changed">
+    Resolves caller step via <code>LF_AGENT_CALLER</code> or <code>LF_EXECUTION_ID</code> and stores a canonical checkout-relative path.
+  </lf-node>
+  <lf-node key="store" title="SQLite storage" kicker="Persist &amp; Derive" delta="+1 column" diff="changed">
+    Adds nullable <code>run_steps.page_path</code> and derives checkpoint pages at read via <code>CHECKPOINT_PAGE</code>.
+  </lf-node>
+  <lf-node key="wire" title="Served reads" kicker="Wire" delta="schema unchanged">
+    Populates existing <code>Checkpoint.page_path</code> in <code>machine.state</code> and <code>run.get</code>; clients already receive <code>primary_run_id</code>.
+  </lf-node>
+  <lf-node key="swift" title="Review &amp; Brief" kicker="Clients" delta="exact host" diff="changed">
+    Shared <code>WorkExecution.reviewPage(for:)</code> matches only the live Workspace hosting <code>checkpoint.runId</code>.
+  </lf-node>
+  <lf-tier label="Write">cli</lf-tier>
+  <lf-tier label="Store">store</lf-tier>
+  <lf-tier label="Wire">wire</lf-tier>
+  <lf-tier label="Clients">swift</lf-tier>
+  <lf-edge from="cli" to="store" diff="changed"/>
+  <lf-edge from="store" to="wire" diff="changed"/>
+  <lf-edge from="wire" to="swift" diff="changed"/>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="stage:cli">
+<h3>1. <code>lf page show</code> records the page on the calling open step</h3>
+<p>After minting the loopback URL (and opening the browser when interactive), <code>open</code> makes a
+best-effort local SQLite write. Failures log <code>tracing::warn!</code> and never break <code>lf page show</code>.</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/page.rs" lines="60-95">
+  <lf-note line="69">Rejects <code>.page.html</code> sources and non-HTML files via <code>scratch::is_compiled_page</code> (made <code>pub</code> in <code>loopflow-execution</code>).</lf-note>
+  <lf-note line="73">Skill steps arrive with <code>LF_AGENT_CALLER.origin_lf_process_id</code>; direct Flow command steps (<code>- cmd: page show …</code>) dispatch before journal admission and fall back to <code>LF_EXECUTION_ID</code>.</lf-note>
+  <lf-note line="88">Both <code>page</code> and <code>checkout</code> are canonicalized before <code>strip_prefix</code>, blocking symlink escapes and out-of-checkout files.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="stage:store">
+<h3>2. One additive column; checkpoint pages are derived at read</h3>
+<p>Additive migration <code>rust/loopflow-storage/src/migrations/run_step_page_path.sql</code> adds
+<code>ALTER TABLE run_steps ADD COLUMN page_path TEXT;</code> (no table rebuild, no <code>-- leaving:</code> marks).
+<code>store_revision_run_steps_update</code> has no column filter, so writing <code>page_path</code> advances
+revisions automatically.</p>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/runs.rs" lines="186-215">
+  <lf-note line="194">Standalone Flows have no Workspace and fall back to <code>run_attempts.cwd</code>; an ended Workspace resolves to <code>NULL</code> and skips recording.</lf-note>
+  <lf-note line="209">Guard <code>ended_at IS NULL</code> ensures closed steps—including parked checkpoints—cannot be mutated later.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/runs.rs" lines="311-348">
+  <lf-note line="315">Derived at read time via the unique <code>run_steps.lf_process_id</code> index, scoped to the same <code>run_id</code>. <code>park_in</code> and <code>restore_reopened_work_execution</code> stay untouched because reopen already preserves <code>stop_payload</code>.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="stage:wire">
+<h3>3. Served wire reads (no schema or protocol bump)</h3>
+<p>Both <code>waiting_checkpoints_in</code> (feeding <code>machine.state</code>) and <code>run_in</code> (feeding
+<code>run.get</code>) share <code>CHECKPOINT_PAGE</code> and flow through <code>RecordedCheckpoint::into_checkpoint</code>,
+replacing the hardcoded <code>page_path: None</code>.</p>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/runs.rs" lines="698-730">
+  <lf-note line="705">Only checkpoint stop rows evaluate <code>CHECKPOINT_PAGE</code> in <code>run_in</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="docs/surfaces.md" lines="64-78"></lf-diff>
+</section>
+
+<section data-panel="stage:swift">
+<h3>4. Review and Brief resolve the one live hosting Workspace</h3>
+<p>A single helper <code>WorkExecution.reviewPage(for:)</code> replaces both Review’s fan-out loop across all
+live Workspaces and Brief’s single-Workspace guess.</p>
+
+<lf-diff path="swift/Loopflow/Views/ReviewContents.swift" lines="123-153">
+  <lf-note line="129">Joins <code>workspace.endedAt == nil &amp;&amp; workspace.primaryRunId == checkpoint.runId</code>. Sibling checkouts and ended hosts emit zero rows and zero dots.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="279-290">
+  <lf-note line="282"><strong>Open full page</strong> now passes the hosting <code>workspace.id</code> directly, even on multi-Workspace Works.</lf-note>
+</lf-diff>
+</section>
+</div>
+</div>
+
+<h3>Interfaces future work builds on</h3>
+
+<table>
+<thead><tr><th>Surface</th><th>Contract</th><th>Owner</th></tr></thead>
+<tbody>
+<tr><td><code>run_steps.page_path</code></td><td>Nullable checkout-relative POSIX path to the last compiled <code>.html</code> shown by an open step; never backfilled for older rows.</td><td><code>run_step_page_path.sql</code></td></tr>
+<tr><td><code>SqliteStore::open_step_checkout</code> / <code>record_step_page</code></td><td>Looks up the checkout root (<code>workspaces.path</code> when live, else <code>run_attempts.cwd</code> for standalone Flows) and writes <code>page_path</code> only while <code>ended_at IS NULL</code>.</td><td><code>rust/loopflow-storage/src/sqlite/runs.rs</code></td></tr>
+<tr><td><code>Checkpoint.page_path</code> + <code>Workspace.primary_run_id</code></td><td>Existing wire fields (protocol <code>52</code>). Clients pair a checkpoint with its Workspace by <code>workspace.primary_run_id == checkpoint.run_id</code>.</td><td><code>rust/loopflow-model</code> · <code>machine.state</code> / <code>run.get</code></td></tr>
+<tr><td><code>WorkExecution.reviewPage(for:)</code></td><td>Returns <code>(workspace, path)</code> only when <code>answer == nil</code>, <code>ReviewPageItem.isCompiledPath(path)</code>, and a live Workspace hosts <code>checkpoint.runId</code>.</td><td><code>swift/Loopflow/Views/ReviewContents.swift</code></td></tr>
+</tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>Derive at read vs copy at <code>park_in</code>:</strong> reading the producer step through
+<code>stop_payload</code>’s <code>$.cursor.producer</code> keeps one owner of the fact, leaves <code>park_in</code>
+and the reopen trigger untouched, and avoids leaking a stale page from an earlier step or a moved Task on a fresh
+Machine.</li>
+<li><strong>Join existing <code>primary_run_id</code> vs add <code>Checkpoint.workspace_id</code>:</strong>
+<code>runs.workspace_id</code> already travels as <code>Workspace.primary_run_id</code> in <code>machine.state</code>
+and <code>Run.workspace_id</code> in <code>run.get</code>. Reusing it avoids a duplicate wire field and a
+<code>52 → 53</code> protocol bump (costing zero client disconnects; see finding 1 below for pre-upgrade app
+behavior).</li>
+<li><strong>Direct local SQLite write vs <code>ServerOperation::PageUrl</code> RPC field:</strong> <code>lf page show</code>
+writes <code>run_steps.page_path</code> locally, matching how <code>graph.rs</code> updates <code>run_steps</code>
+and how <code>page.rs</code> already reads Sessions—keeping <code>PageUrl</code> unchanged.</li>
+<li><strong>Path containment &amp; caller isolation:</strong> both target file and checkout root are canonicalized
+before <code>strip_prefix</code> (stopping symlink escapes), only compiled HTML passes
+<code>scratch::is_compiled_page</code>, and writes require an open <code>run_steps</code> row matching the caller’s
+unique <code>lf_process_id</code>. Plain terminals, interactive chat Sessions, ended steps, and spawned
+<code>lf -b</code> helpers cannot overwrite another step’s page.</li>
+<li><strong>Review scope:</strong> loopback token minting, auth, credential forwarding, and outbound data are
+unchanged (no <code>lf security-review</code> needed); wire schema did not move (no <code>lf tech-review</code>
+needed).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep wire protocol at 52 (old apps fan out until updated)" recommendation="Drop">
+<p>Because <code>MIN_REVISION</code> stays at <code>52</code>, a Desktop or Mobile build from before this PR keeps
+its old fan-out loop and—once the server starts sending non-null <code>page_path</code>—lists that checkpoint page
+under every live Workspace of a multi-Workspace Work until the app updates. Bumping <code>MIN_REVISION</code>
+would instead refuse older apps outright.</p>
+<p><strong>Choices:</strong> <strong>1a (Recommended — Drop):</strong> keep protocol <code>52</code>; a temporary
+duplicate row on an old app is milder than a refused connection. <strong>1b (File Task):</strong> bump
+<code>MIN_REVISION</code> (or add <code>Checkpoint.workspace_id</code>) if multi-Workspace Mobile use before upgrade
+is common.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Capture page from lf page show rather than a Flow field" recommendation="Drop">
+<p>A checkpoint gets whatever compiled page its immediately preceding step last passed to <code>lf page show</code>.
+A Flow that inserts a non-presenting step (such as <code>- cmd: sync</code>) between a review skill and
+<code>- checkpoint</code> serves <code>page_path: null</code>, and a step that shows an unrelated compiled page
+last links that one. None of the six shipped review Flows do either.</p>
+<p><strong>Choices:</strong> <strong>2a (Recommended — Drop):</strong> keep the <code>lf page show</code> side-effect
+contract until a real Flow needs an intervening step or multiple pages. <strong>2b (File Task):</strong> add an
+explicit page declaration on <code>- checkpoint</code> in the Flow schema and review skills.</p>
+</lf-component>
+
+<h3>Dropped without a Task</h3>
+<ul>
+<li><strong>CLI direct SQLite write in <code>lf page show</code>:</strong> matches <code>graph.rs</code> and existing
+<code>page.rs</code> Session reads; only changes if all Run-step writes move behind the server.</li>
+<li><strong>Page rebuilt while the Run is parked:</strong> recording requires an open step (<code>ended_at IS NULL</code>);
+shipped review skills rebuild the same filename so the pointer stays fresh, and none rename while parked.</li>
+<li><strong>Swift files edited on the <code>code</code> flow:</strong> <code>ReviewContents.swift</code> and
+<code>WorkDetailView.swift</code> change only the Workspace predicate and navigation target, with no layout or
+styling changes.</li>
+</ul>
+
+<h3>Deferred to CI before landing</h3>
+<ul>
+<li><strong>Swift 6.2 test suite (<code>CI/macos / swift-test</code>):</strong> local Mac has Swift 6.1.2, so CI is
+the first run of <code>WorkScopesTests.reviewTargetsOnlyTheLiveWorkspaceHostingTheCheckpoint</code> and
+<code>WorkReviewTests</code>. Confirm green on PR #2366 before merge.</li>
+</ul>

@@ -1,0 +1,152 @@
+<h1>Concept Review: Peer Machine Naming, SSH Diagnostics &amp; Admin Helpers</h1>
+
+<p><strong>Area &amp; setup:</strong> Peer Machine naming, SSH error diagnostics, and Machine admin naming helpers across <code>loopflow-model</code>, <code>loopflow-execution</code>, and <code>loopflow</code> — serving one laptop (<code>this Machine</code>) talking over SSH to one or more peer Machines (an always-on Mac mini or a hub-routed rental) where a peer may have no <code>machines:</code> alias (<code>label: None</code>) or a hand-edited blank key (<code>""</code> / <code>"   "</code>) in <code>~/.lf/config.yaml</code>.</p>
+
+<p><strong>Review stage:</strong> Plan review before implementation (<code>HEAD</code> equals base commit <code>cab4df6a2c</code>, PR #2396). <code>plan.md</code> had no <code>## Review targets</code> section; clear conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code> and reversible assumptions updated in <code>.lf/scratch/questions.md</code>.</p>
+
+<h2>Concept Map: One Machine, Three Distinct Naming Roles</h2>
+
+<lf-map group="role">
+  <lf-node key="hydration" title="Hydration" kicker="store::machines::present" delta="changed" diff="changed">Filters blank config keys before they enter Machine.label or shadow valid aliases</lf-node>
+  <lf-node key="selector" title="CLI Target" kicker="Machine::configured_label" delta="added" diff="added">Exact non-blank config key for find_machine, shlex, and peer SSH prose</lf-node>
+  <lf-node key="admin" title="Admin Fallback" kicker="Machine::name" delta="changed" diff="changed">configured_label() else home_... ID for admin commands only</lf-node>
+  <lf-node key="display" title="Human Display" kicker="store::machines::display_label" delta="added" diff="added">Single owner: trimmed configured_label() → local_label() → None</lf-node>
+  <lf-tier label="Persistence Boundary">hydration</lf-tier>
+  <lf-tier label="Model Invariants">selector admin</lf-tier>
+  <lf-tier label="Presentation">display</lf-tier>
+  <lf-edge from="hydration" to="selector"/>
+  <lf-edge from="selector" to="admin"/>
+  <lf-edge from="selector" to="display"/>
+</lf-map>
+
+<section data-panel="role:hydration">
+  <h3>Hydration Boundary (<code>store::machines::present</code>)</h3>
+  <p><code>add_machine</code> and <code>rename_machine</code> already reject blank labels, yet <code>present</code> reads <code>config.machines</code> raw. Because <code>config.machines</code> is a <code>BTreeMap</code>, a hand-edited whitespace key like <code>"   "</code> sorts before letters and shadows a valid alias like <code>"mini"</code> for the same <code>MachineId</code>, while leaking <code>Some("   ")</code> into every direct reader of <code>machine.label</code> (<code>registered_machine</code>, <code>ops::work::remote_owner</code>, <code>rental::listing</code>, <code>task::workspace</code>).</p>
+  <lf-file path="rust/loopflow-execution/src/store/machines.rs" lines="16-43"></lf-file>
+</section>
+
+<section data-panel="role:selector">
+  <h3>CLI Target Selector (<code>Machine::configured_label</code>)</h3>
+  <p>Peer SSH errors that flow into <code>MachineReadingValue::Unreachable.reason</code> (<code>incompatible_on</code>, <code>Pipe::ended</code>, <code>unavailable_on</code>, <code>unanswered</code>) must never emit raw <code>home_...</code> IDs or empty quotes (<code>''</code>). <code>configured_label(&amp;self) -&gt; Option&lt;&amp;str&gt;</code> collapses private <code>client::check_target</code> onto <code>Machine</code> itself, preserving exact non-blank keys for <code>find_machine</code> and <code>shlex::try_quote</code>.</p>
+  <lf-file path="rust/loopflow-execution/src/machine/client.rs" lines="975-1097"></lf-file>
+</section>
+
+<section data-panel="role:admin">
+  <h3>Admin Fallback (<code>Machine::name</code>)</h3>
+  <p>Admin commands (<code>lf machine update</code>, <code>probe_machine</code>, <code>lf machine ls --check</code>, <code>rental::recovery</code>, <code>forward</code>, <code>plan_sync</code>) always need a non-empty identifier and legitimately accept <code>home_...</code> IDs. Built on top of <code>configured_label()</code>, <code>Machine::name()</code> never returns <code>""</code> or whitespace.</p>
+  <lf-file path="rust/loopflow-model/src/durable.rs" lines="434-455"></lf-file>
+</section>
+
+<section data-panel="role:display">
+  <h3>Human Display Label (<code>store::machines::display_label</code>)</h3>
+  <p>Three separate helpers currently duplicate "trimmed configured label → if local, trimmed <code>local_label()</code> → fallback" with divergent bugs. Collapsing them into one owner deletes <code>machine.rs::label_of</code> and fixes the blank-column bug in <code>lf machine ls --check</code>.</p>
+  <lf-file path="rust/loopflow/src/server/machines.rs" lines="149-165"></lf-file>
+</section>
+
+<h2>Domain vs. Code Concepts</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Domain Concept</th>
+      <th>Current Code</th>
+      <th>Mismatch</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Configured label</strong> (optional non-blank alias in <code>config.yaml</code>)</td>
+      <td><code>present()</code> returns any raw key; <code>client::check_target()</code> filters whitespace privately; <code>incompatible_on</code> and <code>Pipe::ended</code> call <code>machine.name()</code> instead.</td>
+      <td>Blank keys enter <code>Machine.label</code>, can shadow real aliases in <code>BTreeMap</code>, and unnamed/blank peers leak <code>home_...</code> IDs or <code>''</code> into <code>Unreachable.reason</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Human display label</strong> (trimmed alias, or local hostname for <code>this Machine</code>, else absent)</td>
+      <td>Split across 3 helpers: <code>server::machines::named</code> (correct, private), <code>machine.rs::label_of</code> (untrimmed, returns <code>""</code> for unnamed peers), and <code>login::name</code> (untrimmed, unguarded).</td>
+      <td>Even under the initial plan, <code>label_of()</code> still returned <code>""</code> for unnamed remote peers, making <code>lf machine ls --check</code> drop the peer's identity completely (<code>"  reachable  remote lf ..."</code>) and leaving leading spaces in <code>lf machine ls</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Administrative target</strong> (alias else <code>home_...</code> ID)</td>
+      <td><code>Machine::name()</code> returns <code>Some("   ")</code> verbatim; <code>rental/recovery.rs</code> open-codes <code>machine.label.as_deref().unwrap_or(...)</code>.</td>
+      <td>Whitespace-only labels bypass the ID fallback and produce broken <code>lf machine update '   '</code> commands.</td>
+    </tr>
+    <tr>
+      <td><strong>Identity mismatch error</strong> (<code>verify_welcome</code>)</td>
+      <td><code>"{} is unavailable: the peer welcome did not identify Machine {}"</code> using <code>machine.name()</code> + <code>machine.id</code>.</td>
+      <td>On non-<code>server::machines</code> paths (direct CLI / subscriptions), an unnamed peer repeats <code>home_...</code> twice (<code>"home_abc is unavailable: ... Machine home_abc"</code>) and emits blank <code>machine_label</code> in JSON data.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest Mismatch &amp; Recommendation</h2>
+
+<p>The initial plan left <strong>three copies</strong> of display-label resolution (<code>server::machines::named</code>, <code>machine.rs::label_of</code>, <code>login::name</code>) and kept <code>label_of() -&gt; ""</code> for unnamed remote peers — directly contradicting its own outcome ("instead of printing blank strings") because <code>lf machine ls --check</code> prints only <code>label_of(&amp;status.machine)</code> with neither route nor ID.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Before: three divergent helpers + blank <code>ls --check</code> column</h4>
+    <p><code>machine.rs::label_of</code> returns <code>""</code> for unnamed/blank remote peers, so <code>lf machine ls --check</code> prints <code>"  reachable  remote lf 0.17.0 / local lf 0.17.0"</code> with zero Machine identifier, and <code>lf machine ls</code> prints leading spaces.</p>
+    <lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="709-725"></lf-file>
+    <lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="883-921"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/machine/login.rs" lines="867-873"></lf-file>
+  </div>
+  <div slot="after">
+    <h4>After: one <code>store::machines::display_label</code> owner</h4>
+    <pre><code>// rust/loopflow-execution/src/store/machines.rs
+pub fn display_label(machine: &amp;Machine) -&gt; Option&lt;String&gt; {
+    let trimmed = |s: &amp;str| {
+        let s = s.trim();
+        (!s.is_empty()).then(|| s.to_owned())
+    };
+    machine.configured_label().and_then(trimmed).or_else(|| {
+        machine
+            .is_local()
+            .then(crate::store::ownership::local_label)
+            .as_deref()
+            .and_then(trimmed)
+    })
+}</code></pre>
+    <ul>
+      <li><code>server::machines::named</code> calls <code>display_label(machine)</code> directly (identical wire output).</li>
+      <li><code>machine.rs::label_of</code> is deleted: <code>print_machine</code> prints <code>"{route}{here}  {id}"</code> when <code>None</code> (no leading spaces); <code>lf machine ls --check</code> falls back to <code>status.machine.id</code> (never blank, copy-pasteable into <code>lf machine update</code>).</li>
+      <li><code>login::name</code> calls <code>display_label(machine).unwrap_or_else(|| machine.route.clone())</code>.</li>
+    </ul>
+  </div>
+</lf-component>
+
+<p>The same principle applies at the SSH error boundary (<code>Pipe::ended</code> and <code>incompatible_on</code>): both replace <code>machine.name()</code> with <code>machine.configured_label()</code> so unnamed peers drop raw <code>home_...</code> IDs and remote <code>lf machine ...</code> commands.</p>
+
+<lf-file path="rust/loopflow-execution/src/machine/ssh.rs" lines="219-271"></lf-file>
+<lf-file path="rust/loopflow-execution/src/machine/connection.rs" lines="208-235"></lf-file>
+
+<h2>Findings &amp; Open Questions</h2>
+
+<lf-component name="decision" id="f1" title="Unify display-label resolution into store::machines::display_label and fix blank ls --check column (this work — applied to plan.md)" recommendation="Fix here">
+  <p><strong>Cost:</strong> Small (net fewer lines; deletes <code>machine.rs::label_of</code> and deduplicates <code>server::machines::named</code> and <code>login::name</code>). <strong>Reversible:</strong> Yes (internal helper + CLI display of unnamed/blank peers).</p>
+  <p>Under the original plan, <code>label_of</code> still returned <code>""</code> for unnamed/blank remote peers, dropping the peer's identity from <code>lf machine ls --check</code> and adding leading spaces to <code>lf machine ls</code>. Collapsing all three helpers into <code>store::machines::display_label(machine) -&gt; Option&lt;String&gt;</code> lets each surface apply its domain-appropriate fallback: <code>None</code> on the fleet wire DTO (<code>another Machine</code>), <code>machine.id</code> in <code>ls --check</code>, omitted prefix in <code>ls</code>, and <code>machine.route</code> in <code>login::name</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Sanitize blank config.machines keys in store::machines::present (this work — applied to plan.md)" recommendation="Fix here">
+  <p><strong>Cost:</strong> Trivial (~5 lines + 2 unit tests). <strong>Reversible:</strong> Yes.</p>
+  <p>Because <code>config.machines</code> is a <code>BTreeMap</code>, a blank key (<code>"   "</code>) sorts before letters and shadows a valid alias for the same <code>MachineId</code>, and leaks <code>Some("   ")</code> into <code>registered_machine</code>, <code>ops::work::remote_owner</code>, <code>rental::listing</code>, and <code>task::workspace</code>. Tracking <code>declared</code> separately from non-blank <code>label</code> in <code>present()</code> fixes hydration at the source without breaking <code>machines()</code> for blank-only entries, while <code>Machine::configured_label()</code> remains the model-level guard for deserialized <code>RentalRoute</code> values.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Drop duplicate Machine ID prefix in verify_welcome when unnamed (this work — applied to plan.md)" recommendation="Fix here">
+  <p><strong>Cost:</strong> Trivial (3 lines + test). <strong>Reversible:</strong> Yes.</p>
+  <p><code>verify_welcome</code> already sits in Pass 1 for <code>machine_label</code>. Switching its message to omit <code>"{name} is unavailable: "</code> when <code>configured_label()</code> is <code>None</code> avoids printing <code>"home_abc is unavailable: the peer welcome did not identify Machine home_abc"</code> on direct CLI and subscription paths while preserving <code>server::machines::resolve</code>'s <code>wrong_machine</code> masking.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Guard ownership &amp; history label maps (origin_labels, machine_names, MachineRef::name) (separate outcome)" recommendation="File Task">
+  <p><strong>Cost:</strong> Small (~1–2 files + tests). <strong>Reversible:</strong> Yes. Recorded under <code>## Deferred findings</code>.</p>
+  <p><code>store::machines::origin_labels</code>, <code>store::ownership::machine_names</code>, <code>MachineRef::name()</code>, and <code>Display for TaskOwner</code> still forward blank labels if present in <code>config.yaml</code> or persisted ownership rows. Kept out of this Task to respect the recorded scope boundary (peer SSH errors and Machine admin naming helpers).</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Clean up named Pipe::ended non-zero exit wording ('lf --machine {name}') (separate outcome)" recommendation="Drop">
+  <p><strong>Cost:</strong> Small (updates wording + existing integration test <code>an_lf_that_dies_before_answering_says_so_and_what_it_printed</code>). <strong>Reversible:</strong> Yes. Recorded under <code>## Deferred findings</code>.</p>
+  <p><code>Pipe::ended</code> currently formats named non-zero exits as <code>"lf --machine {name} exited with status {code}..."</code>, using pre-CLI-v2 flag syntax and leaving spaces unquoted (e.g., <code>"Fixture Mini"</code>). Keeping named wording intact avoids churning unrelated test expectations in this Task.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Reject blank config.machines keys at YAML parse time (separate outcome — irreversible UX choice)" recommendation="Drop">
+  <p><strong>Cost:</strong> Medium. <strong>Irreversible choice:</strong> Hard parse rejection would break startup for anyone with a hand-edited blank key in <code>~/.lf/config.yaml</code> instead of degrading gracefully to an unnamed Machine. Soft normalization in <code>present()</code> + <code>configured_label()</code> is strictly safer.</p>
+</lf-component>
+
+<p><strong>Speculative note (no fix needed):</strong> <code>Machine::configured_label()</code> preserves exact untrimmed keys so <code>find_machine</code> and <code>shlex::try_quote</code> match <code>config.yaml</code> verbatim. If a hand-edited YAML key contains surrounding whitespace (e.g., <code>" mini "</code>), SSH error prose echoes those spaces while <code>display_label()</code> trims them. Splitting prose vs. selector inside SSH error builders is unnecessary unless padded YAML keys occur in real use.</p>

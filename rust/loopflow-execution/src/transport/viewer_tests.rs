@@ -108,6 +108,9 @@ fn snapshot_preview_fixture() {
         let mut live = Terminal::new(24);
         if case == "modes" {
             live.write(MODES, false);
+        } else if case == "focus" {
+            live.write(&vec![b'x'; 65536], false);
+            live.write(b"\x1b[?1004h", false);
         }
         let bytes = live.snapshot(&[]);
         let reply = Outgoing {
@@ -126,8 +129,13 @@ fn snapshot_preview_fixture() {
                 &serde_json::to_vec(&reply).unwrap(),
             ))
             .unwrap();
+        for chunk in bytes.chunks(65536) {
+            socket
+                .write_all(&wire::frame(Tag::Snapshot, chunk))
+                .unwrap();
+        }
         socket
-            .write_all(&wire::frame(Tag::Snapshot, &bytes))
+            .write_all(&wire::frame(Tag::Position, &wire::position(0)))
             .unwrap();
         if case == "completed" {
             // The agent finished before the viewer could acknowledge readiness.
@@ -174,6 +182,11 @@ fn snapshot_preview_fixture() {
             }
             assert_eq!(received, b"typed while opening\n");
             std::fs::write(home.join("forwarded"), received).unwrap();
+        }
+        if case == "focus_reset" {
+            for bytes in [b"\x1b[?1004l".as_slice(), b"text", b"\x1bc", b"more"] {
+                socket.write_all(&wire::frame(Tag::Out, bytes)).unwrap();
+            }
         }
         // A marker outside the screen lets the parent inspect the blank handoff.
         socket
@@ -448,6 +461,17 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
             if case == "modes" {
                 expected.write(MODES, false);
             }
+            if matches!(case, "focus" | "blank" | "focus_reset") {
+                let enable = super::FOCUS_ON;
+                assert_eq!(
+                    output
+                        .windows(enable.len())
+                        .filter(|w| *w == enable)
+                        .count(),
+                    if case == "focus_reset" { 3 } else { 1 }
+                );
+                assert!(display.focus_reporting());
+            }
             assert_eq!(mode_replies(&mut display), mode_replies(&mut expected));
             master
                 .write_all(if case == "paste_detach" {
@@ -532,6 +556,14 @@ fn snapshot_preview_cancellation_before_acknowledgement_restores_terminal() {
 #[test]
 fn snapshot_preview_hands_off_to_a_fresh_primary_screen() {
     preview_case("blank");
+}
+#[test]
+fn snapshot_preview_hands_off_focus_once_across_frames() {
+    preview_case("focus");
+}
+#[test]
+fn live_mode_resets_each_restore_focus_reporting_once() {
+    preview_case("focus_reset");
 }
 #[test]
 fn snapshot_preview_hands_off_to_mode_only_live_state() {

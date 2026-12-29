@@ -5,5 +5,5 @@ mod replay;
 mod scanner;
 mod terminal;
 
-pub use replay::{AlternateScreen, RESET_DRAWING, RESET_MODES};
+pub use replay::{ViewerModes, RESET_DRAWING, RESET_MODES};
 pub use terminal::{Terminal, EXIT_SNAPSHOT_BYTES};

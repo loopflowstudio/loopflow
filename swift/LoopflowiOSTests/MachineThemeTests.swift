@@ -158,7 +158,7 @@ final class MachineThemeTests: XCTestCase {
         func field(_ theme: ThemeDefinition) -> some View {
             // Paint the stage without publishing it to exercise the environment default.
             themed(InputField("Reply", text: .constant("Review the changes"), style: .bare)
-                .padding().background(theme.palette.stage), theme)
+                .padding().background(theme.palette.definition.stage.color), theme)
         }
         let theme = try builtin("Terracotta")
         let image = try await capturePixels(field(.dark), name: "selection-default-\(theme.name)") { window in
@@ -189,9 +189,7 @@ final class MachineThemeTests: XCTestCase {
                     frame = field.convert(field.bounds, to: window)
                 }
                 // Only sample inside the bare field, away from the list background.
-                let pixels = try XCTUnwrap(image.cgImage?.cropping(to: frame.applying(
-                    CGAffineTransform(scaleX: image.scale, y: image.scale))))
-                let field = UIImage(cgImage: pixels)
+                let field = try crop(image, to: frame)
                 try checkColor(field, fill: ground, theme: theme)
                 try checkColor(field, fill: colors.mobileTextSelection(on: ground), theme: theme)
             }
@@ -213,9 +211,12 @@ final class MachineThemeTests: XCTestCase {
             strip = CGRect(x: 0, y: frame.minY, width: Spacing.lg, height: frame.height)
         }
         try checkSelection(image, theme: theme)
-        let pixels = try XCTUnwrap(image.cgImage?.cropping(to: strip.applying(
-            CGAffineTransform(scaleX: image.scale, y: image.scale))))
-        try checkColor(UIImage(cgImage: pixels), fill: theme.palette.definition.background, theme: theme)
+        try checkColor(crop(image, to: strip), fill: theme.palette.definition.background, theme: theme)
+    }
+
+    private func crop(_ image: UIImage, to frame: CGRect) throws -> UIImage {
+        let pixels = frame.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        return UIImage(cgImage: try XCTUnwrap(image.cgImage?.cropping(to: pixels)))
     }
 
     func testWorkSearchSelectionFollowsTheMachineTheme() async throws {

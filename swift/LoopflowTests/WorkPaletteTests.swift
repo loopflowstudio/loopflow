@@ -21,7 +21,6 @@ struct WorkPaletteTests {
         let palette = definition.palette
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
-        let surfaces = [palette.desk, palette.stage, palette.stageUnfocused, palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
         let text = [palette.text, palette.textSecondary, palette.textTertiary,
                     palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
                     palette.available, palette.warning, palette.failure, palette.success]
@@ -35,15 +34,18 @@ struct WorkPaletteTests {
         for selected in colors.selectedTextBackgrounds {
             #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(selected.css)")
         }
-        for surface in surfaces {
-            let base = rgb(surface, environment)
+        let stage = rgb(colors.stage.color, environment)
+        let unfocused = rgb(colors.stageUnfocused.color, environment)
+        let sheets = [rgb(colors.desk.color, environment), stage, unfocused]
+        let surfaces = [colors.background, colors.surface, colors.surfaceMuted, colors.surfaceElement]
+            .map { rgb($0.color, environment) }
+        for base in sheets + surfaces {
             #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
             for ink in text {
                 #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(base)")
             }
         }
-        for surface in [palette.desk, palette.stage, palette.stageUnfocused] {
-            let base = rgb(surface, environment)
+        for base in sheets {
             let selected = composite(rgb(palette.selectionFill, environment), over: base)
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
             for ink in [palette.text, palette.textSecondary] {
@@ -54,13 +56,12 @@ struct WorkPaletteTests {
                 #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selection")
             }
         }
-        let stage = rgb(palette.stage, environment)
         let well = composite(rgb(palette.codeWell, environment), over: stage)
         let context = DiffSurface.Row(old: 1, new: 1, text: "context")
         let noted = palette.diffLine(context, selected: true)
         #expect(noted.gutter == palette.text)
         #expect(noted.fill == palette.keyboardFocus.opacity(0.24))
-        for base in [stage, rgb(palette.stageUnfocused, environment), well] {
+        for base in [stage, unfocused, well] {
             let line = composite(rgb(noted.fill, environment), over: base)
             #expect(ratio(rgb(noted.gutter, environment), line) >= 4.5, "\(theme): selected diff line")
         }
@@ -111,20 +112,18 @@ struct WorkPaletteTests {
 
     @Test("A list row inherits the list ground or publishes its own surface")
     @MainActor
-    func listRowGround() throws {
-        let theme = try #require(ThemeDefinition.builtins.first {
-            $0.palette.definition.background != $0.palette.definition.stage
-        })
+    func listRowGround() {
+        let theme = ThemeDefinition.dark
         var inherited: ThemeRGB?
         var overridden: ThemeRGB?
         let view = VStack {
             GroundProbe { color, _ in inherited = color }.listRowGround()
             GroundProbe { color, _ in overridden = color }.listRowGround(\.surface)
         }
-        .ground(\.background)
+        .ground(\.desk)
         OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 100), theme: theme, density: .compact)
             .layoutSubtreeIfNeeded()
-        #expect(inherited == theme.palette.definition.background)
+        #expect(inherited == theme.palette.definition.desk)
         #expect(overridden == theme.palette.definition.surface)
     }
 
@@ -213,7 +212,7 @@ struct WorkPaletteTests {
     func referenceSelection(name: String) throws {
         let palette = try #require(ThemeDefinition.builtins.first { $0.name == name }).palette
         let environment = EnvironmentValues()
-        let desk = rgb(palette.desk, environment)
+        let desk = rgb(palette.definition.desk.color, environment)
         // The measured prototype reports the composited eight-bit swatches.
         let selected = composite(rgb(palette.selectionFill, environment), over: desk)
             .map { ($0 * 255).rounded() / 255 }

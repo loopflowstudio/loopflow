@@ -66,11 +66,11 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 | **Well** | `\.surfaceMuted` (quiet), `\.surfaceElement` (hover/pressed), `.codeWell()` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
 | **Float** | `\.surface` (dark) / `\.stage` (light); `\.background` for sheets | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **Publish the ground when painting a surface.** The ground `Color` properties on `LoopflowPalette` (`desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`, and `codeWell`) are internal to `LoopflowDesign`, so app targets paint grounds through modifiers that publish `@Environment(\.ground)` automatically (defaulting to the current theme’s stage). Sheets and popovers inherit the presenter’s ground until they paint their own.
+- **Publish the ground when painting a surface.** App targets use modifiers to paint the tokens above and set `@Environment(\.ground)`. The default is the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own.
 
-  - **Surfaces:** `.ground(_:)` or `.ground(_:in:)` for `\.desk`, `\.background`, `\.surface`, `\.surfaceMuted`, `\.surfaceElement`, `\.stage`, and `\.stageUnfocused`. For conditional fills, `.ground(raised ? \.stageUnfocused : nil)` leaves the view clear on `nil`, inherits the enclosing ground, and keeps state and focus across toggles.
-  - **Code wells:** `.codeWell()` for a rounded row or `.codeWell(in:)` for another shape (such as `.codeWell(in: .rect)` for full-bleed rows). Each layer mixes 5% text ink over the current ground and publishes the result.
-  - **`List` rows:** `.listRowGround()` paints a row with the enclosing `List`’s `@Environment(\.ground)` so UIKit’s default cell fill does not show through without repeating the list’s ground token. Pass a token (`.listRowGround(\.surface)` or `.listRowGround(isError ? \.surface : nil)`) to override a row’s fill and publish that ground to its descendants.
+  - Use `.ground(_:)` or `.ground(_:in:)` for a surface. With `.ground(raised ? \.stageUnfocused : nil)`, `nil` leaves the view clear and inherits the enclosing ground. Toggling keeps state and focus.
+  - Use `.codeWell()` for rounded rows or `.codeWell(in: .rect)` for full-bleed rows. Each layer mixes 5% text ink over the current ground.
+  - Use `.listRowGround()` to paint a `List` row with the list’s ground. `.listRowGround(\.surface)` overrides the fill for that row and publishes it to descendants. See [MobileRepositoryPicker](swift/LoopflowiOS/MobileRepositoryPicker.swift).
 
   ```swift
   InputField("Note for your next message", text: $draft, lines: .growing(1...6))
@@ -82,23 +82,7 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 
   Here the field’s own well sits inside a second well. Mobile accounts for both layers of ink over the stage when tinting selected text.
 
-  ```swift
-  List {
-      if let error {
-          Text(error).listRowGround(\.surface)
-      }
-      ForEach(repositories) { repository in
-          repositoryRow(repository).listRowGround()
-      }
-  }
-  .listStyle(.plain)
-  .scrollContentBackground(.hidden)
-  .ground(\.background)
-  ```
-
-  The `List` owns `\.background` once: ordinary rows paint and inherit `background`, while the error row paints `surface` and publishes it to any nested well or `InputField`.
-
-  For non-surface colors outside `LoopflowDesign`, use `palette.inlineCodeFill` for inline-code `AttributedString` runs (paired with `HighlightedText`), and read `palette.definition.<ground>.nsColor` (macOS) or `.uiColor` (iOS) in native AppKit/UIKit hosts.
+  Use `palette.inlineCodeFill` for inline code in `AttributedString` runs. Native hosts can read `palette.definition.surface.nsColor` on macOS or `palette.definition.surface.uiColor` on iOS.
 
 - **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.

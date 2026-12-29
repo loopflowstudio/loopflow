@@ -28,6 +28,13 @@ public extension View {
     func codeWell(in shape: some Shape = RoundedRectangle(cornerRadius: CornerRadius.row)) -> some View {
         modifier(CodeWell(shape: shape))
     }
+
+    // Keep content mounted across toggles and leave the stage fallback palette-relative.
+    fileprivate func publishingGround(_ ground: ThemeRGB?) -> some View {
+        transformEnvironment(\.paintedGround) { inherited in
+            if let ground { inherited = ground }
+        }
+    }
 }
 
 private struct SurfaceGround<S: Shape>: ViewModifier {
@@ -38,10 +45,7 @@ private struct SurfaceGround<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         let ground = token.map { palette.definition[keyPath: $0] }
         let fill = ground?.color ?? .clear
-        // Keep content mounted across toggles and leave the stage fallback palette-relative.
-        let surface = content.transformEnvironment(\.paintedGround) { inherited in
-            if let ground { inherited = ground }
-        }
+        let surface = content.publishingGround(ground)
         if let shape {
             surface.background(fill, in: shape)
         } else {
@@ -58,10 +62,7 @@ private struct ListRowGround: ViewModifier {
 
     func body(content: Content) -> some View {
         let row = token.map { palette.definition[keyPath: $0] }
-        content
-            .transformEnvironment(\.paintedGround) { inherited in
-                if let row { inherited = row }
-            }
+        content.publishingGround(row)
             .listRowBackground((row ?? ground).color)
     }
 }

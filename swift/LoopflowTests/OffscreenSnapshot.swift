@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-@testable import LoopflowDesign
+import LoopflowDesign
 import SwiftUI
 import Testing
 
@@ -47,7 +47,7 @@ struct OffscreenSnapshot: Codable {
                      density: InterfaceDensity) -> NSView {
         let host = NSHostingView(rootView: view
             .frame(width: size.width, height: size.height)
-            .background(theme.palette.background)
+            .background(theme.palette.definition.background.color)
             .environment(\.windowMetrics, windowMetrics)
             .environment(\.theme, theme)
             .environment(\.palette, theme.palette)

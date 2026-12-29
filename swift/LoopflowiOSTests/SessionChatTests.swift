@@ -1011,7 +1011,11 @@ final class SessionChatTests: XCTestCase {
         await fixture.server.showTranscript(try fixture.page(message: "First live reply"))
         let root = fixture.root
         let reading = fixture.feed.reading
-        try await capture(root.scene(.dark), name: "work-chat-agents") { _ in
+        let scene = root.scene(.dark).transaction {
+            $0.disablesAnimations = true
+            $0.animation = nil
+        }
+        try await capture(scene, name: "work-chat-agents") { _ in
             try await Self.until {
                 fixture.feed.reading > reading && fixture.feed.shown(in: nil).agents.count == 1
             }

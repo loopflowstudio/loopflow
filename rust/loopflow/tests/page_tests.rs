@@ -532,7 +532,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let foreign_id = foreign["task"]["id"].as_str().unwrap();
     let foreign_actions = [
         serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
-        serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": foreign_id},
+        serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": foreign_id},
             "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
     ];
     let (head, rest) = page_html.split_once(r#"id="lf-page">"#).unwrap();
@@ -699,7 +699,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(serde_json::json!({"kind": "session.attach", "session_id": "session_fixture", "terminal_id": null, "work_id": null, "machine": null})),
             request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
             request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
-            request(serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+            request(serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
                 "body": "note", "delivery": "immediate", "work_id": null, "machine": null})),
             request(declared("Changed title", &repository_work, false)),
             request(declared("Commented action", &repository_work, false)),
@@ -738,7 +738,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             "type": "request",
             "id": "steer-1",
             "operation": {
-                "kind": "steer.send",
+                "kind": "steer.send", "sender_session_id": null,
                 "target": {"kind": "work", "work_id": task_id},
                 "delivery": "immediate",
                 "work_id": null,

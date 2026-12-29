@@ -20872,6 +20872,7 @@
               "delivery": "after_turn",
               "kind": "steer.send",
               "machine": null,
+              "sender_session_id": null,
               "target": {
                 "kind": "work",
                 "work_id": "task_00000000000040008000000000000001"
@@ -20898,6 +20899,17 @@
                 "null"
               ]
             },
+            "sender_session_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LfSessionId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session sending a Task steer, excluded from its readers."
+            },
             "target": {
               "$ref": "#/$defs/SteerTarget"
             },
@@ -20918,6 +20930,7 @@
             "target",
             "body",
             "delivery",
+            "sender_session_id",
             "work_id",
             "machine"
           ],
@@ -22170,8 +22183,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 53,
-  "x-revision": 53,
+  "x-min-revision": 54,
+  "x-revision": 54,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

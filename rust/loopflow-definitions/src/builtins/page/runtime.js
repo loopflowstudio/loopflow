@@ -2177,6 +2177,7 @@
   function buildSteerOperation(message) {
     return {
       kind: "steer.send",
+      sender_session_id: null,
       target: stamp.steer,
       body: message,
       delivery: "immediate",

@@ -28,7 +28,7 @@ use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_model::revisions::Revisions;
 use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
 use loopflow_storage::sqlite::work_tree::WorkLink;
-use loopflow_storage::steer::{SteerDeliveryMode, SteerMessage};
+use loopflow_storage::steer::SteerMessage;
 
 #[derive(Debug, Default)]
 pub(crate) struct WriteContext<'a> {
@@ -77,8 +77,7 @@ impl WriteContext<'_> {
         mut connection: Connection,
         until: std::time::Instant,
         sender: Sender,
-        body: &str,
-        delivery: SteerDeliveryMode,
+        message: SteerMessage<'_>,
     ) -> anyhow::Result<Response> {
         let Some(SteerDispatch {
             destination,
@@ -94,8 +93,9 @@ impl WriteContext<'_> {
                     target: SteerTarget::Work {
                         work_id: task.work.clone(),
                     },
-                    body: body.to_owned(),
-                    delivery,
+                    body: message.text.to_owned(),
+                    delivery: message.delivery,
+                    sender_session_id: message.sender_session.cloned(),
                     work_id: None,
                     machine: Some(destination.clone()),
                 },
@@ -566,6 +566,9 @@ writes! {
         body: String,
         /// `after_turn` holds the steer until its reader's turn ends.
         delivery: loopflow_storage::steer::SteerDeliveryMode,
+        /// The Session sending a Task steer, excluded from its readers.
+        #[serde(deserialize_with = "Option::deserialize")]
+        sender_session_id: Option<LfSessionId>,
         /// A Session target's Work: the server finds where the Session runs.
         #[serde(deserialize_with = "Option::deserialize")]
         work_id: Option<WorkId>,
@@ -573,14 +576,17 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => SteerReceipt;
-    { target, body, delivery, machine, .. } => {
+    { target, body, delivery, sender_session_id, machine, .. } => {
+        if sender_session_id.as_ref().is_some_and(|id| id.trim().is_empty()) {
+            return Err(Error::new(ErrorCode::Invalid, "sender_session_id cannot be blank").into());
+        }
         let source = match origin {
             Some(sender) => SteerSource::Peer(sender),
             None if machine.is_some() => SteerSource::Pinned,
             None => SteerSource::Local,
         };
         let message = SteerMessage {
- sender_session: None,
+            sender_session: sender_session_id.as_ref(),
             text: body,
             delivery: *delivery,
             request: context.request,
@@ -1008,12 +1014,28 @@ impl Write {
                 if dispatch.task.is_none() {
                     return remote.send_pinned(save);
                 }
-                let Self::SteerSend { body, delivery, .. } = self else {
+                let Self::SteerSend {
+                    body,
+                    delivery,
+                    sender_session_id,
+                    ..
+                } = self
+                else {
                     unreachable!("only a steer can recover a dispatch")
                 };
                 let until = super::work_route::TaskPeer::deadline();
                 let connection = Connection::open_peer(&remote.machine, Some(until))?;
-                context.send_task(connection, until, remote.sender, body, *delivery)
+                context.send_task(
+                    connection,
+                    until,
+                    remote.sender,
+                    SteerMessage {
+                        text: body,
+                        delivery: *delivery,
+                        sender_session: sender_session_id.as_ref(),
+                        request: context.request,
+                    },
+                )
             };
             let response = recover().map_err(|error| Error::outcome_unknown(&error))?;
             return Ok(WriteResult::SteerSend(Box::new(
@@ -1653,7 +1675,7 @@ pub(super) fn steer_task(
             label: peer.runs_on.machine.label,
         }),
     })?;
-    let response = context.send_task(connection, until, sender, message.text, message.delivery)?;
+    let response = context.send_task(connection, until, sender, message)?;
     context.steer_receipt(response)
 }
 

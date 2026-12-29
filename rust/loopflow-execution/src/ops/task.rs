@@ -3397,9 +3397,13 @@ fn append_task_comment_inner(
     message: &str,
     kind: CommentKind<'_>,
 ) -> OpsResult<String> {
-    let comment = authored_comment(message, kind, || {
-        crate::config::participant_name().map_err(task_error)
-    })?;
+    let caller = crate::journal::agent_caller();
+    let comment = authored_comment(
+        message,
+        kind,
+        caller.as_ref().map(|c| &c.session_id),
+        || crate::config::participant_name().map_err(task_error),
+    )?;
     super::work::append_comment(&store.sqlite, &task.id, &comment, None, None)
         .map_err(task_error)?;
     Ok(comment.id)
@@ -3412,9 +3416,12 @@ pub(crate) fn append_direction(
     participant: Option<String>,
     fallback: Option<&loopflow_model::durable::MachineRef>,
 ) -> anyhow::Result<(String, loopflow_model::id::SteerId)> {
-    let comment = authored_comment(message.text, CommentKind::Steer(message.delivery), || {
-        Ok(participant)
-    })?;
+    let comment = authored_comment(
+        message.text,
+        CommentKind::Steer(message.delivery),
+        message.sender_session,
+        || Ok(participant),
+    )?;
     let id =
         super::work::append_comment(&store.sqlite, &task.id, &comment, message.request, fallback)?
             .ok_or_else(|| {
@@ -3429,6 +3436,7 @@ pub(crate) fn append_direction(
 fn authored_comment(
     message: &str,
     kind: CommentKind<'_>,
+    sender: Option<&loopflow_model::id::LfSessionId>,
     participant: impl FnOnce() -> OpsResult<Option<String>>,
 ) -> OpsResult<loopflow_model::comment::TaskComment> {
     validate_task_comment_input(message)?;
@@ -3436,7 +3444,7 @@ fn authored_comment(
     let provenance = if matches!(kind, CommentKind::Progress) {
         crate::session_record::inherited_capture_key()
             .map_err(task_error)?
-            .or_else(|| crate::journal::agent_caller().map(|caller| caller.session_id.into()))
+            .or_else(|| sender.cloned().map(Into::into))
     } else {
         None
     };
@@ -3463,7 +3471,7 @@ fn authored_comment(
             })
             .unwrap_or_default();
         // An agent's steer is its Session's, written for the person.
-        let session = crate::journal::agent_caller().map(|caller| caller.session_id.to_string());
+        let session = sender.map(ToString::to_string);
         let marker = session
             .as_ref()
             .map(|session| {

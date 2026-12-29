@@ -843,7 +843,7 @@ mod tests {
             for operation in [
                 serde_json::json!({"kind": "page.url", "path": page}),
                 serde_json::json!({"kind": "server.diagnostics"}),
-                serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
                     "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
             ] {
                 let request = serde_json::json!({

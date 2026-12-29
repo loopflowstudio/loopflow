@@ -4608,7 +4608,7 @@ fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
             }
             "Chat" | "non-dormant Chat" => {
                 let operation = serde_json::from_value::<loopflow::server::wire::Operation>(
-                    json!({"kind":"steer.send","target":{"kind":"session","session_id":session},
+                    json!({"kind":"steer.send", "sender_session_id": null,"target":{"kind":"session","session_id":session},
                         "body":"Use the other table","delivery":"immediate","work_id":null,"machine":null}),
                 ).unwrap();
                 connection.request(operation).unwrap();

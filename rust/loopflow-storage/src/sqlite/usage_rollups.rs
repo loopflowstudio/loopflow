@@ -259,7 +259,7 @@ impl SqliteStore {
         // A Personal cursor can race the sync worker. Serialize snapshots in
         // publication order, without holding the planning connection to scan.
         let mut rollups = self.history.rollups.lock().expect("rollups poisoned");
-        let stamp = crate::history::FileStamp::read(&path);
+        let stamp = crate::history::FileStamp::read(&path)?;
         if rollups.published.as_ref() == Some(&stamp) {
             return Ok(());
         }
@@ -939,6 +939,134 @@ mod tests {
             )
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn cached_history_follows_a_replaced_store_with_unchanged_turns() {
+        let root = tempfile::tempdir().unwrap();
+        let original = open(root.path(), "machine");
+        let path = original.path().unwrap();
+        crate::test_fixture::repository(&original, REPO);
+        turn(&original, "first", None, Some(0.5));
+        original.refresh_local_usage_rollups().unwrap();
+        let work = WorkId::personal_root();
+        let old_machine = original.work_spend(&work).unwrap().machines[0]
+            .machine_id
+            .clone();
+        drop(original);
+
+        let replacement = open(root.path(), "replacement");
+        let repo = crate::test_fixture::repository(&replacement, REPO);
+        let machine = replacement.saved_local_machine().unwrap().id;
+        assert_ne!(machine, old_machine);
+        let mut session = crate::test_fixture::conversation(None, None, None);
+        session.repo = Some(REPO.into());
+        let session = replacement.create_session_prepared(session, None).unwrap();
+        let next = replacement.path().unwrap();
+        drop(replacement);
+        checkpoint(&path);
+        std::fs::rename(next, &path).unwrap();
+
+        let store = open(root.path(), "machine");
+        store.refresh_local_usage_rollups().unwrap();
+        let owner: String = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT work_id FROM usage_hourly_rollups WHERE machine_id=?1",
+                [machine.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, repo.as_str());
+        assert_eq!(
+            store.work_spend(&work).unwrap().machines[0].machine_id,
+            machine
+        );
+        assert_eq!(store.session_usage("fixture").unwrap().cost_usd, Some(0.5));
+
+        // Only the replacement can supply this transcript's owner.
+        store.record_transcript_turn(
+            &session.id,
+            &"thread".into(),
+            crate::sqlite::TranscriptTurn {
+                id: "second",
+                started_at: Some(100),
+                observed_at: 101,
+                usage: None,
+                completion: None,
+                final_message: None,
+            },
+        );
+        assert_eq!(
+            store.session_turns(&session.id).unwrap()[0]
+                .repository
+                .as_deref(),
+            Some(REPO)
+        );
+    }
+
+    fn checkpoint(path: &Path) {
+        // Keep the cached handles alive, but leave no WAL frames to replay
+        // against a different database at the same path.
+        let busy: i64 = Connection::open(path)
+            .unwrap()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(busy, 0);
+    }
+
+    #[test]
+    fn cached_history_follows_a_replaced_history_file_then_stays_warm() {
+        use std::fs;
+
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        let path = crate::history::history_path(&store.path().unwrap());
+        let work = WorkId::personal_root();
+        turn(&store, "first", Some(work.as_str()), Some(0.5));
+        checkpoint(&path);
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(store.session_usage("fixture").unwrap().cost_usd, Some(0.5));
+
+        // Same generation, length and mtime. Only the inode tells the sync
+        // worker it must publish again before the next turn arrives.
+        let next = root.path().join("replacement.db");
+        let meta = fs::metadata(&path).unwrap();
+        fs::copy(&path, &next).unwrap();
+        Connection::open(&next)
+            .unwrap()
+            .execute("UPDATE turns SET cost_usd=0.75", [])
+            .unwrap();
+        fs::File::open(&next)
+            .unwrap()
+            .set_modified(meta.modified().unwrap())
+            .unwrap();
+        assert_eq!(fs::metadata(&next).unwrap().len(), meta.len());
+        fs::rename(next, &path).unwrap();
+
+        let before = thread_opens();
+        store.refresh_local_usage_rollups().unwrap();
+        let published: f64 = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT cost_usd FROM usage_hourly_rollups", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(published, 0.75);
+        assert_eq!(store.session_usage("fixture").unwrap().cost_usd, Some(0.75));
+        turn(&store, "second", Some(work.as_str()), Some(0.25));
+        assert_eq!(store.work_cost(&work).unwrap(), Some(1.0));
+        assert_eq!(thread_opens(), before + 3, "two readers and one writer");
+
+        let opened = thread_opens();
+        turn(&store, "third", Some(work.as_str()), Some(0.25));
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(store.session_usage("fixture").unwrap().cost_usd, Some(1.25));
+        assert_eq!(thread_opens(), opened);
     }
 
     #[test]

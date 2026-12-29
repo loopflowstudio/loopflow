@@ -348,25 +348,6 @@ pub(crate) enum FrontierAdvance {
     Authorized,
 }
 
-/// Whether this open may apply migrations to `path`.
-///
-/// A private store (any path that is not the machine's shared `~/.lf/loopflow.db`)
-/// migrates itself, unmerged schema work included. The shared store is exclusive
-/// to the install switch: an ordinary (`Forbidden`) open neither initializes nor
-/// advances it. Bootstrapping a missing or empty shared store to the candidate's
-/// head can strand an older installed binary exactly as advancing an existing
-/// frontier would, so both belong to `Authorized` alone.
-fn may_apply_migrations(
-    path: &Path,
-    home: &Path,
-    advance: FrontierAdvance,
-) -> Result<bool, std::io::Error> {
-    if !same_database_file(path, &home.join(".lf/loopflow.db"))? {
-        return Ok(true);
-    }
-    Ok(advance == FrontierAdvance::Authorized)
-}
-
 pub(crate) use copy::{canonicalize_with_missing_tail, same_database_file};
 
 pub fn storage_config_from_env() -> Result<StorageConfig, std::io::Error> {
@@ -768,7 +749,7 @@ pub fn copy_public_name() -> anyhow::Result<()> {
 pub type SharedStore = Arc<Store>;
 #[cfg(test)]
 mod tests {
-    use super::{may_apply_migrations, read_nonterminal_task_worktrees, StorageConfig};
+    use super::{read_nonterminal_task_worktrees, StorageConfig};
     use crate::test_linear_input::{InventoryFixture, SeedLinear};
     use crate::work::wave::Wave;
     use loopflow_model::durable::{Author, WorkRef};
@@ -848,23 +829,6 @@ mod tests {
         assert!(read_nonterminal_task_worktrees(&path)
             .unwrap()
             .contains(&named.path));
-    }
-
-    #[test]
-    fn advancing_the_shared_frontier_is_exclusive_to_the_promotion_boundary() {
-        use super::FrontierAdvance::{Authorized, Forbidden};
-        let directory = tempfile::tempdir().unwrap();
-        let home = directory.path();
-        let production = home.join(".lf/loopflow.db");
-
-        // An ordinary open neither initializes nor advances the shared store;
-        // only the promotion boundary owns both.
-        assert!(!may_apply_migrations(&production, home, Forbidden).unwrap());
-        assert!(may_apply_migrations(&production, home, Authorized).unwrap());
-
-        // A private store migrates itself.
-        let isolated = home.join(".lf-dev/branch/loopflow.db");
-        assert!(may_apply_migrations(&isolated, home, Forbidden).unwrap());
     }
 
     fn make_wave(repo: &str) -> Wave {

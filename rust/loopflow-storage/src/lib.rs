@@ -52,6 +52,7 @@ pub mod test_database;
 pub mod test_fixture;
 pub use accounts::*;
 pub use error::{StoreError, StoreResult};
+pub use migration_runner::{watch_reader_floor, ReaderFloorGuard};
 pub use recording_gap::{GapSpan, RecordingGap};
 pub use records::*;
 pub const TURN_USAGE_LIVE_RETENTION_SECONDS: i64 = 86_400;

@@ -173,7 +173,6 @@ fn watch(
     sequence: watch::Sender<Result<Option<i64>, Error>>,
     mut worker: Worker,
 ) {
-    let mut sqlite = None;
     let mut probe = SystemTime::now();
     while !worker.stop.is_cancelled() {
         let now = SystemTime::now();
@@ -189,17 +188,17 @@ fn watch(
             probe = now + PULL_EVERY;
         }
         let result = (|| -> Result<Option<SystemTime>> {
-            if sqlite.is_none() && refresh && path.exists() {
-                sqlite = Some(store::open_sqlite(&path)?);
-            }
-            let Some(store) = &sqlite else {
-                anyhow::ensure!(request.is_none(), "Machine registry is absent");
-                return Ok(None);
-            };
-            let sequence_read = store.plan_change_sequence();
-            let next = sequence_read
+            let reading = path
+                .exists()
+                .then(|| {
+                    let store = store::open_sqlite(&path)?;
+                    let seq = store.plan_change_sequence()?;
+                    Ok((store, seq))
+                })
+                .transpose();
+            let next = reading
                 .as_ref()
-                .map(|&seq| Some(seq))
+                .map(|pair| pair.as_ref().map(|(_, seq)| *seq))
                 .map_err(|error| served_store_error(error, "the serving Machine"));
             let plan_changed = sequence.send_if_modified(|held| {
                 if *held == next {
@@ -208,7 +207,10 @@ fn watch(
                 *held = next;
                 true
             });
-            sequence_read?;
+            let Some((ref store, _)) = reading? else {
+                anyhow::ensure!(request.is_none(), "Machine registry is absent");
+                return Ok(None);
+            };
             if refresh {
                 worker.set_hub(store, plan_hub::hub(store)?)?;
                 work::refresh_local_usage_rollups(store)?;
@@ -2347,16 +2349,18 @@ mod tests {
         assert!(incoming.is_empty());
     }
 
-    #[tokio::test]
-    async fn a_running_watch_refuses_instead_of_reusing_a_pre_upgrade_sequence() {
+    fn start_watch(
+        path: &std::path::Path,
+    ) -> (
+        super::Handle,
+        super::CancellationToken,
+        std::thread::JoinHandle<()>,
+    ) {
         use super::{
-            mpsc, watch, Arc, AtomicBool, CancellationToken, Duration, Handle, StoreChanges, Worker,
+            mpsc, watch, Arc, AtomicBool, CancellationToken, Handle, StoreChanges, Worker,
         };
 
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("db");
-        let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
-        let changes = StoreChanges::watch(&path);
+        let changes = StoreChanges::watch(path);
         let wake = changes.waker();
         let (requests, incoming) = mpsc::channel(1);
         let (sequence, reading) = watch::channel(Ok(None));
@@ -2368,19 +2372,69 @@ mod tests {
             sequence: reading,
         };
         let stop = CancellationToken::new();
-        let worker = Worker::new(wake.clone(), stop.clone());
-        let worker_path = path.clone();
+        let worker = Worker::new(wake, stop.clone());
+        let worker_path = path.to_owned();
         let worker = std::thread::spawn(move || {
             watch(worker_path, changes, incoming, reload, sequence, worker)
         });
+        (handle, stop, worker)
+    }
+
+    #[tokio::test]
+    async fn a_running_watch_follows_a_replacement_then_reports_its_reader_floor() {
+        use loopflow_execution::store::opening::open_ephemeral;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let replacement = dir.path().join("replacement");
+        drop(open_ephemeral(&path).unwrap());
+        drop(open_ephemeral(&replacement).unwrap());
+        let (_guard, stale) = crate::server::service::watch_reader_floor(&path);
+        let (handle, stop, worker) = start_watch(&path);
+        let result = tokio::time::timeout(super::Duration::from_secs(5), async {
+            let before = handle.changed(None).await?;
+            let db = rusqlite::Connection::open(&replacement)?;
+            db.execute(
+                "INSERT INTO plan_changes(seq,repo,owner_table,owner_id)
+                 VALUES(?1,'repo','tasks','new')",
+                [before + 1],
+            )?;
+            drop(db);
+            std::fs::rename(replacement, &path)?;
+            handle.wake.wake();
+            let after = handle.changed(Some(before)).await?;
+            rusqlite::Connection::open(&path)?.execute(
+                "INSERT INTO schema_migrations(version,applied_at,reader_floor)
+                 VALUES ('future',unixepoch(),'future')",
+                [],
+            )?;
+            handle.wake.wake();
+            stale.cancelled().await;
+            let answer = handle.changed(Some(after)).await;
+            Ok::<_, anyhow::Error>((before, after, answer))
+        })
+        .await;
+        stop.cancel();
+        handle.finish().await;
+        worker.join().unwrap();
+        let (before, after, answer) = result.unwrap().unwrap();
+        assert_eq!(after, before + 1);
+        assert!(answer.unwrap_err().message.contains("lf install"));
+    }
+
+    #[tokio::test]
+    async fn a_running_watch_refuses_instead_of_reusing_a_pre_upgrade_sequence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
+        let (handle, stop, worker) = start_watch(&path);
         let result = async {
-            let timeout = Duration::from_secs(5);
+            let timeout = super::Duration::from_secs(5);
             let before = tokio::time::timeout(timeout, handle.changed(None)).await??;
             rusqlite::Connection::open(path)?.execute(
                 "UPDATE plan_epoch SET protocol_version=?1",
                 [PLAN_PROTOCOL_VERSION + 1],
             )?;
-            wake.wake();
+            handle.wake.wake();
             let waiting = tokio::time::timeout(timeout, handle.changed(Some(before))).await?;
             let new_reader = handle.changed(None).await;
             Ok::<_, anyhow::Error>((waiting, new_reader))

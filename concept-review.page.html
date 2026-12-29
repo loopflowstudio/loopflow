@@ -1,0 +1,166 @@
+<h1>Concept review: Mobile unified diff reading</h1>
+
+<p><strong>Area &amp; setup:</strong> Unified-diff reading across Loopflow clients — one laptop or always-on Machine serving a Task checkout over <code>work.diff</code> / <code>work.changes</code>, viewed on iPhone in <strong>Loopflow Mobile</strong> (<code>TaskDiffView</code> inside <code>MobileSheetContainerView</code>) alongside <strong>Loopflow Desktop</strong> (<code>WorkChangesView</code>) and inline Chat turn diffs (<code>ChatTurnDiffCard</code>). Pre-code plan review (no <code>## Review targets</code> yet; zero production edits on <code>HEAD</code>).</p>
+
+<h2>Domain vs. code concepts</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Domain concept</th>
+      <th>Current code</th>
+      <th>Alignment &amp; verdict</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Unified patch → structured rows</strong></td>
+      <td><code>ReviewDiff.parse</code> + <code>ReviewFile.rows</code> (Desktop &amp; Chat) vs. <code>PatchLine.parse</code> (Mobile only)</td>
+      <td><strong>Split concept.</strong> Mobile parses git patches twice differently: raw headers leak as rows, word spans are absent, and <code>\ No newline</code> becomes a context row. Plan deletes <code>PatchLine</code> and converges on <code>ReviewDiff</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Diff row paint &amp; selection</strong></td>
+      <td><code>LoopflowPalette.diffLine</code> inside <code>DiffSurface</code> (Desktop) vs. manual <code>switch</code> on <code>@Environment(\.theme)</code> in <code>TaskDiffView</code></td>
+      <td><strong>Split concept.</strong> Mobile omits <code>.textSelection(.enabled)</code>, paints hunk headers in <code>palette.text</code> instead of <code>palette.textSecondary</code>, and drops line numbers and cursor highlight. Plan moves <code>TaskDiffView</code> onto <code>DiffSurface</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Read-only vs. interactive diff surface</strong></td>
+      <td><code>DiffSurface</code> mandates non-optional <code>selected: Set&lt;Int&gt;</code> and <code>select: (Int) -&gt; Void</code>, attaching <code>.onTapGesture</code> to every row</td>
+      <td><strong>Minor mismatch (fixed in plan).</strong> On iPhone, a row tap would jump <code>cursor</code> to <code>y: 0.5</code> under the finger and fight long-press text copy. Making <code>select: ((Int) -&gt; Void)? = nil</code> (omitting <code>.onTapGesture</code> when <code>nil</code>) and defaulting <code>selected: Set&lt;Int&gt; = []</code> keeps read-only callers honest.</td>
+    </tr>
+    <tr>
+      <td><strong>Scroll viewport vs. row inset</strong></td>
+      <td>Plan proposed <code>DiffSurface(...).padding(.horizontal, Spacing.md)</code> outside <code>DiffSurface</code></td>
+      <td><strong>Biggest mismatch (fixed in plan).</strong> Outer horizontal padding shrinks <code>DiffSurface</code>’s <code>ScrollView</code> viewport by 32 pt, clipping long code lines mid-screen and breaking full-bleed row fills. Moved inside <code>DiffSurface</code> as row-level <code>inset: CGFloat = 0</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Truncation notice tone</strong></td>
+      <td>Desktop <code>WorkChangesView</code> uses default <code>InlineCallout</code> (<code>.failure</code> red); Chat uses <code>palette.warning</code>; Mobile plan uses <code>.stopped</code></td>
+      <td><strong>Inconsistent across clients (deferred).</strong> Mobile follows <code>DESIGN.md</code> (never failure ink on diffs). Desktop’s default <code>.failure</code> tone and Chat’s <code>.warning</code> tone belong in a separate Desktop/shared cleanup so this <code>mobile</code>-flow Task stays scoped.</td>
+    </tr>
+    <tr>
+      <td><strong>Whole-file companion surface</strong></td>
+      <td>Desktop uses <code>CodeSurface</code>; Mobile <code>TaskFileView</code> still uses private <code>CodeScroll</code> + raw <code>Text</code> + <code>@Environment(\.theme)</code></td>
+      <td><strong>Split concept outside this Task (separate outcome).</strong> Unifying <code>TaskFileView</code> onto <code>CodeSurface</code> in a follow-up retires <code>CodeScroll</code> completely and adds line numbers, syntax coloring, and centered <code>selectionFill</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Noun inventory verdict</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Noun</th>
+      <th>Verdict</th>
+      <th>Justification</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>PatchLine</code> (<code>TaskWorkspace.swift</code>)</td>
+      <td><strong>Delete</strong></td>
+      <td>Single caller (<code>TaskDiffView</code>) + one unit test. Fully superseded by <code>ReviewDiff.parse</code> + <code>ReviewFile.rows</code>.</td>
+    </tr>
+    <tr>
+      <td><code>TaskDiffView</code> manual row <code>switch</code> &amp; <code>@Environment(\.theme)</code></td>
+      <td><strong>Delete</strong></td>
+      <td>Replaced by <code>DiffSurface</code> + <code>InlineCallout</code> reading <code>@Environment(\.palette)</code>; drops <code>LoopflowiOS.paletteReference</code> from 45 to 41.</td>
+    </tr>
+    <tr>
+      <td><code>DiffSurface</code> &amp; <code>LoopflowPalette.diffLine</code></td>
+      <td><strong>Survive (updated)</strong></td>
+      <td>Single shared two-axis diff renderer and paint model across Desktop and Mobile. Gains optional <code>select</code>, default <code>selected</code>/<code>cursor</code>, and row-level <code>inset: CGFloat = 0</code>.</td>
+    </tr>
+    <tr>
+      <td><code>TaskDiffView.Patch</code></td>
+      <td><strong>Survive (reshaped)</strong></td>
+      <td>6-line private <code>Sendable</code> value parsed inside <code>Task.detached</code>; no wrapper shared with <code>CompanionPatch</code> needed (only 3 lines in common).</td>
+    </tr>
+    <tr>
+      <td><code>CompanionPatch</code> (<code>WorkChangesView.swift</code>)</td>
+      <td><strong>Survive</strong></td>
+      <td>Distinct Desktop-only responsibilities: <code>n</code>/<code>p</code> hunk stepping, whole-file revision jumps (<code>source(at:)</code>), and <code>ReviewComments</code> note anchoring.</td>
+    </tr>
+    <tr>
+      <td><code>ChatTurnDiffCard</code> / <code>ChatTurnDiffFile</code></td>
+      <td><strong>Survive</strong></td>
+      <td>Distinct inline behavior: wrapped lines inside Chat (no nested two-axis scroll), 1,000-UTF-16-unit line cap, inline note editors. Already shares <code>ReviewDiff</code> and <code>palette.diffLine</code>.</td>
+    </tr>
+    <tr>
+      <td><code>CodeScroll</code> (<code>TaskWorkspaceView.swift</code>)</td>
+      <td><strong>Survive (for now)</strong></td>
+      <td>Dropped from <code>TaskDiffView</code>; still used by <code>TaskFileView</code> until a separate follow-up moves <code>TaskFileView</code> onto <code>CodeSurface</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch &amp; recommendation</h2>
+
+<p>Because <code>DiffSurface</code> owns its own two-axis <code>ScrollView</code> (<code>GeometryReader { ScrollView([.vertical, .horizontal]) { ... } }</code>), wrapping <code>DiffSurface</code> in outer <code>.padding(.horizontal, Spacing.md)</code> shrinks the scroll viewport itself by 32 pt on a 375 pt iPhone screen. Almost every code line with dual line-number gutters overflows 343 pt, so horizontal scroll clips against an invisible vertical wall 16 pt from both screen edges and row backgrounds (<code>codeWell</code>, <code>diffAdded</code>, <code>diffRemoved</code>, <code>selectionFill</code>) stop short of the sheet edges instead of running full-bleed under <code>MobileSheetContainerView</code>’s full-bleed divider.</p>
+
+<p><strong>Fix applied to <code>plan.md</code>:</strong> Add row-level <code>inset: CGFloat = 0</code> to <code>DiffSurface</code>, applied inside <code>line(at:metrics:width:)</code> after <code>.fixedSize()</code> and before <code>LineWidth</code> measurement, <code>.frame(minWidth: width, alignment: .leading)</code>, and <code>.background(paint.fill)</code>. Desktop keeps default <code>inset: 0</code> (zero change inside Desktop’s already-padded <code>WorkChangesView</code> pane); Mobile passes <code>inset: Spacing.md</code> for full-bleed scroll and row fills with gutters aligned to the sheet title and trailing scroll margin on long lines.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Original plan: outer viewport padding clips horizontal scroll and row fills 16 pt inside the sheet edges, and requires a ceremonial <code>selected: []</code>.</p>
+    <pre><code>// Proposed in original plan.md
+DiffSurface(rows: diff.rows, maximum: diff.maximum,
+            cursor: diff.target, selected: [])
+    .padding(.horizontal, Spacing.md)</code></pre>
+    <p>Current <code>DiffSurface</code> in <code>swift/LoopflowDesign/Data/DiffSurface.swift</code>:</p>
+    <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="48-105"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Updated plan: row-level <code>inset: Spacing.md</code> keeps the <code>ScrollView</code> and row backgrounds edge-to-edge while aligning gutters and measuring trailing breathing room in <code>LineWidth</code>.</p>
+    <pre><code>// Proposed DiffSurface.init &amp; line(...)
+public init(rows: [Row], maximum: Int, cursor: Int? = nil,
+            selected: Set&lt;Int&gt; = [], inset: CGFloat = 0,
+            select: ((Int) -&gt; Void)? = nil)
+
+// Inside line(at:metrics:width:)
+    .foregroundStyle(paint.gutter)
+    .fixedSize()
+    .padding(.horizontal, inset)
+    .overlay {
+        GeometryReader { proxy in
+            Color.clear.preference(key: LineWidth.self,
+                                   value: proxy.size.width)
+        }
+        .allowsHitTesting(false)
+    }
+    .frame(minWidth: width, alignment: .leading)
+    .padding(.vertical, Spacing.xxs)
+    .background(paint.fill)
+
+// Proposed Mobile call site (TaskDiffView)
+DiffSurface(rows: diff.rows, maximum: diff.maximum,
+            cursor: diff.target, inset: Spacing.md)</code></pre>
+    <p>Current Mobile <code>TaskDiffView</code> being replaced:</p>
+    <lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="843-917"></lf-file>
+  </div>
+</lf-component>
+
+<h2>Findings &amp; open questions</h2>
+
+<p>No irreversible choices remain in this Task: every API and layout choice is internal to SwiftUI views with zero schema, storage, or wire DTO impact.</p>
+
+<h3>1. Move horizontal inset inside <code>DiffSurface</code> and default <code>selected</code> — <em>this work (applied to <code>plan.md</code>)</em></h3>
+<p>Reversible SwiftUI change inside <code>DiffSurface.swift</code> and <code>TaskDiffView</code>. Prevents mid-screen horizontal scroll clipping on iPhone, preserves full-bleed diff row fills matching <code>MobileSheetContainerView</code>, and drops the unused <code>selected: []</code> argument on read-only callers while leaving Desktop untouched at <code>inset: 0</code>.</p>
+
+<h3>2. Delete <code>PatchLine</code> and keep <code>TaskDiffView.Patch</code> private — <em>this work (confirmed in <code>plan.md</code>)</em></h3>
+<p>Verified <code>PatchLine</code> has zero callers outside <code>TaskDiffView</code> and <code>SessionLinksTests</code>. Checked whether <code>TaskDiffView.Patch</code> and Desktop’s <code>CompanionPatch</code> should share a parsed-patch wrapper: they share only 3 lines (<code>ReviewDiff.parse</code> → <code>rows</code> → <code>maximum</code>), while <code>CompanionPatch</code> owns Desktop-only hunk navigation, whole-file revision lookup, and <code>ReviewComments</code> anchoring. Keeping <code>TaskDiffView.Patch</code> private avoids a wrapper that adds no meaning.</p>
+<lf-file path="swift/Loopflow/Models/TaskWorkspace.swift" lines="176-205"></lf-file>
+
+<lf-component name="decision" id="f3" title="3. Align Desktop &amp; Chat diff truncation notices onto tone: .stopped" recommendation="File Task">
+  <p><strong>Separate outcome (tiny cost — one small Desktop/shared UI PR).</strong> Desktop’s <code>WorkChangesView</code> omits <code>tone:</code> on <code>InlineCallout("The patch is truncated.")</code>, which defaults to <code>.failure</code> red ink — contradicting <code>DESIGN.md</code>’s rule against failure ink on diffs — while <code>ChatTurnDiffCard</code> uses <code>palette.warning</code> amber and a third phrase (<code>"Patch preview is truncated"</code>). Mobile’s <code>TaskDiffView</code> uses <code>tone: .stopped</code> here; fixing Desktop belongs on the <code>desktop</code> flow with rendered Desktop screenshots rather than piggybacking on this <code>mobile</code>-flow Task.</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="178-193"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll" recommendation="File Task">
+  <p><strong>Separate outcome (small cost — one small <code>mobile</code>-flow PR).</strong> Immediately above <code>TaskDiffView</code>, <code>TaskFileView</code> still renders whole files through private <code>CodeScroll</code>, raw <code>Text(verbatim:)</code>, <code>@Environment(\.theme)</code>, and <code>.ground(\.surfaceMuted)</code> instead of <code>LoopflowDesign.CodeSurface</code> (which already gives line numbers, syntax highlighting, centered <code>selectionFill</code>, and <code>.textSelection(.enabled)</code>). Once <code>TaskDiffView</code> moves to <code>DiffSurface</code>, <code>TaskFileView</code> is <code>CodeScroll</code>’s sole remaining caller.</p>
+  <lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="749-841"></lf-file>
+</lf-component>
+
+<h3>Note (speculative): pure renames and mode-only diffs</h3>
+<p>When a changed file is a pure rename (<code>similarity index 100%</code>) or file-mode-only change, <code>ReviewDiff.parse</code> produces a <code>ReviewFile</code> with empty <code>rows</code>. Both Desktop <code>WorkChangesView</code> and the updated Mobile <code>TaskDiffView</code> render <code>StateView("No text changes")</code> (replacing Mobile’s prior raw git header dump). Naming the old path (<code>Renamed from …</code>) is a low-priority polish if pure renames show up often on Mobile.</p>

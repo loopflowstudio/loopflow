@@ -8,93 +8,53 @@ use std::time::{Duration, Instant, SystemTime};
 
 use loopflow_harness::{transcript, HarnessKind};
 use loopflow_test_support::TestRepo;
-use notify::{event::CreateKind, Event, EventHandler, EventKind, PathsMut, RecursiveMode, Watcher};
 
-use super::{Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths, FS_EVENT_QUEUE_CAPACITY};
-#[cfg(target_os = "macos")]
-use crate::observe::{
-    derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot,
+use super::{
+    Cache, FsEvent, FsWatchGuard, FsWatcher, PathChanges, RootWatcher, Sink, Watch, WatchPaths,
+    FS_EVENT_QUEUE_CAPACITY,
 };
-
-use crate::observe::{transcript_turn, PROCESS_CACHE, TURN_HINTED};
+use crate::observe::{
+    derived, git, read_to_string, thread_spawns, transcript_turn, Dependencies, Derived,
+    SharedSlot, PROCESS_CACHE, TURN_HINTED,
+};
 
 const WAIT: Duration = Duration::from_secs(8);
 
-#[derive(Debug, Default)]
-struct Batch {
-    added: HashSet<PathBuf>,
-    removed: HashSet<PathBuf>,
-}
-
 struct Backend {
-    applying: mpsc::Sender<()>,
-    resume: mpsc::Receiver<()>,
-    committed: mpsc::Sender<Batch>,
+    applying: mpsc::Sender<PathBuf>,
+    resume: mpsc::Receiver<Result<(), String>>,
+    removed: mpsc::Sender<PathBuf>,
 }
 
-impl Watcher for Backend {
-    fn new<F: EventHandler>(_: F, _: notify::Config) -> notify::Result<Self> {
-        unreachable!("constructed with its test channels")
-    }
-
-    fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
-        panic!("watch changes must be batched")
-    }
-
-    fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
-        panic!("watch changes must be batched")
-    }
-
-    fn paths_mut(&mut self) -> Box<dyn PathsMut + '_> {
-        if self.applying.send(()).is_ok() {
-            let _ = self.resume.recv_timeout(WAIT);
+impl RootWatcher for Backend {
+    fn watch_root(&mut self, path: &Path) -> Result<(), String> {
+        let _ = self.applying.send(path.to_owned());
+        match self.resume.recv_timeout(WAIT) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("release watch installation"),
         }
-        Box::new(BackendBatch {
-            backend: self,
-            batch: Batch::default(),
-        })
     }
 
-    fn kind() -> notify::WatcherKind {
-        notify::WatcherKind::Fsevent
-    }
-}
-
-struct BackendBatch<'a> {
-    backend: &'a Backend,
-    batch: Batch,
-}
-
-impl PathsMut for BackendBatch<'_> {
-    fn add(&mut self, path: &Path, _: RecursiveMode) -> notify::Result<()> {
-        if !path.is_dir() {
-            return Err(notify::Error::path_not_found().add_path(path.to_owned()));
-        }
-        self.batch.added.insert(path.to_owned());
-        Ok(())
-    }
-
-    fn remove(&mut self, path: &Path) -> notify::Result<()> {
-        self.batch.removed.insert(path.to_owned());
-        Ok(())
-    }
-
-    fn commit(self: Box<Self>) -> notify::Result<()> {
-        let _ = self.backend.committed.send(self.batch);
+    fn unwatch_root(&mut self, path: &Path) -> Result<(), String> {
+        let _ = self.removed.send(path.to_owned());
         Ok(())
     }
 }
 
 struct BackendControl {
-    applying: mpsc::Receiver<()>,
-    resume: mpsc::Sender<()>,
-    committed: mpsc::Receiver<Batch>,
+    applying: mpsc::Receiver<PathBuf>,
+    resume: mpsc::Sender<Result<(), String>>,
+    removed: mpsc::Receiver<PathBuf>,
 }
 
 impl BackendControl {
-    fn finish_batch(&self) -> Batch {
-        self.resume.send(()).unwrap();
-        self.committed.recv_timeout(WAIT).unwrap()
+    fn installing(&self) -> PathBuf {
+        self.applying.recv_timeout(WAIT).unwrap()
+    }
+
+    fn start(&self) {
+        self.resume.send(Ok(())).unwrap();
     }
 }
 
@@ -102,12 +62,12 @@ fn fake_cache() -> (Arc<Cache>, BackendControl) {
     let cache = Arc::new(Cache::new(true));
     let (applying, started) = mpsc::channel();
     let (resume, proceed) = mpsc::channel();
-    let (committed, finished) = mpsc::channel();
+    let (removed, finished) = mpsc::channel();
     let watcher = FsWatcher::start(Arc::downgrade(&cache), move |_| {
         Ok(Backend {
             applying,
             resume: proceed,
-            committed,
+            removed,
         })
     })
     .unwrap();
@@ -117,7 +77,7 @@ fn fake_cache() -> (Arc<Cache>, BackendControl) {
         BackendControl {
             applying: started,
             resume,
-            committed: finished,
+            removed: finished,
         },
     )
 }
@@ -125,37 +85,59 @@ fn fake_cache() -> (Arc<Cache>, BackendControl) {
 #[derive(Debug)]
 pub(crate) struct FakeFsWatch {
     queue: Arc<super::FsEventQueue>,
-    committed: mpsc::Receiver<Batch>,
+    added: mpsc::Receiver<PathBuf>,
 }
 
 impl Cache {
     pub(crate) fn with_fake_watcher() -> (Arc<Self>, FakeFsWatch) {
-        // Dropping the pause controls lets every backend commit proceed immediately.
-        let (cache, BackendControl { committed, .. }) = fake_cache();
+        let (
+            cache,
+            BackendControl {
+                applying: added,
+                resume,
+                ..
+            },
+        ) = fake_cache();
+        drop(resume);
         let queue = cache.fs_watcher().unwrap().queue.clone();
-        (cache, FakeFsWatch { queue, committed })
+        (cache, FakeFsWatch { queue, added })
     }
 }
 
 impl FakeFsWatch {
     // Wait for the worker, independently of whether any listener was notified.
-    fn flush(&self) {
+    fn flush(&self, events: impl IntoIterator<Item = FsEvent>) {
         let (processed, done) = mpsc::channel();
         let mut state = self.queue.state.lock().unwrap();
+        state.events.extend(events);
         state.processed = Some(processed);
         self.queue.ready.notify_one();
         drop(state);
-        done.recv().unwrap();
+        done.recv_timeout(WAIT).unwrap();
     }
 
-    pub(crate) fn installed(&self) -> HashSet<PathBuf> {
-        self.flush();
-        self.committed.try_recv().unwrap().added
+    pub(crate) fn added_roots(&self) -> HashSet<PathBuf> {
+        self.flush([]);
+        self.added.try_iter().collect()
     }
 
-    pub(crate) fn push(&self, event: Event) {
-        self.queue.push(Ok(event));
-        self.flush();
+    pub(crate) fn push_changes(&self, paths: Vec<PathBuf>) {
+        self.flush(paths.into_iter().map(|path| FsEvent::Path {
+            path,
+            created: false,
+        }));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn push_read(&self, path: PathBuf) {
+        use notify::event::AccessKind;
+        use notify::{Event, EventKind};
+
+        super::enqueue_notify_event(
+            &self.queue,
+            Ok(Event::new(EventKind::Access(AccessKind::Read)).add_path(path)),
+        );
+        self.flush([]);
     }
 }
 
@@ -167,12 +149,10 @@ fn wait_for(mut ready: impl FnMut() -> bool) {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn status(checkout: &Path) -> Vec<u8> {
     git(checkout, &["status", "--porcelain"]).unwrap().stdout
 }
 
-#[cfg(target_os = "macos")]
 fn hold_git(cache: &Arc<Cache>, checkout: &Path) -> (SharedSlot, Dependencies) {
     let (first, held) = cache.capture(|| status(checkout));
     assert!(first.is_empty());
@@ -183,7 +163,6 @@ fn hold_git(cache: &Arc<Cache>, checkout: &Path) -> (SharedSlot, Dependencies) {
     (slot, held)
 }
 
-#[cfg(target_os = "macos")]
 fn settle_checkout(cache: &Cache, checkout: &Path, slot: &SharedSlot, checked_before: SystemTime) {
     wait_for(|| {
         cache.refresh_due_at(SystemTime::now());
@@ -195,7 +174,7 @@ fn settle_checkout(cache: &Cache, checkout: &Path, slot: &SharedSlot, checked_be
 fn paths_watch(
     cache: &Arc<Cache>,
     paths: WatchPaths,
-    changed: impl Fn(notify::Result<Vec<String>>) + Send + Sync + 'static,
+    changed: impl Fn(PathChanges) + Send + Sync + 'static,
 ) -> FsWatchGuard {
     cache
         .fs_watcher()
@@ -203,19 +182,38 @@ fn paths_watch(
         .register([Watch::new(paths, Sink::Paths(Arc::new(changed)))])
 }
 
-fn create(path: PathBuf) -> notify::Result<Event> {
-    Ok(Event::new(EventKind::Create(CreateKind::File)).add_path(path))
+fn path_events(
+    cache: &Arc<Cache>,
+    paths: WatchPaths,
+) -> (FsWatchGuard, mpsc::Receiver<PathChanges>) {
+    let (send, events) = mpsc::channel();
+    let guard = paths_watch(cache, paths, move |event| {
+        let _ = send.send(event);
+    });
+    (guard, events)
 }
 
-#[cfg(target_os = "macos")]
+fn create(path: PathBuf) -> FsEvent {
+    FsEvent::Path {
+        path,
+        created: true,
+    }
+}
+
 #[test]
 fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
     let a = TestRepo::new();
     let b = TestRepo::new();
     let c = TestRepo::new();
     let (cache, control) = fake_cache();
-    let (slot, _keep_a) = hold_git(&cache, a.path());
-    control.applying.recv_timeout(WAIT).unwrap();
+    let before = thread_spawns();
+    let (slot, keep_a) = hold_git(&cache, a.path());
+    assert_eq!(
+        thread_spawns() - before,
+        1,
+        "only status runs on the reader"
+    );
+    assert_eq!(control.installing(), a.path().canonicalize().unwrap());
     let checked = slot.entry.lock().unwrap().checked;
     assert!(!cache.is_checkout_watched(a.path()));
     assert_eq!(
@@ -223,6 +221,10 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
         Some(Duration::from_secs(2))
     );
 
+    let before = thread_spawns();
+    let (_, duplicate) = hold_git(&cache, a.path());
+    drop(keep_a);
+    assert_eq!(thread_spawns(), before, "a re-read uses the held status");
     let a_entry = slot.entry.lock().unwrap();
     let (done, progressed) = mpsc::channel();
     let worker = {
@@ -231,14 +233,9 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
         let b = b.path().to_owned();
         let c = c.path().to_owned();
         std::thread::spawn(move || {
-            // A duplicate Hold only changes the reference count. B comes and goes
-            // while C remains wanted, all before the backend returns from A.
-            let watcher = cache.fs_watcher().unwrap();
-            let duplicate = watcher.acquire_checkouts(HashSet::from([a.clone()]));
+            // B comes and goes while C remains wanted, all before A starts.
             let held_c = hold_git(&cache, &c);
-            let transient = watcher.acquire_checkouts(HashSet::from([b]));
-            drop(transient);
-            drop(duplicate);
+            drop(hold_git(&cache, &b));
             assert!(!cache.is_checkout_watched(&a));
             assert!(!cache.is_checkout_watched(&c));
             let value = cache.read_once(|| {
@@ -251,35 +248,35 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
     };
     let progress = progressed.recv_timeout(Duration::from_secs(4));
     drop(a_entry);
-    assert_eq!(
-        control.finish_batch().added,
-        HashSet::from([a.path().canonicalize().unwrap()])
-    );
+    control.start();
     worker.join().unwrap();
     let ((slot_c, keep_c), observed) =
         progress.expect("watch operations and reads must not await the OS");
     assert!(observed.starts_with("ref: "));
-    control.applying.recv_timeout(WAIT).unwrap();
+    assert_eq!(control.installing(), c.path().canonicalize().unwrap());
     settle_checkout(&cache, a.path(), &slot, checked);
     let checked_a = slot.entry.lock().unwrap().checked;
     let checked_c = slot_c.entry.lock().unwrap().checked;
     let before = thread_spawns();
-    assert_eq!(
-        control.finish_batch().added,
-        HashSet::from([c.path().canonicalize().unwrap()])
-    );
-    settle_checkout(&cache, a.path(), &slot, checked_a);
+    control.start();
     settle_checkout(&cache, c.path(), &slot_c, checked_c);
     let after = slot.entry.lock().unwrap().checked;
+    assert_eq!(after, checked_a);
     cache.refresh_due_at(after + Duration::from_secs(4));
     assert_eq!(slot.entry.lock().unwrap().checked, after);
-    assert_eq!(thread_spawns() - before, 2, "one refresh per checkout");
+    assert_eq!(thread_spawns() - before, 1, "only C refreshes");
 
     drop(keep_c);
     assert_eq!(
-        control.finish_batch().removed,
-        HashSet::from([c.path().canonicalize().unwrap()])
+        control.removed.recv_timeout(WAIT).unwrap(),
+        c.path().canonicalize().unwrap()
     );
+    drop(duplicate);
+    assert_eq!(
+        control.removed.recv_timeout(WAIT).unwrap(),
+        a.path().canonicalize().unwrap()
+    );
+    assert!(control.applying.try_recv().is_err());
 }
 
 #[test]
@@ -332,41 +329,36 @@ printf '%s/.git\n' "$checkout"
 }
 
 #[test]
-fn a_burst_commits_once_and_keeps_working_when_one_root_fails() {
+fn a_failed_root_does_not_interrupt_other_watches() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let (cache, control) = fake_cache();
-    let (first, first_event) = mpsc::channel();
-    let _a = paths_watch(&cache, WatchPaths::root(a.path()).unwrap(), move |event| {
-        let _ = first.send(event);
-    });
-    control.applying.recv_timeout(WAIT).unwrap();
-    let (second, second_event) = mpsc::channel();
-    let _b = paths_watch(&cache, WatchPaths::root(b.path()).unwrap(), move |event| {
-        let _ = second.send(event);
-    });
-    let (failure, failed_event) = mpsc::channel();
-    let missing = b.path().join("missing");
-    std::fs::create_dir(&missing).unwrap();
-    let prepared = WatchPaths::root(&missing).unwrap();
-    std::fs::remove_dir(&missing).unwrap();
-    let _missing = paths_watch(&cache, prepared, move |event| {
-        let _ = failure.send(event);
-    });
+    let (_a, first_event) = path_events(&cache, WatchPaths::root(a.path()).unwrap());
+    assert_eq!(control.installing(), a.path().canonicalize().unwrap());
+    let (_b, second_event) = path_events(&cache, WatchPaths::root(b.path()).unwrap());
+    let failing = tempfile::tempdir_in(b.path()).unwrap();
+    let (_failed, failed_event) = path_events(&cache, WatchPaths::root(failing.path()).unwrap());
 
-    assert_eq!(
-        control.finish_batch().added,
-        HashSet::from([a.path().canonicalize().unwrap()])
-    );
+    control.start();
     assert_eq!(first_event.recv_timeout(WAIT).unwrap().unwrap(), [""]);
-    control.applying.recv_timeout(WAIT).unwrap();
-    assert_eq!(
-        control.finish_batch().added,
-        HashSet::from([b.path().canonicalize().unwrap()])
-    );
+    for _ in 0..2 {
+        let path = control.installing();
+        if path == failing.path().canonicalize().unwrap() {
+            control
+                .resume
+                .send(Err("stream start failed".into()))
+                .unwrap();
+        } else {
+            assert_eq!(path, b.path().canonicalize().unwrap());
+            control.start();
+        }
+    }
     assert_eq!(second_event.recv_timeout(WAIT).unwrap().unwrap(), [""]);
-    assert_eq!(first_event.recv_timeout(WAIT).unwrap().unwrap(), [""]);
-    assert!(failed_event.recv_timeout(WAIT).unwrap().is_err());
+    assert_eq!(
+        failed_event.recv_timeout(WAIT).unwrap().unwrap_err(),
+        "stream start failed"
+    );
+    assert!(first_event.try_recv().is_err());
 
     let queue = &cache.fs_watcher().unwrap().queue;
     queue.push(create(b.path().join("after.txt")));
@@ -397,8 +389,10 @@ fn a_blocked_listener_keeps_watches_unlocked_and_overflow_rescans_once() {
             let _ = proceed.lock().unwrap().recv_timeout(WAIT);
         }
     });
-    control.applying.recv_timeout(WAIT).unwrap();
-    assert_eq!(control.finish_batch().added.len(), 2);
+    let first = control.installing();
+    control.start();
+    assert_ne!(first, control.installing());
+    control.start();
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
 
     watcher.queue.push(create(index));
@@ -442,8 +436,8 @@ fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
             })),
         ),
     ]);
-    control.applying.recv_timeout(WAIT).unwrap();
-    control.finish_batch();
+    assert_eq!(control.installing(), actual.canonicalize().unwrap());
+    control.start();
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
 
     let path = day.join(format!("rollout-2026-10-02T10-00-00-{id}.jsonl"));
@@ -504,33 +498,233 @@ fn held_git_fact_reruns_after_checkout_write_and_not_before() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn a_checkout_refreshes_when_a_neighbor_changes_the_native_watch_set() {
+fn neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits() {
     let a = TestRepo::new();
-    let b = TestRepo::new();
+    let repo = TestRepo::new();
+    let neighbors: Vec<_> = (0..8)
+        .map(|i| repo.create_named_worktree(&format!("neighbor-{i}")))
+        .collect();
     let cache = Cache::with_fs_watcher();
     let (slot, held_a) = hold_git(&cache, a.path());
     let checked_before = slot.entry.lock().unwrap().checked;
     settle_checkout(&cache, a.path(), &slot, checked_before);
+    let (_files, events) = path_events(&cache, WatchPaths::checkout(a.path()).unwrap());
+    assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
+    let checked = slot.entry.lock().unwrap().checked;
+    let before = thread_spawns();
+    let (_, replacement) = hold_git(&cache, a.path());
+    drop(held_a);
+    assert_eq!(thread_spawns(), before);
+    let open = || {
+        neighbors
+            .iter()
+            .map(|path| hold_git(&cache, path))
+            .collect::<Vec<_>>()
+    };
+    let holds = open();
+    assert_eq!(thread_spawns() - before, 8, "one status per new checkout");
+    wait_for(|| neighbors.iter().all(|path| cache.is_checkout_watched(path)));
+    cache.refresh_due_at(SystemTime::now());
+    assert_eq!(slot.entry.lock().unwrap().checked, checked);
+    drop(holds);
+    wait_for(|| {
+        neighbors
+            .iter()
+            .all(|path| !cache.is_checkout_watched(path))
+    });
+    // A new registration on A shares its root and fences prior removals on observe-fs.
+    let (_second, barrier) = path_events(&cache, WatchPaths::checkout(a.path()).unwrap());
+    assert_eq!(barrier.recv_timeout(WAIT).unwrap().unwrap(), [""]);
+    let before = thread_spawns();
+    cache.refresh_due_at(SystemTime::now() + Duration::from_secs(4));
+    assert_eq!(thread_spawns(), before);
+    assert_eq!(slot.entry.lock().unwrap().checked, checked);
+    assert!(events.try_recv().is_err());
 
-    for attempt in 0..3 {
-        let last_checked = slot.entry.lock().unwrap().checked;
-        let (_, held_b) = hold_git(&cache, b.path());
-        if attempt == 0 {
-            a.create_file("edited-once.txt", "hello");
-        }
-        wait_for(|| {
-            cache.refresh_due_at(SystemTime::now());
-            cache.is_checkout_watched(b.path()) && slot.entry.lock().unwrap().checked > last_checked
-        });
-
-        let last_checked = slot.entry.lock().unwrap().checked;
-        drop(held_b);
-        wait_for(|| {
-            cache.refresh_due_at(SystemTime::now());
-            slot.entry.lock().unwrap().checked > last_checked
-        });
-    }
-    assert!(held_a.changed());
+    let holds = open();
+    a.create_file("edited-once.txt", "hello");
+    assert_eq!(
+        cache
+            .read_once(|| read_to_string(&a.path().join("edited-once.txt")))
+            .unwrap(),
+        "hello"
+    );
+    wait_for(|| neighbors.iter().all(|path| cache.is_checkout_watched(path)));
+    drop(holds);
+    wait_for(|| {
+        cache.refresh_due_at(checked + Duration::from_secs(4));
+        replacement.changed()
+    });
+    assert!(events
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap()
+        .iter()
+        .any(|path| path == "edited-once.txt"));
     let updated = cache.read_once(|| status(a.path()));
     assert!(String::from_utf8_lossy(&updated).contains("edited-once.txt"));
+}
+
+#[test]
+fn a_scoped_rescan_preserves_other_paths_in_the_same_batch() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let (cache, control) = fake_cache();
+    let listen = |root: &Path| {
+        let (guard, events) = path_events(&cache, WatchPaths::root(root).unwrap());
+        assert_eq!(control.installing(), root.canonicalize().unwrap());
+        control.start();
+        assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
+        (guard, events)
+    };
+    let (_a, first) = listen(a.path());
+    let (_b, second) = listen(b.path());
+    let route = |events| {
+        super::route_fs_events(
+            &cache.fs_watcher().unwrap().watches,
+            &Arc::downgrade(&cache),
+            events,
+            false,
+        )
+    };
+    route(vec![
+        create(a.path().join("lost.txt")),
+        FsEvent::Rescan(Some(a.path().join("child"))),
+        create(b.path().join("kept.txt")),
+    ]);
+    assert_eq!(first.try_recv().unwrap().unwrap(), [""]);
+    assert_eq!(second.try_recv().unwrap().unwrap(), ["kept.txt"]);
+
+    route(vec![FsEvent::Rescan(None)]);
+    assert_eq!(first.try_recv().unwrap().unwrap(), [""]);
+    assert_eq!(second.try_recv().unwrap().unwrap(), [""]);
+}
+
+#[test]
+fn a_missing_checkout_recovers_on_poll_without_repeating_git_on_neighbor_churn() {
+    let repo = TestRepo::new();
+    let checkout = repo.path();
+    let away = checkout.with_file_name("away");
+    std::fs::rename(checkout, &away).unwrap();
+    let (cache, control) = fake_cache();
+    let (initial, held) = cache.capture(|| git(checkout, &["status", "--porcelain"]));
+    assert_eq!(initial.unwrap_err().kind(), io::ErrorKind::NotFound);
+
+    // Initial path callbacks run on observe-fs after reconciliation.
+    let neighbor = tempfile::tempdir().unwrap();
+    let (send, counts) = mpsc::channel();
+    let subscribe = || {
+        let send = send.clone();
+        paths_watch(
+            &cache,
+            WatchPaths::root(neighbor.path()).unwrap(),
+            move |_| {
+                let _ = send.send(thread_spawns());
+            },
+        )
+    };
+    let _first = subscribe();
+    assert_eq!(
+        control.installing(),
+        neighbor.path().canonicalize().unwrap()
+    );
+    control.start();
+    assert_eq!(counts.recv_timeout(WAIT).unwrap(), 1);
+    let _second = subscribe();
+    assert_eq!(counts.recv_timeout(WAIT).unwrap(), 1);
+    assert!(!cache.is_checkout_watched(checkout));
+
+    std::fs::rename(&away, checkout).unwrap();
+    cache.refresh_due_at(SystemTime::now() + Duration::from_secs(3));
+    assert!(held.changed());
+    assert_eq!(control.installing(), checkout.canonicalize().unwrap());
+    control.start();
+    wait_for(|| cache.is_checkout_watched(checkout));
+}
+
+#[test]
+fn failed_stream_keeps_status_polling_and_reports_to_files_until_a_root_is_freed() {
+    let repo = TestRepo::new();
+    let neighbor = tempfile::tempdir().unwrap();
+    let (cache, control) = fake_cache();
+    // Hold installation so both consumers request the same root in the next batch.
+    let other = paths_watch(&cache, WatchPaths::root(neighbor.path()).unwrap(), |_| {});
+    assert_eq!(
+        control.installing(),
+        neighbor.path().canonicalize().unwrap()
+    );
+    let (slot, _held) = hold_git(&cache, repo.path());
+    let (_files, events) = path_events(&cache, WatchPaths::checkout(repo.path()).unwrap());
+    control.start();
+    let root = repo.path().canonicalize().unwrap();
+    assert_eq!(control.installing(), root);
+    control.resume.send(Err("stream limit".into())).unwrap();
+    assert_eq!(
+        events.recv_timeout(WAIT).unwrap().unwrap_err(),
+        "stream limit"
+    );
+    assert!(!cache.is_checkout_watched(repo.path()));
+    let checked = slot.entry.lock().unwrap().checked;
+    assert_eq!(
+        cache.refresh_due_at(checked + Duration::from_secs(1)),
+        Some(Duration::from_secs(2))
+    );
+    let before = thread_spawns();
+    cache.refresh_due_at(checked + Duration::from_secs(3));
+    assert_eq!(thread_spawns() - before, 1);
+
+    drop(other);
+    assert_eq!(control.installing(), root);
+    assert_eq!(
+        control.removed.try_recv().unwrap(),
+        neighbor.path().canonicalize().unwrap()
+    );
+    control.start();
+    assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
+    assert!(cache.is_checkout_watched(repo.path()));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn linked_checkout_observes_its_external_head_in_status_and_task_files() {
+    let repo = TestRepo::new();
+    let checkout = repo.create_named_worktree("linked");
+    let neighbor = repo.create_named_worktree("neighbor");
+    let paths = WatchPaths::checkout(&checkout).unwrap();
+    let head = paths.metadata.as_ref().unwrap().resolved.join("HEAD");
+    assert!(!head.starts_with(&checkout));
+    let cache = Cache::with_fs_watcher();
+    let branch = || {
+        git(&checkout, &["status", "--porcelain", "--branch"])
+            .unwrap()
+            .stdout
+    };
+    let (initial, held) = cache.capture(branch);
+    assert!(initial.starts_with(b"## linked"));
+    let slot = cache
+        .held_slots(|fact| fact.checkout_root() == Some(&checkout))
+        .pop()
+        .unwrap();
+    let checked = slot.entry.lock().unwrap().checked;
+    settle_checkout(&cache, &checkout, &slot, checked);
+    let (_files, events) = path_events(&cache, paths);
+    assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
+    let checked = slot.entry.lock().unwrap().checked;
+    let (_, other) = hold_git(&cache, &neighbor);
+    wait_for(|| cache.is_checkout_watched(&neighbor));
+    drop(other);
+    wait_for(|| !cache.is_checkout_watched(&neighbor));
+    cache.refresh_due_at(checked + Duration::from_secs(4));
+    assert_eq!(slot.entry.lock().unwrap().checked, checked);
+    assert!(events.try_recv().is_err());
+
+    // Detach at the same commit without touching any file in the checkout.
+    std::fs::write(head, format!("{}\n", repo.head_sha())).unwrap();
+    let paths = events.recv_timeout(WAIT).unwrap().unwrap();
+    assert!(paths.iter().any(|path| path == ".git/HEAD"), "{paths:?}");
+    wait_for(|| {
+        cache.refresh_due_at(checked + Duration::from_secs(4));
+        held.changed()
+    });
+    assert_ne!(cache.read_once(branch), initial);
 }

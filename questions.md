@@ -34,3 +34,7 @@
 - **Desktop screenshots.** The standard screenshot catalog omits the Memory sheet. Captured the mounted `WorkMemoryViewTests` editor fixture with the existing offscreen renderer after deleting its checkout and saving a note. Kept the behavioral test and removed the temporary capture code.
 - **Peer reads.** Matched the sole `Read::MemoryList` case directly in `place_peer_read` since no other caller needs a repository accessor. Read and write registration checks share `in_repository`.
 - **Compression.** Use the existing work mutation functions directly from the two command matches. This removes the intermediate Change and Scope dispatch while keeping repository authority in storage and personal-note fallback in the CLI. Consolidate the two unreleased memory upgrade notes at revision 57.
+- **Sync onto main.** Main already assigns revision 57 to the nullable
+  Machine label contract. The combined contract uses revision 58 so a
+  revision 57 client cannot negotiate incompatible memory operations.
+  Keep the consolidated memory note and the separate Machine label note.

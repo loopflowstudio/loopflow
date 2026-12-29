@@ -1,0 +1,14 @@
+<h1>QA: memory.* by RepositoryId + WorkId</h1>
+<h2>Ran</h2>
+<ul>
+<li><code>served_memory_follows_the_registered_plan_even_without_a_checkout</code>: add and list succeed after the checkout is deleted; foreign work_id is invalid; removed registration gives checkout_missing. Passed.</li>
+<li><code>served_memory_requires_a_registered_repository_even_without_a_page_grant</code>: passed.</li>
+<li><code>page_tests::repository_page_memory</code> (Review page compile and serve): passed.</li>
+<li>Server schema fixtures validate; DTO fixtures round-trip (execution crate): passed.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Desktop Dev build click-through and fresh screenshots: not run headless. The earlier pass inspected the Memory sheet renders.</li>
+<li><code>graph_tests::graph_steps_use_explicit_binary…</code> fails with <code>sccache: error: failed to execute compile</code>. That is the build cache, not memory code.</li>
+</ul>
+<h2>Still broken</h2><p>Nothing found.</p>

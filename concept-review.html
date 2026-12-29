@@ -1155,15 +1155,16 @@ button.lf-mark-number {
   <h1>Concept review: Served Work memory (<code>8b004d</code>)</h1>
   <p>
     <strong>Area &amp; setup:</strong> Served Work memory (<code>memory.{ls,add,edit,promote,retire}</code>,
-    Review page <code>data-lf</code> buttons, and Desktop’s <code>WorkMemoryView</code>) for a laptop running
+    storage authority in <code>work_memories.rs</code>, peer read/write fencing, Review page
+    <code>data-lf</code> compilation, and Desktop’s <code>WorkMemoryView</code>) for a laptop running
     Loopflow Desktop (or Mobile over Tailscale) talking to an always-on Machine holding the registered
     repository plan—including when the checkout folder is missing on disk or a Review page built on one
     Machine is clicked on another.
   </p>
   <p>
-    <strong>Review stage:</strong> Pre-code plan review (<code>HEAD</code> is at base commit
-    <code>3b24652c5d</code>; no <code>## Review targets</code> yet). Clear conceptual fixes have been
-    applied directly to <code>.lf/scratch/plan.md</code>.
+    <strong>Review stage:</strong> Built review at <code>HEAD</code> (<code>37fb218743</code>,
+    compared to base <code>3b24652c5d</code>). No blocking mismatches found; pre-code review fixes and
+    additional compression landed cleanly. Ready to <strong>advance</strong>.
   </p>
 </header>
 
@@ -1172,9 +1173,10 @@ button.lf-mark-number {
   <p>
     In the domain model, a memory note belongs to one <strong>Work</strong> (<code>WorkId</code>—Task,
     Wave/Area, or Repository root) inside a registered <strong>Repository</strong> (<code>RepositoryId</code>)
-    in SQLite. Reading or writing notes does not depend on a Git checkout folder existing on disk (unlike
-    <code>memory.budget</code>, which reads checkout docs and config files). Promotion moves a note to an
-    ancestor <code>WorkId</code> or <code>null</code> (one step up).
+    in SQLite. Reading, watching, or mutating notes depends only on the Machine’s registered plan, never
+    on a Git checkout folder existing on disk (unlike <code>memory.budget</code>, which reads checkout
+    config and doc files). Promotion moves a note to an ancestor <code>WorkId</code> or <code>null</code>
+    (one step up).
   </p>
 
   <table>
@@ -1182,324 +1184,374 @@ button.lf-mark-number {
       <tr>
         <th>Concept</th>
         <th>Domain model</th>
-        <th>Original <code>plan.md</code></th>
+        <th>Built code at <code>37fb218743</code></th>
         <th>Alignment</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>Repository scope on all 5 <code>memory.*</code> ops</td>
-        <td>Every served memory op names <code>repository: RepositoryId</code> so unregistered/removed plans return <code>checkout_missing</code> and retained plans at reused paths are fenced.</td>
-        <td>Moves <code>memory.ls</code> from <code>directory: PathBuf</code> to <code>repository: RepositoryId</code>, matching #2394 writes.</td>
-        <td><strong>Aligned</strong> (tested dropping <code>repository</code>; keeping it is justified by <code>checkout_missing</code>, retained-plan fencing, and store-free <code>page_grant</code>).</td>
+        <td>Wire addressing (all 5 <code>memory.*</code> ops)</td>
+        <td>Every served op carries <code>repository: RepositoryId</code> plus typed <code>WorkId</code> / note <code>id</code>; no checkout paths and no selector enum.</td>
+        <td><code>Read::MemoryList</code> flattens <code>{ repository, work_id, local, retired }</code>; <code>Write::MemoryAdd</code> takes <code>work_id</code>; <code>Write::MemoryPromote</code> takes required-nullable <code>target: Option&lt;WorkId&gt;</code>. <code>ListArgs</code> and <code>Target</code> dropped from <code>server_schema.json</code> and Swift. <code>NOT_YET_BY_ID</code> drops <code>("memory.ls", "directory")</code> (16 → 15).</td>
+        <td><strong>Aligned</strong></td>
       </tr>
       <tr>
-        <td>Work target on wire</td>
-        <td>Unified <code>WorkId</code> (and <code>Option&lt;WorkId&gt;</code> on promote). No separate Task/Wave/Repository selector enum.</td>
-        <td>Deletes <code>MemoryTarget</code> and <code>ListArgs</code> from wire and Swift.</td>
-        <td><strong>Aligned</strong> on wire and Swift.</td>
+        <td>Single repository authority gate</td>
+        <td>One boundary resolves the registered plan per read/pull/write, refuses removed/unknown registrations with <code>checkout_missing</code>, and enforces ownership inside SQLite snapshots/transactions.</td>
+        <td><code>memory::in_repository</code> gates both <code>list_by_id</code> (read + <code>Watch::Planning</code> subscription) and <code>write_repository</code>, mapping <code>InvalidData | InvalidAuthority</code> → <code>ErrorCode::Invalid</code>. <code>work_memories.rs</code> checks <code>check_selected</code> + <code>check_owner</code> in savepoints and <code>Immediate</code> transactions.</td>
+        <td><strong>Aligned</strong></td>
+      </tr>
+      <tr>
+        <td>Peer read &amp; write fencing</td>
+        <td>Peer reads and writes scoped to a sender’s repository refuse mismatched <code>repository</code> IDs before executing.</td>
+        <td><code>place_peer_read</code> (<code>service.rs:957</code>) and <code>Write::run_here</code> (<code>write.rs:261</code>) both reject mismatched <code>repository</code> with <code>ErrorCode::Invalid</code>; <code>Read::MemoryList</code> is off <code>directory_mut</code> so peer reads never require a checkout path.</td>
+        <td><strong>Aligned</strong></td>
       </tr>
       <tr>
         <td>Review page <code>data-lf</code> grammar</td>
-        <td>Every <code>data-lf</code> attribute is partial wire JSON validated directly against <code>server_schema.json</code>, with checkout-context fill and Work-address lookup.</td>
-        <td>Keeps deleted <code>MemoryTarget</code> tagged JSON (<code>{"kind":"task","id":…}</code>) as a pre-schema rewrite pass in <code>page/operations.rs</code>, plus mutual-exclusion rules against <code>work_id</code>.</td>
-        <td><strong>Biggest mismatch</strong> (fixed in <code>plan.md</code>; see below).</td>
+        <td>Partial wire JSON validated directly against <code>server_schema.json</code>, with checkout-context fill and Work-address lookup.</td>
+        <td><code>page/operations.rs</code> drops <code>memory::Target</code> and the pre-schema rewrite pass: resolves Work addresses in <code>work_id</code>/<code>parent_id</code>/<code>memory.promote.target</code>, fills <code>repository</code> and default <code>work_id</code> from checkout context, and lets <code>default_for_schema</code> fill omitted promote <code>target</code> with <code>null</code>. <code>page_grant::granted</code> stays store-free.</td>
+        <td><strong>Aligned</strong></td>
       </tr>
       <tr>
-        <td>CLI <code>memory::Target</code></td>
-        <td>CLI flags choose ambient, repository root, or one resolved <code>WorkId</code>.</td>
-        <td>Kept <code>pub enum Target</code> with <code>#[derive(Deserialize)]</code>, tagged serde, and dead <code>Wave(String)</code>.</td>
-        <td><strong>Mismatch</strong> (fixed in <code>plan.md</code>: private 3-variant <code>Ambient | Repository | Work(WorkId)</code>).</td>
-      </tr>
-      <tr>
-        <td>Sync storage boundary</td>
-        <td>Once IDs are resolved, memory reads/writes are pure synchronous SQLite operations.</td>
-        <td>Left <code>save</code> async and <code>read_by_id</code> using <code>block_on</code> even after moving resolution to CLI.</td>
-        <td><strong>Mismatch</strong> (fixed in <code>plan.md</code>: synchronous <code>save</code> and <code>list_by_id</code>/<code>read_by_id</code>).</td>
+        <td>Server write dispatch &amp; CLI boundary</td>
+        <td>Server writes call repository-scoped storage mutations directly; CLI handles local-checkout discovery and Personal-note fallback.</td>
+        <td><code>37fb218743</code> deleted intermediate <code>memory::Change</code> and <code>memory::Scope</code> entirely: <code>write.rs</code> invokes <code>work::{add_repository_memory,edit_memory,promote_memory,retire_memory}</code> directly inside <code>memory::write_repository</code>.</td>
+        <td><strong>Aligned</strong> (simpler than planned)</td>
       </tr>
       <tr>
         <td>Desktop <code>WorkMemoryView</code></td>
-        <td>Opens directly with <code>(repository, work: WorkId)</code>; served <code>memory.ls</code> always returns <code>selected: Some</code>.</td>
-        <td>Deletes <code>WorkMemorySheet</code>, <code>.directory</code>, and <code>.target</code>, but left dead <code>selected == nil</code> branches.</td>
-        <td><strong>Minor mismatch</strong> (fixed in <code>plan.md</code>: delete dead <code>selected == nil</code> UI branches).</td>
+        <td>Opens directly with <code>(repository, work: WorkId)</code> and renders scoped Work notes without fetching a checkout path.</td>
+        <td><code>WorkMemorySheet</code>, <code>WorkMemoryView.directory</code>, <code>.target</code>, and dead <code>selected == nil</code> branches deleted; <code>WorkMemoryButton</code> mounts <code>WorkMemoryView</code> directly. Verified offline (deleted checkout) in <code>WorkMemoryViewTests</code>.</td>
+        <td><strong>Aligned</strong></td>
+      </tr>
+      <tr>
+        <td>CLI-only <code>memory::Target</code> &amp; <code>ListArgs</code></td>
+        <td>Private CLI flag selector for <code>lf memory</code>, decoupled from wire/schema.</td>
+        <td>Private 3-variant <code>enum Target { Ambient, Repository, Work(WorkId) }</code> and private <code>ListArgs</code> in <code>memory.rs</code>; retains <code>Deserialize</code> + tagged serde solely for <code>read_stream::run</code> stdin args on <code>lf memory ls --subscribe</code>.</td>
+        <td><strong>Minor local residual</strong> (deferred note; zero wire impact)</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section>
-  <h2>Biggest mismatch: resurrected <code>MemoryTarget</code> grammar in <code>page/operations.rs</code></h2>
+  <h2>Review targets &amp; outcome verification</h2>
   <p>
-    Deleting <code>MemoryTarget</code> from the wire while keeping its tagged-object JSON
-    (<code>{"kind":"ambient"|"repository"|"task"|"wave"}</code>) in <code>page/operations.rs</code> creates
-    a second, schema-invisible grammar: <code>compile_operation</code> has to rewrite <code>target</code>
-    <em>before</em> the unknown-field check against <code>OPERATION_SCHEMAS</code>, reject
-    <code>{target, work_id}</code> combinations, keep <code>memory::Target</code> public and tagged-serde,
-    and silently accept different build-time vs serve-time validation for <code>target</code> vs
-    <code>work_id</code>. Zero <code>.page.html</code> files or skills in the repository or
-    <code>~/.agents/skills/</code> use the tagged-object syntax, and protocol revision 57 already requires
-    rebuilding existing Review pages.
+    No unmet <code>## Review targets</code> were pending in <code>plan.md</code>. Every requirement from
+    the outcome and pre-code review holds at <code>37fb218743</code>:
+  </p>
+  <ul>
+    <li><strong>Typed wire contract (revision 57):</strong> <code>REVISION = 57</code> / <code>MIN_REVISION = 57</code> in Rust and Swift; <code>server_schema.json</code> and DTO fixtures match; zero stale references to revision 56, <code>MemoryTarget</code>, <code>MemoryListArgs</code>, or <code>WorkMemorySheet</code> across <code>rust/</code>, <code>swift/</code>, <code>docs/</code>, and <code>release/</code>.</li>
+    <li><strong>Checkout-free reads, watches, and writes:</strong> <code>served_memory_follows_the_registered_plan_even_without_a_checkout</code>, <code>a_memory_watch_follows_served_edits_promotions_and_retirement</code>, and <code>WorkMemoryViewTests</code> prove listing, watching, adding, editing, promoting, and retiring work after deleting the checkout folder, while foreign Work IDs return <code>invalid</code> and removed registrations return <code>not_found</code> (<code>checkout_missing</code>) or wake open watches as unavailable.</li>
+    <li><strong>Consolidated upgrade note &amp; docs:</strong> <code>release/unreleased/page-operations-repository.md</code> consolidated into <code>release/unreleased/memory-wire-by-id.md</code>; <code>docs/server.md</code> and <code>docs/orchestration.md</code> match revision 57.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>What changed: before vs after across the boundary</h2>
+  <p>
+    The core conceptual shift—collapsing checkout-path discovery, the tagged <code>MemoryTarget</code>
+    wire enum, and the intermediate <code>memory::Change</code>/<code>Scope</code> layer into one
+    repository-and-Work-ID contract—is cleanly realized end to end:
   </p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <p><strong>Original plan (dual grammar + dead <code>Wave</code> variant)</strong></p>
-      <pre><code>// page/operations.rs: pre-schema rewrite pass
-// Accepts BOTH wire shape AND deleted wire enum:
-{"kind":"memory.add","target":{"kind":"wave","id":"flow"},"body":"…"}
-{"kind":"memory.add","work_id":"flow","body":"…"}
-{"kind":"memory.promote","id":"mem_1","target":{"kind":"ambient"}}
-
-// memory.rs: stays pub, tagged-serde, dead Wave variant
-pub enum Target { Ambient, Repository, Wave(String), Task(String) }</code></pre>
-      <p>
-        Breaks <code>data-lf</code>’s single-schema rule and creates an asymmetry where
-        <code>target: {"kind":"task","id":"&lt;foreign&gt;"}</code> fails at build time while
-        <code>work_id: "&lt;foreign&gt;"</code> passes build and fails at serve time.
-      </p>
+      <p><strong>Base (<code>3b24652c5d</code>): checkout path + selector enum + wrapper layer</strong></p>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/read.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/read.rs</span><span class="lf-codeblock-range">:532-538 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="532"><td class="lf-ln lf-ln-single">532</td><td>    /// `lf memory list`: active or historical notes on this Work and its ancestors.</td></tr>
+<tr class="lf-code-row" data-old-line="533"><td class="lf-ln lf-ln-single">533</td><td>    #[serde(rename = &quot;memory.ls&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="534"><td class="lf-ln lf-ln-single">534</td><td>    #[schemars(extend(&quot;x-result&quot; = generator.subschema_for::&lt;memory::MemoryReading&gt;()))]</td></tr>
+<tr class="lf-code-row" data-old-line="535"><td class="lf-ln lf-ln-single">535</td><td>    MemoryList { directory: PathBuf, args: ListArgs },</td></tr>
+<tr class="lf-code-row" data-old-line="536"><td class="lf-ln lf-ln-single">536</td><td>    /// `lf --cwd &lt;directory&gt; open &lt;url&gt; --link`: what a Work address opens.</td></tr>
+<tr class="lf-code-row" data-old-line="537"><td class="lf-ln lf-ln-single">537</td><td>    #[serde(rename = &quot;work.link.resolve&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="538"><td class="lf-ln lf-ln-single">538</td><td>    #[schemars(extend(&quot;x-result&quot; = generator.subschema_for::&lt;Vec&lt;crate::lf::commands::open::WorkLink&gt;&gt;()))]</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:349-388 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="349"><td class="lf-ln lf-ln-single">349</td><td>    #[serde(rename = &quot;memory.add&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-single">350</td><td>    MemoryAdd {</td></tr>
+<tr class="lf-code-row" data-old-line="351"><td class="lf-ln lf-ln-single">351</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-single">352</td><td>        target: MemoryTarget,</td></tr>
+<tr class="lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-single">353</td><td>        body: String,</td></tr>
+<tr class="lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-single">354</td><td>    } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-old-line="355"><td class="lf-ln lf-ln-single">355</td><td>    { target, body, repository } =&gt; memory::write_repository(repository, MemoryChange::Add {</td></tr>
+<tr class="lf-code-row" data-old-line="356"><td class="lf-ln lf-ln-single">356</td><td>        target,</td></tr>
+<tr class="lf-code-row" data-old-line="357"><td class="lf-ln lf-ln-single">357</td><td>        text: body,</td></tr>
+<tr class="lf-code-row" data-old-line="358"><td class="lf-ln lf-ln-single">358</td><td>        source: &quot;server&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="359"><td class="lf-ln lf-ln-single">359</td><td>    })?,</td></tr>
+<tr class="lf-code-row" data-old-line="360"><td class="lf-ln lf-ln-single">360</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="361"><td class="lf-ln lf-ln-single">361</td><td>    /// `lf memory edit`: replace a note&#39;s text.</td></tr>
+<tr class="lf-code-row" data-old-line="362"><td class="lf-ln lf-ln-single">362</td><td>    #[serde(rename = &quot;memory.edit&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="363"><td class="lf-ln lf-ln-single">363</td><td>    MemoryEdit {</td></tr>
+<tr class="lf-code-row" data-old-line="364"><td class="lf-ln lf-ln-single">364</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-old-line="365"><td class="lf-ln lf-ln-single">365</td><td>        id: String,</td></tr>
+<tr class="lf-code-row" data-old-line="366"><td class="lf-ln lf-ln-single">366</td><td>        body: String,</td></tr>
+<tr class="lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-single">367</td><td>    } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-old-line="368"><td class="lf-ln lf-ln-single">368</td><td>    { id, body, repository } =&gt; memory::write_repository(repository, MemoryChange::Edit { id, text: body })?,</td></tr>
+<tr class="lf-code-row" data-old-line="369"><td class="lf-ln lf-ln-single">369</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="370"><td class="lf-ln lf-ln-single">370</td><td>    /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.</td></tr>
+<tr class="lf-code-row" data-old-line="371"><td class="lf-ln lf-ln-single">371</td><td>    #[serde(rename = &quot;memory.promote&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="372"><td class="lf-ln lf-ln-single">372</td><td>    MemoryPromote {</td></tr>
+<tr class="lf-code-row" data-old-line="373"><td class="lf-ln lf-ln-single">373</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-old-line="374"><td class="lf-ln lf-ln-single">374</td><td>        id: String,</td></tr>
+<tr class="lf-code-row" data-old-line="375"><td class="lf-ln lf-ln-single">375</td><td>        target: MemoryTarget,</td></tr>
+<tr class="lf-code-row" data-old-line="376"><td class="lf-ln lf-ln-single">376</td><td>    } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-old-line="377"><td class="lf-ln lf-ln-single">377</td><td>    { id, target, repository } =&gt; memory::write_repository(repository, MemoryChange::Promote { id, target })?,</td></tr>
+<tr class="lf-code-row" data-old-line="378"><td class="lf-ln lf-ln-single">378</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="379"><td class="lf-ln lf-ln-single">379</td><td>    /// `lf memory retire`: stop including a note in default reads and launches.</td></tr>
+<tr class="lf-code-row" data-old-line="380"><td class="lf-ln lf-ln-single">380</td><td>    #[serde(rename = &quot;memory.retire&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="381"><td class="lf-ln lf-ln-single">381</td><td>    MemoryRetire { repository: RepositoryId, id: String } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-old-line="382"><td class="lf-ln lf-ln-single">382</td><td>    { id, repository } =&gt; memory::write_repository(repository, MemoryChange::Retire { id })?,</td></tr>
+<tr class="lf-code-row" data-old-line="383"><td class="lf-ln lf-ln-single">383</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="384"><td class="lf-ln lf-ln-single">384</td><td>    /// Reserve a Workspace and start a new Run, or recover this request&#39;s Run.</td></tr>
+<tr class="lf-code-row" data-old-line="385"><td class="lf-ln lf-ln-single">385</td><td>    #[serde(rename = &quot;run.admit&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="386"><td class="lf-ln lf-ln-single">386</td><td>    RunAdmit(RunAdmitRequest) =&gt; RunAdmitResult;</td></tr>
+<tr class="lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-single">387</td><td>    (request) =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-single">388</td><td>        task::admit(request, environment)?</td></tr>
+</tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <p><strong>Updated plan (one schema-aligned shorthand grammar)</strong></p>
-      <pre><code>// page/operations.rs: pure partial wire JSON
-// Omit work_id → page's Work; omit target → null (one step up)
-{"kind":"memory.add","body":"…"}
-{"kind":"memory.add","work_id":"flow","body":"…"}
-{"kind":"memory.promote","id":"mem_1"}
-{"kind":"memory.promote","id":"mem_1","target":"flow"}
-
-// memory.rs: private CLI-only enum, zero wire coupling
-enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
-      <p>
-        Unknown-field checking runs straight against <code>server_schema.json</code>. Work addresses
-        resolve through the existing <code>work::lookup</code> loop; <code>default_for_schema</code>
-        fills omitted <code>target</code> with <code>null</code>.
-      </p>
+      <p><strong>Built (<code>37fb218743</code>): typed IDs straight to storage</strong></p>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/read.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/read.rs</span><span class="lf-codeblock-range">:532-542</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="532"><td class="lf-ln lf-ln-single">532</td><td>    /// `lf memory list`: active or historical notes on this Work and its ancestors.</td></tr>
+<tr class="lf-code-row" data-line="533"><td class="lf-ln lf-ln-single">533</td><td>    #[serde(rename = &quot;memory.ls&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>    #[schemars(extend(&quot;x-result&quot; = generator.subschema_for::&lt;memory::MemoryReading&gt;()))]</td></tr>
+<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>    MemoryList {</td></tr>
+<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>        work_id: WorkId,</td></tr>
+<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>        local: bool,</td></tr>
+<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>        retired: bool,</td></tr>
+<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>    },</td></tr>
+<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>    /// `lf --cwd &lt;directory&gt; open &lt;url&gt; --link`: what a Work address opens.</td></tr>
+<tr class="lf-code-row" data-line="542"><td class="lf-ln lf-ln-single">542</td><td>    #[serde(rename = &quot;work.link.resolve&quot;)]</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:350-390</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>    /// `lf memory add`: save a note on this Work for its descendants.</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    #[serde(rename = &quot;memory.add&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>    MemoryAdd {</td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>        work_id: WorkId,</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        body: String,</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>    { work_id, body, repository } =&gt; memory::write_repository(repository, |store, repo| {</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        work::add_repository_memory(store, repo, work_id, body, &quot;server&quot;)</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>    })?,</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td></td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    /// `lf memory edit`: replace a note&#39;s text.</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>    #[serde(rename = &quot;memory.edit&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>    MemoryEdit {</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>        id: String,</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>        body: String,</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>    } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>    { id, body, repository } =&gt; memory::write_repository(repository, |store, repo| {</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>        work::edit_memory(store, MemoryLookup::Prefix(repo, id), body)</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>    })?,</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td></td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>    /// `lf memory promote`: move a note to the selected ancestor; null moves it one step up.</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    #[serde(rename = &quot;memory.promote&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>    MemoryPromote {</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>        repository: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>        id: String,</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>        target: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>    } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>    { id, target, repository } =&gt; memory::write_repository(repository, |store, repo| {</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>        work::promote_memory(store, MemoryLookup::Prefix(repo, id), target.as_ref())</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>    })?,</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td></td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>    /// `lf memory retire`: stop including a note in default reads and launches.</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>    #[serde(rename = &quot;memory.retire&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    MemoryRetire { repository: RepositoryId, id: String } =&gt; MemorySaved;</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>    { id, repository } =&gt; memory::write_repository(repository, |store, repo| {</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>        work::retire_memory(store, MemoryLookup::Prefix(repo, id))</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>    })?,</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td></td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
 
-  <h3>Current code evidence</h3>
+  <h3>Single server boundary and schema-aligned Review pages</h3>
   <p>
-    In <code>rust/loopflow/src/lf/commands/memory.rs</code>, <code>TargetArgs::target</code> already
-    resolves <code>--work</code> via <code>work::lookup</code> and never constructs <code>Target::Wave</code>:
+    <code>memory::in_repository</code> resolves registration and maps storage authority errors once for
+    reads, watches, and writes:
   </p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/memory.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/memory.rs</span><span class="lf-codeblock-range">:28-62</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>impl TargetArgs {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    fn target(&amp;self, directory: &amp;Path, global_work: Option&lt;&amp;str&gt;) -&gt; Result&lt;Target&gt; {</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        anyhow::ensure!(</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            global_work.is_none() || (self.work.is_none() &amp;&amp; !self.repository),</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            &quot;select one Work scope&quot;</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        if let Some(address) = self.work.as_deref().or(global_work) {</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>            let work = super::work::lookup(directory, address)?</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>                .with_context(|| format!(&quot;unknown Work {address:?}&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>            return Ok(if work.is_repository() {</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>                Target::Repository</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>                Target::Task(work.id.to_string())</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>            });</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        Ok(if self.repository {</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>            Target::Repository</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            Target::Ambient</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td></td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>/// Which Work owns or inherits the note. Ambient follows the checkout when one is supplied.</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>#[serde(</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    tag = &quot;kind&quot;,</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    content = &quot;id&quot;,</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    rename_all = &quot;snake_case&quot;,</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    deny_unknown_fields</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>)]</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>pub enum Target {</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    Ambient,</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    Repository,</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    Wave(String),</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/memory.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/memory.rs</span><span class="lf-codeblock-range">:176-240</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>        entries,</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>        hub,</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>        plan_error,</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td></td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>/// Resolve the registration on every pull. The checkout itself can be offline.</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>fn in_repository&lt;T&gt;(</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>    store: Option&lt;&amp;Store&gt;,</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>    id: &amp;RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    run: impl FnOnce(&amp;Store, MemoryRepository&lt;&#39;_&gt;) -&gt; StoreResult&lt;T&gt;,</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>) -&gt; Result&lt;T&gt; {</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    let sqlite = store.map(|store| &amp;store.sqlite);</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>    let record = super::work_route::registration(sqlite, id)?;</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>    let (Some(store), Some(path)) = (store, record.path.as_deref().filter(|_| !record.removed))</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>        return Err(checkout_refusal(sqlite, id, &amp;record).into());</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>    run(store, MemoryRepository { path, id }).map_err(|err| match err {</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        StoreError::InvalidData(message) | StoreError::InvalidAuthority(message) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            Error::new(ErrorCode::Invalid, message).into()</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        _ =&gt; err.into(),</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td></td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>fn list_by_id(</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    store: Option&lt;&amp;Store&gt;,</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>    id: &amp;RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    work: &amp;WorkId,</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>    local: bool,</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>    retired: bool,</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>) -&gt; Result&lt;MemoryReading&gt; {</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>    in_repository(store, id, |store, repo| {</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>        let (selected, entries) = store</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>            .sqlite</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            .list_repository_memory(repo, work, local, retired)?;</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        Ok(reading(store, repo.path, Some(selected), entries))</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td></td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>pub(super) fn read_by_id(</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>    id: &amp;RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>    work: &amp;WorkId,</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    local: bool,</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>    retired: bool,</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>) -&gt; Result&lt;MemoryReading&gt; {</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>    let store = store::read_existing_registry()?;</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>    list_by_id(store.as_ref(), id, work, local, retired)</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td></td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>pub(super) fn subscribe_by_id(</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    id: RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    work: WorkId,</td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    local: bool,</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    retired: bool,</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>    transport: Transport,</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>) -&gt; Result&lt;Option&lt;Subscription&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>    read_stream::start(</td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>        Watch::Planning,</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        (id, work),</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>        move |store, (id, work)| async move { list_by_id(store.as_deref(), &amp;id, &amp;work, local, retired) },</td></tr>
+<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>        transport,</td></tr>
+<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>}</td></tr>
 </tbody></table></div></div>
 
   <p>
-    In <code>rust/loopflow/src/lf/commands/page/operations.rs</code>, <code>compile_operation</code>
-    already validates unknown fields against <code>OPERATION_SCHEMAS</code>, resolves Work addresses in
-    <code>["work_id", "parent_id"]</code>, and fills required fields from checkout context—only the
-    post-deserialize <code>MemoryTarget::Ambient</code> patch broke that pattern:
+    <code>page/operations.rs</code> validates <code>data-lf</code> directly against
+    <code>OPERATION_SCHEMAS</code> with zero <code>MemoryTarget</code> rewrite shim:
   </p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/operations.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/operations.rs</span><span class="lf-codeblock-range">:106-204</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td></td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>    // Expand missing required properties from the operation&#39;s generated JSON Schema.</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>    let properties = arm.get(&quot;properties&quot;).and_then(Value::as_object);</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td></td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    if let Some(props) = properties {</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        let unknown: Vec&lt;&amp;str&gt; = object</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            .keys()</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            .filter(|key| !props.contains_key(*key))</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            .map(String::as_str)</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            .collect();</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        if !unknown.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>            bail!(</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                &quot;line {line}: &lt;{elem} data-lf=…&gt; `{kind}` has no field {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                quoted_list(&amp;unknown)</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td></td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    // Authors may name Work as people do; the wire takes its ID.</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    for field in [&quot;work_id&quot;, &quot;parent_id&quot;] {</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>        let Some(named) = object.get(field).and_then(Value::as_str) else {</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        if WorkId::parse(named).is_ok() {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        let work = crate::lf::commands::work::lookup(checkout.root, named)?.with_context(|| {</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>            format!(&quot;line {line}: &lt;{elem} data-lf=…&gt; `{named}` names no Work here&quot;)</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        })?;</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        object.insert(field.to_owned(), serde_json::to_value(work.id)?);</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td></td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    let repository = || {</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        checkout</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            .repository</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            .map(|id| Value::from(id.as_str()))</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    let mut missing = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    let required = arm[&quot;required&quot;]</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        .as_array()</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        .into_iter()</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        .flatten()</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        .filter_map(Value::as_str);</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    for field in required {</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        if object.contains_key(field) {</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        let fill = match field {</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>            &quot;creation_id&quot; =&gt; Some(Value::from(CREATION_ID_SENTINEL)),</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>            &quot;parent_id&quot; =&gt; repository(),</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>            &quot;repository&quot; if kind.starts_with(&quot;memory.&quot;) =&gt; repository(),</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>            &quot;target&quot; if kind == &quot;memory.add&quot; =&gt; Some(serde_json::to_value(MemoryTarget::Ambient)?),</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>            &quot;target&quot; if kind == &quot;steer.send&quot; =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                checkout.steer.map(serde_json::to_value).transpose()?</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            _ =&gt; properties</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                .and_then(|props| props.get(field))</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>                .and_then(default_for_schema),</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        match fill {</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>            Some(value) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>                object.insert(field.to_owned(), value);</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>            None =&gt; missing.push(field),</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>    if !missing.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>        bail!(</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>            &quot;line {line}: &lt;{elem} data-lf=…&gt; `{kind}` requires {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>            quoted_list(&amp;missing)</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td></td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>    // Strict wire validation via deserializing `Operation` (enforces `deny_unknown_fields`).</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    let mut operation = serde_json::from_value(value).map_err(|err| {</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        anyhow::anyhow!(&quot;line {line}: &lt;{elem} data-lf=…&gt; invalid `{kind}` operation: {err}&quot;)</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>    })?;</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td></td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>    // Freeze additions to the page&#39;s Work. An ambient promotion stays relative.</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    if let Operation::Write(Write::MemoryAdd {</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        repository,</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        target: target @ MemoryTarget::Ambient,</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        ..</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>    }) = &amp;mut operation</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>        *target = match checkout.steer {</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>            Some(SteerTarget::Work { work_id }) if work_id.as_str() != repository.as_str() =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                MemoryTarget::Task(work_id.to_string())</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            Some(SteerTarget::Work { .. } | SteerTarget::Session { .. }) =&gt; MemoryTarget::Repository,</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            _ =&gt; bail!(</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                &quot;line {line}: &lt;{elem} data-lf=…&gt; `{kind}` requires `target` because the page&#39;s Work is unregistered&quot;</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>            ),</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>    Ok(operation)</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td></td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/operations.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/operations.rs</span><span class="lf-codeblock-range">:118-175</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -122,7 +120,8 @@ fn compile_operation(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="120"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="121"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="122"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>    // Authors may name Work as people do; the wire takes its ID.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    for field in [&quot;work_id&quot;, &quot;parent_id&quot;] {</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>    let promotion = (kind == &quot;memory.promote&quot;).then_some(&quot;target&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    for field in [&quot;work_id&quot;, &quot;parent_id&quot;].into_iter().chain(promotion) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="125"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>        let Some(named) = object.get(field).and_then(Value::as_str) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="126"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td>            continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="127"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -155,7 +154,11 @@ fn compile_operation(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="154"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>            &quot;creation_id&quot; =&gt; Some(Value::from(CREATION_ID_SENTINEL)),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="155"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>            &quot;parent_id&quot; =&gt; repository(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="156"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>            &quot;repository&quot; if kind.starts_with(&quot;memory.&quot;) =&gt; repository(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="158"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;target&quot; if kind == &quot;memory.add&quot; =&gt; Some(serde_json::to_value(MemoryTarget::Ambient)?),</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>            &quot;work_id&quot; if kind == &quot;memory.add&quot; =&gt; match checkout.steer {</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>                Some(SteerTarget::Work { work_id }) =&gt; Some(Value::from(work_id.as_str())),</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>                Some(SteerTarget::Session { .. }) =&gt; repository(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                _ =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>            },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="162"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>            &quot;target&quot; if kind == &quot;steer.send&quot; =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="163"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>                checkout.steer.map(serde_json::to_value).transpose()?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="164"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>            }</td></tr>
 </tbody></table></div></div>
 
   <p>
-    In <code>swift/LoopflowMac/Views/WorkMemoryView.swift</code>, deleting <code>WorkMemorySheet</code>
-    and making served <code>memory.ls</code> always take <code>work_id: WorkId</code> also makes the
-    <code>selected == nil</code> branches in <code>sharing(_:)</code> and <code>notes(_:)</code> dead:
+    Desktop opens <code>WorkMemoryView</code> directly from <code>WorkMemoryButton</code> with no
+    <code>repo.path</code> pre-fetch and no <code>selected == nil</code> branches:
   </p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/WorkMemoryView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/WorkMemoryView.swift</span><span class="lf-codeblock-range">:195-248</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>    private func sharing(_ reading: WorkMemoryReading) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        if let hub = reading.hub {</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            return &quot;Notes travel through hub \(hub.machine) and enter descendant agents’ prompts.&quot;</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        if reading.selected == nil || reading.planError != nil {</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            return &quot;Notes travel through the configured hub and enter descendant agents’ prompts.&quot;</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>        return &quot;Notes stay on this Machine and enter descendant agents’ prompts.&quot;</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td></td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    private func editor(_ editing: Draft, reading: WorkMemoryReading) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        VStack(alignment: .leading, spacing: Spacing.sm) {</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>            InputField(&quot;Note&quot;, text: Bindable(editing).body, lines: .editor)</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>                .frame(height: 100)</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>            Text(sharing(reading) + &quot; Keep secrets out of memory.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>                .foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>                .font(Typography.meta)</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            HStack {</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                Spacer()</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                Button(&quot;Cancel&quot;) { draft = nil }.buttonStyle(LoopflowButtonStyle())</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                Button(&quot;Save note&quot;) { submit(editing) }</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    .buttonStyle(LoopflowButtonStyle(.accent))</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                    .disabled(!canWrite || editing.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td></td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>    @ViewBuilder private func notes(_ value: WorkMemoryReading) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        let text = filter.trimmingCharacters(in: .whitespacesAndNewlines)</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        let entries = value.entries.filter { entry in</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>            pending.memoryChange(id: entry.id, readAt: reading.readAt) != true &amp;&amp;</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>                (text.isEmpty || entry.body.localizedCaseInsensitiveContains(text))</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>        if entries.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>            let empty = value.selected == nil ? &quot;No notes in this repository.&quot; : &quot;No notes on this Work or its ancestors.&quot;</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>            Text(text.isEmpty ? empty : &quot;No matching notes.&quot;).font(Typography.text).foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        LazyVStack(alignment: .leading, spacing: Spacing.md) {</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>            ForEach(entries) { entry in</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>                VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>                    HStack {</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>                        let relation = value.isLocal(entry) ? &quot;Local&quot; : &quot;Inherited&quot;</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                        Text(value.selected == nil ? entry.ownerName : &quot;\(relation) · \(entry.ownerName)&quot;)</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>                            .font(Typography.meta)</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                            .foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                        Spacer()</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>                        Menu(&quot;Actions&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>                            Button(&quot;Edit&quot;) { draft = Draft(entry) }</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>                            if !entry.owner.isRepository {</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>                                Button(&quot;Promote to parent&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>                                    write(.memoryPromote(repository: repository, id: entry.id, target: .ambient), verb: &quot;promoted&quot;)</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>                                }</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>                            }</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>                            Button(&quot;Retire&quot;) {</td></tr>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/WorkMemoryView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/WorkMemoryView.swift</span><span class="lf-codeblock-range">:1-65</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -25,46 +25,12 @@ struct WorkMemoryButton: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>            .accessibilityIdentifier(&quot;work-memory&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>            .background {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>                Color.clear.sheet(isPresented: $isPresented, onDismiss: closed) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    WorkMemorySheet(work: work, repository: repository, query: query)</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>                    WorkMemoryView(repository: repository, work: work.id, name: work.title, query: query)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Memory is read in a checkout, so the sheet finds the repository&#39;s first.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>private struct WorkMemorySheet: View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let work: Work</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let repository: WorkId</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let query: RegistryQuery</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @Environment(\.dismiss) private var dismiss</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @State private var directory: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @State private var failure: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    var body: some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="45"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let directory {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            WorkMemoryView(repository: repository, directory: directory,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                           target: work.isRepository ? .repository : .task(work.id.rawValue),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="48"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                           name: work.title, query: query)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="49"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="50"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            VStack(spacing: Spacing.md) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if let failure {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    InlineCallout(&quot;Memory did not load.&quot;, machine: failure) { Button(&quot;Done&quot;) { dismiss() } }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="53"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    MemoryLoading()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .padding(Spacing.xl)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .frame(width: 550, height: 460)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .task {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="60"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                do { directory = try await query.repositoryPath(repository.rawValue) } catch {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    failure = error.localizedDescription</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="34"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>struct WorkMemoryView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="69" data-line="35"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>    @MainActor @Observable</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="36"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>    fileprivate final class Draft {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -78,8 +44,7 @@ struct WorkMemoryView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="44"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="45"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="46"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>    let repository: WorkId</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>    let work: WorkId</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="48"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>    let name: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="84" data-line="49"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>    let query: RegistryQuery</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="85" data-line="50"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -96,10 +61,9 @@ struct WorkMemoryView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="61"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>    @State private var pending: PendingChanges</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="62"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>    @State private var notices = NoticeCenter()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="63"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    init(repository: WorkId, work: WorkId, name: String, query: RegistryQuery) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="65"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>        self.repository = repository</td></tr>
 </tbody></table></div></div>
 </section>
 
 <section>
-  <h2>Noun inventory verdict</h2>
+  <h2>Noun inventory verdict (refreshed against <code>37fb218743</code>)</h2>
   <table>
     <thead>
       <tr>
@@ -1517,7 +1569,7 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
       <tr>
         <td>Wire <code>memory::ListArgs</code> / Swift <code>MemoryListArgs</code></td>
         <td><strong>Deleted from wire &amp; Swift</strong></td>
-        <td>Wrapper adding no meaning on the wire. A private CLI-only <code>ListArgs</code> stays inside <code>memory.rs</code> solely for <code>read_stream::start</code>’s <code>DeserializeOwned</code> bound on <code>lf memory ls --subscribe</code>.</td>
+        <td>Flattened onto <code>Read::MemoryList</code> / <code>ServedRead.memoryLs</code>. Private CLI-only <code>ListArgs</code> stays in <code>memory.rs</code> solely for <code>read_stream::run</code> on <code>lf memory ls --subscribe</code>.</td>
       </tr>
       <tr>
         <td>Swift <code>MemoryTarget</code> / wire <code>memory::Target</code> / <code>page/operations.rs</code> target DSL</td>
@@ -1525,29 +1577,29 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
         <td>Wire and Review pages carry <code>work_id: WorkId</code> on <code>memory.add</code> and required-nullable <code>target: Option&lt;WorkId&gt;</code> on <code>memory.promote</code>.</td>
       </tr>
       <tr>
-        <td><code>memory::Target</code> (Rust CLI)</td>
-        <td><strong>Collapsed (private)</strong></td>
-        <td>Shrinks to private 3-variant <code>enum Target { Ambient, Repository, Work(WorkId) }</code> inside <code>memory.rs</code>; deletes dead <code>Wave(String)</code>, <code>pub</code>, <code>Serialize</code>, <code>JsonSchema</code>, <code>flags()</code>, and duplicate <code>work_at</code> lookup.</td>
+        <td><code>memory::Change</code> &amp; <code>memory::Scope</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Removed in <code>37fb218743</code>; <code>write.rs</code> calls <code>work::*</code> storage functions directly via <code>memory::write_repository</code>, while CLI handles Personal-note fallback directly.</td>
       </tr>
       <tr>
         <td><code>WorkMemorySheet</code>, <code>WorkMemoryView.directory</code>, <code>.target</code>, and <code>selected == nil</code> branches</td>
         <td><strong>Deleted</strong></td>
-        <td>Existed for the <code>repo.path</code> pre-fetch and across-repo ambient listing; <code>WorkMemoryButton</code> now presents <code>WorkMemoryView(repository:work:name:query:)</code> directly.</td>
+        <td><code>WorkMemoryButton</code> presents <code>WorkMemoryView(repository:work:name:query:)</code> directly.</td>
+      </tr>
+      <tr>
+        <td><code>memory::Target</code> (Rust CLI)</td>
+        <td><strong>Collapsed (private)</strong></td>
+        <td>Private 3-variant <code>enum Target { Ambient, Repository, Work(WorkId) }</code> inside <code>memory.rs</code>; zero wire or schema exposure.</td>
       </tr>
       <tr>
         <td><code>MemoryRepository</code> (<code>work_memories.rs</code>)</td>
         <td><strong>Survives</strong></td>
-        <td>Storage authority handle <code>(path, id)</code> enforced atomically inside read savepoints (<code>list_repository_memory</code>) and write transactions; prevents cross-repo and retained-plan leaks.</td>
+        <td>Storage authority handle <code>(path, id)</code> enforced atomically inside read savepoints (<code>list_repository_memory</code>) and write <code>Immediate</code> transactions.</td>
       </tr>
       <tr>
         <td><code>WorkMemoryReading.selected: Option&lt;WorkId&gt;</code></td>
         <td><strong>Survives</strong></td>
-        <td>Shared DTO between served <code>memory.ls</code> (always <code>Some</code>) and CLI <code>lf memory ls --json</code> (which still supports across-repository <code>null</code>).</td>
-      </tr>
-      <tr>
-        <td><code>memory::Change&lt;'a&gt;</code></td>
-        <td><strong>Survives (simplified)</strong></td>
-        <td>Carries resolved IDs (<code>Add { owner: &amp;WorkId, .. }</code>, <code>Promote { id, target: Option&lt;&amp;WorkId&gt; }</code>) so <code>save</code> becomes synchronous with zero address resolution.</td>
+        <td>Shared DTO between served <code>memory.ls</code> (always <code>Some</code>) and CLI <code>lf memory ls --json</code> (still supports across-repository <code>null</code>).</td>
       </tr>
     </tbody>
   </table>
@@ -1555,86 +1607,50 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
 
 <section>
   <h2>Findings &amp; open questions</h2>
-
-  <div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Drop legacy MemoryTarget tagged-object grammar from page/operations.rs (this work, low cost — reversible)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p>
-      <strong>Applied to <code>plan.md</code>.</strong> Keep schema-aligned shorthand expansion in
-      <code>page/operations.rs</code> (omitted <code>repository</code>, omitted <code>work_id</code> →
-      page’s Work, omitted <code>target</code> → <code>null</code>, human Work addresses in
-      <code>work_id</code>/<code>target</code>) and drop the deleted <code>target: {"kind":"…"}</code>
-      tagged-object parser. Reversible at compile time with zero wire impact.
-    </p>
-    <p>
-      <strong>Tradeoff:</strong> On a Task Review page, authoring a button that targets the repository root
-      rather than the Task uses the explicit <code>repo_…</code> ID (or a future shorthand) instead of
-      <code>{"kind":"repository"}</code>. Choose <strong>Drop</strong> if you want to keep the legacy
-      tagged-object rewrite pass from the original plan.
-    </p>
-  </div>
-  <div data-choice="f1" data-label="1. Drop legacy MemoryTarget tagged-object grammar from page/operations.rs (this work, low cost — reversible)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div data-choice="q1" data-label="1. Review page data-lf memory shorthand">
-    <p>Confirm how <code>page/operations.rs</code> should accept <code>memory.add</code> and <code>memory.promote</code>:</p>
-    <button type="button" data-value="1a">1a. Schema-aligned shorthand only (applied in plan.md: omit work_id / target, resolve Work addresses)</button>
-    <button type="button" data-value="1b">1b. Also keep legacy target: {"kind":"ambient"|"repository"|"task"|"wave"} pre-schema rewrite</button>
-  </div>
-
+  <p>
+    No findings meet the blocking bar for <code>## Review targets</code>. Below-bar observations and
+    separate outcomes are recorded in <code>plan.md</code> under <code>## Deferred findings</code> for
+    <code>ship-review</code>:
+  </p>
   <ul>
     <li>
-      <strong>2. Make <code>save</code> and <code>list_by_id</code>/<code>read_by_id</code> synchronous in <code>memory.rs</code></strong>
-      <em>(this work, trivial cost — applied to <code>plan.md</code>).</em>
-      Once CLI resolves <code>Target</code> before calling <code>save</code>, neither <code>save</code> nor
-      <code>read_by_id</code> awaits anything; removing <code>async</code>/<code>block_on</code> simplifies the
-      served path.
+      <strong>1. CLI-only <code>Target</code>/<code>ListArgs</code> serde attributes in <code>memory.rs:53-108</code></strong>
+      <em>(separate outcome, trivial cost — deferred note).</em>
+      Both types are private to <code>memory.rs</code> with no wire or schema surface, but keep
+      <code>Deserialize</code> (and tagged serde on <code>Target</code>) to satisfy
+      <code>read_stream::run</code>’s <code>DeserializeOwned</code> bound for stdin arg overrides on
+      <code>lf memory ls --subscribe</code>. Only removable if CLI <code>--subscribe</code> stops
+      accepting runtime arg swaps.
     </li>
     <li>
-      <strong>3. Delete dead <code>selected == nil</code> branches in <code>WorkMemoryView.swift</code></strong>
-      <em>(this work, trivial cost — applied to <code>plan.md</code>).</em>
-      Served <code>memory.ls</code> always returns <code>selected: Some</code>; remove dead empty-state,
-      header-label, and sharing-copy fallbacks while keeping <code>WorkMemoryReading.selected: WorkId?</code>
-      for CLI compatibility.
+      <strong>2. Legacy <code>target: {"kind":…}</code> compatibility shim in <code>page/operations.rs</code></strong>
+      <em>(reversible alternative, low cost — deferred note).</em>
+      Dropped in favor of pure schema-aligned shorthand. Adding a compiler-only shorthand later (for
+      example, targeting the repository root from a Task page without pasting <code>repo_…</code>) is
+      local and reversible with zero wire impact.
     </li>
     <li>
-      <strong>4. Verified subscription removal behavior</strong>
-      <em>(this work, note — added to <code>plan.md</code>).</em>
-      <code>remove_registration</code> updates <code>repository_plans.removed_at</code>, which fires
-      <code>store_revision_repository_plans_update</code> and wakes <code>Watch::Planning</code>; an open
-      <code>subscribe_by_id</code> watch re-runs <code>list_by_id</code> and surfaces
-      <code>checkout_missing</code> in an <code>unavailable</code> frame.
+      <strong>3. Cross-checkout CLI <code>lf memory</code></strong>
+      <em>(separate outcome, low cost — deferred note).</em>
+      Served <code>memory.*</code> now runs without a checkout folder on disk, while CLI
+      <code>lf memory …</code> still discovers the repository from <code>cwd</code> (and
+      <code>Read::argv</code> for <code>MemoryList</code> matches CLI inside the checkout). Out of scope
+      until a real CLI workflow needs <code>lf memory</code> outside a checkout.
     </li>
     <li>
-      <strong>5. CLI <code>lf memory</code> outside a checkout</strong>
-      <em>(separate outcome, low cost — deferred).</em>
-      Served <code>memory.*</code> works without a checkout directory on disk, while CLI
-      <code>lf memory …</code> still discovers the repository from <code>cwd</code> (which is also why
-      <code>Read::argv</code> for <code>MemoryList</code> only matches inside the checkout). No workflow
-      currently asks for cross-checkout CLI memory; deferred to <code>## Deferred findings</code>.
-    </li>
-    <li>
-      <strong>6. Verified non-mismatches (notes):</strong>
-      <code>memory.budget</code> stays on <code>directory</code> because <code>context.rs:report</code> reads
-      checkout files (<code>.lf/config.yaml</code>, <code>AGENTS.md</code>, scratch/repo docs);
-      <code>page_grant::granted</code> stays store-free on <code>PageTarget::Memory(id)</code> so cross-Machine
-      Review pages do not strip buttons before a Task finishes syncing while <code>MemoryRepository::check_owner</code>
-      enforces membership atomically at serve time; <code>StoreError::InvalidAuthority</code> mapping stays local
-      to <code>memory.rs</code> (matching <code>ops/task.rs:2744</code>) because other subsystems use
-      <code>InvalidAuthority</code> for conflict/lifecycle states.
+      <strong>4. Verified storage rule — retained repository root locator aliasing</strong>
+      <em>(note — non-mismatch).</em>
+      Both <code>list_repository_memory</code> and <code>add_memory_in</code> run
+      <code>check_selected</code> → <code>WorkAncestry</code> → <code>check_owner</code>. Stale
+      <code>repository</code> IDs fail <code>check_selected</code> (<code>InvalidAuthority</code>),
+      retained descendants fail <code>check_owner</code> (<code>InvalidAuthority</code>), and a retained
+      root locator at the same path follows <code>WorkAncestry</code>’s existing selected-root alias rule
+      (<code>ancestry.rs:406</code>) consistently across reads and writes.
     </li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/8b004d-move-memory-ls","work":{"kind":"task","issue":"8b004d"},"steer":{"kind":"work","work_id":"8b004d64-261c-84bc-91f1-85196c667700"},"operations":[],"images":[],"base":"3b24652c5d35e2e82d7ed7ff60373a8dfa2f3bed","head":"3b24652c5d","path":".lf/scratch/concept-review.html","build_id":"c1edcb103f536968","controls":[{"kind":"choice","id":"f1","label":"1. Drop legacy MemoryTarget tagged-object grammar from page/operations.rs (this work, low cost — reversible)","reference":"`.lf/scratch/concept-review.html` § 1. Drop legacy MemoryTarget tagged-object grammar from page/operations.rs (this work, low cost — reversible): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Review page data-lf memory shorthand","reference":"`.lf/scratch/concept-review.html` § 1. Review page data-lf memory shorthand: ","options":[{"value":"1a","label":"1a. Schema-aligned shorthand only (applied in plan.md: omit work_id / target, resolve Work addresses)","reply":"1a"},{"value":"1b","label":"1b. Also keep legacy target: {\"kind\":\"ambient\"|\"repository\"|\"task\"|\"wave\"} pre-schema rewrite","reply":"1b"}]}],"protocol":{"revision":55,"min_revision":55}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8b004d"},"steer":{"kind":"work","work_id":"8b004d64-261c-84bc-91f1-85196c667700"},"operations":[],"images":[],"base":"3b24652c5d35e2e82d7ed7ff60373a8dfa2f3bed","head":"37fb218743","path":".lf/scratch/concept-review.html","build_id":"f57278a37fc17105","controls":[],"protocol":{"revision":56,"min_revision":56}}</script>
 <script>
 (function () {
   "use strict";
@@ -1651,7 +1667,6 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
   const pagePath = String(stamp.path || ".lf/scratch/page.html");
   const buildId = String(stamp.build_id || "0");
   const work = stamp.work || { kind: "repository" };
-  const directory = String(stamp.directory || "");
   const protocol =
     stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
   const protocolRevision = Number(protocol && protocol.revision);
@@ -2649,7 +2664,7 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
   function summarizeOperation(op) {
     const parts = [op.kind || "operation"];
     for (const [k, v] of Object.entries(op)) {
-      if (k === "kind" || k === "directory" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
+      if (k === "kind" || k === "repository" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
         continue;
       }
       if (Array.isArray(v) && v.length === 0) continue;

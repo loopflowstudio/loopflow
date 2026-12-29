@@ -45,7 +45,7 @@ missing on disk.
 | `memory::Target` (Rust CLI) | **collapsed (private)** | Private 3-variant enum `Ambient \| Repository \| Work(WorkId)` inside `memory.rs` (`#[derive(Clone, Deserialize)]` for CLI `--subscribe`); drops `pub`, dead `Wave(String)`, `JsonSchema`, `Serialize`, `flags()`, redundant `work_at` lookup, and `page/operations.rs` coupling. |
 | `MemoryRepository` (`work_memories.rs`) | **survives** | Storage authority handle `(path, id)` checked atomically inside read savepoints (`list_repository_memory`) and write transactions. |
 | `WorkMemoryReading` (`selected: Option<WorkId>`) | **survives** | Shared by served `memory.ls` (always `Some`) and CLI `lf memory ls --json` (which still supports across-repository `null`). |
-| `memory::Change<'a>` | **survives (simplified)** | Carries resolved IDs (`Add { owner: &WorkId, .. }`, `Promote { id, target: Option<&WorkId> }`) so `save` becomes synchronous with zero address resolution. |
+| `memory::Change<'a>` & `memory::Scope` | **deleted** | Removed during compression (`37fb218743`); `write.rs` invokes `work::{add_repository_memory,edit_memory,promote_memory,retire_memory}` directly inside `memory::write_repository` while CLI handles Personal-note fallback directly. |
 
 **Migration-only pieces:** protocol bump `56 → 57` (`min_revision = 57`) and
 release note `release/unreleased/memory-wire-by-id.md`. No SQLite migration.
@@ -199,6 +199,11 @@ Built all four passes in `583d17c7f1` (revision 57). All 42 focused Rust and 49 
   syntax and revision 57 already requires rebuilding pages. If authoring a button
   on a Task page that saves to the repository root without pasting `repo_…` proves
   needed later, adding a compiler-only shorthand is local and reversible.
+- **CLI-only `Target` / `ListArgs` `Deserialize` attributes (`memory.rs:53-108`, separate outcome, trivial cost):**
+  Private to `memory.rs` with zero wire or schema exposure, kept solely to satisfy
+  `read_stream::run`'s `DeserializeOwned` bound for stdin arg overrides on
+  `lf memory ls --subscribe`. Removable only if CLI `--subscribe` stops taking
+  runtime arg overrides.
 - **Cross-checkout CLI `lf memory` (separate outcome):**
   Served `memory.*` now runs without a checkout directory on disk, while CLI
   `lf memory …` still discovers the repository from `cwd` (so `Read::argv` for

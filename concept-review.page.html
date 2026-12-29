@@ -2,15 +2,16 @@
   <h1>Concept review: Served Work memory (<code>8b004d</code>)</h1>
   <p>
     <strong>Area &amp; setup:</strong> Served Work memory (<code>memory.{ls,add,edit,promote,retire}</code>,
-    Review page <code>data-lf</code> buttons, and Desktop’s <code>WorkMemoryView</code>) for a laptop running
+    storage authority in <code>work_memories.rs</code>, peer read/write fencing, Review page
+    <code>data-lf</code> compilation, and Desktop’s <code>WorkMemoryView</code>) for a laptop running
     Loopflow Desktop (or Mobile over Tailscale) talking to an always-on Machine holding the registered
     repository plan—including when the checkout folder is missing on disk or a Review page built on one
     Machine is clicked on another.
   </p>
   <p>
-    <strong>Review stage:</strong> Pre-code plan review (<code>HEAD</code> is at base commit
-    <code>3b24652c5d</code>; no <code>## Review targets</code> yet). Clear conceptual fixes have been
-    applied directly to <code>.lf/scratch/plan.md</code>.
+    <strong>Review stage:</strong> Built review at <code>HEAD</code> (<code>37fb218743</code>,
+    compared to base <code>3b24652c5d</code>). No blocking mismatches found; pre-code review fixes and
+    additional compression landed cleanly. Ready to <strong>advance</strong>.
   </p>
 </header>
 
@@ -19,9 +20,10 @@
   <p>
     In the domain model, a memory note belongs to one <strong>Work</strong> (<code>WorkId</code>—Task,
     Wave/Area, or Repository root) inside a registered <strong>Repository</strong> (<code>RepositoryId</code>)
-    in SQLite. Reading or writing notes does not depend on a Git checkout folder existing on disk (unlike
-    <code>memory.budget</code>, which reads checkout docs and config files). Promotion moves a note to an
-    ancestor <code>WorkId</code> or <code>null</code> (one step up).
+    in SQLite. Reading, watching, or mutating notes depends only on the Machine’s registered plan, never
+    on a Git checkout folder existing on disk (unlike <code>memory.budget</code>, which reads checkout
+    config and doc files). Promotion moves a note to an ancestor <code>WorkId</code> or <code>null</code>
+    (one step up).
   </p>
 
   <table>
@@ -29,126 +31,113 @@
       <tr>
         <th>Concept</th>
         <th>Domain model</th>
-        <th>Original <code>plan.md</code></th>
+        <th>Built code at <code>37fb218743</code></th>
         <th>Alignment</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>Repository scope on all 5 <code>memory.*</code> ops</td>
-        <td>Every served memory op names <code>repository: RepositoryId</code> so unregistered/removed plans return <code>checkout_missing</code> and retained plans at reused paths are fenced.</td>
-        <td>Moves <code>memory.ls</code> from <code>directory: PathBuf</code> to <code>repository: RepositoryId</code>, matching #2394 writes.</td>
-        <td><strong>Aligned</strong> (tested dropping <code>repository</code>; keeping it is justified by <code>checkout_missing</code>, retained-plan fencing, and store-free <code>page_grant</code>).</td>
+        <td>Wire addressing (all 5 <code>memory.*</code> ops)</td>
+        <td>Every served op carries <code>repository: RepositoryId</code> plus typed <code>WorkId</code> / note <code>id</code>; no checkout paths and no selector enum.</td>
+        <td><code>Read::MemoryList</code> flattens <code>{ repository, work_id, local, retired }</code>; <code>Write::MemoryAdd</code> takes <code>work_id</code>; <code>Write::MemoryPromote</code> takes required-nullable <code>target: Option&lt;WorkId&gt;</code>. <code>ListArgs</code> and <code>Target</code> dropped from <code>server_schema.json</code> and Swift. <code>NOT_YET_BY_ID</code> drops <code>("memory.ls", "directory")</code> (16 → 15).</td>
+        <td><strong>Aligned</strong></td>
       </tr>
       <tr>
-        <td>Work target on wire</td>
-        <td>Unified <code>WorkId</code> (and <code>Option&lt;WorkId&gt;</code> on promote). No separate Task/Wave/Repository selector enum.</td>
-        <td>Deletes <code>MemoryTarget</code> and <code>ListArgs</code> from wire and Swift.</td>
-        <td><strong>Aligned</strong> on wire and Swift.</td>
+        <td>Single repository authority gate</td>
+        <td>One boundary resolves the registered plan per read/pull/write, refuses removed/unknown registrations with <code>checkout_missing</code>, and enforces ownership inside SQLite snapshots/transactions.</td>
+        <td><code>memory::in_repository</code> gates both <code>list_by_id</code> (read + <code>Watch::Planning</code> subscription) and <code>write_repository</code>, mapping <code>InvalidData | InvalidAuthority</code> → <code>ErrorCode::Invalid</code>. <code>work_memories.rs</code> checks <code>check_selected</code> + <code>check_owner</code> in savepoints and <code>Immediate</code> transactions.</td>
+        <td><strong>Aligned</strong></td>
+      </tr>
+      <tr>
+        <td>Peer read &amp; write fencing</td>
+        <td>Peer reads and writes scoped to a sender’s repository refuse mismatched <code>repository</code> IDs before executing.</td>
+        <td><code>place_peer_read</code> (<code>service.rs:957</code>) and <code>Write::run_here</code> (<code>write.rs:261</code>) both reject mismatched <code>repository</code> with <code>ErrorCode::Invalid</code>; <code>Read::MemoryList</code> is off <code>directory_mut</code> so peer reads never require a checkout path.</td>
+        <td><strong>Aligned</strong></td>
       </tr>
       <tr>
         <td>Review page <code>data-lf</code> grammar</td>
-        <td>Every <code>data-lf</code> attribute is partial wire JSON validated directly against <code>server_schema.json</code>, with checkout-context fill and Work-address lookup.</td>
-        <td>Keeps deleted <code>MemoryTarget</code> tagged JSON (<code>{"kind":"task","id":…}</code>) as a pre-schema rewrite pass in <code>page/operations.rs</code>, plus mutual-exclusion rules against <code>work_id</code>.</td>
-        <td><strong>Biggest mismatch</strong> (fixed in <code>plan.md</code>; see below).</td>
+        <td>Partial wire JSON validated directly against <code>server_schema.json</code>, with checkout-context fill and Work-address lookup.</td>
+        <td><code>page/operations.rs</code> drops <code>memory::Target</code> and the pre-schema rewrite pass: resolves Work addresses in <code>work_id</code>/<code>parent_id</code>/<code>memory.promote.target</code>, fills <code>repository</code> and default <code>work_id</code> from checkout context, and lets <code>default_for_schema</code> fill omitted promote <code>target</code> with <code>null</code>. <code>page_grant::granted</code> stays store-free.</td>
+        <td><strong>Aligned</strong></td>
       </tr>
       <tr>
-        <td>CLI <code>memory::Target</code></td>
-        <td>CLI flags choose ambient, repository root, or one resolved <code>WorkId</code>.</td>
-        <td>Kept <code>pub enum Target</code> with <code>#[derive(Deserialize)]</code>, tagged serde, and dead <code>Wave(String)</code>.</td>
-        <td><strong>Mismatch</strong> (fixed in <code>plan.md</code>: private 3-variant <code>Ambient | Repository | Work(WorkId)</code>).</td>
-      </tr>
-      <tr>
-        <td>Sync storage boundary</td>
-        <td>Once IDs are resolved, memory reads/writes are pure synchronous SQLite operations.</td>
-        <td>Left <code>save</code> async and <code>read_by_id</code> using <code>block_on</code> even after moving resolution to CLI.</td>
-        <td><strong>Mismatch</strong> (fixed in <code>plan.md</code>: synchronous <code>save</code> and <code>list_by_id</code>/<code>read_by_id</code>).</td>
+        <td>Server write dispatch &amp; CLI boundary</td>
+        <td>Server writes call repository-scoped storage mutations directly; CLI handles local-checkout discovery and Personal-note fallback.</td>
+        <td><code>37fb218743</code> deleted intermediate <code>memory::Change</code> and <code>memory::Scope</code> entirely: <code>write.rs</code> invokes <code>work::{add_repository_memory,edit_memory,promote_memory,retire_memory}</code> directly inside <code>memory::write_repository</code>.</td>
+        <td><strong>Aligned</strong> (simpler than planned)</td>
       </tr>
       <tr>
         <td>Desktop <code>WorkMemoryView</code></td>
-        <td>Opens directly with <code>(repository, work: WorkId)</code>; served <code>memory.ls</code> always returns <code>selected: Some</code>.</td>
-        <td>Deletes <code>WorkMemorySheet</code>, <code>.directory</code>, and <code>.target</code>, but left dead <code>selected == nil</code> branches.</td>
-        <td><strong>Minor mismatch</strong> (fixed in <code>plan.md</code>: delete dead <code>selected == nil</code> UI branches).</td>
+        <td>Opens directly with <code>(repository, work: WorkId)</code> and renders scoped Work notes without fetching a checkout path.</td>
+        <td><code>WorkMemorySheet</code>, <code>WorkMemoryView.directory</code>, <code>.target</code>, and dead <code>selected == nil</code> branches deleted; <code>WorkMemoryButton</code> mounts <code>WorkMemoryView</code> directly. Verified offline (deleted checkout) in <code>WorkMemoryViewTests</code>.</td>
+        <td><strong>Aligned</strong></td>
+      </tr>
+      <tr>
+        <td>CLI-only <code>memory::Target</code> &amp; <code>ListArgs</code></td>
+        <td>Private CLI flag selector for <code>lf memory</code>, decoupled from wire/schema.</td>
+        <td>Private 3-variant <code>enum Target { Ambient, Repository, Work(WorkId) }</code> and private <code>ListArgs</code> in <code>memory.rs</code>; retains <code>Deserialize</code> + tagged serde solely for <code>read_stream::run</code> stdin args on <code>lf memory ls --subscribe</code>.</td>
+        <td><strong>Minor local residual</strong> (deferred note; zero wire impact)</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section>
-  <h2>Biggest mismatch: resurrected <code>MemoryTarget</code> grammar in <code>page/operations.rs</code></h2>
+  <h2>Review targets &amp; outcome verification</h2>
   <p>
-    Deleting <code>MemoryTarget</code> from the wire while keeping its tagged-object JSON
-    (<code>{"kind":"ambient"|"repository"|"task"|"wave"}</code>) in <code>page/operations.rs</code> creates
-    a second, schema-invisible grammar: <code>compile_operation</code> has to rewrite <code>target</code>
-    <em>before</em> the unknown-field check against <code>OPERATION_SCHEMAS</code>, reject
-    <code>{target, work_id}</code> combinations, keep <code>memory::Target</code> public and tagged-serde,
-    and silently accept different build-time vs serve-time validation for <code>target</code> vs
-    <code>work_id</code>. Zero <code>.page.html</code> files or skills in the repository or
-    <code>~/.agents/skills/</code> use the tagged-object syntax, and protocol revision 57 already requires
-    rebuilding existing Review pages.
+    No unmet <code>## Review targets</code> were pending in <code>plan.md</code>. Every requirement from
+    the outcome and pre-code review holds at <code>37fb218743</code>:
+  </p>
+  <ul>
+    <li><strong>Typed wire contract (revision 57):</strong> <code>REVISION = 57</code> / <code>MIN_REVISION = 57</code> in Rust and Swift; <code>server_schema.json</code> and DTO fixtures match; zero stale references to revision 56, <code>MemoryTarget</code>, <code>MemoryListArgs</code>, or <code>WorkMemorySheet</code> across <code>rust/</code>, <code>swift/</code>, <code>docs/</code>, and <code>release/</code>.</li>
+    <li><strong>Checkout-free reads, watches, and writes:</strong> <code>served_memory_follows_the_registered_plan_even_without_a_checkout</code>, <code>a_memory_watch_follows_served_edits_promotions_and_retirement</code>, and <code>WorkMemoryViewTests</code> prove listing, watching, adding, editing, promoting, and retiring work after deleting the checkout folder, while foreign Work IDs return <code>invalid</code> and removed registrations return <code>not_found</code> (<code>checkout_missing</code>) or wake open watches as unavailable.</li>
+    <li><strong>Consolidated upgrade note &amp; docs:</strong> <code>release/unreleased/page-operations-repository.md</code> consolidated into <code>release/unreleased/memory-wire-by-id.md</code>; <code>docs/server.md</code> and <code>docs/orchestration.md</code> match revision 57.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>What changed: before vs after across the boundary</h2>
+  <p>
+    The core conceptual shift—collapsing checkout-path discovery, the tagged <code>MemoryTarget</code>
+    wire enum, and the intermediate <code>memory::Change</code>/<code>Scope</code> layer into one
+    repository-and-Work-ID contract—is cleanly realized end to end:
   </p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <p><strong>Original plan (dual grammar + dead <code>Wave</code> variant)</strong></p>
-      <pre><code>// page/operations.rs: pre-schema rewrite pass
-// Accepts BOTH wire shape AND deleted wire enum:
-{"kind":"memory.add","target":{"kind":"wave","id":"flow"},"body":"…"}
-{"kind":"memory.add","work_id":"flow","body":"…"}
-{"kind":"memory.promote","id":"mem_1","target":{"kind":"ambient"}}
-
-// memory.rs: stays pub, tagged-serde, dead Wave variant
-pub enum Target { Ambient, Repository, Wave(String), Task(String) }</code></pre>
-      <p>
-        Breaks <code>data-lf</code>’s single-schema rule and creates an asymmetry where
-        <code>target: {"kind":"task","id":"&lt;foreign&gt;"}</code> fails at build time while
-        <code>work_id: "&lt;foreign&gt;"</code> passes build and fails at serve time.
-      </p>
+      <p><strong>Base (<code>3b24652c5d</code>): checkout path + selector enum + wrapper layer</strong></p>
+      <lf-file path="rust/loopflow/src/lf/commands/read.rs" lines="532-538" rev="base"></lf-file>
+      <lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="349-388" rev="base"></lf-file>
     </div>
     <div slot="after">
-      <p><strong>Updated plan (one schema-aligned shorthand grammar)</strong></p>
-      <pre><code>// page/operations.rs: pure partial wire JSON
-// Omit work_id → page's Work; omit target → null (one step up)
-{"kind":"memory.add","body":"…"}
-{"kind":"memory.add","work_id":"flow","body":"…"}
-{"kind":"memory.promote","id":"mem_1"}
-{"kind":"memory.promote","id":"mem_1","target":"flow"}
-
-// memory.rs: private CLI-only enum, zero wire coupling
-enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
-      <p>
-        Unknown-field checking runs straight against <code>server_schema.json</code>. Work addresses
-        resolve through the existing <code>work::lookup</code> loop; <code>default_for_schema</code>
-        fills omitted <code>target</code> with <code>null</code>.
-      </p>
+      <p><strong>Built (<code>37fb218743</code>): typed IDs straight to storage</strong></p>
+      <lf-file path="rust/loopflow/src/lf/commands/read.rs" lines="532-542"></lf-file>
+      <lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="350-390"></lf-file>
     </div>
   </lf-component>
 
-  <h3>Current code evidence</h3>
+  <h3>Single server boundary and schema-aligned Review pages</h3>
   <p>
-    In <code>rust/loopflow/src/lf/commands/memory.rs</code>, <code>TargetArgs::target</code> already
-    resolves <code>--work</code> via <code>work::lookup</code> and never constructs <code>Target::Wave</code>:
+    <code>memory::in_repository</code> resolves registration and maps storage authority errors once for
+    reads, watches, and writes:
   </p>
-  <lf-file path="rust/loopflow/src/lf/commands/memory.rs" lines="28-62"></lf-file>
+  <lf-file path="rust/loopflow/src/lf/commands/memory.rs" lines="176-240"></lf-file>
 
   <p>
-    In <code>rust/loopflow/src/lf/commands/page/operations.rs</code>, <code>compile_operation</code>
-    already validates unknown fields against <code>OPERATION_SCHEMAS</code>, resolves Work addresses in
-    <code>["work_id", "parent_id"]</code>, and fills required fields from checkout context—only the
-    post-deserialize <code>MemoryTarget::Ambient</code> patch broke that pattern:
+    <code>page/operations.rs</code> validates <code>data-lf</code> directly against
+    <code>OPERATION_SCHEMAS</code> with zero <code>MemoryTarget</code> rewrite shim:
   </p>
-  <lf-file path="rust/loopflow/src/lf/commands/page/operations.rs" lines="106-204"></lf-file>
+  <lf-diff path="rust/loopflow/src/lf/commands/page/operations.rs" lines="118-175"></lf-diff>
 
   <p>
-    In <code>swift/LoopflowMac/Views/WorkMemoryView.swift</code>, deleting <code>WorkMemorySheet</code>
-    and making served <code>memory.ls</code> always take <code>work_id: WorkId</code> also makes the
-    <code>selected == nil</code> branches in <code>sharing(_:)</code> and <code>notes(_:)</code> dead:
+    Desktop opens <code>WorkMemoryView</code> directly from <code>WorkMemoryButton</code> with no
+    <code>repo.path</code> pre-fetch and no <code>selected == nil</code> branches:
   </p>
-  <lf-file path="swift/LoopflowMac/Views/WorkMemoryView.swift" lines="195-248"></lf-file>
+  <lf-diff path="swift/LoopflowMac/Views/WorkMemoryView.swift" lines="1-65"></lf-diff>
 </section>
 
 <section>
-  <h2>Noun inventory verdict</h2>
+  <h2>Noun inventory verdict (refreshed against <code>37fb218743</code>)</h2>
   <table>
     <thead>
       <tr>
@@ -166,7 +155,7 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
       <tr>
         <td>Wire <code>memory::ListArgs</code> / Swift <code>MemoryListArgs</code></td>
         <td><strong>Deleted from wire &amp; Swift</strong></td>
-        <td>Wrapper adding no meaning on the wire. A private CLI-only <code>ListArgs</code> stays inside <code>memory.rs</code> solely for <code>read_stream::start</code>’s <code>DeserializeOwned</code> bound on <code>lf memory ls --subscribe</code>.</td>
+        <td>Flattened onto <code>Read::MemoryList</code> / <code>ServedRead.memoryLs</code>. Private CLI-only <code>ListArgs</code> stays in <code>memory.rs</code> solely for <code>read_stream::run</code> on <code>lf memory ls --subscribe</code>.</td>
       </tr>
       <tr>
         <td>Swift <code>MemoryTarget</code> / wire <code>memory::Target</code> / <code>page/operations.rs</code> target DSL</td>
@@ -174,29 +163,29 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
         <td>Wire and Review pages carry <code>work_id: WorkId</code> on <code>memory.add</code> and required-nullable <code>target: Option&lt;WorkId&gt;</code> on <code>memory.promote</code>.</td>
       </tr>
       <tr>
-        <td><code>memory::Target</code> (Rust CLI)</td>
-        <td><strong>Collapsed (private)</strong></td>
-        <td>Shrinks to private 3-variant <code>enum Target { Ambient, Repository, Work(WorkId) }</code> inside <code>memory.rs</code>; deletes dead <code>Wave(String)</code>, <code>pub</code>, <code>Serialize</code>, <code>JsonSchema</code>, <code>flags()</code>, and duplicate <code>work_at</code> lookup.</td>
+        <td><code>memory::Change</code> &amp; <code>memory::Scope</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Removed in <code>37fb218743</code>; <code>write.rs</code> calls <code>work::*</code> storage functions directly via <code>memory::write_repository</code>, while CLI handles Personal-note fallback directly.</td>
       </tr>
       <tr>
         <td><code>WorkMemorySheet</code>, <code>WorkMemoryView.directory</code>, <code>.target</code>, and <code>selected == nil</code> branches</td>
         <td><strong>Deleted</strong></td>
-        <td>Existed for the <code>repo.path</code> pre-fetch and across-repo ambient listing; <code>WorkMemoryButton</code> now presents <code>WorkMemoryView(repository:work:name:query:)</code> directly.</td>
+        <td><code>WorkMemoryButton</code> presents <code>WorkMemoryView(repository:work:name:query:)</code> directly.</td>
+      </tr>
+      <tr>
+        <td><code>memory::Target</code> (Rust CLI)</td>
+        <td><strong>Collapsed (private)</strong></td>
+        <td>Private 3-variant <code>enum Target { Ambient, Repository, Work(WorkId) }</code> inside <code>memory.rs</code>; zero wire or schema exposure.</td>
       </tr>
       <tr>
         <td><code>MemoryRepository</code> (<code>work_memories.rs</code>)</td>
         <td><strong>Survives</strong></td>
-        <td>Storage authority handle <code>(path, id)</code> enforced atomically inside read savepoints (<code>list_repository_memory</code>) and write transactions; prevents cross-repo and retained-plan leaks.</td>
+        <td>Storage authority handle <code>(path, id)</code> enforced atomically inside read savepoints (<code>list_repository_memory</code>) and write <code>Immediate</code> transactions.</td>
       </tr>
       <tr>
         <td><code>WorkMemoryReading.selected: Option&lt;WorkId&gt;</code></td>
         <td><strong>Survives</strong></td>
-        <td>Shared DTO between served <code>memory.ls</code> (always <code>Some</code>) and CLI <code>lf memory ls --json</code> (which still supports across-repository <code>null</code>).</td>
-      </tr>
-      <tr>
-        <td><code>memory::Change&lt;'a&gt;</code></td>
-        <td><strong>Survives (simplified)</strong></td>
-        <td>Carries resolved IDs (<code>Add { owner: &amp;WorkId, .. }</code>, <code>Promote { id, target: Option&lt;&amp;WorkId&gt; }</code>) so <code>save</code> becomes synchronous with zero address resolution.</td>
+        <td>Shared DTO between served <code>memory.ls</code> (always <code>Some</code>) and CLI <code>lf memory ls --json</code> (still supports across-repository <code>null</code>).</td>
       </tr>
     </tbody>
   </table>
@@ -204,69 +193,45 @@ enum Target { Ambient, Repository, Work(WorkId) }</code></pre>
 
 <section>
   <h2>Findings &amp; open questions</h2>
-
-  <lf-component name="decision" id="f1" title="1. Drop legacy MemoryTarget tagged-object grammar from page/operations.rs (this work, low cost — reversible)" recommendation="Fix here">
-    <p>
-      <strong>Applied to <code>plan.md</code>.</strong> Keep schema-aligned shorthand expansion in
-      <code>page/operations.rs</code> (omitted <code>repository</code>, omitted <code>work_id</code> →
-      page’s Work, omitted <code>target</code> → <code>null</code>, human Work addresses in
-      <code>work_id</code>/<code>target</code>) and drop the deleted <code>target: {"kind":"…"}</code>
-      tagged-object parser. Reversible at compile time with zero wire impact.
-    </p>
-    <p>
-      <strong>Tradeoff:</strong> On a Task Review page, authoring a button that targets the repository root
-      rather than the Task uses the explicit <code>repo_…</code> ID (or a future shorthand) instead of
-      <code>{"kind":"repository"}</code>. Choose <strong>Drop</strong> if you want to keep the legacy
-      tagged-object rewrite pass from the original plan.
-    </p>
-  </lf-component>
-
-  <div data-choice="q1" data-label="1. Review page data-lf memory shorthand">
-    <p>Confirm how <code>page/operations.rs</code> should accept <code>memory.add</code> and <code>memory.promote</code>:</p>
-    <button type="button" data-value="1a">1a. Schema-aligned shorthand only (applied in plan.md: omit work_id / target, resolve Work addresses)</button>
-    <button type="button" data-value="1b">1b. Also keep legacy target: {"kind":"ambient"|"repository"|"task"|"wave"} pre-schema rewrite</button>
-  </div>
-
+  <p>
+    No findings meet the blocking bar for <code>## Review targets</code>. Below-bar observations and
+    separate outcomes are recorded in <code>plan.md</code> under <code>## Deferred findings</code> for
+    <code>ship-review</code>:
+  </p>
   <ul>
     <li>
-      <strong>2. Make <code>save</code> and <code>list_by_id</code>/<code>read_by_id</code> synchronous in <code>memory.rs</code></strong>
-      <em>(this work, trivial cost — applied to <code>plan.md</code>).</em>
-      Once CLI resolves <code>Target</code> before calling <code>save</code>, neither <code>save</code> nor
-      <code>read_by_id</code> awaits anything; removing <code>async</code>/<code>block_on</code> simplifies the
-      served path.
+      <strong>1. CLI-only <code>Target</code>/<code>ListArgs</code> serde attributes in <code>memory.rs:53-108</code></strong>
+      <em>(separate outcome, trivial cost — deferred note).</em>
+      Both types are private to <code>memory.rs</code> with no wire or schema surface, but keep
+      <code>Deserialize</code> (and tagged serde on <code>Target</code>) to satisfy
+      <code>read_stream::run</code>’s <code>DeserializeOwned</code> bound for stdin arg overrides on
+      <code>lf memory ls --subscribe</code>. Only removable if CLI <code>--subscribe</code> stops
+      accepting runtime arg swaps.
     </li>
     <li>
-      <strong>3. Delete dead <code>selected == nil</code> branches in <code>WorkMemoryView.swift</code></strong>
-      <em>(this work, trivial cost — applied to <code>plan.md</code>).</em>
-      Served <code>memory.ls</code> always returns <code>selected: Some</code>; remove dead empty-state,
-      header-label, and sharing-copy fallbacks while keeping <code>WorkMemoryReading.selected: WorkId?</code>
-      for CLI compatibility.
+      <strong>2. Legacy <code>target: {"kind":…}</code> compatibility shim in <code>page/operations.rs</code></strong>
+      <em>(reversible alternative, low cost — deferred note).</em>
+      Dropped in favor of pure schema-aligned shorthand. Adding a compiler-only shorthand later (for
+      example, targeting the repository root from a Task page without pasting <code>repo_…</code>) is
+      local and reversible with zero wire impact.
     </li>
     <li>
-      <strong>4. Verified subscription removal behavior</strong>
-      <em>(this work, note — added to <code>plan.md</code>).</em>
-      <code>remove_registration</code> updates <code>repository_plans.removed_at</code>, which fires
-      <code>store_revision_repository_plans_update</code> and wakes <code>Watch::Planning</code>; an open
-      <code>subscribe_by_id</code> watch re-runs <code>list_by_id</code> and surfaces
-      <code>checkout_missing</code> in an <code>unavailable</code> frame.
+      <strong>3. Cross-checkout CLI <code>lf memory</code></strong>
+      <em>(separate outcome, low cost — deferred note).</em>
+      Served <code>memory.*</code> now runs without a checkout folder on disk, while CLI
+      <code>lf memory …</code> still discovers the repository from <code>cwd</code> (and
+      <code>Read::argv</code> for <code>MemoryList</code> matches CLI inside the checkout). Out of scope
+      until a real CLI workflow needs <code>lf memory</code> outside a checkout.
     </li>
     <li>
-      <strong>5. CLI <code>lf memory</code> outside a checkout</strong>
-      <em>(separate outcome, low cost — deferred).</em>
-      Served <code>memory.*</code> works without a checkout directory on disk, while CLI
-      <code>lf memory …</code> still discovers the repository from <code>cwd</code> (which is also why
-      <code>Read::argv</code> for <code>MemoryList</code> only matches inside the checkout). No workflow
-      currently asks for cross-checkout CLI memory; deferred to <code>## Deferred findings</code>.
-    </li>
-    <li>
-      <strong>6. Verified non-mismatches (notes):</strong>
-      <code>memory.budget</code> stays on <code>directory</code> because <code>context.rs:report</code> reads
-      checkout files (<code>.lf/config.yaml</code>, <code>AGENTS.md</code>, scratch/repo docs);
-      <code>page_grant::granted</code> stays store-free on <code>PageTarget::Memory(id)</code> so cross-Machine
-      Review pages do not strip buttons before a Task finishes syncing while <code>MemoryRepository::check_owner</code>
-      enforces membership atomically at serve time; <code>StoreError::InvalidAuthority</code> mapping stays local
-      to <code>memory.rs</code> (matching <code>ops/task.rs:2744</code>) because other subsystems use
-      <code>InvalidAuthority</code> for conflict/lifecycle states.
+      <strong>4. Verified storage rule — retained repository root locator aliasing</strong>
+      <em>(note — non-mismatch).</em>
+      Both <code>list_repository_memory</code> and <code>add_memory_in</code> run
+      <code>check_selected</code> → <code>WorkAncestry</code> → <code>check_owner</code>. Stale
+      <code>repository</code> IDs fail <code>check_selected</code> (<code>InvalidAuthority</code>),
+      retained descendants fail <code>check_owner</code> (<code>InvalidAuthority</code>), and a retained
+      root locator at the same path follows <code>WorkAncestry</code>’s existing selected-root alias rule
+      (<code>ancestry.rs:406</code>) consistently across reads and writes.
     </li>
   </ul>
 </section>

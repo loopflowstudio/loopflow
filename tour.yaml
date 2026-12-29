@@ -1,0 +1,15 @@
+at: 52e6cb06eb285c0612610755940eb77e5cc4af48
+first:
+  - path: release/unreleased/memory-wire-by-id.md
+    why: outcome and upgrade note
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: memory commands addressed by repository and Work
+  - path: rust/loopflow/src/server/service.rs
+    why: served memory reads and writes
+  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
+    why: repository authority in storage
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/
+    why: regenerated wire fixtures

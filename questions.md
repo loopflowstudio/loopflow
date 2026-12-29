@@ -38,3 +38,7 @@
   Machine label contract. The combined contract uses revision 58 so a
   revision 57 client cannot negotiate incompatible memory operations.
   Keep the consolidated memory note and the separate Machine label note.
+- **macOS CI compile check.** Skip third-party source packaging only in
+  `build_xcode_ci.py`. The signed test build is disposable and copies the
+  checked-in notices. Ordinary Xcode builds and app packaging still include
+  the pinned source archives.

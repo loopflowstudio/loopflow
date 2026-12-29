@@ -1,3 +1,3 @@
-- Assumed: losing whole-file copy on Mobile (CodeSurface selects per line) is acceptable for this
-  Task. It matches Mac and the brief. A "Copy file" toolbar action would be a separate Task.
-- Assumed: an empty file shows "This file is empty" as it does on Mac (Mobile showed a blank stage).
+- Assumed: losing whole-file copy on Mobile (`CodeSurface` selects per line) is acceptable for this Task. It matches Mac and the brief. A "Copy file" toolbar action would be a separate Task.
+- Assumed: an empty file shows `"This file is empty"` as it does on Mac (Mobile showed a blank stage).
+- Assumed: aligning `CodeSurface` with sibling `DiffSurface` (`inset: CGFloat = 0`, `.padding(.vertical, Spacing.xxs)` per row, `.foregroundStyle(palette.text)`, shared internal `CodeLineScroll` width measurement, and dropping a single trailing newline before splitting lines) is strictly better than hardcoding `Spacing.md` inside `CodeSurface` and leaving Desktop panes double-padded. No irreversible choices block implementation.

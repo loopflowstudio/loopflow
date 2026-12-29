@@ -33,3 +33,5 @@
 9. The internal tracker.sync response carries the Work report as a string and null for the best-effort Claim. The stopped-server error uses the existing connection diagnostic and lf server status.
 
 10. Use the existing journal request scope for both served sync paths. after_reply propagates it via spawn_blocking. Skip CLI claim requests where this Machine carries no tracker, retaining the Git fetch.
+
+- CI repair scopes the admitted creation fixture to the authenticated issue creation. The remote assignee projection is asserted by the storage ownership coverage.

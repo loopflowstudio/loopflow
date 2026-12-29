@@ -1168,14 +1168,14 @@ Asana subtask.
 
 ### Offline tracker queue
 
-Short planning commands (`create`, `update`, `claim`, `unassign`, `complete`,
-`abandon`, `reopen`, `link`, `steer`) write to SQLite first. When this Machine
-handles the tracker, the command makes one exchange attempt with a 5-second
-total budget across the whole command, including filing a Task in a new Wave,
-looking up an assignee on `claim`, or settling `--children`. If the saved item
-is still unconfirmed when the 5 seconds expire — or when filing a new Task from
-a spoke before the hub assigns a tracker ID — the command still exits 0 and
-prints one pending line:
+Short planning commands (`create` without `--run`, `update`, `claim`,
+`unassign`, `complete`, `abandon`, `reopen`, `link`, `steer`) write to SQLite
+first. When this Machine handles the tracker, the command makes one exchange
+attempt from the CLI process with a 5-second total budget across the whole
+command, including filing a Task in a new Wave, looking up an assignee on
+`claim`, or settling `--children`. If the saved item is still unconfirmed when
+the 5 seconds expire — or when filing a new Task from a spoke before the hub
+assigns a tracker ID — the command still exits 0 and prints one pending line:
 
 ```text
 $ lf work create --parent billing "Meter usage events"
@@ -1186,9 +1186,15 @@ Saved locally; pending Linear sync. Retry with `lf work link sync 3e1c9a`.
 
 Project and unscoped saves print ``Saved locally; planning synchronization
 pending. See `lf repo tracker`.`` instead. If the saved item confirms within
-5 seconds, nothing prints even when older backlog remains queued. Explicit
-syncs (`lf work link sync`) and background polling keep a 15-second timeout per
-request to drain queued work.
+5 seconds, nothing prints even when older backlog remains queued.
+
+`lf work create --run` and explicit syncs (`lf work link sync`) route their
+tracker exchange through the local Machine server on a hub rather than opening
+a tracker client inside the CLI process. After `lf work create --run`, the CLI
+asks the local server to run the 5-second claim sync and logs a warning if the
+server is unavailable, leaving the queued save for the server's background pass
+once it starts. Explicit syncs (`lf work link sync`) and background polling
+keep a 15-second timeout per request to drain queued work.
 
 When the hub accepts a new title for LOO-412, it saves the title and queues
 the Linear update together. Your laptop can show `nothing unsent` while
@@ -1211,7 +1217,9 @@ Tracker: linear. 3 open · 1 recently retired.
 - **Waiting to confirm a field edit.** If the reply is lost, the hub checks
   the tracker at most once every 10 minutes. If the sent value is there, the edit
   is confirmed. If the tracker still holds the value the edit was based on,
-  the hub retries. Run `lf work link sync LOO-398` to check now.
+  the hub retries. Run `lf work link sync LOO-398` to check now. Advancing an
+  action — a new attempt, a successful lost-reply check, a rebase onto newer
+  tracker state, or confirmation — clears its prior error.
 
   To confirm a Linear edit after a lost reply, the hub needs the
   [Linear Team ID](#linear-or-asana-two-way-sync) in the repository's
@@ -1386,10 +1394,29 @@ Clearing the Work's short name leaves the Project name intact. Asana copies
 Project details at creation and continues to sync membership.
 
 `lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+On a hub with a configured tracker, it asks the local Machine server to run the
+exchange instead of talking to Linear or Asana from the CLI process:
+
+```text
+$ lf work link sync LOO-12
+LOO-12: nothing open
+```
+
+If the local Machine server is stopped on a tracker-bound hub, sync refuses
+rather than falling back to an in-process tracker client:
+
+```text
+$ lf work link sync LOO-12
+Error: only the Machine server syncs with the tracker: Loopflow server unavailable; check `lf server status` and the selected installation
+```
+
+Check `lf server status` or run `lf install server` to bring the server up.
+Repositories without a configured tracker still resolve locally without a
+running server.
 
 On a fresh Machine, sync tells you how to sign in to the configured tracker.
 Without a tracker, it reports that the Task was not found. Neither case creates
-`~/.lf/loopflow.db`.
+`~/.lf/loopflow.db` or requires a running server.
 
 Once you sign in to Linear, sync can fetch an issue before you save any Work
 locally. If no Work links its Project, sync shows the `lf work link add`
@@ -1598,19 +1625,20 @@ remote hub now. A Machine that is its own hub already holds its plan.
 On a fresh Machine with no store, this command prints `nothing unsent` and
 leaves the store absent.
 
-`lf work link sync <WORK>` asks the hub to exchange that Work's issue and
-Project actions with Linear or Asana. The local server exchanges plan edits
-before the hub checks the Work.
+`lf work link sync <WORK>` asks the hub's Machine server to exchange that Work's
+issue and Project actions with Linear or Asana (refusing on a tracker-bound hub
+if the local server is stopped). From a spoke, the local server exchanges plan
+edits first, forwards the sync to the hub, and pulls the hub's updates back.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive
 through the Team feed. Manual reorders catch up on a Project scan. A tracker
 event or a direct issue read confirms issue removal.
 
-A save that stays queued shows in status with its last error when available.
-`lf machine hub sync` shows what is still unsent. If Linear updates an issue or Project
-without bumping `updatedAt`, Loopflow adopts the fresh reading and keeps your
-local edits queued.
+A save that stays queued shows in status with its last error when available;
+advancing the action clears that error. `lf machine hub sync` shows what is
+still unsent. If Linear updates an issue or Project without bumping `updatedAt`,
+Loopflow adopts the fresh reading and keeps your local edits queued.
 
 Run `lf work --help` (or `lf help work`) for the public commands grouped under
 **Inspect**, **Create & edit**, **Lifecycle**, and **Ownership & Machines**, or

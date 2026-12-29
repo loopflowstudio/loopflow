@@ -176,10 +176,11 @@ loopback browser pages receive a per-page scoped capability instead.
 - **Local-socket and peer-only operations:** minting a page URL (`page.url`),
   reading runtime counters (`server.diagnostics`), managing phone access
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,
-  `session.boundary`, `session.status`) are permitted only over the local Unix
-  socket. Hub replication (`plan.{apply,changes,tracker,watch,replica}`,
-  `repo.checkout`) requires an SSH peer. `rental.*` requires a local or peer
-  connection. Requests outside their permitted carriers return `invalid`.
+  `tracker.sync`, `session.boundary`, `session.status`) are permitted only over
+  the local Unix socket. Hub replication
+  (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) requires an
+  SSH peer. `rental.*` requires a local or peer connection. Requests outside
+  their permitted carriers return `invalid`.
 - **Peer frames** require a `machine` client over SSH with local socket
   authority. `peer_read` and `peer_subscribe` accept only a repository ID as
   context. Their schemas reject `sender`, `selection`, and `secrets`.

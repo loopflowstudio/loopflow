@@ -105,10 +105,25 @@ group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
 `lf work link sync <WORK>` opens an existing store only. If the store is
-absent, sync reports missing credentials or a missing Task. If the store
-exists but lacks the Work, sync uses the same `fetch_from_tracker` path as
-`lf run`. Linear registers the repository when it saves the issue. Asana
-requires a locally saved Task.
+absent, sync reports missing credentials or a missing Task without creating
+`loopflow.db` or dialing the Machine server. If the repository has no local
+tracker, sync resolves locally without requiring a running server. On a hub
+with a configured tracker, the CLI delegates to the local Machine server over
+the Unix socket (`tracker.sync`, target `Work`) and refuses if the server is
+stopped (no in-process CLI fallback). Served `work.link.sync` runs the same
+server-side sync directly without self-dialing the socket. On a spoke, the CLI
+runs `plan.sync`, forwards `lf work link sync` to the hub over SSH (where the
+hub delegates to its Machine server), and runs `plan.sync` again. If the hub's
+store lacks the Work, sync uses the same `fetch_from_tracker` path as `lf run`.
+Linear registers the repository when it saves the issue. Asana requires a
+locally saved Task.
+
+Post-create claim sync after `lf work create --run` also runs inside the hub's
+Machine server: served `work.create` calls `sync_claim` in `after_reply`, and
+CLI `lf work create --run` requests `tracker.sync` (target `Claim`, logging a
+warning if the server is unavailable and leaving queued actions for the
+server's periodic pass). In both paths, the default-branch Git fetch runs in
+the calling process afterward.
 
 Linear sync reads the Team delta and drains pending saves. If the Work links
 a Linear Project, it also scans that Project. Inventory pages hold up to 250
@@ -121,12 +136,25 @@ page of a scan, and explicit or background tracker syncs (`lf work link sync`,
 `watch_trackers`, `check_directory`) keep this 15-second
 per-request timeout and 20-attempt pass budget.
 
-Short planning saves (`sync_after_save`) make one tracker delivery attempt with
-a 5-second total budget, shared with assignee lookup and across compound
-commands (`--wave <new>`, `--children`). A send cut at that deadline stays
-`sent` with `request timed out` so a later pass reconciles the lost reply, and
-`report_pending` emits one line when the saved owner is still unconfirmed.
-Served commands answer before deferred delivery runs and do not emit the CLI
-pending line.
+Short planning saves (`sync_after_save` for `create` without `--run`, `update`,
+`complete`, `abandon`, `reopen`, `unassign`, `steer`) and CLI `lf work claim`
+still make one tracker delivery attempt from the calling CLI process with a
+5-second total budget, shared with assignee lookup and across compound
+commands (`--wave <new>`, `--children`). Because these cross-process callers
+and concurrent server tasks can rotate single-use OAuth refresh tokens against
+the same store, `planning_refresh_lock` stays in place. A send cut at that
+deadline stays `sent` with `request timed out` so a later pass reconciles the
+lost reply, and `report_pending` emits one line when the saved owner is still
+unconfirmed. Served commands answer before deferred delivery runs and do not
+emit the CLI pending line.
 Single-Task display reads fall back to saved planning after 5 seconds.
 Credential resolution has its own 5-second deadline.
+
+`tracker_actions.error` clears whenever an action advances: on a new send
+attempt (`attempt_tracker_action`), a successful lost-reply look
+(`look_tracker_action` with `error = None`), a rebase onto newer tracker state
+(`rebase_tracker_action`), or confirmation (`resolve_tracker_action(Confirmed)`).
+A failed look on a `sent` row records its failure text in the same
+`look_tracker_action` write, and `tracker_action_error` writes only to open
+(`queued`, `sent`) rows. An additive upgrade migration clears historical errors
+left on `confirmed` rows.

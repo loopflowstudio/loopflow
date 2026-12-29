@@ -1192,8 +1192,8 @@ struct SessionChatViewTests {
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([request, reply])])))
         let window = host(SessionChatView(model: model, actions: actions())
             .environment(\.interfaceDensity, density)
-            .environment(\.palette, .light)
-            .background(LoopflowPalette.light.stage), width: width)
+            .ground(.stage)
+            .environment(\.palette, .light), width: width)
         defer { window.contentView = nil }
 
         let samples = ["Measure the request", "Measure the reply", "Measure the code"]

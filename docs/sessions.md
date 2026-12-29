@@ -462,7 +462,7 @@ when its skill is `implement`, or `running batch` when it has no skill.
 
 With three or more readers, the receipt groups ordinary Sessions by delivery
 state when at least two can be grouped, for example `2 other Sessions: 1
-received it, 1 set to wake`. The run and Task conversation always appear by name.
+received it, 1 set to wake`. The Run and Task conversation appear by name when they are readers.
 
 Pass `--json` for the same text in `delivery.sentence` and each reader's ID
 in `delivery.sessions[].session`. `lf session ls` shows IDs alongside
@@ -475,15 +475,22 @@ pending until delivery is recorded.
   (the default) delivers after a tool call or on the next turn; `after_turn`
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
-- **Preview and retraction.** Each steer targets one Session or one Work.
-  A Task steer reaches that Task's Sessions.
+- **Preview, sender exclusion, and retraction.** Each steer targets one Session
+  or one Work. A Task steer reaches every eligible Session on the Task
+  except the sender. It never wakes the sender or appears in that Session's
+  `lf session steers` list. The receipt omits the sender too. A running
+  worker can still read the steer, and it stays available to the next Flow
+  step until a worker reads it. Outside a Session, no sender is excluded.
+  Explicit Session steers (`lf steer <session>`) reach the named Session
+  even when it sent the steer itself.
   [Wave and repository steers](#wave-and-repository-direction-across-tasks-and-machines)
   reach descendant Tasks and follow them when they move.
-  `steer.preview` runs the same resolver as delivery on that Machine — for a
-  Task running on another Machine, it asks that Machine directly, and an
-  unreachable Machine is an error (`unavailable`), never an empty list. An
-  unclaimed steer can be retracted atomically via `steer.retract`; once any
-  Session has claimed or received it, retraction is refused.
+  `steer.preview` runs the same resolver as outside-Session delivery on that
+  Machine — for a Task running on another Machine, it asks that Machine
+  directly, and an unreachable Machine is an error (`unavailable`), never an
+  empty list. An unclaimed steer can be retracted atomically via
+  `steer.retract`; once any eligible Session has claimed or received it,
+  retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers and conductor notices, whether or not a pane or viewer is open.
   A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
@@ -516,22 +523,26 @@ pending until delivery is recorded.
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
   reaches a breakpoint, fails, merges or closes. A
   steer for a child stays with the child.
-- **Flow steps** show in a Task's open work sessions as the run moves, and
-  none of them takes a turn or a token. Leave a Pi conversation open over an
-  overnight loop and its transcript reads:
+- **Flow steps** appear in open Task work sessions without entering model
+  context or starting a turn. If recovery retries an interrupted run, Pi
+  shows its ending before the retry, even across a server restart.
 
   ```
   LOO-1145 · build (lfp_3f…) · implement · pass 4 started
   LOO-1145 · build (lfp_3f…) · implement · pass 4 succeeded · 18m
   LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 started
+  LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 unknown · 2m
+  LOO-1145 · build (lfp_3f…) · unknown at loop-or-next · pass 4 · 20m
+  LOO-1145 · build (lfp_9a…) · loop-or-next · pass 4 started
   ```
 
-  A Pi conversation reopened mid-run shows the current run's lines from the
-  start, once each. A recorded run end limits those lines to conversations
-  that were open during the run. Claude shows the newest line in its status bar,
-  under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf run show <run-id>` only. The run settling
-  does not wake an idle conversation; it shows at the next prompt.
+  Pi shows each line once, including earlier steps of a run you join midway.
+  Open a conversation after a run ends and you skip that run. Claude shows
+  only the newest line in its status bar, under your own `statusLine` if you
+  have one. The previous ending stays there until the retry starts a step.
+  Codex, OpenCode and Antigravity show steps only in Desktop and
+  `lf run show <run-id>`. When a run settles, idle conversations stay idle
+  and receive the update at the next prompt.
 - **A Task's first open.** `lf run` prepares the conversation without starting
   its provider. Selecting a never-started or dormant Task opens **Chat** with
   its saved transcript or an empty composer. A board prepares a missing Session
@@ -590,10 +601,11 @@ Sessions can each read it. Later workers skip what an earlier worker on the
 same Task read. Interactive conversations track their reads separately.
 
 A move carries unread direction from the Task, every ancestor Wave and the
-repository. A steer stays behind once any Session of the moving Task reads
-it. For example, if the conversation read it, the next worker on `mini`
-won’t receive it through the move. Retracted steers and private Session
-steers (`lf steer <session>`) also stay behind.
+repository. Moved Task steers keep their sending Session so the sender still
+receives no echo on the new Machine. A steer stays behind once any Session of
+the moving Task reads it. For example, if the conversation read it, the next
+worker on `mini` won’t receive it through the move. Retracted steers and
+private Session steers (`lf steer <session>`) also stay behind.
 
 - **Scope.** Wave and repository steers reach another Machine only when a
   descendant carries them there. Other descendants there can read them too.

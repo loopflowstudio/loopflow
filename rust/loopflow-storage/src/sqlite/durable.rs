@@ -1,5 +1,5 @@
 use crate::steer::Steer;
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
 use crate::child::ChildRef;
@@ -7,7 +7,7 @@ use crate::execution::{AbandonReceipt, TaskState};
 use crate::rows::now_unix;
 use crate::work::task::TaskEventKind;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{Author, MachineId, TaskId, WorkRef, WorkStatus};
+use loopflow_model::durable::{MachineId, TaskId, WorkRef, WorkStatus};
 use loopflow_model::id::WaveId;
 
 use super::SqliteStore;
@@ -188,7 +188,14 @@ impl SqliteStore {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn save_steer(&self, work: &WorkRef, author: &Author, text: &str) -> StoreResult<Steer> {
+    pub fn save_steer(
+        &self,
+        work: &WorkRef,
+        author: &loopflow_model::durable::Author,
+        text: &str,
+    ) -> StoreResult<Steer> {
+        use crate::steer::{SteerDeliveryMode, SteerMessage, SteerOwner};
+
         let WorkRef::Task(task) = work else {
             return Err(StoreError::InvalidData(
                 "only Tasks take test steers".into(),
@@ -196,34 +203,15 @@ impl SqliteStore {
         };
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let steer = Self::save_task_steer_in(
+        let steer = SteerOwner::Task(task.clone()).save(
             &tx,
-            task,
-            author,
-            text,
             &uuid::Uuid::new_v4().to_string(),
             "1",
+            author,
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
         )?;
         tx.commit()?;
         Ok(steer)
-    }
-
-    pub fn save_task_steer_in(
-        tx: &Transaction<'_>,
-        task: &TaskId,
-        author: &Author,
-        text: &str,
-        source: &str,
-        revision: &str,
-    ) -> StoreResult<Steer> {
-        crate::steer::SteerOwner::Task(task.clone()).save(
-            tx,
-            source,
-            revision,
-            author,
-            text,
-            crate::steer::SteerDeliveryMode::Immediate,
-        )
     }
 
     /// Append a Task interrupt. A live run ends its current turn when it sees

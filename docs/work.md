@@ -91,7 +91,7 @@ During the gap between Sessions, the receipt forecasts the next step.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f4 · the code Flow's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
+Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
 If the Run has stopped or has not started yet, `lf run` starts the next worker. Whether `lf steer LOO-12` also
@@ -104,7 +104,7 @@ manually:
 
   ```console
   $ lf steer LOO-14 "keep the retry budget at 3"
-  Saved 0199a2f6 · the code Flow's next step reads it when LOO-14 runs · Task conversation "LOO-14 retry budget" will read it the next time it runs
+  Saved 0199a2f6 · the code Graph's next step reads it when LOO-14 runs · Task conversation "LOO-14 retry budget" will read it the next time it runs
   ```
 
 - **Attended manual Task** (`lf attend LOO-12`, `auto` off) with no live Run:
@@ -112,20 +112,38 @@ manually:
 
   ```console
   $ lf steer LOO-12 "keep the retry budget at 3"
-  Saved 0199a2f7 · the code Flow's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
+  Saved 0199a2f7 · the code Graph's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
   ```
 
 To wake or start a specific conversation directly on any Task—including an
 unattended child or an `auto` Task—address its Session ID (`lf steer <session> "…"`)
 or send a message from Desktop **Chat**.
 
-A steer reaches every Session working on the Task before its next Flow step,
-after a tool call or on its next turn. Only an attended manual Task's idle
-conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
+A Task steer sent from a shell outside a Session, Desktop, Mobile, or a
+review page reaches every eligible Session on the Task. When a Session runs
+`lf steer LOO-12 "…"`, Loopflow skips the sender. It receives no copy, stays
+asleep if idle, and doesn't appear in the receipt. Other eligible Sessions
+still receive the steer. If no worker has read it, the next worker can.
+
+```console
+$ lf steer LOO-12 "keep the retry budget at 3"   # run from the Task conversation while implement is running
+Saved 0199a2f9 · running implement step "LOO-12 implement" will read it after a tool call or on its next turn
+```
+
+If the sending Session is the only Session on the Task, the receipt names only
+the next Flow step (`the code Graph's next step reads it when LOO-12 runs`) or
+reports `nothing reads it until LOO-12 runs`. Explicit Session steers
+(`lf steer <session> "…"`) still reach the named Session even when sent from
+the same Session.
+
+Only an attended manual Task's idle conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
 doesn't start a stopped conversation.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).
+SSH, Hub sync, Linear comments, and `lf work move` preserve the sender.
+Asana strips hidden markers, so a steer arriving only through Asana reaches
+every eligible Session on the Task.
 
 `lf steer LOO-12 --json` returns the receipt: `delivery.reached` is `owner`
 (the steer is in the store of the Machine running the Task), `shared` (it is
@@ -731,6 +749,8 @@ If a peer is offline, its [last saved reading](server.md#machine-routing) keeps
 stale repositories set aside across server restarts. If any Machine has no usable
 reading, including after an SSH identity mismatch, the CLI prints the full
 tree followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+The CLI shows one unnamed peer as `another Machine`. It groups several as
+`<n> other Machines` when they share a set-aside reason or are all unread.
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 
@@ -1150,14 +1170,14 @@ Asana subtask.
 
 ### Offline tracker queue
 
-Short planning commands (`create`, `update`, `claim`, `unassign`, `complete`,
-`abandon`, `reopen`, `link`, `steer`) write to SQLite first. When this Machine
-handles the tracker, the command makes one exchange attempt with a 5-second
-total budget across the whole command, including filing a Task in a new Wave,
-looking up an assignee on `claim`, or settling `--children`. If the saved item
-is still unconfirmed when the 5 seconds expire — or when filing a new Task from
-a spoke before the hub assigns a tracker ID — the command still exits 0 and
-prints one pending line:
+Short planning commands (`create` without `--run`, `update`, `claim`,
+`unassign`, `complete`, `abandon`, `reopen`, `link`, `steer`) write to SQLite
+first. When this Machine handles the tracker, the command makes one exchange
+attempt from the CLI process with a 5-second total budget across the whole
+command, including filing a Task in a new Wave, looking up an assignee on
+`claim`, or settling `--children`. If the saved item is still unconfirmed when
+the 5 seconds expire — or when filing a new Task from a spoke before the hub
+assigns a tracker ID — the command still exits 0 and prints one pending line:
 
 ```text
 $ lf work create --parent billing "Meter usage events"
@@ -1168,9 +1188,12 @@ Saved locally; pending Linear sync. Retry with `lf work link sync 3e1c9a`.
 
 Project and unscoped saves print ``Saved locally; planning synchronization
 pending. See `lf repo tracker`.`` instead. If the saved item confirms within
-5 seconds, nothing prints even when older backlog remains queued. Explicit
-syncs (`lf work link sync`) and background polling keep a 15-second timeout per
-request to drain queued work.
+5 seconds, nothing prints even when older backlog remains queued.
+
+On a hub with a tracker, `lf work create --run` asks the local Machine server
+to sync the claim within 5 seconds. If the server is unavailable, the CLI logs
+a warning and the save stays queued until the server resumes. Explicit syncs
+(`lf work link sync`) and background polling allow 15 seconds per request.
 
 When the hub accepts a new title for LOO-412, it saves the title and queues
 the Linear update together. Your laptop can show `nothing unsent` while
@@ -1193,7 +1216,9 @@ Tracker: linear. 3 open · 1 recently retired.
 - **Waiting to confirm a field edit.** If the reply is lost, the hub checks
   the tracker at most once every 10 minutes. If the sent value is there, the edit
   is confirmed. If the tracker still holds the value the edit was based on,
-  the hub retries. Run `lf work link sync LOO-398` to check now.
+  the hub retries. Run `lf work link sync LOO-398` to check now. Advancing an
+  action — a new attempt, a successful lost-reply check, a rebase onto newer
+  tracker state, or confirmation — clears its prior error.
 
   To confirm a Linear edit after a lost reply, the hub needs the
   [Linear Team ID](#linear-or-asana-two-way-sync) in the repository's
@@ -1368,10 +1393,14 @@ Clearing the Work's short name leaves the Project name intact. Asana copies
 Project details at creation and continues to sync membership.
 
 `lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+On a hub with a tracker, the local Machine server runs the exchange. If sync
+reports `Loopflow server unavailable`, check `lf server status` or run
+`lf install server` to bring it up. Repositories without a tracker resolve
+locally even when the server is stopped.
 
 On a fresh Machine, sync tells you how to sign in to the configured tracker.
 Without a tracker, it reports that the Task was not found. Neither case creates
-`~/.lf/loopflow.db`.
+`~/.lf/loopflow.db` or requires a running server.
 
 Once you sign in to Linear, sync can fetch an issue before you save any Work
 locally. If no Work links its Project, sync shows the `lf work link add`
@@ -1580,19 +1609,20 @@ remote hub now. A Machine that is its own hub already holds its plan.
 On a fresh Machine with no store, this command prints `nothing unsent` and
 leaves the store absent.
 
-`lf work link sync <WORK>` asks the hub to exchange that Work's issue and
-Project actions with Linear or Asana. The local server exchanges plan edits
-before the hub checks the Work.
+`lf work link sync <WORK>` asks the hub's Machine server to exchange that Work's
+issue and Project actions with Linear or Asana. On a spoke, the CLI exchanges
+plan edits through the local server, forwards the sync to the hub over SSH,
+then pulls the hub's updates back.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive
 through the Team feed. Manual reorders catch up on a Project scan. A tracker
 event or a direct issue read confirms issue removal.
 
-A save that stays queued shows in status with its last error when available.
-`lf machine hub sync` shows what is still unsent. If Linear updates an issue or Project
-without bumping `updatedAt`, Loopflow adopts the fresh reading and keeps your
-local edits queued.
+A save that stays queued shows in status with its last error when available;
+advancing the action clears that error. `lf machine hub sync` shows what is
+still unsent. If Linear updates an issue or Project without bumping `updatedAt`,
+Loopflow adopts the fresh reading and keeps your local edits queued.
 
 Run `lf work --help` (or `lf help work`) for the public commands grouped under
 **Inspect**, **Create & edit**, **Lifecycle**, and **Ownership & Machines**, or

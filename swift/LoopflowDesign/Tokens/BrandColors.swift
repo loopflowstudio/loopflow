@@ -65,18 +65,10 @@ public struct LoopflowPalette: Sendable {
     public let definition: PaletteDefinition
     public init(_ definition: PaletteDefinition) { self.definition = definition }
     public var isDark: Bool { definition.isDark }
-    public var desk: Color { definition.desk.color }
-    public var stage: Color { definition.stage.color }
-    public var stageUnfocused: Color { definition.stageUnfocused.color }
     public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }
     public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }
-    public var commandBarBase: Color { codeWell }
     public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
-    public var codeWell: Color { definition.codeWell.color }
-    public var background: Color { definition.background.color }
-    public var surface: Color { definition.surface.color }
-    public var surfaceMuted: Color { definition.surfaceMuted.color }
-    public var surfaceElement: Color { definition.surfaceElement.color }
+    var codeWell: Color { definition.codeWell.color }
     public var border: Color { definition.border.color }
     public var borderStrong: Color { definition.borderStrong.color }
     public var borderActive: Color { definition.borderActive.color }
@@ -108,11 +100,11 @@ public struct LoopflowPalette: Sendable {
     public var hoverFill: Color { selectionFill.opacity(0.5) }
     public var selectionEdge: Color { text }
     public var keyboardFocus: Color { accentInk }
+    public var inlineCodeFill: Color { codeWell }
     public var findMatch: Color { keyboardFocus.opacity(0.45) }
     public var linkInk: Color { definition.linkInk.color }
     public var linkHover: Color { text }
     public var actionInk: Color { textSecondary }
-    public var actionHover: Color { surfaceElement }
 
     /// iOS WebKit ignores ::selection and blends at 20% in both appearances.
     public static func reviewPageSelectionTint(for scheme: ColorScheme) -> Color {
@@ -235,7 +227,6 @@ extension PaletteDefinition {
     }
 
     public var readabilityErrors: [String] {
-        let surfaces = [desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement]
         let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {
@@ -243,16 +234,20 @@ extension PaletteDefinition {
                 errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
             }
         }
-        let opacity = min(1, max(0, selectionFill.opacity))
-        for base in Set(surfaces).sorted(by: { $0.hex < $1.hex }) {
-            for ink in [text, textSecondary, textTertiary, emphasisInk, accentInk, workingTone.inkRGB,
-                        warningTone.inkRGB, availableTone.inkRGB, failureTone.inkRGB, successTone.inkRGB] {
+        let surfaces = Set(Ground.allCases.map { self[$0] })
+        let inks = [text, textSecondary, textTertiary, emphasisInk, accentInk, workingTone.inkRGB,
+                    warningTone.inkRGB, availableTone.inkRGB, failureTone.inkRGB, successTone.inkRGB]
+        for base in surfaces.sorted(by: { $0.hex < $1.hex }) {
+            for ink in inks {
                 check("text", ink, on: base)
             }
         }
         for base in [desk, stage, stageUnfocused] {
             check("link text", linkInk, on: base)
-            let selected = base.mixed(with: selectionFill.rgb, amount: opacity)
+        }
+        let opacity = min(1, max(0, selectionFill.opacity))
+        let selectedRows = Set(Ground.selectedRow.map { self[$0].mixed(with: selectionFill.rgb, amount: opacity) })
+        for selected in selectedRows.sorted(by: { $0.hex < $1.hex }) {
             check("selected row text", text, on: selected)
             check("selected row secondary text", textSecondary, on: selected)
             for tone in tones {

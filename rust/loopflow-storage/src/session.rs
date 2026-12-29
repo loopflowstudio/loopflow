@@ -439,7 +439,7 @@ pub fn quit_by_person(exit_code: Option<i32>) -> bool {
     matches!(exit_code, Some(0 | 130))
 }
 
-/// A Graph as its Graph process records it; Current says nothing about a live process.
+/// A Graph attempt with its recorded exit or observed process state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GraphProcessSummary {
     /// The Graph process.
@@ -460,13 +460,13 @@ pub struct GraphProcessSummary {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum GraphProcessSummaryState {
-    /// The Graph process has no recorded exit.
+    /// No recorded exit or evidence that the Graph process died.
     Current,
     /// The run exited successfully and has no pending breakpoint.
     Completed,
     /// The run is waiting at a breakpoint.
     Breakpoint,
-    /// The Graph process exited before the Graph's last step.
+    /// The Graph process failed or disappeared without a successful exit.
     Stopped,
 }
 

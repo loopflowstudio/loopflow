@@ -104,22 +104,22 @@ struct RepositoriesWindowView: View {
 
     @ViewBuilder private var errors: some View {
         if let failure = work.workListError ?? work.fleetError {
-            InlineCallout("Couldn’t update Work", machine: failure) {
+            InlineCallout("Couldn’t update Work", machine: failure, tone: .failure) {
                 Button("Retry") { work.retryFleet() }
             }
         }
         if let failure = work.repositoryUsage.failure {
-            InlineCallout("Couldn’t refresh usage", machine: failure) {
+            InlineCallout("Couldn’t refresh usage", machine: failure, tone: .failure) {
                 Button("Retry") { refresh += 1 }
             }
         }
         if let failure = store.repositories.failure {
-            InlineCallout("Couldn’t read repository membership", machine: failure) {
+            InlineCallout("Couldn’t read repository membership", machine: failure, tone: .failure) {
                 Button("Retry") { refresh += 1 }
             }
         }
         if let failure = store.curationError {
-            InlineCallout("Couldn’t change repository membership", machine: failure) {
+            InlineCallout("Couldn’t change repository membership", machine: failure, tone: .failure) {
                 Button("Dismiss") { store.curationError = nil }
             }
         }
@@ -237,10 +237,10 @@ struct RepositoriesWindowView: View {
             }
             if let repositories = store.repositories.current {
                 if let error = repositories.error {
-                    InlineCallout("Couldn’t scan \(repositories.root)", machine: error)
+                    InlineCallout("Couldn’t scan \(repositories.root)", machine: error, tone: .failure)
                 }
                 ForEach(stage.checkoutErrors, id: \.path) { repo in
-                    InlineCallout(repo.path, machine: repo.error)
+                    InlineCallout(repo.path, machine: repo.error, tone: .failure)
                 }
                 if !stage.untracked.isEmpty {
                     let count = stage.untracked.count

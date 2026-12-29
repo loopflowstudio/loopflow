@@ -72,7 +72,7 @@ pub(super) struct Hosted {
     /// The exec'd native client's attachment, checked off the byte path.
     attachment: Arc<lifetime::Client>,
     /// Where that client's conversation moved, once the watcher saw it go.
-    departure: Option<crate::harness::exit::Settled>,
+    departure: Option<String>,
     directory: PathBuf,
     title: crate::terminal_title::OutputTitle,
     /// The Program Status viewers were last sent.
@@ -177,8 +177,8 @@ impl Hosted {
 
     /// Reload the receipts when taking up a terminal or replacing its child.
     fn read_provider(&mut self) {
-        self.exit_record =
-            ProviderReceipt::read(&self.directory.join(EXIT_RECORD)).map(|receipt| receipt.exit);
+        self.exit_record = read_kept::<ProviderReceipt>(&self.directory.join(EXIT_RECORD))
+            .map(|receipt| receipt.exit);
         self.attachment.set(self.exit_record.as_ref());
         if let Some(record) = &self.exit_record {
             self.output.directory(&record.cwd);
@@ -578,7 +578,7 @@ impl Hosted {
         // The holder reports the provider exit.
         let status = child.exited().map(|ended| ended.status());
         if let Some(moved) = self.attachment.take_departure() {
-            if moved.moved && self.close_reason != CloseReason::Retired {
+            if self.close_reason != CloseReason::Retired {
                 self.close_reason = CloseReason::Replaced;
             }
             self.departure = Some(moved);
@@ -644,7 +644,7 @@ impl Hosted {
             }
             // Recorded, or past waiting for: a later server settles it no more.
             remove_kept(&self.directory.join(EXIT_RECORD));
-            for line in &settled.lines {
+            if let Some(line) = &settled.line {
                 self.deliver(
                     format!("\r\n{line}\r\n").as_bytes(),
                     answering,

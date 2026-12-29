@@ -104,7 +104,7 @@ struct MobileDeckView: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .ground(\.stage)
+        .ground(.stage)
         .tint(theme.palette.text)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
             panelAsOf = asOf
@@ -284,7 +284,7 @@ struct MobileDeckView: View {
         }
         .padding(.horizontal, Spacing.lg)
         .padding(.vertical, Spacing.xs)
-        .background(theme.palette.surfaceMuted)
+        .ground(.surfaceMuted)
     }
 
     private func requestDeepLink(_ url: URL) {

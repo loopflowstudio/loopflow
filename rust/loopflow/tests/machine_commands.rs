@@ -43,6 +43,8 @@ impl Machines {
 [ -e "$0.offline" ] && exit 255
 for arg in "$@"; do remote_command="$arg"; done
 cd '{remote}' || exit 1
+# Keep the host's Homebrew and local executables out of the simulated remote PATH.
+remote_command=$(printf '%s' "$remote_command" | /usr/bin/sed -E '/^export PATH=/s@:(/opt/homebrew|/usr/local)/s?bin@@g')
 exec env -i HOME='{remote}' PATH='{remote}/bin:/usr/bin:/bin' bash -c "$remote_command"
 "#,
                 remote = remote.display(),
@@ -167,22 +169,11 @@ esac
     }
 
     fn missing_remote(&self) {
-        let bin = self.root.path().join("remote/.local/bin");
-        fs::rename(bin.join("lf"), bin.join("lf-published")).unwrap();
-        // The download side effect is replaced, not the add/install/probe workflow.
+        fs::remove_file(self.root.path().join("remote/.local/bin/lf")).unwrap();
+        // A confirmation can reach the platform probe, never a real promotion.
         executable(
-            &self.root.path().join("remote/bin/curl"),
-            &format!(
-                r#"#!/bin/sh
-cat <<'INSTALLER'
-cp '{}' '{}'
-echo installed > '{}'
-INSTALLER
-"#,
-                bin.join("lf-published").display(),
-                bin.join("lf").display(),
-                self.root.path().join("installed").display()
-            ),
+            &self.root.path().join("remote/bin/uname"),
+            "#!/bin/sh\necho SunOS\n",
         );
     }
 
@@ -720,6 +711,39 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
 }
 
 #[test]
+fn listings_skip_blank_aliases_and_checks_can_still_target_the_id() {
+    let fixture = Machines::new();
+    let id = "home_11111111111111111111111111111111";
+    let config = fixture.root.path().join("local/config.yaml");
+    fs::write(&config, format!("machines:\n  '   ': {{id: {id}}}\n")).unwrap();
+    let listed = fixture.run(&["machine", "ls", id]);
+    assert_success(&listed);
+    assert_eq!(String::from_utf8(listed.stdout).unwrap().trim_end(), id);
+
+    let host = loopflow_execution::store::ownership::local_label();
+    for (key, listing, check) in [("   ", "mini", id), (" Mini ", "Mini  mini", "Mini")] {
+        fs::write(
+            &config,
+            format!("machines:\n  '{key}': {{id: {id}}}\nconnections:\n  {id}: mini\n"),
+        )
+        .unwrap();
+        let listed = fixture.run(&["machine", "ls"]);
+        assert_success(&listed);
+        let text = String::from_utf8(listed.stdout).unwrap();
+        assert!(text.starts_with(&format!("{listing}  {id}\n")), "{text}");
+        assert!(
+            text.contains(&format!("{host} (this machine)  local  ")),
+            "{text}"
+        );
+
+        let checked = fixture.run(&["machine", "ls", "--check", id]);
+        assert_success(&checked);
+        let text = String::from_utf8(checked.stdout).unwrap();
+        assert!(text.starts_with(&format!("{check}  reachable  ")), "{text}");
+    }
+}
+
+#[test]
 fn add_alias_rename_connect_and_remove_preserve_identity() {
     let fixture = Machines::new();
     let added = fixture.json(&["machine", "add", "mini", "--json"]);
@@ -928,64 +952,60 @@ fn missing_lf_never_installs_from_status_batch_json_or_nonterminal() {
     let error = status[0]["error"].as_str().unwrap();
     assert!(error.contains("no lf on the remote"), "{error}");
     assert!(error.contains("install.sh"), "{error}");
-    assert!(!fixture.run(&["machine", "add", "mini"]).status.success());
-    assert!(!fixture
-        .terminal(&["-b", "machine", "add", "mini"], "\n")
-        .status
-        .success());
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini", "--json"], "\n")
-        .status
-        .success());
-    assert!(!fixture.root.path().join("installed").exists());
+    for output in [
+        fixture.run(&["machine", "add", "mini"]),
+        fixture.terminal(&["-b", "machine", "add", "mini"], "\n"),
+        fixture.terminal(&["machine", "add", "mini", "--json"], "\n"),
+    ] {
+        assert!(!output.status.success());
+        let screen = String::from_utf8_lossy(&output.stderr);
+        assert!(!screen.contains("[Y/n]"), "{screen}");
+    }
+    assert!(!fixture.root.path().join("remote/.local/bin/lf").exists());
 }
 
 #[test]
-fn interactive_add_offers_install_defaults_yes_and_records_the_new_identity() {
+fn interactive_add_offers_this_build_and_declining_registers_nothing() {
     let fixture = Machines::new();
     fixture.missing_remote();
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini"], "n\n")
-        .status
-        .success());
-    assert!(!fixture.root.path().join("installed").exists());
+    let output = fixture.terminal(&["machine", "add", "mini"], "n\n");
+    assert!(!output.status.success());
+    let screen = String::from_utf8_lossy(&output.stderr);
+    let version = loopflow::build_info::BUILD_VERSION;
+    assert!(
+        screen.contains(&format!("Install lf {version}? [Y/n]")),
+        "{screen}"
+    );
     let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
-    assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
-    assert!(fixture.root.path().join("installed").exists());
-    let machines = fixture.json(&["machine", "ls", "--json"]);
-    assert_eq!(machines[0]["id"], "home_11111111111111111111111111111111");
-    fs::remove_file(fixture.root.path().join("installed")).unwrap();
-    assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
-    assert!(!fixture.root.path().join("installed").exists());
 }
 
 #[test]
-fn broken_existing_lf_and_failed_installer_do_not_register_a_machine() {
+fn broken_existing_lf_and_failed_install_do_not_register_a_machine() {
     let fixture = Machines::new();
-    fixture.missing_remote();
-    let bin = fixture.root.path().join("remote/.local/bin");
-    executable(&bin.join("lf"), "#!/bin/sh\nexit 127\n");
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini"], "\n")
-        .status
-        .success());
-    assert!(!fixture.root.path().join("installed").exists());
-    fs::remove_file(bin.join("lf")).unwrap();
-    let attempted = fixture.root.path().join("installer-attempted");
     executable(
-        &fixture.root.path().join("remote/bin/curl"),
-        &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"touch '{}'\" 'exit 1'\n",
-            attempted.display()
-        ),
+        &fixture.root.path().join("remote/.local/bin/lf"),
+        "#!/bin/sh\nexit 127\n",
     );
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini"], "y\n")
-        .status
-        .success());
-    assert!(attempted.exists());
+    let broken = fixture.terminal(&["machine", "add", "mini"], "\n");
+    assert!(!broken.status.success());
+    assert!(!String::from_utf8_lossy(&broken.stderr).contains("[Y/n]"));
+
+    fixture.missing_remote();
+    let failed = fixture.terminal(&["machine", "add", "mini"], "y\n");
+    assert!(!failed.status.success());
+    let screen = String::from_utf8_lossy(&failed.stderr);
+    let version = loopflow::build_info::BUILD_VERSION;
+    assert!(
+        screen.contains(&format!("Installing lf {version} on mini…")),
+        "{screen}"
+    );
+    assert!(screen.contains("could not install lf on mini"), "{screen}");
+    assert!(
+        screen.contains("remote must run macOS or Linux"),
+        "{screen}"
+    );
     let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
@@ -9070,6 +9090,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         laptop
             .request_with_key(
                 Write::SteerSend {
+                    sender_session_id: None,
                     target: loopflow_model::contract::SteerTarget::Session {
                         session_id: session.to_string().into(),
                     },
@@ -9636,6 +9657,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(cli["body"], page);
 
     let steer = |task: Option<String>, message: &str| Write::SteerSend {
+        sender_session_id: None,
         target: loopflow_model::contract::SteerTarget::Session {
             session_id: id.into(),
         },
@@ -11433,6 +11455,18 @@ fn sweep_answer(store: &loopflow_storage::sqlite::SqliteStore, key: &str) {
     );
 }
 
+fn assert_steer_sender(store: &loopflow_execution::store::sqlite::SqliteStore, receipt: &Value) {
+    let sender: String = rusqlite::Connection::open(store.path().unwrap())
+        .unwrap()
+        .query_row(
+            "SELECT sender_session_id FROM steers WHERE id=?1",
+            [receipt["steer_id"].as_str().unwrap()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(sender, "writer");
+}
+
 #[test]
 fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
     use loopflow::lf::commands::write::Write;
@@ -11453,6 +11487,7 @@ fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
     let _owner = served_mini(&fixture);
     let (server, socket) = served(&fixture);
     let request = Write::SteerSend {
+        sender_session_id: Some("writer".into()),
         target: SteerTarget::Work {
             work_id: WorkId::parse(task.as_str()).unwrap(),
         },
@@ -11495,6 +11530,7 @@ fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
     assert!(plan.local.task_steers(&task).unwrap().is_empty());
     let original = plan.remote.command_answer(key).unwrap().unwrap();
     let mut expected = original.outcome.unwrap();
+    assert_steer_sender(&plan.remote, &expected);
     assert_eq!(expected["delivery"]["reached"], "owner");
     expected["delivery"]["sentence"] = json!(format!(
         "mini · {}",
@@ -11587,6 +11623,7 @@ fn cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame() {
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let request = Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Session {
             session_id: session.into(),
         },
@@ -11641,6 +11678,7 @@ fn cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame() {
 
     // A pin naming the gateway also overrides the Task's current owner.
     let here = Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Work {
             work_id: WorkId::parse(task.as_str()).unwrap(),
         },
@@ -11672,6 +11710,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     let send = |message: &str| {
         fixture
             .command(&["steer", task.as_str(), message, "--json"])
+            .env("LF_AGENT_CALLER", serde_json::json!({"session_id":"writer", "origin_exec_id":uuid::Uuid::new_v4().to_string()}).to_string())
             .current_dir(&plan.local_path)
             .output()
             .unwrap()
@@ -11679,6 +11718,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     let output = send("Use the existing parser");
     assert_success(&output);
     let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_steer_sender(&plan.remote, &receipt);
     assert_eq!(receipt["delivery"]["reached"], "owner");
     assert_eq!(receipt["delivery"]["runs_on"]["label"], "mini");
     assert!(receipt["delivery"]["sentence"]
@@ -11696,6 +11736,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     let error = Connection::open_at(Path::new(&socket))
         .unwrap()
         .request(Operation::Write(Write::SteerSend {
+            sender_session_id: None,
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             },
@@ -11749,6 +11790,7 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
             .unwrap()
             .request_with_key(
                 Operation::Write(Write::SteerSend {
+                    sender_session_id: None,
                     target: loopflow_model::contract::SteerTarget::Work {
                         work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
                     },
@@ -11804,6 +11846,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     let receipt = Connection::open_at(Path::new(&socket))
         .unwrap()
         .request(Operation::Write(Write::SteerSend {
+            sender_session_id: Some("writer".into()),
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             },
@@ -11814,6 +11857,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
         }))
         .unwrap()
         .result;
+    assert_steer_sender(&plan.local, &receipt);
     assert_eq!(receipt["delivery"]["reached"], "here", "{receipt}");
     assert_eq!(receipt["delivery"]["runs_on"]["id"], owner.as_str());
     assert!(
@@ -11827,6 +11871,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     let refused = Connection::open_at(Path::new(&socket))
         .unwrap()
         .request(Operation::Write(Write::SteerSend {
+            sender_session_id: None,
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             },

@@ -31,13 +31,12 @@ struct ChatComposerView: View {
     var body: some View {
         VStack(spacing: 0) {
             stageSection
-            commandBar
+            composer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: Bool.self) { $0.size.width < 640 } action: { compactSwitcher = $0 }
     }
 
-    /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
         let hasContent = isReadOnly || model.remoteDraft != nil || !model.submissions.isEmpty
             || openCheckpoint != nil || model.review?.items.isEmpty == false
@@ -71,7 +70,7 @@ struct ChatComposerView: View {
             .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xs)
             .readingColumn(density)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(stageFocused ? palette.stage : Color.clear)
+            .ground(stageFocused ? .stage : nil)
         }
     }
 
@@ -91,7 +90,6 @@ struct ChatComposerView: View {
         ))
     }
 
-    /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.
     @ViewBuilder private var composerAnnex: some View {
         if let comments = model.review, !comments.items.isEmpty {
             Text(verbatim: ReviewComment.message(comments.items))
@@ -109,8 +107,7 @@ struct ChatComposerView: View {
             .padding(.horizontal, Spacing.sm)
     }
 
-    /// The input stays in the pane footer below the transcript and its notices.
-    @ViewBuilder private var commandBar: some View {
+    @ViewBuilder private var composer: some View {
         if !isReadOnly {
             Composer(focused: stageFocused) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -300,7 +297,7 @@ struct ChatComposerCard<Input: View>: View {
             .padding(.horizontal, Spacing.xs)
         }
         .padding(.vertical, Spacing.xs)
-        .ground(\.stage, in: outline)
+        .ground(.stage, in: outline)
         .overlay {
             outline.strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
                 .allowsHitTesting(false)
@@ -376,7 +373,7 @@ struct ChatComposerCard<Input: View>: View {
             }
         }
         .fixedSize()
-        .background(palette.commandBarBase, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Busy send mode")
     }
@@ -473,7 +470,7 @@ private struct ChatAttachmentChip: View {
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.sm)
         .frame(maxWidth: 240, minHeight: HitTarget.control)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 }

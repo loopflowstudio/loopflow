@@ -845,6 +845,7 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
         )
         .unwrap();
     let change = Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Session {
             session_id: session.into(),
         },
@@ -950,6 +951,7 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
     for (field, value) in [
         ("body", serde_json::json!("Keep it readable ")),
         ("delivery", serde_json::json!("after_turn")),
+        ("sender_session_id", serde_json::json!(session)),
         (
             "work_id",
             serde_json::json!(loopflow_model::durable::TaskId::new()),
@@ -1049,6 +1051,7 @@ fn keyed_work_steers_recover_the_original_owner_and_direction_after_retraction()
         task.repository_id.as_str(),
     ] {
         let change = Write::SteerSend {
+            sender_session_id: Some("writer".into()),
             target: SteerTarget::Work {
                 work_id: WorkId::parse(key).unwrap(),
             },
@@ -1057,6 +1060,19 @@ fn keyed_work_steers_recover_the_original_owner_and_direction_after_retraction()
             work_id: None,
             machine: None,
         };
+        if key == task.id.as_str() {
+            for blank in ["", "  "] {
+                let mut invalid = serde_json::json!(change);
+                invalid["sender_session_id"] = blank.into();
+                let err = Connection::open()
+                    .unwrap()
+                    .request(invalid)
+                    .unwrap_err()
+                    .downcast::<loopflow_execution::engine::Error>()
+                    .unwrap();
+                assert_eq!(err.code, loopflow_execution::engine::ErrorCode::Invalid);
+            }
+        }
         let send = || {
             Connection::open()
                 .unwrap()
@@ -1067,6 +1083,17 @@ fn keyed_work_steers_recover_the_original_owner_and_direction_after_retraction()
         if key == task.id.as_str() {
             check_peer(&change, key);
         }
+        let sender: Option<String> = ledger
+            .query_row(
+                "SELECT sender_session_id FROM steers WHERE id=?1",
+                [first.result["steer_id"].as_str().unwrap()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            sender.as_deref(),
+            (key == task.id.as_str()).then_some("writer")
+        );
         let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
         assert!(matches!(
             store.retract_steer(&id).unwrap(),
@@ -1155,6 +1182,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     );
     assert!(running["conversation"].is_null());
     let write = |message: &str| Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Session {
             session_id: session.into(),
         },
@@ -2015,6 +2043,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let stream = mac.subscribe(&query).unwrap();
     assert_eq!(reading(&mut mac, &stream), claimed["continuity"]);
     let send = Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Session {
             session_id: session.clone(),
         },
@@ -2999,12 +3028,10 @@ fn server_operations_match_their_lf_commands() {
     let work_folder = home.path().join("folder");
     fs::create_dir_all(&work_folder).unwrap();
     let memory = || Read::MemoryList {
-        directory: repo.path().to_owned(),
-        args: loopflow::lf::commands::memory::ListArgs {
-            target: loopflow::lf::commands::memory::Target::Task("INF-123".into()),
-            local: false,
-            retired: false,
-        },
+        repository: serde_json::from_value(repository["id"].clone()).unwrap(),
+        work_id: served_task(home.path()),
+        local: false,
+        retired: false,
     };
     let scoped_tree = || Read::WorkList {
         root: Some(serde_json::from_value(repository["id"].clone()).unwrap()),
@@ -3385,6 +3412,7 @@ fn server_operations_match_their_lf_commands() {
         )
         .unwrap();
     let saved = Write::SteerSend {
+        sender_session_id: None,
         target: loopflow_model::contract::SteerTarget::Work {
             work_id: loopflow_model::id::WorkId::parse(&task).unwrap(),
         },
@@ -3434,6 +3462,7 @@ fn server_operations_match_their_lf_commands() {
         ids("SELECT id FROM repository_plans WHERE selected=1"),
     ] {
         let receipt = server_write(Write::SteerSend {
+            sender_session_id: None,
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(&work).unwrap(),
             },
@@ -3788,37 +3817,12 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
     use loopflow::lf::commands::write::Write;
     let path = |path: &Path| path.display().to_string();
     let (directory, words): (String, Vec<String>) = match write {
-        Write::MemoryAdd {
-            directory,
-            target,
-            body,
-        } => {
-            let mut args = words(&["memory", "add", "--json"]);
-            args.extend(target.flags());
-            args.extend(words(&["--", body]));
-            (path(directory), args)
+        Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryRetire { .. }
+        | Write::MemoryPromote { .. } => {
+            unreachable!("names no checkout; covered by the memory watch test")
         }
-        Write::MemoryEdit {
-            directory,
-            id,
-            body,
-        } => (
-            path(directory),
-            words(&["memory", "edit", id, "--json", "--", body]),
-        ),
-        Write::MemoryRetire { directory, id } => {
-            (path(directory), words(&["memory", "retire", id, "--json"]))
-        }
-        Write::MemoryPromote {
-            directory,
-            id,
-            target,
-        } => {
-            let mut args = words(&["memory", "promote", id, "--json"]);
-            args.extend(target.flags());
-            (path(directory), args)
-        }
-
         Write::RunAdmit(request) => {
             use loopflow_model::contract::FlowSelector;
 

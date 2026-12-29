@@ -25,8 +25,7 @@ struct WorkPortfolioTests {
         let tree = fixture.tree
         let work = try #require(fixture.list.works.first { $0.id == WorkId("failed") })
         let report = try #require(tree.execution(for: work.id))
-        var execution = report.value
-        execution.statusWord = "Xyzzy"
+        let execution = try WorkFixtureTransport.editing(report.value) { $0["status_word"] = "Xyzzy" }
         let custom = report.withValue(execution)
         let row = WorkTreeProjection.PortfolioRow(work: work, depth: 0, rollup: nil, setAside: [],
                                                   disambiguator: nil, expanded: nil, execution: custom, machine: nil)
@@ -505,7 +504,7 @@ struct PortfolioFixture {
             state["works"] = executions
             state["repositories"] = registrations
             let reading = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
-            var report = MachineReport(label: name, state: reading)
+            var report = MachineReport(name: name, state: reading)
             report.stateReach = .live
             return report
         }

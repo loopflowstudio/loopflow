@@ -313,7 +313,7 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "work_id", "machine"])
+        #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "sender_session_id", "work_id", "machine"])
         #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer_id", "work_id", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
         let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "task_00000000000000000000000000000001")
@@ -406,16 +406,15 @@ struct ServerProtocolTests {
     }
 
     @Test func workMemoryReadsAndWritesUseTheSharedFixtures() throws {
-        let directory = "/repo"
+        let repository = WorkId("repo_33333333333333333333333333333333")
         let id = "mem_11111111111111111111111111111111"
-        let task = MemoryTarget.task("task_11111111111111111111111111111111")
-        let args = MemoryListArgs(target: task, local: false, retired: false)
+        let task = WorkId("task_11111111111111111111111111111111")
         let operations: [(String, ServerOperation)] = [
-            ("memory_list", .read(.memoryLs(directory: directory, args: args))),
-            ("memory_add", .command(.memoryAdd(directory: directory, target: task, body: "Keep the receipt."))),
-            ("memory_edit", .command(.memoryEdit(directory: directory, id: id, body: "Keep the immutable receipt."))),
-            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, target: .ambient))),
-            ("memory_retire", .command(.memoryRetire(directory: directory, id: id))),
+            ("memory_list", .read(.memoryLs(repository: repository, workId: task, local: false, retired: false))),
+            ("memory_add", .command(.memoryAdd(repository: repository, workId: task, body: "Keep the receipt."))),
+            ("memory_edit", .command(.memoryEdit(repository: repository, id: id, body: "Keep the immutable receipt."))),
+            ("memory_promote", .command(.memoryPromote(repository: repository, id: id, target: nil))),
+            ("memory_retire", .command(.memoryRetire(repository: repository, id: id))),
         ]
         for (name, operation) in operations {
             #expect(try encoded(.request(id: name, operation: operation, idempotencyKey: nil)) == value(name))
@@ -426,8 +425,8 @@ struct ServerProtocolTests {
             return
         }
         let notes = try result.decode(WorkMemoryReading.self)
-        #expect(notes.selected == WorkId("task_11111111111111111111111111111111"))
-        #expect(notes.entries.last?.owner == WorkId("repo_33333333333333333333333333333333"))
+        #expect(notes.selected == task)
+        #expect(notes.entries.last?.owner == repository)
         #expect(notes.entries.map(notes.isLocal) == [true, false])
         #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
         #expect(notes.entries.first?.id == id)

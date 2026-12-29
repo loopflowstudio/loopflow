@@ -367,7 +367,7 @@ fn graph_result(store: &SqliteStore, run: &Execution) -> Result<ExecutionResult>
         // The Graph can record its result and exit between our SQLite and OS reads.
         // Read that same run after observing its exit before reporting it as unknown.
         return Ok(store
-            .graph_process(run.id.as_str())?
+            .graph_process(run.id.as_str(), Execution::result)?
             .map(|(graph, _)| graph.run.result())
             .filter(|result| *result != ExecutionResult::Running)
             .unwrap_or(ExecutionResult::Unknown));
@@ -387,7 +387,7 @@ mod tests {
 
     use loopflow_model::id::LfProcessId;
     use loopflow_storage::graph::CompiledGraph;
-    use loopflow_storage::graph_process::{ExecutionResult, ExecutionStart, RunOwner};
+    use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
     use loopflow_storage::rows::now_unix;
 
     #[test]
@@ -426,7 +426,10 @@ mod tests {
                 None,
             )
             .unwrap();
-        let (graph, _) = store.graph_process(id.as_str()).unwrap().unwrap();
+        let (graph, _) = store
+            .graph_process(id.as_str(), Execution::result)
+            .unwrap()
+            .unwrap();
         store
             .finish_run(RunOwner::GraphRun, &id, now_unix(), Some(0), None)
             .unwrap();

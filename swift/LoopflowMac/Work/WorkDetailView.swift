@@ -9,7 +9,7 @@ struct WorkDetailView: View {
     var toggleZoom: (() -> Void)?
     var focused = true
     var destinationSwitcher: AnyView?
-    var sessionNotices: [String] = []
+    var sessionNotices: [SessionNotice] = []
     /// Keyboard focus landed in Companion, so the Stage follows it here.
     var didFocus: () -> Void = {}
     private var query: RegistryQuery { window.deck.query }
@@ -148,8 +148,8 @@ struct WorkDetailView: View {
     private var brief: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.xl) {
-                ForEach(sessionNotices, id: \.self) { sentence in
-                    InlineCallout(sentence, tone: .available)
+                ForEach(sessionNotices) { notice in
+                    notice.callout
                 }
                 if let work {
                     workFacets(work)
@@ -214,7 +214,7 @@ struct WorkDetailView: View {
             MetaLine([.init(reference)])
         }
         if let detailError {
-            InlineCallout("Work details unavailable", machine: detailError)
+            InlineCallout("Work details unavailable", machine: detailError, tone: .failure)
         }
         if let detail, !detail.brief.isEmpty {
             WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }

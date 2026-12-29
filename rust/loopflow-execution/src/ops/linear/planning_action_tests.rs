@@ -568,7 +568,7 @@ fn owner_restores_linear_assignee_on_task_sync_after_an_offline_claim() {
                 comment["updatedAt"] = serde_json::json!("2026-09-29T12:00:00.123Z");
             }
         });
-        crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, task.id.as_str()).unwrap();
         assert_eq!(
             runtime.block_on(state.lock()).issues[0]["assignee"]["id"],
             "lee"

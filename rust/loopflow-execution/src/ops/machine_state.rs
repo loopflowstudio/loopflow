@@ -1142,7 +1142,7 @@ mod tests {
             };
             let reading = MachineReading {
                 machine: MachineId::new(),
-                label: "Local".into(),
+                label: Some("Local".into()),
                 reading: MachineReadingValue::Live { value },
             };
             let result =

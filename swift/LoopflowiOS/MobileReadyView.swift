@@ -28,14 +28,14 @@ struct MobileReadyView: View {
         NavigationStack {
             List {
                 CheckpointReceipts(feed: feed, visible: visible && selected == nil)
-                    .listRowBackground(palette.stage)
+                    .listRowGround()
                 ForEach(reports.keys.sorted(), id: \.self) { machine in
                     if let report = reports[machine] {
                         let works = report.state?.works ?? []
                         let staleness = report.staleness
                         if !works.isEmpty || staleness != nil {
                             Section {
-                                MobileListHeading(title: report.label, detail: staleness)
+                                MobileListHeading(title: feed.machineName(machine), detail: staleness)
                                 ForEach(works, id: \.workId) { work in
                                     let entry = Entry(machine: machine, title: feed.workTitle(work.workId) ?? "Work", work: work)
                                     Button { selected = entry } label: {
@@ -47,7 +47,7 @@ struct MobileReadyView: View {
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     }
-                                    .listRowBackground(palette.stage)
+                                    .listRowGround()
                                 }
                             }
                         }
@@ -56,7 +56,7 @@ struct MobileReadyView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .ground(\.stage)
+            .ground(.stage)
             .overlay {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
@@ -77,7 +77,7 @@ struct MobileReadyView: View {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                     .padding(Spacing.md)
-                    .background(palette.surfaceMuted)
+                    .ground(.surfaceMuted)
                 }
             }
             .refreshable { retry() }
@@ -121,7 +121,6 @@ private struct MobileReadyDetail: View {
     let openDeepLink: (URL) -> Void
     private var ready: MobileReadyFeed { feed.ready }
     @State private var previewingSession = false
-    @Environment(\.palette) private var palette
 
     var body: some View {
         let work = ready.reports[entry.machine]?.state?.works.first { $0.workId == entry.id }
@@ -134,9 +133,9 @@ private struct MobileReadyDetail: View {
                 open(MobileTask(row))
             }
             .buttonStyle(LoopflowButtonStyle())
-            .listRowBackground(palette.stage)
+            .listRowGround()
             CheckpointReceipts(feed: feed, visible: visible && !previewingSession, work: entry.id, machine: entry.machine)
-                .listRowBackground(palette.stage)
+                .listRowGround()
             Group {
                 ForEach(checkpoints) { target in
                     ReadyCheckpointView(target: target, ready: ready)
@@ -145,9 +144,9 @@ private struct MobileReadyDetail: View {
                     callout
                 }
             }
-            .listRowBackground(palette.stage)
+            .listRowGround()
             ForEach(landing, id: \.id) { landing in
-                Text(landing.sentence).listRowBackground(palette.stage)
+                Text(landing.sentence).listRowGround()
             }
             if !entry.work.sessions.isEmpty {
                 Section("Conversations") {
@@ -159,11 +158,11 @@ private struct MobileReadyDetail: View {
                         }
                     }
                 }
-                .listRowBackground(palette.stage)
+                .listRowGround()
             }
         }
         .scrollContentBackground(.hidden)
-        .ground(\.stage)
+        .ground(.stage)
         .onAppear { ready.checkPending() }
         .navigationTitle(entry.title)
         .navigationBarTitleDisplayMode(.inline)

@@ -263,7 +263,8 @@ def generate(spec, dark):
         ladder = [bg, ok(min(L0 + 0.012, 1.0), C0 * 0.6, h0), step(-0.028), step(-0.05)]
     if ratio == 7:
         ladder = [bg, step(0.18 if dark else -0.015), step(0.24 if dark else -0.03), step(0.30 if dark else -0.045)]
-    stage = ladder[0] if dark else ladder[1]
+    surface = ladder[1]
+    stage = bg if dark else surface
     desk = spec.get("desk")
     if desk is None:
         toward_black = (mix(stage, "#000000", step / 255) for step in range(256))
@@ -271,7 +272,8 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selected_rows = [mix(base, text, opacity) for base in (desk, stage)]
+    unfocused = mix(stage, desk, 0.5)
+    selected_rows = [mix(base, text, opacity) for base in (desk, unfocused, surface, bg)]
     stage_well = mix(stage, text, 0.05)
     insets = [stage_well, mix(stage, text, 0.085)]
 
@@ -302,7 +304,7 @@ def generate(spec, dark):
 
     hues = dict(HUES, **spec["hues"])
     roles = {
-        "desk": desk, "background": bg, "surface": ladder[1],
+        "desk": desk, "background": bg, "surface": surface,
         "surface-muted": ladder[2], "surface-element": ladder[3],
         "border": mix(bg, secondary, 0.2), "border-strong": mix(bg, secondary, 0.36),
         "border-active": readable(mix(bg, secondary, 0.55), ladder, dark, 3.05), "shadow": "#000000",
@@ -343,14 +345,13 @@ def generate(spec, dark):
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
 
-    unfocused = mix(stage, desk, 0.5)
-    plain = [desk, stage, unfocused, ladder[1], *insets]
+    plain = [desk, stage, unfocused, surface, *insets]
     words = [roles["diff-added"], roles["diff-removed"]]
     tints = words.copy()
     for base in (stage, unfocused):
         tints.extend(mix(base, word, 0.45) for word in words)
         tints.extend([mix(base, ink, 0.24), mix(base, text, opacity)])
-    mobile = [bg, ladder[1], stage_well, mix(bg, text, 0.05)]
+    mobile = [bg, surface, stage_well, mix(bg, text, 0.05)]
     mobile_opacity = 0.35 if dark else 0.20
 
     def readable_selection(selection: str) -> bool:

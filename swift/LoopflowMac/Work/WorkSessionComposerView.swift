@@ -334,7 +334,7 @@ private struct WorkSteerHeaderRow: View {
                 }
                 if !reach.unconfirmedMachines.isEmpty {
                     let unknown = reach.unconfirmedMachines.map { machine in
-                        "\(workMachineName(machine)) (\(machine.id.map(window.store.machineFreshness) ?? "awaiting report"))"
+                        "\(window.store.machineName(machine)) (\(window.store.machineFreshness(machine)))"
                     }
                     Text("·").font(Typography.meta).foregroundStyle(palette.textTertiary)
                     Text("Cannot confirm \(unknown.joined(separator: " · "))")

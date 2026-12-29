@@ -3,20 +3,18 @@
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use std::io::{self, IsTerminal, Write};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use crate::lf::{MachineAuthCommand, MachineCommand, OndemandCommand};
 use loopflow_execution::machine::client::{service_is_stopped, Connection};
 use loopflow_execution::machine::connection::{
-    find_machine, install_command, local_machine, pinned_install_command, probe, probe_machine,
-    report_version, update_command, verify_identity, ConnectionFailure, FailureKind,
-    INSTALL_COMMAND,
+    find_machine, local_machine, pinned_install_command, probe, probe_machine, report_version,
+    update_command, verify_identity, ConnectionFailure, FailureKind,
 };
 use loopflow_execution::machine::login;
-use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
-use loopflow_execution::store::Store;
+use loopflow_execution::store::{machines::display_label, Store};
 use loopflow_model::contract::{
     CheckpointParty, FleetState, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
@@ -114,21 +112,25 @@ fn execution(
                 .as_ref()
                 .filter(|_| local.as_ref() == Some(&machine.machine))
                 .map(|store| &store.sqlite);
-            match machine.reading {
+            let name = if here.is_some() {
+                machine.trimmed_label().unwrap_or("this Machine")
+            } else {
+                machine.display_name()
+            };
+            match &machine.reading {
                 MachineReadingValue::Live { value } => {
-                    println!("{}", machine.label);
+                    println!("{name}");
                     print_state(value, ready, here)?;
                 }
                 MachineReadingValue::Cached { at, value } => {
                     println!(
-                        "{}: as of {}",
-                        machine.label,
+                        "{name}: as of {}",
                         loopflow_execution::output::format_time(at.0)
                     );
                     print_state(value, ready, here)?;
                 }
                 MachineReadingValue::Unreachable { reason, .. } => {
-                    println!("{}: unreachable ({reason})", machine.label);
+                    println!("{name}: unreachable ({reason})");
                 }
                 _ => {}
             }
@@ -137,17 +139,25 @@ fn execution(
     Ok(())
 }
 
-fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> anyhow::Result<()> {
-    for limit in state.provider_limits {
+fn print_state(
+    state: &MachineState,
+    ready: bool,
+    here: Option<&SqliteStore>,
+) -> anyhow::Result<()> {
+    for limit in &state.provider_limits {
         println!("  {}", limit.sentence);
     }
-    if let Some(disk) = state.disk {
+    if let Some(disk) = &state.disk {
         println!("  {}", disk.sentence);
     }
     let mut printed_landing = false;
     if !ready {
-        for workspace in state.unbound_workspaces {
-            if let Some(landing) = workspace.landing.filter(|l| !l.state.is_terminal()) {
+        for workspace in &state.unbound_workspaces {
+            if let Some(landing) = workspace
+                .landing
+                .as_ref()
+                .filter(|l| !l.state.is_terminal())
+            {
                 println!("  {}: {}", workspace.path, landing.sentence);
                 printed_landing = true;
             }
@@ -166,14 +176,11 @@ fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> 
     let labels = loopflow_execution::ops::machine_state::work_labels(
         state.works.iter().map(|work| &work.work_id),
     )?;
-    for work in state.works {
+    for work in &state.works {
         let label = &labels[&work.work_id];
         let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
-            println!(
-                "  {label}{attended}: {}",
-                super::work::execution_line(&work)
-            );
+            println!("  {label}{attended}: {}", super::work::execution_line(work));
             continue;
         }
         for checkpoint in work
@@ -542,7 +549,15 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                     if !confirm_install(target)? {
                         return Err(error);
                     }
-                    install_remote(target).await?;
+                    eprintln!(
+                        "Installing lf {} on {target}…",
+                        crate::build_info::BUILD_VERSION
+                    );
+                    let ssh = install_ssh(target)?;
+                    let name = label.clone();
+                    tokio::task::spawn_blocking(move || super::install::install_bare(ssh, &name))
+                        .await?
+                        .with_context(|| format!("could not install lf on {target}"))?;
                     probe(target, false).await?
                 }
                 result => result?,
@@ -686,15 +701,16 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             let mut statuses = Vec::new();
             for machine in machines {
                 // This Machine answers for itself; there is nothing to connect to.
-                let status = if machine.route == "local" {
+                let status = if machine.is_local() {
                     local_status(machine)
                 } else {
                     connection_status(&store, machine).await?
                 };
                 if !json {
+                    let label = display_label(&status.machine);
                     println!(
                         "{}  {}  remote lf {} / local lf {}",
-                        label_of(&status.machine),
+                        label.as_deref().unwrap_or(status.machine.id.as_str()),
                         status.error.as_deref().unwrap_or("reachable"),
                         status.remote_version.as_deref().unwrap_or("unknown"),
                         status.local_version
@@ -865,15 +881,6 @@ where
     }
 }
 
-/// The saved name, else this host's own.
-fn label_of(machine: &Machine) -> String {
-    match (&machine.label, machine.route.as_str()) {
-        (Some(label), _) => label.clone(),
-        (None, "local") => loopflow_execution::store::ownership::local_label(),
-        (None, _) => String::new(),
-    }
-}
-
 fn default_description(default: &MachineDefault) -> String {
     let scope = match default.scope {
         DefaultScope::Wave(_) => "Wave",
@@ -890,17 +897,16 @@ fn print_machine(machine: &Machine, json: bool) -> anyhow::Result<()> {
     if json {
         println!("{}", serde_json::to_string(machine)?);
     } else {
-        let here = if machine.route == "local" {
+        let here = if machine.is_local() {
             " (this machine)"
         } else {
             ""
         };
-        println!(
-            "{}{here}  {}  {}",
-            label_of(machine),
-            machine.route,
-            machine.id
-        );
+        match display_label(machine) {
+            Some(label) => println!("{label}{here}  {}  {}", machine.route, machine.id),
+            None if machine.route.is_empty() => println!("{}", machine.id),
+            None => println!("{}{here}  {}", machine.route, machine.id),
+        }
     }
     Ok(())
 }
@@ -974,7 +980,7 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
 }
 
 fn update(label: &str) -> anyhow::Result<()> {
-    use super::install::RemoteInstall;
+    use super::install::RemoteTarget;
 
     let local_only = || anyhow!("run `lf install` to update this Machine");
     if label == "local" {
@@ -1002,22 +1008,17 @@ fn update(label: &str) -> anyhow::Result<()> {
         Ok((machine, rental.is_some()))
     })?;
     let name = machine.name();
-    let ssh_args = bounded_ssh_args(&machine.route, false)?;
-    let ssh = || {
-        let mut command = Command::new("ssh");
-        command.args(&ssh_args);
-        command
-    };
-    let remote = RemoteInstall::probe(ssh(), &machine.id, private)
+    let ssh = install_ssh(&machine.route)?;
+    let (target, version) = RemoteTarget::probe_update(ssh(), &machine.id, private)
         .with_context(|| format!("inspect {name} before updating it"))?;
     let local = crate::build_info::BUILD_VERSION;
-    let pin = pinned_install_command(&remote.version);
-    if remote.version == local && pin.is_some() {
+    let pin = pinned_install_command(&version);
+    if version == local && pin.is_some() {
         println!("{name}: already running lf {local}");
         return Ok(());
     }
-    println!("{name}: {} → {local}", remote.version);
-    remote.update(ssh(), private).with_context(|| match pin {
+    println!("{name}: {version} → {local}");
+    target.install(ssh(), private).with_context(|| match pin {
         Some(command) => format!(
             "could not update {name}; to install its build on this Machine, run `{command}`"
         ),
@@ -1058,7 +1059,10 @@ fn local_status(machine: Machine) -> MachineStatus {
 }
 
 fn confirm_install(target: &str) -> anyhow::Result<bool> {
-    eprint!("No lf on {target}. Install it with the published installer? [Y/n]: ");
+    eprint!(
+        "No lf on {target}. Install lf {}? [Y/n]: ",
+        crate::build_info::BUILD_VERSION
+    );
     io::stderr().flush()?;
     let mut answer = String::new();
     if io::stdin().read_line(&mut answer)? == 0 {
@@ -1070,31 +1074,13 @@ fn confirm_install(target: &str) -> anyhow::Result<bool> {
     ))
 }
 
-async fn install_remote(target: &str) -> anyhow::Result<()> {
-    // Recheck on the target: another add may have installed it while we asked.
-    let command = format!(
-        "{}; if ! command -v lf >/dev/null 2>&1; then {INSTALL_COMMAND}; fi",
-        remote_path()
-    );
-    let status = tokio::process::Command::new("ssh")
-        .args(loopflow_execution::machine_route::bounded_ssh_args(
-            target, false,
-        )?)
-        .arg(command)
-        .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true)
-        .status()
-        .await
-        .context("could not run remote installer")?;
-    if !status.success() {
-        return Err(anyhow!(
-            "remote installer failed on {target:?}; retry with `{}`",
-            install_command(target)
-        ));
-    }
-    Ok(())
+fn install_ssh(target: &str) -> anyhow::Result<impl Fn() -> Command + 'static> {
+    let args = bounded_ssh_args(target, false)?;
+    Ok(move || {
+        let mut command = Command::new("ssh");
+        command.args(&args);
+        command
+    })
 }
 
 fn default_label(target: &str) -> String {

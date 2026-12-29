@@ -283,6 +283,11 @@ pub fn steer(
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
+            let caller = loopflow_execution::journal::agent_caller();
+            let direction = loopflow_storage::steer::SteerMessage {
+                sender_session: caller.as_ref().map(|caller| &caller.session_id),
+                ..direction
+            };
             let receipt = super::write::steer_task(
                 &repo,
                 issue,

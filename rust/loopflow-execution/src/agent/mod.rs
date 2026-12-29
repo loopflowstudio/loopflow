@@ -10,7 +10,7 @@ pub use availability::MachineAgents;
 mod session;
 pub use session::resolve_session_config;
 
-use loopflow_model::id::AgentSessionId;
+use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::session::TurnRoute;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -138,6 +138,32 @@ pub(crate) fn remove_caller_session_env(command: &mut std::process::Command) {
     }
 }
 
+/// The remaining choices and what constrains a retry after they run out.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum AgentFallbacks {
+    Configured(Vec<Agent>),
+    Pinned(Vec<Agent>),
+    Session { restart: Option<LfSessionId> },
+}
+
+impl AgentFallbacks {
+    pub(crate) fn from_config(config: &crate::config::Config, rest: Vec<Agent>) -> Self {
+        if config.agent.is_some() {
+            Self::Pinned(rest)
+        } else {
+            Self::Configured(rest)
+        }
+    }
+
+    fn as_slice(&self) -> &[Agent] {
+        match self {
+            Self::Configured(rest) | Self::Pinned(rest) => rest,
+            Self::Session { .. } => &[],
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AgentConfig {
     /// Claude Chrome integration. `None` sends no flag so Claude's own
@@ -159,10 +185,7 @@ pub struct AgentConfig {
     pub agent: Agent,
     /// The preferred agent and fallback cause when this launch has been routed.
     pub route: Option<TurnRoute>,
-    /// Agents a headless launch moves to when a usage limit, an unavailable
-    /// model or a revoked login refuses `agent`, as `Config::resolve_agents`
-    /// gives them. Empty when the agent was an explicit `harness:model`.
-    pub fallback_agents: Vec<Agent>,
+    pub fallbacks: AgentFallbacks,
     /// Max turn budget when supported by the harness.
     pub max_turns: Option<u32>,
     /// Retry continuation state, converted to `harness::Start` at the launch boundary.
@@ -203,7 +226,7 @@ impl AgentConfig {
             skill_invocation: None,
             output_schema: None,
             route: None,
-            fallback_agents: Vec::new(),
+            fallbacks: AgentFallbacks::Configured(Vec::new()),
             max_turns: None,
             resume_token: None,
             cwd: None,
@@ -224,6 +247,7 @@ impl AgentConfig {
         if let Some(agent) = crate::config::agent_override() {
             self.agent = Agent::parse(&agent)?;
             self.route = None;
+            self.fallbacks = AgentFallbacks::Pinned(Vec::new());
         }
         Ok(())
     }
@@ -261,7 +285,7 @@ impl std::fmt::Debug for AgentConfig {
             .field("agent", &self.agent)
             .field("route", &self.route)
             .field("codex_service_tier", &self.codex_service_tier)
-            .field("fallback_agents", &self.fallback_agents)
+            .field("fallbacks", &self.fallbacks)
             .field("max_turns", &self.max_turns)
             .field("resume_token", &self.resume_token)
             .field("cwd", &self.cwd)
@@ -376,25 +400,41 @@ fn _sign_in_advice(kind: loopflow_harness::HarnessKind) -> String {
 }
 
 /// `rungs` is the whole order the step could walk; it stops after the last.
-fn _limit_stop_advice(provider: &str, launch: &AgentConfig, rungs: &[Agent]) -> String {
-    if !launch.fallback_agents.is_empty() {
-        return format!(
-            "Nothing is left in its order after {}; add another agent to `agents`",
-            rungs
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
+fn _limit_stop_advice(launch: &AgentConfig, rungs: &[Agent]) -> String {
+    let agent = &launch.agent;
+    let provider = agent.harness.as_str();
     let another = loopflow_harness::HarnessKind::ALL
         .into_iter()
-        .find(|kind| kind.as_str() != provider)
+        .find(|kind| *kind != agent.harness)
         .expect("more than one harness")
         .as_str();
-    format!(
-        "No fallback remains. Change an `agent` or `-a` pin to select another model or provider, or remove it to allow fallbacks. If `agents` is missing or has only one entry, configure fallbacks with `lf set --global agents {provider},{another}`"
-    )
+    let tried = || {
+        rungs
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match (&launch.fallbacks, rungs.len() > 1) {
+        (AgentFallbacks::Configured(_), true) => format!(
+            "Nothing is left in its order after {}; add another agent to `agents`", tried()
+        ),
+        (AgentFallbacks::Configured(_), false) => format!(
+            "No fallback remains after {agent}; add another agent to `agents` (for example `lf set --global agents {provider},{another}`)"
+        ),
+        (AgentFallbacks::Pinned(_), true) => format!(
+            "Nothing is left for pinned provider `{provider}` after {}; choose another provider with `-a {another}`, or remove the `-a`/`agent` pin to use `agents`", tried()
+        ),
+        (AgentFallbacks::Pinned(_), false) => format!(
+            "Pinned to `{agent}` with no fallback; choose another model or provider with `-a {another}`, or remove the `-a`/`agent` pin to use `agents`"
+        ),
+        (AgentFallbacks::Session { restart: Some(id) }, _) => format!(
+            "This Session does not fall back through `agents`; retry with `-a {another}` for another model or provider, or run `lf session restart {id} -a {another}`"
+        ),
+        (AgentFallbacks::Session { restart: None }, _) => format!(
+            "This step's correction turn stays on `{agent}` without falling back through `agents`; start the step again with `-a {another}`"
+        ),
+    }
 }
 
 /// Retain provider instructions on disk so native resume can read the same context.
@@ -908,7 +948,7 @@ fn _run_with_retries(
             let advice = if revoked {
                 _sign_in_advice(agent.harness)
             } else {
-                _limit_stop_advice(provider, launch, &rungs)
+                _limit_stop_advice(launch, &rungs)
             };
             _record_stop(provider, reason, &advice);
             result.stderr = if revoked {
@@ -944,7 +984,7 @@ fn _with_original_task(prompt: &str, launch: &AgentConfig) -> String {
 /// then its fallbacks.
 fn _agent_order(launch: &AgentConfig) -> Vec<Agent> {
     let mut order: Vec<Agent> = Vec::new();
-    for agent in std::iter::once(&launch.agent).chain(&launch.fallback_agents) {
+    for agent in std::iter::once(&launch.agent).chain(launch.fallbacks.as_slice()) {
         if !order.contains(agent) {
             order.push(agent.clone());
         }
@@ -1499,7 +1539,9 @@ mod tests {
     fn bare_headless_uses_the_configured_fallback_order() {
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("claude:fable").unwrap(),
-            fallback_agents: vec![crate::config::Agent::parse("codex").unwrap()],
+            fallbacks: AgentFallbacks::Configured(vec![
+                crate::config::Agent::parse("codex").unwrap()
+            ]),
             task_prompt: "finish the operation".into(),
             ..crate::agent::AgentConfig::default()
         };
@@ -1618,10 +1660,10 @@ mod tests {
     fn model_unavailable_skips_logins_and_keeps_the_configured_order() {
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("claude:fable").unwrap(),
-            fallback_agents: vec![
+            fallbacks: AgentFallbacks::Configured(vec![
                 crate::config::Agent::parse("claude:opus").unwrap(),
                 crate::config::Agent::parse("codex").unwrap(),
-            ],
+            ]),
             task_prompt: "finish the operation".into(),
             ..crate::agent::AgentConfig::default()
         };
@@ -1841,7 +1883,7 @@ mod tests {
         let store = crate::store::opening::open_ephemeral(&path.join("loopflow.db")).unwrap();
         let launch = AgentConfig {
             agent: Agent::parse("codex").unwrap(),
-            fallback_agents: vec![Agent::parse("claude").unwrap()],
+            fallbacks: AgentFallbacks::Configured(vec![Agent::parse("claude").unwrap()]),
             ..default_launch()
         };
         for (failure, codex_waits) in [
@@ -2017,10 +2059,10 @@ mod tests {
     fn a_launch_refused_by_a_usage_limit_moves_to_the_next_agent() {
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("codex").unwrap(),
-            fallback_agents: vec![
+            fallbacks: AgentFallbacks::Configured(vec![
                 crate::config::Agent::parse("claude:fable").unwrap(),
                 crate::config::Agent::parse("claude:opus").unwrap(),
-            ],
+            ]),
             task_prompt: "compress the diff".into(),
             ..crate::agent::AgentConfig::default()
         };
@@ -2069,6 +2111,7 @@ mod tests {
     fn a_pinned_agent_refused_on_every_try_stops_after_the_last_wait() {
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("codex").unwrap(),
+            fallbacks: AgentFallbacks::Pinned(vec![]),
             ..crate::agent::AgentConfig::default()
         };
         let mut attempts = 0;
@@ -2096,35 +2139,35 @@ mod tests {
         );
         assert_eq!(result.failure, Some(AgentFailure::UsageLimit));
         assert!(result.stderr.starts_with(
-            "provider_usage_limit: You’ve hit your usage limit\nNo fallback remains."
+            "provider_usage_limit: You’ve hit your usage limit\nPinned to `codex` with no fallback"
         ));
-        // What it records names the way out; with an order, what was tried.
-        let advice = _limit_stop_advice("codex", &launch, &[Agent::parse("codex").unwrap()]);
-        assert_eq!(
-            advice,
-            "No fallback remains. Change an `agent` or `-a` pin to select another model or provider, or remove it to allow fallbacks. If `agents` is missing or has only one entry, configure fallbacks with `lf set --global agents codex,claude`"
-        );
-        let ordered = AgentConfig {
-            fallback_agents: vec![crate::config::Agent::parse("claude").unwrap()],
-            ..launch
-        };
-        assert_eq!(
-            _limit_stop_advice(
-                "claude",
-                &ordered,
-                &[
-                    Agent::parse("codex").unwrap(),
-                    Agent::parse("claude").unwrap()
-                ]
-            ),
-            "Nothing is left in its order after codex, claude; add another agent to `agents`"
-        );
-        // A stopped headless launch explains the configured order it exhausted.
-        assert_eq!(
-            _limit_stop_advice("codex", &ordered, &[Agent::parse("codex").unwrap()]),
-            "Nothing is left in its order after codex; add another agent to `agents`"
-        );
     }
+
+    #[test]
+    fn exhausted_advice_follows_the_launch_policy_across_harnesses() {
+        for harness in loopflow_harness::HarnessKind::ALL {
+            let agent = Agent {
+                harness,
+                model: None,
+            };
+            let mut launch = AgentConfig::new(agent.clone());
+            let advice = |launch: &AgentConfig| _limit_stop_advice(launch, &_agent_order(launch));
+            assert!(advice(&launch).contains("add another agent to `agents`"));
+            launch.fallbacks = AgentFallbacks::Pinned(vec![]);
+            assert!(advice(&launch).contains(&format!("Pinned to `{agent}`")));
+            assert!(!advice(&launch).contains(&format!("-a {agent}`")));
+            launch.fallbacks = AgentFallbacks::Session {
+                restart: Some("interactive".into()),
+            };
+            assert!(advice(&launch).contains("lf session restart interactive -a "));
+            launch.fallbacks = AgentFallbacks::Session { restart: None };
+            let worker = advice(&launch);
+            assert!(worker.contains(&format!("stays on `{agent}`")));
+            assert!(worker.contains("start the step again"));
+            assert!(!worker.contains("restart"));
+        }
+    }
+
     #[test]
     fn a_usage_limit_that_clears_during_a_wait_continues_the_thread() {
         let launch = AgentConfig {
@@ -2158,7 +2201,9 @@ mod tests {
         // `lf commit` and `lf submit` message generation: someone is waiting.
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("codex").unwrap(),
-            fallback_agents: vec![crate::config::Agent::parse("claude").unwrap()],
+            fallbacks: AgentFallbacks::Configured(vec![
+                crate::config::Agent::parse("claude").unwrap()
+            ]),
             task_prompt: "describe the diff".into(),
             skill_invocation: Some(crate::skills::invocation::SkillInvocation {
                 skill: crate::graph::Skill::named("describe"),
@@ -2244,10 +2289,10 @@ mod tests {
 
         // Another provider in the order goes on.
         let ordered = AgentConfig {
-            fallback_agents: vec![
+            fallbacks: AgentFallbacks::Configured(vec![
                 crate::config::Agent::parse("claude:fable").unwrap(),
                 crate::config::Agent::parse("codex").unwrap(),
-            ],
+            ]),
             ..pinned
         };
         let mut scripted = vec![revoked(), revoked(), revoked(), done()].into_iter();
@@ -2278,7 +2323,7 @@ mod tests {
     fn a_refused_agent_retries_after_one_then_five_minutes_before_moving() {
         let launch = AgentConfig {
             agent: Agent::parse("claude:opus").unwrap(),
-            fallback_agents: vec![Agent::parse("codex").unwrap()],
+            fallbacks: AgentFallbacks::Configured(vec![Agent::parse("codex").unwrap()]),
             task_prompt: "finish".into(),
             ..AgentConfig::default()
         };
@@ -2321,10 +2366,10 @@ mod tests {
     fn the_refusal_waits_are_spent_once_per_provider() {
         let launch = AgentConfig {
             agent: Agent::parse("claude:opus").unwrap(),
-            fallback_agents: vec![
+            fallbacks: AgentFallbacks::Configured(vec![
                 Agent::parse("claude:sonnet").unwrap(),
                 Agent::parse("codex").unwrap(),
-            ],
+            ]),
             ..AgentConfig::default()
         };
         let mut agents = Vec::new();
@@ -2444,13 +2489,13 @@ mod tests {
             for pinned in [false, true] {
                 let launch = AgentConfig {
                     agent: crate::config::Agent::parse("claude:fable").unwrap(),
-                    fallback_agents: if pinned {
-                        vec![]
+                    fallbacks: if pinned {
+                        AgentFallbacks::Pinned(vec![])
                     } else {
-                        vec![
+                        AgentFallbacks::Configured(vec![
                             Agent::parse("claude:opus").unwrap(),
                             Agent::parse("codex").unwrap(),
-                        ]
+                        ])
                     },
                     task_prompt: "finish the operation".into(),
                     resume_token: Some("native-thread".into()),

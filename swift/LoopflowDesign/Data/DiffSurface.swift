@@ -33,74 +33,38 @@ public struct DiffSurface: View {
     let maximum: Int
     let cursor: Int?
     let selected: Set<Int>
-    let select: (Int) -> Void
+    let inset: CGFloat
+    let select: ((Int) -> Void)?
     @Environment(\.palette) private var palette
-    @State private var contentWidth: CGFloat = 0
 
-    // LazyVStack takes its width from the first row, usually a short hunk header.
-    private struct LineWidth: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-            value = max(value, nextValue())
-        }
-    }
-
-    public init(rows: [Row], maximum: Int, cursor: Int?, selected: Set<Int>, select: @escaping (Int) -> Void) {
+    public init(rows: [Row], maximum: Int, cursor: Int? = nil, selected: Set<Int> = [],
+                inset: CGFloat = 0, select: ((Int) -> Void)? = nil) {
         self.rows = rows
         self.maximum = maximum
         self.cursor = cursor
         self.selected = selected
+        self.inset = inset
         self.select = select
     }
 
     public var body: some View {
         let metrics = CodeMetrics(maximum: maximum)
-        GeometryReader { viewport in
-            let width = max(viewport.size.width, contentWidth)
-            ScrollViewReader { proxy in
-                ScrollView([.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(rows.indices, id: \.self) { index in
-                            line(at: index, metrics: metrics, width: width)
-                                .contentShape(Rectangle())
-                                .onTapGesture { select(index) }
-                        }
-                    }
-                    .font(Typography.mono)
-                    .onPreferenceChange(LineWidth.self) { contentWidth = $0 }
+        CodeLineScroll(indices: rows.indices, cursor: cursor, horizontalInset: inset, select: select) { index in
+            let row = rows[index]
+            let paint = palette.diffLine(row, selected: selected.contains(index), cursor: cursor == index)
+            let content = HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                if !row.isHunk {
+                    metrics.number(row.old)
+                    metrics.number(row.new)
+                    Text(verbatim: paint.marker + " ")
                 }
-                .defaultScrollAnchor(.topLeading, for: .alignment)
-                .onChange(of: cursor, initial: true) { _, index in
-                    if let index, rows.indices.contains(index) { proxy.scrollTo(index, anchor: UnitPoint(x: 0, y: 0.5)) }
-                }
+                HighlightedText(paint.code)
+                    .textSelection(.enabled)
+                    .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
             }
+            .foregroundStyle(paint.gutter)
+            return (content, paint.fill)
         }
-    }
-
-    private func line(at index: Int, metrics: CodeMetrics, width: CGFloat) -> some View {
-        let row = rows[index]
-        let paint = palette.diffLine(row, selected: selected.contains(index), cursor: cursor == index)
-        return HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-            if !row.isHunk {
-                metrics.number(row.old)
-                metrics.number(row.new)
-                Text(verbatim: paint.marker + " ")
-            }
-            HighlightedText(paint.code)
-                .textSelection(.enabled)
-                .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
-        }
-        .foregroundStyle(paint.gutter)
-        .fixedSize()
-        .overlay {
-            GeometryReader { proxy in
-                Color.clear.preference(key: LineWidth.self, value: proxy.size.width)
-            }
-            .allowsHitTesting(false)
-        }
-        .frame(minWidth: width, alignment: .leading)
-        .padding(.vertical, Spacing.xxs)
-        .background(paint.fill)
     }
 }
 

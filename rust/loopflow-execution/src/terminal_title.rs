@@ -652,9 +652,11 @@ impl ReaderState {
                 self.watches.insert(key, *watched);
                 if self.subscription.is_none() {
                     // The reader compares against the revisions its last sweep read.
-                    let follow = crate::read_stream::follow_revisions(&self.path, move |next| {
-                        let _ = wake_tx.send(TitleMessage::Revisions(next.map(TitleRevisions::of)));
-                    });
+                    let follow =
+                        crate::read_stream::follow_revisions(&self.path, move |_, next| {
+                            let _ =
+                                wake_tx.send(TitleMessage::Revisions(next.map(TitleRevisions::of)));
+                        });
                     self.subscription = Some(follow);
                 }
             }

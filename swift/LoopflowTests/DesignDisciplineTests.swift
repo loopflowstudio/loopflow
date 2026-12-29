@@ -107,20 +107,13 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Surfaces publish the ground behind their content")
-    func surfacesPublishTheirGround() throws {
-        let violations = try Self.violations(in: Self.inputTargets, [
-            (#"\.background\s*\(\s*(?:theme\.)?palette\.(?:stage|background|surface|desk|codeWell)\b"#,
-             "use .ground or .codeWell() to publish the background", false),
-        ])
-        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
-    }
-
     @Test("InputField owns SwiftUI text input with one external Mobile selection tint caller")
     func everyTextInputIsAnInputField() throws {
         let calls = try Self.violations(in: Self.inputTargets, [
             (#"(?:\b(?:TextField|TextEditor|SecureField)|\.searchable)\s*\("#, "use InputField", false),
             (#"\.textSelectionTint\s*\("#, "InputField owns selection tint", false),
+            (#"\b(?:autocorrectionDisabled|textInputAutocapitalization)\s*\("#,
+             "InputField is literal by default. Use .prose() for prose.", false),
         ]).filter { !$0.hasPrefix("LoopflowDesign/Controls/Controls.swift:") }
 
         let composer = try #require(calls.count == 1 ? calls.first : nil, "\(calls.joined(separator: "\n"))")

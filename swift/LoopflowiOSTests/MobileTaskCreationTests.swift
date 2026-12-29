@@ -598,7 +598,9 @@ final class MobileTaskCreationTests: XCTestCase {
                 let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
                     .environment(\.theme, theme).environment(\.palette, theme.palette)
                     .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
-                try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { _ in
+                try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { window in
+                    let instructions = try XCTUnwrap(window.firstView(UITextView.self) { $0.isEditable })
+                    assertTyping(instructions, .prose)
                     await model.submit { _ in XCTFail() }
                     XCTAssertEqual(model.agentChoices, client.agents)
                     try await Task.sleep(for: .milliseconds(250))
@@ -779,7 +781,7 @@ private final class CreationClient: MobileTaskCreationClient {
     func creation(_ submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil,
                   defaultRepository: WorkId? = nil) -> MobileTaskCreation {
         MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
-            MobileDestinations(machineName: "Development Mac", repositories: self.repositories, live: self.live)
+            MobileDestinations(name: "Development Mac", repositories: self.repositories, live: self.live)
         }, refresh: {
             if let failure = self.refreshFailure { throw RegistryQueryError(failure) }
             if let repositories = self.onRefresh {

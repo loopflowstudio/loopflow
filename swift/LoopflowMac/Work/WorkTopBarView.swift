@@ -92,7 +92,7 @@ private struct WaitingPopover: View {
             .padding(Spacing.sm)
             .frame(width: 340)
             .frame(maxHeight: 340)
-            .ground(\.surface)
+            .ground(.surface)
         }
     }
 
@@ -136,8 +136,8 @@ struct WorkHealthSummary: Equatable {
             var rows: [Row] = []
             if let state = machine.state, let disk = state.disk {
                 let kind: Kind = disk.condition == .warning ? .diskLow : .diskUnknown
-                rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.label,
-                                sentence: disk.sentence, evidence: MachineReport.asOf(machine.cachedAt ?? state.observedAt)))
+                rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.displayName,
+                                sentence: disk.sentence, evidence: MachineReport.asOf(state.observedAt)))
             }
             let kind: Kind
             switch machine.stateReach {
@@ -145,7 +145,7 @@ struct WorkHealthSummary: Equatable {
             case .cached: kind = .cached
             case .unreachable: kind = .unreachable
             }
-            rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.label,
+            rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.displayName,
                             sentence: machine.freshness, evidence: nil))
             return rows
         }
@@ -190,7 +190,7 @@ struct MachineHealthPopover: View {
             .padding(Spacing.lg)
             .frame(width: 340)
             .frame(maxHeight: 340)
-            .ground(\.surface)
+            .ground(.surface)
         }
     }
 

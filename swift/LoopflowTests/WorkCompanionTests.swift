@@ -212,6 +212,23 @@ struct WorkCompanionTests {
         #expect(tree.listings[""]?.current?.nextCursor == "next")
     }
 
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func changesOnlyFlagsTruncatedText(_ truncated: Bool, _ binary: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let query = Fixture.query(binary: binary, truncated: truncated)
+            let workWindow = try companionWindow(fixture, query: query)
+            let place = workWindow.canvas
+            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
+            let work = try #require(workWindow.store.projection.workID(for: place))
+            let view = WorkChangesView(window: workWindow, companion: WorkCompanionStore(), files: checkout,
+                                       work: work, turn: nil, focused: false)
+            let (window, host) = Fixture.mount(view)
+            defer { window.contentView = nil }
+            try await host.waitForAX(binary ? "Binary file" : "import Foundation")
+            #expect((host.axElement("The rest of this diff is too long to show.") != nil) == (truncated && !binary))
+        }
+    }
+
     @Test func cachedChangesKeepOneNoticeAndRefreshOnRecovery() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let outage = CheckoutOutage()
@@ -357,15 +374,25 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func reviewKeepsThePageWhenItsMachineGoesAway(retained: Bool) async throws {
+    @Test func reviewKeepsThePageWhenItsMachineGoesAway() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let peer = try await PeerReview(fixture, retained: retained)
+            let peer = try await PeerReview(fixture)
             let view = WorkDetailView(window: peer.window, selection: peer.window.canvas)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let web = try await host.waitForReviewPage()
-            _ = try await web.evaluateJavaScript("document.body.style.height = '3000px'; scrollTo(0, 400)")
+            let web = try await host.waitForReviewPage(title: "Reconnect review")
+            _ = try await web.evaluateJavaScript("document.body.style.minHeight = 'calc(100vh + 800px)'")
+            // SwiftUI can lay out the native view before WebKit receives its viewport.
+            try await eventually("Review has a laid-out, scrollable viewport", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                let viewport = try await web.evaluateJavaScript("""
+                    [innerHeight, document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight]
+                    """)
+                guard let dimensions = viewport as? [Int], dimensions.count == 2 else { return false }
+                return dimensions[0] == Int(web.bounds.height) && dimensions[1] >= 400
+            }
+            let initial = try await web.evaluateJavaScript("scrollTo({top: 400, behavior: 'instant'}); scrollY")
+            try #require(initial as? Int == 400)
             try await peer.disconnect()
             try await host.waitForAX(peer.notice)
             #expect(host.axElement("Page unavailable") == nil)
@@ -423,6 +450,27 @@ struct WorkCompanionTests {
         #expect(host.axElement("Show more") == nil)
     }
 
+    @Test func sourceNumbersBlankLinesButNotTheFinalTerminator() throws {
+        for (source, count) in [("a\nb\n", 2), ("\n", 1), ("a\n\n", 2), ("a\r\nb", 2)] {
+            let view = try CodeSurface(source: source, path: "file.txt", line: nil).inspect()
+            #expect(view.findAll(ViewType.HStack.self).count == count)
+            _ = try view.find(text: String(count))
+        }
+    }
+
+    @Test func sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() async throws {
+        let wide = String(repeating: "x", count: 120)
+        let palette = LoopflowPalette.dark
+        let surface = CodeSurface(source: "// Title\n\(wide)\n", path: "file.swift", line: 2, inset: Spacing.md)
+            .environment(\.palette, palette)
+        let code = try surface.inspect().find(text: wide)
+        #expect(try code.foregroundStyleShapeStyle(Color.self) == palette.text)
+        let row = try code.find(ViewType.HStack.self, relation: .parent)
+        #expect(try row.background().color().value() == palette.selectionFill)
+
+        try await expectHorizontalOverflow(surface, showing: wide)
+    }
+
     @Test func changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() async throws {
         let prefix = String(repeating: "x", count: 1_200)
         let diff = try Fixture.diff(path: "data", base: "abc", head: "def", patch: """
@@ -436,7 +484,7 @@ struct WorkCompanionTests {
             """)
         let patch = try CompanionPatch(diff.decode(TaskDiffSnapshot.self))
         let palette = LoopflowPalette.dark
-        let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, cursor: nil, selected: []) { _ in }
+        let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, inset: Spacing.md)
             .environment(\.palette, palette)
         let view = try surface.inspect()
         for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
@@ -444,13 +492,17 @@ struct WorkCompanionTests {
             try expectHighlights(code, [(word, fill)])
         }
 
+        try await expectHorizontalOverflow(surface, showing: "\(prefix) new")
+    }
+
+    private func expectHorizontalOverflow(_ surface: some View, showing line: String) async throws {
         var width: CGFloat = 0
         let measured = surface.onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, value in
             width = value
         }
         let (window, host) = Fixture.mount(measured, width: 600, height: 108)
         defer { window.contentView = nil }
-        try await host.waitForAX("\(prefix) new")
+        try await host.waitForAX(line)
         try await eventually {
             window.layoutIfNeeded()
             return width > host.bounds.width
@@ -649,14 +701,11 @@ struct WorkCompanionTests {
         #expect(!ReviewComment.message(comments.items).contains("lines since changed"))
     }
 
-    @Test func compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() {
-        let path = ".lf/scratch/review.html"
-        #expect(ReviewPageItem.isCompiledPath(path))
+    @Test func compiledPageLinksStayRelative() {
+        #expect(ReviewPageItem.isCompiledPath(".lf/scratch/review.html"))
         for invalid in ["plan.md", "raw.page.html", "../outside.html", "/absolute.html"] {
             #expect(!ReviewPageItem.isCompiledPath(invalid))
         }
-        #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
-        #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
     }
 }
 
@@ -669,7 +718,7 @@ struct PeerReview {
     let name: String
     private let outage: CheckoutOutage
 
-    init(_ fixture: WorkWindowSnapshotFixture, retained: Bool = false) async throws {
+    init(_ fixture: WorkWindowSnapshotFixture) async throws {
         let store = try #require(fixture.page?.store)
         let transport = try #require(store.transport as? WorkFixtureTransport)
         let local = try #require(store.localMachineId)
@@ -677,16 +726,11 @@ struct PeerReview {
         let sample = try WorkFixtureTransport.reviewWindow()
         let row = try #require(sample.landed.first)
         let wave = try #require(row.parentId)
-        let target: ViewAddress.Target
-        if retained {
-            target = .retainedPage(machineId: peer, work: row.workId, path: try #require(row.pages.first?.path))
-        } else {
-            let page = try #require(sample.pages.first)
-            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
-            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
-            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
-            target = .page(machineId: peer, workspace: page.workspaceId, path: page.path)
-        }
+        let page = try #require(sample.pages.first)
+        let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+        try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
+        try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
+        let target = ViewAddress.Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
         let localReview = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
         await transport.onReview { _, _, machine in machine == peer ? sample : localReview }
         let outage = CheckoutOutage()
@@ -762,15 +806,19 @@ enum CompanionFixture {
         }
         """
 
-    static func diff(path: String?, base: String, head: String?, patch: String) throws -> ReadOutput {
+    static func diff(path: String?, base: String, head: String?, patch: String,
+                     binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
         let diff: [String: Any] = [
             "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
-            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch, "binary": false, "truncated": false
+            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch,
+            "binary": binary, "truncated": truncated
         ]
         return ReadOutput(try JSONSerialization.data(withJSONObject: diff))
     }
 
-    static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+    static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
+                      recovery: String? = nil,
+                      willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
@@ -817,9 +865,12 @@ enum CompanionFixture {
                     "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workspaceFileRead(_, _, path, _, _):
+                let recoveries: [[String: Any]] = recovery.map {
+                    [["directory": ".git/loopflow-file-recovery/ab12/34cd", "changed": true, "message": $0]]
+                } ?? []
                 let file: [String: Any] = [
                     "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
-                    "content": source, "state": "text", "recoveries": [], "size_bytes": source.utf8.count
+                    "content": source, "state": "text", "recoveries": recoveries, "size_bytes": source.utf8.count
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workChanges where stage == .kickoff:
@@ -850,7 +901,8 @@ enum CompanionFixture {
                     +    return try await connection.handshake()
                      }
                     """
-                return try diff(path: path, base: base, head: head, patch: patch)
+                return try diff(path: path, base: base, head: head, patch: binary ? "" : patch,
+                                binary: binary, truncated: truncated)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

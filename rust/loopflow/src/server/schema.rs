@@ -161,6 +161,8 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_end.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/harness_catalog.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/tracker_sync_claim.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/tracker_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_place.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_route.json"),
@@ -253,6 +255,8 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    ("tracker_sync_claim_answer","tracker.sync",include_str!("../../../loopflow-execution/tests/fixtures/dto/server/tracker_sync_claim_answer.json")),
+    ("tracker_sync_answer","tracker.sync",include_str!("../../../loopflow-execution/tests/fixtures/dto/server/tracker_sync_answer.json")),
     (
         "task_running",
         "run.continue",
@@ -1037,7 +1041,7 @@ mod tests {
     #[test]
     fn current_operations_name_each_id_one_way() {
         // A path or a Wave name still stands for the Work these name.
-        const NOT_YET_BY_ID: [(&str, &str); 20] = [
+        const NOT_YET_BY_ID: [(&str, &str); 15] = [
             // A definition is a file in a checkout.
             ("config.scope", "directory"),
             ("config.show", "directory"),
@@ -1045,12 +1049,7 @@ mod tests {
             ("flow.ls", "directory"),
             ("flow.run", "directory"),
             ("flow.show", "directory"),
-            ("memory.add", "directory"),
             ("memory.budget", "directory"),
-            ("memory.edit", "directory"),
-            ("memory.ls", "directory"),
-            ("memory.promote", "directory"),
-            ("memory.retire", "directory"),
             ("repo.ci", "wave"),
             ("repo.tracker", "directory"),
             // A selector a person types, not an ID.
@@ -1067,7 +1066,7 @@ mod tests {
         for group in super::OPERATIONS {
             for arm in schema["$defs"][group]["oneOf"].as_array().unwrap() {
                 let kind = arm["properties"]["kind"]["const"].as_str().unwrap();
-                // `plan.sync` is the one operation about a path itself.
+                // Local sync can start from a checkout before registration.
                 for (name, field) in arm["properties"].as_object().unwrap() {
                     // A flag such as `run` names no Work or Run.
                     if field["type"] == "boolean" {
@@ -1083,7 +1082,9 @@ mod tests {
                         "wave",
                         "directory",
                     ];
-                    if banned.contains(&name.as_str()) && kind != "plan.sync" {
+                    if banned.contains(&name.as_str())
+                        && !matches!(kind, "plan.sync" | "tracker.sync")
+                    {
                         paths.push((kind.to_owned(), name.clone()));
                     }
                 }

@@ -1,4 +1,4 @@
-import LoopflowDesign
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -173,8 +173,8 @@ struct WorkDesktopTests {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await workWindow.store.observe() }
                 defer { group.cancelAll() }
-                let studio = try #require(workWindow.store.machines.first { $0.value.label == "Studio Mac" }?.key)
-                let laptop = try #require(workWindow.store.machines.first { $0.value.label == "Laptop" }?.key)
+                let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+                let laptop = try #require(workWindow.store.machines.first { $0.value.name == "Laptop" }?.key)
                 #expect(workWindow.store.projection.portfolioRows(.init(filter: .working)).isEmpty)
                 try await awaitWorkChange {
                         workWindow.store.machines.values.allSatisfy { $0.stateReach.isLive }
@@ -484,7 +484,7 @@ struct WorkDesktopTests {
             let now = WorkSteerReceiptView(receipt: try #require(composer.receipt), canRetract: true, retract: {})
             #expect(throws: (any Error).self) { try now.inspect().find(button: "Take it back") }
 
-            let studio = try #require(workWindow.store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
             await fixture.disconnect(studio)
             try await awaitWorkChange { !workWindow.store.isLive(studio) }
             _ = try line.inspect().find(text: "Laptop (1)")
@@ -549,7 +549,7 @@ struct WorkDesktopTests {
     func openingTheTerminalOfAParkedSessionReachesTheMachine() async throws {
         try await withLiveFixture { workWindow, fixture in
             let snapshot = await fixture.snapshot()
-            let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+            let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
             let state = try #require(snapshot.machines[laptop]?.state)
             let id = try #require(state.works.first?.sessions.first?.id)
             let address = WorkTreeProjection.SessionAddress(machine: laptop, id: id)
@@ -646,9 +646,47 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func workPageNamesTheInterruptedSessionAndSeparatesTheFailure(failed: Bool) async throws {
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+            let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+            let selection = ViewAddress.Place.session(machineId: studio, id: address.id)
+            workWindow.navigate(to: .init(place: selection))
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1100)
+            defer { window.contentView = nil }
+            try await eventually("session feed opens") {
+                window.layoutIfNeeded()
+                return await fixture.hasSessionFeed(address.id, on: studio)
+            }
+            let error = failed ? RegistryQueryError("transport: stream reset") : nil
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: error)
+            let sentence = failed ? "Session “Fixture Work 4” unavailable" : "Session “Fixture Work 4” feed closed"
+            try await host.waitForAX(sentence)
+            if failed { try await host.waitForAX("transport: stream reset") }
+        }
+    }
+
+    @Test func briefKeepsCleanAndFailedFeedsDistinctEvenWithMatchingTitles() async throws {
+        try await withFixture { window, _ in
+            let notices = [
+                SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed),
+                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")),
+            ]
+            let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
+            let callouts = try brief.inspect().findAll(InlineCallout<EmptyView>.self).map { try $0.actualView() }
+            #expect(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
+            #expect(callouts.map(\.tone) == [.neutral, .failure])
+            #expect(callouts.map(\.machine) == [nil, "rpc: EOF"])
+            #expect(callouts.allSatisfy { $0.detail == nil })
+            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed)
+            #expect(blank.callout.sentence == "Session feed closed")
+        }
+    }
+
     @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {
         try await withFixture { workWindow, fixture in
-            let work = try #require(await fixture.snapshot().machines.values.first { $0.label == "Studio Mac" }?.state?.works.first?.workId)
+            let work = try #require(await fixture.snapshot().machines.values.first { $0.name == "Studio Mac" }?.state?.works.first?.workId)
             let selection = ViewAddress.Place.work(work)
             let sessions = workWindow.store.projection.chatSessions(for: selection)
             let address = try #require(sessions.first)
@@ -676,7 +714,7 @@ struct WorkDesktopTests {
                 """#)
         })
         try await withLiveFixture(query: query) { workWindow, fixture in
-            let studio = try #require(workWindow.store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
             let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let work = try #require(workWindow.store.projection.work(for: address))
             let reply = try #require(workWindow.store.projection.waiting.first?.work)

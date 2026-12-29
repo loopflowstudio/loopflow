@@ -45,7 +45,7 @@ struct ScopedSettingRow: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             control.help(definition.description)
             if let editError {
-                InlineCallout("Setting could not be saved", machine: editError.message) {
+                InlineCallout("Setting could not be saved", machine: editError.message, tone: .failure) {
                     if editError.isConflict { Button("Refresh") { refreshRow() } }
                 }
             }
@@ -186,7 +186,7 @@ struct ScopedSettingRow: View {
                     Button("Apply") { commitText() }.disabled(preview.current == nil)
                 }.disabled(draft?.text == nil)
                 if let failure = preview.failure {
-                    InlineCallout("Preview unavailable", machine: failure) {
+                    InlineCallout("Preview unavailable", machine: failure, tone: .failure) {
                         Button("Refresh") { refreshRow() }
                     }
                 } else if let patch = preview.current { Text(patch).font(Typography.mono).textSelection(.enabled) }

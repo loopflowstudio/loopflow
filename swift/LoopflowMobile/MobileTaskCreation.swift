@@ -9,7 +9,8 @@ public struct MobileRepository: Identifiable, Equatable, Sendable {
 }
 
 public struct MobileDestinations {
-    public let machineName: String
+    public let name: String?
+    public var machineName: String { name ?? "the paired Machine" }
     public let repositories: [MobileRepository]
     public let live: Bool
     public fileprivate(set) var selected: MobileRepository?

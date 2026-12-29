@@ -1475,18 +1475,18 @@ impl SqliteStore {
     pub fn rebase_tracker_action(&self, id: &str, base: &Value) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE tracker_actions SET base_json=?2 WHERE id=?1 AND phase IN ('queued','sent')",
+            "UPDATE tracker_actions SET base_json=?2,error=NULL WHERE id=?1 AND phase IN ('queued','sent')",
             params![id, base.to_string()],
         )?;
         Ok(())
     }
 
     /// Record a look in the tracker for a sent action's lost reply.
-    pub fn look_tracker_action(&self, id: &str, at: i64) -> StoreResult<()> {
+    pub fn look_tracker_action(&self, id: &str, at: i64, error: Option<&str>) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE tracker_actions SET looked_at=?2 WHERE id=?1 AND phase='sent'",
-            params![id, at],
+            "UPDATE tracker_actions SET looked_at=?2,error=?3 WHERE id=?1 AND phase='sent'",
+            params![id, at, error],
         )?;
         Ok(())
     }
@@ -1632,6 +1632,43 @@ mod tests {
             .unconfirmed_tracker_actions("/repo")
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn tracker_errors_describe_only_the_latest_attempt() {
+        let (_dir, store) = store();
+        let task = task(&store, true);
+        let id = enqueue(&store, &task, ActionKind::Field, "task_title").unwrap();
+        let action = || store.tracker_action(&id).unwrap().unwrap();
+        store.tracker_action_error(&id, "offline").unwrap();
+        assert!(store.attempt_tracker_action(&action()).unwrap());
+        assert_eq!(action().error, None);
+
+        store.look_tracker_action(&id, 1, Some("timeout")).unwrap();
+        assert_eq!(action().error.as_deref(), Some("timeout"));
+        store.look_tracker_action(&id, 2, None).unwrap();
+        assert_eq!(action().looked_at, Some(2));
+        assert_eq!(action().error, None);
+
+        store.tracker_action_error(&id, "retry").unwrap();
+        store
+            .rebase_tracker_action(&id, &json!({"value":"new base"}))
+            .unwrap();
+        assert_eq!(action().error, None);
+
+        store.tracker_action_error(&id, "lost reply").unwrap();
+        store
+            .resolve_tracker_action(
+                &id,
+                &Resolution::Confirmed {
+                    revision: None,
+                    remote_id: None,
+                },
+            )
+            .unwrap();
+        store.tracker_action_error(&id, "late failure").unwrap();
+        assert_eq!(action().phase, ActionPhase::Confirmed);
+        assert_eq!(action().error, None);
     }
 
     #[test]

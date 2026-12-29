@@ -168,8 +168,8 @@ struct ChatComposerControls: View {
                     .lineLimit(1)
                     .padding(.horizontal, Spacing.sm)
                     .frame(minHeight: HitTarget.control)
-                    .background(index == selectedCandidate ? palette.surfaceMuted : palette.surface,
-                                in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                    .ground(index == selectedCandidate ? .surfaceMuted : .surface,
+                            in: RoundedRectangle(cornerRadius: CornerRadius.row))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -184,7 +184,7 @@ struct ChatComposerControls: View {
         }
         .padding(Spacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 
@@ -272,10 +272,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         editor.isRichText = true
         editor.importsGraphics = false
         editor.registerForDraggedTypes(Editor.imageTypes + [.fileURL])
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.keepTypedText()
         editor.allowsUndo = true
         editor.textContainerInset = .zero
         editor.textContainer?.lineFragmentPadding = 0

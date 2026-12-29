@@ -37,14 +37,14 @@ public struct MissingCheckoutCallout: View {
     private let reconnect: (String) -> Void
 
     public init?(for work: WorkId, refusals: LaunchRefusals, report: @escaping @MainActor (String) -> MachineReport?,
-                 localMac: String? = nil, openRepositories: (() -> Void)? = nil,
+                 machineName: (String) -> String, openRepositories: (() -> Void)? = nil,
                  relocate: @escaping @MainActor (WorkId, String, String) async throws -> Void) {
         guard let refusal = refusals.entries[work]?.refusal else { return nil }
         let machine = refusal.machine.flatMap(report)
         let row = machine?.registration(refusal.repository)
         if machine?.stateReach.isLive == true, row?.launchable == true { return nil }
 
-        let name = refusal.machine.map { $0 == localMac ? "this Mac" : machine?.label ?? $0 }
+        let name = refusal.machine.map(machineName)
         self.work = work
         self.refusals = refusals
         self.refusal = refusal
@@ -60,7 +60,7 @@ public struct MissingCheckoutCallout: View {
     public var body: some View {
         let paths = row?.foundAt ?? []
         InlineCallout(headline, detail: paths.isEmpty ? nil : row?.sentence,
-                      machine: paths.isEmpty ? refusal.message : nil) {
+                      machine: paths.isEmpty ? refusal.message : nil, tone: .warning) {
             if let staleness = report?.staleness {
                 MetaText(staleness)
             }

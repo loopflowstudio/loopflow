@@ -344,7 +344,7 @@ private struct WorkspaceOpeningFeedback: View {
     var body: some View {
         VStack(alignment: .leading) {
             if let error {
-                InlineCallout("Work did not open.", machine: error) {
+                InlineCallout("Work did not open.", machine: error, tone: .failure) {
                     Button("OK") { self.error = nil; dismiss() }
                 }
             } else {
@@ -385,10 +385,10 @@ struct AppAppearance: ViewModifier {
                     .buttonStyle(LoopflowButtonStyle())
                     .padding(Spacing.sm)
                     .frame(maxWidth: .infinity)
-                    .ground(\.surface)
+                    .ground(.surface)
                 }
             }
-            .ground(\.background)
+            .ground(.background)
             .preferredColorScheme(theme.colorScheme)
             .environment(\.colorScheme, theme.colorScheme)
             .environment(\.palette, theme.palette)

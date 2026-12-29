@@ -853,6 +853,7 @@ import {{ readFileSync }} from 'node:fs';
 import extension from {extension};
 const handlers = {{}};
 const steers = [];
+const entries = [];
 const switched = [];
 const fire = async (name, event) => {{
   let result;
@@ -862,6 +863,7 @@ const fire = async (name, event) => {{
 const pi = {{
   on: (name, handler) => {{ (handlers[name] ??= []).push(handler); }},
   getSettings: () => ({{}}), getAllTools: () => [], getActiveTools: () => [],
+  appendEntry: (customType, data) => entries.push({{ type: 'custom', customType, data }}),
   registerEntryRenderer: () => {{}},
   sendMessage: (message, options) => {{ steers.push([message.content, options]); }},
   setModel: async (model) => {{
@@ -870,7 +872,7 @@ const pi = {{
     return true;
   }},
 }};
-const ctx = {{ cwd: '/', sessionManager: {{ getSessionFile: () => '/pi/session.jsonl' }},
+const ctx = {{ cwd: '/', sessionManager: {{ getEntries: () => entries, getSessionFile: () => '/pi/session.jsonl' }},
   modelRegistry: {{ find: (provider, id) => id !== 'missing' ? {{ provider, id }} : undefined }},
   abort() {{}}, shutdown() {{}} }};
 extension(pi);
@@ -901,6 +903,16 @@ assert.deepEqual(steers, [["STEER ", {{ deliverAs: "steer" }}]]);
 const inbox = seen.requests.at(-1)?.inbox?.socket ?? null;
 assert.equal(inbox !== null, {wakes});
 if (inbox) {{
+  const thread = '/pi/session.jsonl';
+  const start = {{ key: 'old/step/started', text: 'decide started' }};
+  const end = {{ key: 'old/ended', text: 'unknown at decide' }};
+  const retry = {{ key: 'new/step/started', text: 'decide started' }};
+  for (const steps of [[start], [start, end, end, retry], [start, end, retry]]) {{
+    assert.equal(await send(inbox, {{ thread, steps }}), 'posted\n');
+  }}
+  assert.deepEqual(entries, [start, end, retry].map(data => ({{ type: 'custom', customType: 'loopflow-step', data }})));
+  assert.equal(steers.length, 1);
+  assert.deepEqual(await fire('context_with_system', {{ messages: [{{ role: 'system', sections: {{}} }}] }}), request);
   assert.equal(await wake(inbox, '/pi/session.jsonl', 'use the other table'), 'started\n');
   assert.equal(await wake(inbox, '/pi/another.jsonl', 'not for this one'), '');
   assert.deepEqual(steers[1], ["use the other table", {{ triggerTurn: true }}]);

@@ -7,7 +7,7 @@
 use crate::server::catalog::{self, PeerContext, Runs};
 use std::path::{Path, PathBuf};
 
-use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
+use super::memory::{self, MemorySaved};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -18,17 +18,19 @@ use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_execution::ops::work;
 use loopflow_execution::repository::location;
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
 };
-use loopflow_model::durable::{Machine, MachineId, TaskId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_model::revisions::Revisions;
 use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
+use loopflow_storage::sqlite::work_memories::MemoryLookup;
 use loopflow_storage::sqlite::work_tree::WorkLink;
-use loopflow_storage::steer::{SteerDeliveryMode, SteerMessage};
+use loopflow_storage::steer::SteerMessage;
 
 #[derive(Debug, Default)]
 pub(crate) struct WriteContext<'a> {
@@ -77,8 +79,7 @@ impl WriteContext<'_> {
         mut connection: Connection,
         until: std::time::Instant,
         sender: Sender,
-        body: &str,
-        delivery: SteerDeliveryMode,
+        message: SteerMessage<'_>,
     ) -> anyhow::Result<Response> {
         let Some(SteerDispatch {
             destination,
@@ -94,8 +95,9 @@ impl WriteContext<'_> {
                     target: SteerTarget::Work {
                         work_id: task.work.clone(),
                     },
-                    body: body.to_owned(),
-                    delivery,
+                    body: message.text.to_owned(),
+                    delivery: message.delivery,
+                    sender_session_id: message.sender_session.cloned(),
                     work_id: None,
                     machine: Some(destination.clone()),
                 },
@@ -256,6 +258,9 @@ macro_rules! writes {
                     }
                     _ => {}
                 }
+                if self.memory_repository().is_some_and(|id| id != &sender.repository) {
+                    return Err(Error::new(ErrorCode::Invalid, "Memory change belongs to a different repository").into());
+                }
                 if let Some(workspace) = self.workspace_id() {
                     super::work_route::require_peer_workspace(&sender.repository, workspace)?;
                 }
@@ -345,38 +350,43 @@ writes! {
     /// `lf memory add`: save a note on this Work for its descendants.
     #[serde(rename = "memory.add")]
     MemoryAdd {
-        directory: PathBuf,
-        target: MemoryTarget,
+        repository: RepositoryId,
+        work_id: WorkId,
         body: String,
     } => MemorySaved;
-    { target, body, .. } => memory::write_repository(directory, MemoryChange::Add {
-        target,
-        text: body,
-        source: "server",
+    { work_id, body, repository } => memory::write_repository(repository, |store, repo| {
+        work::add_repository_memory(store, repo, work_id, body, "server")
     })?,
 
     /// `lf memory edit`: replace a note's text.
     #[serde(rename = "memory.edit")]
     MemoryEdit {
-        directory: PathBuf,
+        repository: RepositoryId,
         id: String,
         body: String,
     } => MemorySaved;
-    { id, body, .. } => memory::write_repository(directory, MemoryChange::Edit { id, text: body })?,
+    { id, body, repository } => memory::write_repository(repository, |store, repo| {
+        work::edit_memory(store, MemoryLookup::Prefix(repo, id), body)
+    })?,
 
-    /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.
+    /// `lf memory promote`: move a note to the selected ancestor; null moves it one step up.
     #[serde(rename = "memory.promote")]
     MemoryPromote {
-        directory: PathBuf,
+        repository: RepositoryId,
         id: String,
-        target: MemoryTarget,
+        #[serde(deserialize_with = "Option::deserialize")]
+        target: Option<WorkId>,
     } => MemorySaved;
-    { id, target, .. } => memory::write_repository(directory, MemoryChange::Promote { id, target })?,
+    { id, target, repository } => memory::write_repository(repository, |store, repo| {
+        work::promote_memory(store, MemoryLookup::Prefix(repo, id), target.as_ref())
+    })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.
     #[serde(rename = "memory.retire")]
-    MemoryRetire { directory: PathBuf, id: String } => MemorySaved;
-    { id, .. } => memory::write_repository(directory, MemoryChange::Retire { id })?,
+    MemoryRetire { repository: RepositoryId, id: String } => MemorySaved;
+    { id, repository } => memory::write_repository(repository, |store, repo| {
+        work::retire_memory(store, MemoryLookup::Prefix(repo, id))
+    })?,
 
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]
@@ -566,6 +576,9 @@ writes! {
         body: String,
         /// `after_turn` holds the steer until its reader's turn ends.
         delivery: loopflow_storage::steer::SteerDeliveryMode,
+        /// The Session sending a Task steer, excluded from its readers.
+        #[serde(deserialize_with = "Option::deserialize")]
+        sender_session_id: Option<LfSessionId>,
         /// A Session target's Work: the server finds where the Session runs.
         #[serde(deserialize_with = "Option::deserialize")]
         work_id: Option<WorkId>,
@@ -573,13 +586,17 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => SteerReceipt;
-    { target, body, delivery, machine, .. } => {
+    { target, body, delivery, sender_session_id, machine, .. } => {
+        if sender_session_id.as_ref().is_some_and(|id| id.trim().is_empty()) {
+            return Err(Error::new(ErrorCode::Invalid, "sender_session_id cannot be blank").into());
+        }
         let source = match origin {
             Some(sender) => SteerSource::Peer(sender),
             None if machine.is_some() => SteerSource::Pinned,
             None => SteerSource::Local,
         };
         let message = SteerMessage {
+            sender_session: sender_session_id.as_ref(),
             text: body,
             delivery: *delivery,
             request: context.request,
@@ -894,20 +911,19 @@ writes! {
     { value: theme } => loopflow_execution::engine::config::theme(theme.as_deref())?,
 }
 
-/// The directory a write runs in, borrowed as `$write` is: none for a
-/// Machine-wide write.
+/// The checkout path supplied by a write, borrowed as `$write` is.
 macro_rules! directory_of {
     ($write:expr) => {
         match $write {
-            Write::MemoryAdd { directory, .. }
-            | Write::MemoryEdit { directory, .. }
-            | Write::MemoryPromote { directory, .. }
-            | Write::MemoryRetire { directory, .. }
-            | Write::FlowCustomize { directory, .. }
+            Write::FlowCustomize { directory, .. }
             | Write::SkillCustomize { directory, .. }
             | Write::FlowRun { directory, .. }
             | Write::SkillRun { directory, .. } => Some(directory),
-            Write::WorkCreate { .. }
+            Write::MemoryAdd { .. }
+            | Write::MemoryEdit { .. }
+            | Write::MemoryPromote { .. }
+            | Write::MemoryRetire { .. }
+            | Write::WorkCreate { .. }
             | Write::WorkAttend { .. }
             | Write::WorkAuto { .. }
             | Write::WorkComplete { .. }
@@ -945,6 +961,16 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    pub(crate) fn memory_repository(&self) -> Option<&RepositoryId> {
+        match self {
+            Self::MemoryAdd { repository, .. }
+            | Self::MemoryEdit { repository, .. }
+            | Self::MemoryPromote { repository, .. }
+            | Self::MemoryRetire { repository, .. } => Some(repository),
+            _ => None,
+        }
+    }
+
     /// Check the sender's scope before even a warm steer receipt can be read.
     pub(crate) fn check_peer_steer(&self, sender: &Sender) -> anyhow::Result<()> {
         let Self::SteerSend {
@@ -1007,12 +1033,28 @@ impl Write {
                 if dispatch.task.is_none() {
                     return remote.send_pinned(save);
                 }
-                let Self::SteerSend { body, delivery, .. } = self else {
+                let Self::SteerSend {
+                    body,
+                    delivery,
+                    sender_session_id,
+                    ..
+                } = self
+                else {
                     unreachable!("only a steer can recover a dispatch")
                 };
                 let until = super::work_route::TaskPeer::deadline();
                 let connection = Connection::open_peer(&remote.machine, Some(until))?;
-                context.send_task(connection, until, remote.sender, body, *delivery)
+                context.send_task(
+                    connection,
+                    until,
+                    remote.sender,
+                    SteerMessage {
+                        text: body,
+                        delivery: *delivery,
+                        sender_session: sender_session_id.as_ref(),
+                        request: context.request,
+                    },
+                )
             };
             let response = recover().map_err(|error| Error::outcome_unknown(&error))?;
             return Ok(WriteResult::SteerSend(Box::new(
@@ -1448,7 +1490,7 @@ impl Remote {
     /// delivered to `machine` now.
     pub(super) fn new(
         machine: Machine,
-        repository: loopflow_model::durable::RepositoryId,
+        repository: RepositoryId,
         change: Write,
         launching: bool,
         source: Option<loopflow_execution::ops::task::remote::TaskSource>,
@@ -1652,7 +1694,7 @@ pub(super) fn steer_task(
             label: peer.runs_on.machine.label,
         }),
     })?;
-    let response = context.send_task(connection, until, sender, message.text, message.delivery)?;
+    let response = context.send_task(connection, until, sender, message)?;
     context.steer_receipt(response)
 }
 
@@ -1732,10 +1774,7 @@ fn steer_target_missing(work: &WorkId) -> Error {
 
 /// The repository a steer for another Machine addresses, from this Machine's
 /// plan of the Work or its record of the Session.
-fn steer_repository(
-    target: &SteerTarget,
-    work: Option<&WorkId>,
-) -> anyhow::Result<loopflow_model::durable::RepositoryId> {
+fn steer_repository(target: &SteerTarget, work: Option<&WorkId>) -> anyhow::Result<RepositoryId> {
     use loopflow_storage::steer::SteerOwner;
     let store =
         loopflow_execution::machine::task::read_registry()?.context("Work registry is absent")?;

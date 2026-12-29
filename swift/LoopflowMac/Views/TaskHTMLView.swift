@@ -9,17 +9,14 @@ import WebKit
 struct TaskHTMLBridge {
     let comments: ReviewComments
     let readImage: ReviewPageBridge.ReadImage
-    let localDirectoryOverride: @MainActor () async throws -> String?
 }
 
 @MainActor
 private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
     let document: ReviewPageBridge
-    let localDirectoryOverride: @MainActor () async throws -> String?
 
     init(bridge: TaskHTMLBridge, path: String, html: String) {
         document = ReviewPageBridge(comments: bridge.comments, path: path, html: html, readImage: bridge.readImage)
-        localDirectoryOverride = bridge.localDirectoryOverride
     }
 
     func userContentController(
@@ -36,15 +33,12 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
             return (await document.reply(to: payload), nil)
 
         case "operation":
-            guard let rawOperation = payload["operation"],
-                  case .object(var fields)? = try? Self.jsonValue(from: rawOperation) else {
+            guard let rawOperation = payload["operation"] as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: rawOperation),
+                  let operation = try? JSONDecoder().decode(JSONValue.self, from: data) else {
                 return (["error": "Invalid operation payload"], nil)
             }
             do {
-                if fields["directory"] != nil, let directory = try await localDirectoryOverride() {
-                    fields["directory"] = .string(directory)
-                }
-                let operation = JSONValue.object(fields)
                 guard await Self.confirmOperation(operation, in: message.webView?.window) else {
                     return (["cancelled": true], nil)
                 }
@@ -58,14 +52,6 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
         default:
             return (nil, "Unknown bridge message type: \(type)")
         }
-    }
-
-    private static func jsonValue(from object: Any) throws -> JSONValue {
-        guard JSONSerialization.isValidJSONObject(object) else {
-            throw RegistryQueryError("Expected a JSON object or array")
-        }
-        let data = try JSONSerialization.data(withJSONObject: object)
-        return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
     private static func confirmOperation(_ operation: JSONValue, in window: NSWindow?) async -> Bool {
@@ -101,7 +87,6 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
 struct TaskHTMLView: View {
     let path: String
     let html: String
-    let baseURL: URL?
     var fragment: String? = nil
     var bridge: TaskHTMLBridge? = nil
     var fragmentChanged: @MainActor (String?) -> Void = { _ in }
@@ -148,7 +133,7 @@ struct TaskHTMLView: View {
     }
 
     private func show(_ html: String) async {
-        let links = links ?? ReviewPageLinks(path: path, baseURL: baseURL, fragment: fragment, openLink: openLink)
+        let links = links ?? ReviewPageLinks(path: path, fragment: fragment, openLink: openLink)
         self.links = links
         links.openLink = openLink
         // A rewritten document gets its own handler and image manifest.
@@ -171,13 +156,13 @@ struct TaskHTMLView: View {
         let offset = try? await page?.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
         guard !Task.isCancelled else { return }
         let page = WebPage(configuration: configuration, navigationDecider: links)
-        links.depart(baseURL: baseURL)
+        links.depart()
         self.page = page
         document = handler?.document
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.
-            for try await event in page.load(html: html, baseURL: links.document) {
+            for try await event in page.load(html: html) {
                 if event == .committed { break }
             }
             try Task.checkCancellation()

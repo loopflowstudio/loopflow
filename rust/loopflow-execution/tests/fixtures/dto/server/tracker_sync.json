@@ -1,0 +1,1 @@
+{"type":"request","id":"tracker_sync","operation":{"kind":"tracker.sync","directory":"/Users/test/code/loopflow","target":{"kind":"work","selector":"LOO-12"}},"idempotency_key":null}

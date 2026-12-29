@@ -17,8 +17,10 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::lf::Cli;
-use crate::server::page_grant::{repository_work, PageActions, WorkStamp};
+use crate::server::page_grant::{checkout_repository, PageActions, WorkStamp};
 use loopflow_model::contract::SteerTarget;
+use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::WorkId;
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
@@ -49,8 +51,14 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
         .filter(|dir| dir.is_dir())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| cwd.clone());
-    let repo_root =
-        loopflow_execution::repo::working_directory_in(&start_dir).unwrap_or_else(|_| cwd.clone());
+    let (repo_root, repository) = match loopflow_execution::repo::discover_repo_root(&start_dir) {
+        Ok(Some(root)) => {
+            let repository = checkout_repository(&root);
+            (root, repository)
+        }
+        Ok(None) => (start_dir.clone(), None),
+        Err(_) => (cwd.clone(), None),
+    };
     let repo_root = std::fs::canonicalize(&repo_root).unwrap_or(repo_root);
     if start_dir
         .canonicalize()?
@@ -72,11 +80,11 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let steer = resolve_steer_target(&work, &repo_root);
+    let steer = resolve_steer_target(&work, &repo_root, repository.as_ref());
     let (body, operations) = operations::expand(
         &operations::Checkout {
             root: &repo_root,
-            repository: repository_work(&repo_root),
+            repository,
             steer: steer.as_ref(),
         },
         &body,
@@ -118,7 +126,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
         actions: PageActions {
             steer,
             work,
-            directory: repo_root,
             operations,
             images,
         },
@@ -283,7 +290,11 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
 
 /// Whom the dock steers: the stamped Work by ID, or the Session. `None` when
 /// this Machine's plan names no such Work.
-fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarget> {
+fn resolve_steer_target(
+    work: &WorkStamp,
+    repo_root: &Path,
+    repository: Option<&RepositoryId>,
+) -> Option<SteerTarget> {
     let work_id = match work {
         WorkStamp::Session { session } => {
             return Some(SteerTarget::Session {
@@ -296,7 +307,7 @@ fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarge
                 .flatten()?
                 .id
         }
-        WorkStamp::Repository => repository_work(repo_root)?,
+        WorkStamp::Repository => WorkId::parse(repository?.as_str()).ok()?,
     };
     Some(SteerTarget::Work { work_id })
 }

@@ -13,7 +13,7 @@
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
 //! Step lines are no wake: on the same readings the watcher sends each open
-//! work session whose harness logs them the current run's lines, and writes
+//! work session whose harness logs them the runs it witnessed, and writes
 //! the newest line to the step file of each whose harness shows it live,
 //! busy or idle, and claims, records and starts nothing.
 //!
@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
@@ -35,7 +34,7 @@ use serde_json::json;
 use loopflow_execution::harness::{step_lines, StepDisplay};
 use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::id::LfSessionId;
+use loopflow_model::id::{AgentProcessId, LfSessionId};
 use loopflow_storage::sqlite::SqliteStore;
 
 /// How long the watcher waits for a store change before reading the revision
@@ -45,28 +44,13 @@ const SEND_DEADLINE: Duration = Duration::from_secs(2);
 /// A provider's turn start loads nothing new; it answers once the turn exists.
 const TURN_START_DEADLINE: Duration = Duration::from_secs(15);
 
-/// Wake just the conversation whose hook made it reachable.
-pub(super) async fn after_boundary(
-    store: &SqliteStore,
-    session: String,
-    terminals: Option<Arc<Registry>>,
-) -> Result<()> {
-    let store = store.clone();
-    loopflow_execution::journal::request::spawn_blocking(move || {
-        wake_idle(&store, Some(&session), terminals.as_deref())
-    })
-    .await?
-}
-
-/// The last store revisions checked by recovery's store-watching thread.
+/// The last store revisions checked by the recovery/wake watcher.
 pub(super) struct Watcher {
     /// Where step files are kept.
     home: PathBuf,
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
-    /// The key of the newest step line each step conversation was last shown,
-    /// by agent.
-    posted: HashMap<loopflow_model::id::AgentProcessId, String>,
+    posted: HashMap<AgentProcessId, PostedSteps>,
 }
 
 impl Watcher {
@@ -122,18 +106,14 @@ impl Watcher {
     }
 }
 
-/// Show each step conversation the current run's lines when the run's newest
-/// line is not the one it was last shown: a step started or ended, the run
-/// ended (observed, even when its process died without writing so), or a new
-/// run began. A new server, or a newly opened conversation, sends the whole run
-/// once; a log drops the lines it holds. A run that ended before the
-/// conversation started is not shown. A conversation that refuses them is
-/// sent them again on the next pass.
-fn post_steps(
-    store: &SqliteStore,
-    home: &Path,
-    posted: &mut HashMap<loopflow_model::id::AgentProcessId, String>,
-) {
+enum PostedSteps {
+    Log(Vec<String>),
+    Latest(String),
+}
+
+/// Replay witnessed runs after a restart. Logs drop keys they already hold.
+/// Only remember successful deliveries so an unreachable socket gets another try.
+fn post_steps(store: &SqliteStore, home: &Path, posted: &mut HashMap<AgentProcessId, PostedSteps>) {
     let conversations = match steer::step_conversations(store) {
         Ok(conversations) => conversations,
         Err(error) => {
@@ -147,35 +127,54 @@ fn post_steps(
             .any(|conversation| &conversation.adapter.agent_process_id == agent)
     });
     remove_closed_step_files(home, &conversations);
-    let mut runs = HashMap::new();
+    let mut tasks = HashMap::new();
     for conversation in conversations {
-        let run = match runs
+        let runs = match tasks
             .entry(conversation.task.clone())
-            .or_insert_with(|| step_lines::current_run(store, &conversation.task))
+            .or_insert_with(|| step_lines::task_runs(store, &conversation.task))
         {
-            Ok(run) => run,
+            Ok(runs) => runs,
             Err(error) => {
                 tracing::warn!(task = %conversation.task, %error, "Task steps unread");
                 continue;
             }
         };
-        if run
-            .ended_at
-            .is_some_and(|ended| ended < conversation.started_at)
-        {
-            continue;
-        }
-        let lines = &run.lines;
-        let Some(newest) = lines.last() else {
-            continue;
-        };
+        let mut visible = runs
+            .iter()
+            .filter(|run| run.visible_to(conversation.started_at))
+            .flat_map(|run| &run.lines);
         let agent = &conversation.adapter.agent_process_id;
-        if posted.get(agent) == Some(&newest.key) {
-            continue;
-        }
-        match show_steps(home, &conversation, lines, newest) {
-            Ok(()) => {
-                posted.insert(agent.clone(), newest.key.clone());
+        let result = match &conversation.display {
+            StepDisplay::Log(socket) => {
+                if let Some(PostedSteps::Log(keys)) = posted.get(agent) {
+                    if keys.iter().eq(visible.clone().map(|line| &line.key)) {
+                        continue;
+                    }
+                }
+                let lines: Vec<_> = visible.collect();
+                if lines.is_empty() {
+                    continue;
+                }
+                post(socket, &conversation.thread, &lines).map(|()| {
+                    PostedSteps::Log(lines.into_iter().map(|line| line.key.clone()).collect())
+                })
+            }
+            StepDisplay::Latest => {
+                let Some(newest) = visible.next_back() else {
+                    continue;
+                };
+                if matches!(posted.get(agent), Some(PostedSteps::Latest(text)) if text == &newest.text)
+                {
+                    continue;
+                }
+                write_latest(home, agent, &newest.text)
+                    .map(|()| PostedSteps::Latest(newest.text.clone()))
+            }
+            StepDisplay::None => continue,
+        };
+        match result {
+            Ok(shown) => {
+                posted.insert(agent.clone(), shown);
             }
             Err(error) => {
                 tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "step lines not shown; the next pass sends them again");
@@ -201,33 +200,17 @@ fn remove_closed_step_files(home: &Path, conversations: &[steer::StepConversatio
     }
 }
 
-/// Send the run's lines: all of them to a log, the newest to a step file.
-fn show_steps(
-    home: &Path,
-    conversation: &steer::StepConversation,
-    lines: &[step_lines::StepLine],
-    newest: &step_lines::StepLine,
-) -> Result<()> {
-    match &conversation.display {
-        StepDisplay::Log(socket) => post(socket, &conversation.thread, lines),
-        StepDisplay::Latest => {
-            let directory = step_lines::directory(home);
-            std::fs::create_dir_all(&directory)?;
-            // Renamed into place, so the status line never reads half a line.
-            let mut file = tempfile::NamedTempFile::new_in(&directory)?;
-            file.write_all(newest.text.as_bytes())?;
-            file.persist(step_lines::file(
-                home,
-                &conversation.adapter.agent_process_id,
-            ))?;
-            Ok(())
-        }
-        StepDisplay::None => Ok(()),
-    }
+/// Rename into place so the status line never reads half a line.
+fn write_latest(home: &Path, agent: &AgentProcessId, text: &str) -> Result<()> {
+    let directory = step_lines::directory(home);
+    std::fs::create_dir_all(&directory)?;
+    let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+    file.write_all(text.as_bytes())?;
+    file.persist(step_lines::file(home, agent))?;
+    Ok(())
 }
 
-/// One JSON line naming the conversation and the current run's lines.
-fn post(socket: &Path, thread: &str, lines: &[step_lines::StepLine]) -> Result<()> {
+fn post(socket: &Path, thread: &str, lines: &[&step_lines::StepLine]) -> Result<()> {
     let mut socket = open_socket(socket)?;
     socket.write_all(format!("{}\n", json!({"thread":thread,"steps":lines})).as_bytes())?;
     socket.shutdown(std::net::Shutdown::Write)?;
@@ -299,7 +282,7 @@ fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<
     Ok(())
 }
 
-fn wake_idle(
+pub(super) fn wake_idle(
     store: &SqliteStore,
     session: Option<&str>,
     terminals: Option<&Registry>,
@@ -899,6 +882,51 @@ mod tests {
             }
         }
 
+        fn check_own_direction(&self, terminals: Option<&Registry>) {
+            use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+            let session = &self.adapter.session;
+            let store = &self.store;
+            // A Task steer names the primary even when it is a Chat.
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+                    [self.task.as_str(), session],
+                )
+                .unwrap();
+            let saved = store
+                .append_comment(
+                    &self.task,
+                    &TaskComment {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        body: "FROM_IDLE\n\n<!-- loopflow-steer:1 -->".into(),
+                        author: TaskCommentAuthor::Session {
+                            session_id: session.clone(),
+                            requester: None,
+                        },
+                        created_at: Some("2026-11-11T09:00:00Z".into()),
+                    },
+                    None,
+                    None,
+                )
+                .unwrap();
+            assert!(saved.is_some());
+            wake_idle(store, Some(session), terminals).unwrap();
+            assert!(store
+                .session_steers(session, 0, 8)
+                .unwrap()
+                .items
+                .is_empty());
+            assert_eq!(
+                steer::idle_conversations(store, Some(session))
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+
         fn comment(&self, store: &SqliteStore, number: u128, body: &str) {
             store
                 .append_task_comment(
@@ -1097,6 +1125,7 @@ mod tests {
                 )
                 .unwrap();
             store.record_first_boundary(&fixture.adapter).unwrap();
+            fixture.check_own_direction(Some(&registry));
             fixture.comment(store, 1, "PR: https://example.test/pr/1");
             wake_idle(store, Some(session), Some(&registry)).unwrap();
             assert_eq!(held_child(), child);
@@ -1148,7 +1177,6 @@ mod tests {
                 }
                 WakeRace::Upgrade => {
                     use crate::server::boundary::{self, After};
-                    use futures_util::FutureExt;
                     assert_eq!(
                         registry.cycle_readiness(&terminal, child.pid).unwrap(),
                         loopflow_execution::transport::registry::CycleReadiness::Ready
@@ -1168,13 +1196,10 @@ mod tests {
                     )
                     .unwrap_err();
                     assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
-                    let hosted = crate::server::HostedSessions::default();
-                    boundary::after(
-                        After::Reachable(session.clone()),
-                        Some(registry.clone()),
-                        &hosted,
-                    );
-                    assert!(hosted.stale.notified().now_or_never().is_some());
+                    let (_guard, stale) =
+                        crate::server::service::watch_reader_floor(&fixture.store_path());
+                    boundary::after(After::Reachable(session.clone()), Some(&registry));
+                    assert!(stale.is_cancelled(), "boundary must signal server shutdown");
                     assert!(store.has_steers_to_wake(session, false).unwrap());
                 }
             }
@@ -1376,9 +1401,26 @@ mod tests {
             };
             let after = report(moment, callback, inbox);
             assert!(
-                matches!(after, Some(super::super::boundary::After::Reachable(id)) if id == session),
+                matches!(&after, Some(super::super::boundary::After::Reachable(id)) if id == session),
                 "{harness:?} {wake_at:?}"
             );
+            // The follow-up must finish even when it has the last blocking worker.
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .max_blocking_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let wake = runtime.spawn_blocking(move || {
+                super::super::boundary::after(after.unwrap(), None);
+            });
+            let result = runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), wake).await
+            });
+            runtime.shutdown_background();
+            result
+                .expect("boundary wake stalled on the last worker")
+                .unwrap();
         } else {
             let mut stop = event("Stop");
             if harness == HarnessKind::Antigravity {
@@ -1386,6 +1428,7 @@ mod tests {
                 stop["fullyIdle"] = true.into();
             }
             report(BoundaryMoment::Stop, stop, inbox);
+            fixture.check_own_direction(None);
             if !chat {
                 fixture.comment(store, 1, "PR: https://example.test/pr/1");
                 wake_idle(store, Some(session), None).unwrap();
@@ -1420,8 +1463,8 @@ mod tests {
                     .contains("will wake when the Machine server runs"),
                 "{harness:?}"
             );
+            wake_idle(store, Some(session), None).unwrap();
         }
-        wake_idle(store, Some(session), None).unwrap();
         let text = message();
         if harness == HarnessKind::Antigravity {
             // Delivery is confirmed by the replacement's hook in the CLI fixture.
@@ -1796,6 +1839,128 @@ mod tests {
         );
     }
 
+    #[test]
+    fn pi_sees_a_killed_runs_ending_before_its_retry_even_after_server_restart() {
+        use loopflow_execution::process::os_process::process_started_at;
+
+        for restart in [false, true] {
+            let fixture = fixture("retry-pi");
+            fixture.check_out();
+            let store = &fixture.store;
+            let socket = fixture.home.path().join("pi.sock");
+            fixture.settle("pi", &socket);
+            let _home = pin_lf_home(fixture.home.path());
+            let messages = extension(&socket, "started\n", 2);
+            let wait = std::time::Duration::from_secs(5);
+
+            let old = store.test_graph("feature", "/wake", &[("decide", None)], None);
+            let mut child = std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap();
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE run_attempts SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
+                    rusqlite::params![
+                        child.id(),
+                        process_started_at(child.id()).unwrap().unwrap(),
+                        old
+                    ],
+                )
+                .unwrap();
+            let mut watcher = fixture.watcher();
+            watcher.read(store, None).unwrap();
+            child.kill().unwrap();
+            child.wait().unwrap();
+            let first = messages.recv_timeout(wait).unwrap();
+            assert_eq!(first["steps"].as_array().unwrap().len(), 1);
+            if restart {
+                watcher = fixture.watcher();
+            }
+
+            // Settlement and replacement both precede the next watcher reading.
+            loopflow_execution::ops::recovery::settle(|_| false);
+            let graph = store.latest_task_graph(&fixture.task).unwrap().unwrap();
+            assert!(graph.run.ended_at.is_some());
+            let step = &graph.steps[0].run;
+            assert!(step.ended_at.is_some());
+            let retry = store.test_graph("feature", "/wake", &[("decide", None)], None);
+            watcher.read(store, None).unwrap();
+            let message = messages.recv_timeout(wait).unwrap();
+            let steps = message["steps"].as_array().unwrap();
+            assert_eq!(steps.len(), 4);
+            assert_eq!(steps[0], first["steps"][0]);
+            assert_eq!(steps[1]["key"], format!("{old}/{}/ended", step.id));
+            assert!(steps[1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("decide unknown · "));
+            assert_eq!(steps[2]["key"], format!("{old}/ended"));
+            assert!(steps[2]["text"]
+                .as_str()
+                .unwrap()
+                .contains("unknown at decide · "));
+            assert!(steps[3]["text"]
+                .as_str()
+                .unwrap()
+                .ends_with(&format!("({retry}) · decide started")));
+            assert_eq!(
+                store
+                    .idle_conversation_candidates(Some(&fixture.adapter.session))
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn pi_receives_a_late_ending_even_when_the_newest_step_is_unchanged() {
+        use loopflow_storage::graph_process::RunOwner;
+
+        let fixture = fixture("overlap-pi");
+        fixture.check_out();
+        let store = &fixture.store;
+        let socket = fixture.home.path().join("pi.sock");
+        fixture.settle("pi", &socket);
+        let messages = extension(&socket, "started\n", 2);
+        let mut watcher = fixture.watcher();
+        // The provider opened after this attempt ended.
+        store.test_graph_started(
+            "feature",
+            "/wake",
+            &[("earlier", Some("failed"))],
+            Some("failed"),
+            1,
+        );
+        let old = store.test_graph("feature", "/wake", &[], None);
+        store.test_graph("feature", "/wake", &[("decide", None)], None);
+        watcher.read(store, None).unwrap();
+        let wait = std::time::Duration::from_secs(5);
+        let first = messages.recv_timeout(wait).unwrap();
+        assert_eq!(first["steps"].as_array().unwrap().len(), 1);
+        assert!(first["steps"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("decide started"));
+        store
+            .finish_run(
+                RunOwner::GraphRun,
+                &old,
+                loopflow_storage::rows::now_unix(),
+                None,
+                None,
+            )
+            .unwrap();
+        watcher.read(store, None).unwrap();
+        let second = messages.recv_timeout(wait).unwrap();
+        assert_eq!(second["steps"][0]["key"], format!("{old}/ended"));
+        assert_eq!(second["steps"][1], first["steps"][0]);
+    }
+
     /// A Claude work session's step file holds the run's newest line as the
     /// Graph moves, claims no steer, and goes when the conversation closes.
     #[test]
@@ -1867,6 +2032,12 @@ mod tests {
             std::io::ErrorKind::WouldBlock
         );
 
+        // A retry without a first step leaves the last ending in place.
+        let ending = std::fs::read_to_string(&file).unwrap();
+        store.test_graph("feature", "/wake", &[], None);
+        watcher.read(store, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), ending);
+
         // A file a stopped server left behind goes with the closed one.
         let stray = step_lines::file(
             fixture.home.path(),
@@ -1901,7 +2072,7 @@ mod tests {
         let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
         fixture.check_out();
-        let (_listener, _inbox) = fixture.idle_claude();
+        let (listener, _inbox) = fixture.idle_claude();
         let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
         // The run reached gate before this conversation's provider started
         // and dies after it: the conversation still sees how it ended.
@@ -1930,11 +2101,33 @@ mod tests {
         set_test_machine_booted_at(Some(opened + 1));
         watcher.last_wake_pass = None;
         watcher.read(store, None).unwrap();
+        loopflow_execution::ops::recovery::settle(|_| false);
         set_test_machine_booted_at(None);
         // Its real end is unknown, so the line shows no span.
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             format!("{prefix} · unknown at gate")
+        );
+
+        // Recovery recorded the end and launched a retry before the next reading.
+        assert!(store
+            .latest_task_graph(&fixture.task)
+            .unwrap()
+            .unwrap()
+            .run
+            .ended_at
+            .is_some());
+        let retry = store.test_graph("feature", "/wake", &[("decide", None)], None);
+        watcher.read(store, None).unwrap();
+        let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{identifier} · feature ({retry}) · decide started")
+        );
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
         );
     }
 

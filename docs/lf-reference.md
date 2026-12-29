@@ -238,7 +238,7 @@ lf machine ls                                # saved Machines, defaults (includi
 lf machine ls --check [mini]                 # probe reachability and installed `lf` version over SSH
 lf machine update mini                       # install this build on an added Machine
 lf machine add mini --label build-box        # rename a saved label in place (no SSH needed)
-lf machine add user@host --label mini --forward-agent
+lf machine add user@host --label mini --forward-agent  # offer this build if lf is missing
 lf machine rm mini                           # forget a saved Machine without touching remote work
 lf machine hub [mini | sync | --clear]       # inspect, set, or exchange plans with your hub
 lf machine auth login codex mini             # sign a Machine in (shortcut: `lf login`)

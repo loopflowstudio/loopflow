@@ -16,7 +16,7 @@ struct MachineThemeNoticeView: View {
                         InlineCallout(problem.sentence, detail: problem.fix(in: notice.places),
                                       machine: problem.detail, tone: .warning)
                     }
-                    if let failure { InlineCallout(failure) }
+                    if let failure { InlineCallout(failure, tone: .failure) }
                     Button(checking ? "Checking…" : "Check again") {
                         checking = true
                         failure = nil

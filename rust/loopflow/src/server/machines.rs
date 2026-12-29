@@ -135,7 +135,9 @@ pub(super) fn resolve(
 ) -> MachineReadingValue<MachineState> {
     match answer {
         Ok(value) => MachineReadingValue::Live { value },
-        Err(error) if wrong_machine(&error) => unreachable(machine, error.to_string()),
+        Err(error) if wrong_machine(&error) => {
+            unreachable(machine, "Peer did not identify the expected Machine".into())
+        }
         Err(error) => {
             cached().map_or_else(|| unreachable(machine, error.to_string()), cached_reading)
         }
@@ -157,31 +159,10 @@ fn cached_reading(value: MachineState) -> MachineReadingValue<MachineState> {
     }
 }
 
-pub(super) fn held(reading: &MachineReadingValue<MachineState>) -> Option<&MachineState> {
-    match reading {
-        MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-            Some(value)
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn named<T>(machine: &Machine, reading: MachineReadingValue<T>) -> MachineReading<T> {
-    let label = machine
-        .label
-        .as_ref()
-        .filter(|s| !s.trim().is_empty())
-        .cloned()
-        .or_else(|| {
-            machine
-                .is_local()
-                .then(store::ownership::local_label)
-                .filter(|s| !s.trim().is_empty())
-        })
-        .unwrap_or_else(|| machine.id.to_string());
     MachineReading {
         machine: machine.id.clone(),
-        label,
+        label: store::machines::display_label(machine),
         reading,
     }
 }
@@ -226,7 +207,7 @@ impl PeerWatch {
                 old => {
                     changed = true;
                     let previous = match old {
-                        Some(old) => held(&old.outcome.borrow().reading).cloned(),
+                        Some(old) => old.outcome.borrow().reading.held().cloned(),
                         None => {
                             let id = machine.id.clone();
                             tokio::task::spawn_blocking(move || {
@@ -310,7 +291,7 @@ impl PeerWatch {
                     .await
                     .expect_err("peer stream ends with its reason");
                 if send.send_if_modified(|report| {
-                    let next = resolve(&remote, Err(error), || held(&report.reading).cloned());
+                    let next = resolve(&remote, Err(error), || report.reading.held().cloned());
                     let changed = report.pending.take().is_some()
                         || !report.attempted
                         || report.reading != next;
@@ -354,7 +335,7 @@ async fn follow(
             if !current.accepts(answers) {
                 return Ok(());
             }
-            held(&current.reading) == Some(&state)
+            current.reading.held() == Some(&state)
         };
         let state = if unchanged {
             state
@@ -433,13 +414,75 @@ async fn decode_reading(
 #[cfg(test)]
 mod tests {
     use super::{PeerWatch, FRESHNESS};
-    use crate::server::peers::tests::{machine, peer_script};
+    use crate::server::peers::tests::{machine, peer_script, ssh_script};
     use loopflow_execution::config::environment::EnvVarGuard;
     use loopflow_execution::machine_records::{copies_home, peer_reading, save_peer_reading};
     use loopflow_model::contract::MachineReadingValue;
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};
     use tokio::sync::Notify;
+
+    #[test]
+    fn peer_readings_only_publish_nonblank_labels() {
+        let mut peer = machine();
+        for (label, expected) in [
+            (None, None),
+            (Some("  "), None),
+            (Some(" Mini "), Some("Mini")),
+        ] {
+            peer.label = label.map(str::to_owned);
+            let row = super::named(&peer, MachineReadingValue::Live { value: () });
+            assert_eq!(row.label.as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn unnamed_peer_failures_keep_the_diagnosis_without_a_machine_target() {
+        use loopflow_execution::engine::{Error, ErrorCode};
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let mut peer = machine();
+        let refusal = super::ServerMessage::error(
+            None,
+            Error::new(ErrorCode::Incompatible, "protocol mismatch"),
+        );
+        let reply = format!("echo '{}'", serde_json::to_string(&refusal).unwrap());
+        for (label, action, expected) in [
+            (None, "exit 0", "Machine closed the connection before answering"),
+            (Some(""), "exit 1", "remote lf exited with status 1 before answering"),
+            (
+                Some("   "),
+                "echo failed >&2; exit 101",
+                "remote lf exited with status 101 before answering; the destination said: failed",
+            ),
+            (
+                None,
+                "exit 2",
+                "Machine runs lf 0.17.0: lf does not support `server connect`\n  Install its build here: lf install --version 0.17.0",
+            ),
+            (
+                Some("   "),
+                reply.as_str(),
+                "Machine runs lf 0.17.0: protocol mismatch\n  Install its build here: lf install --version 0.17.0",
+            ),
+        ] {
+            peer.label = label.map(str::to_owned);
+            let _path = ssh_script(home.path(), format!(r#"#!/bin/sh
+case "$*" in
+  *--version*) echo 'lf 0.17.0'; echo '{}'; exit 0 ;;
+esac
+IFS= read -r hello
+{action}
+"#, peer.id));
+            let row = super::read_peer(&super::PeerPool::default(), &peer);
+            let MachineReadingValue::Unreachable { reason, .. } = row.reading else {
+                panic!("expected unreachable peer");
+            };
+            assert_eq!(row.label, None);
+            assert_eq!(reason, expected);
+        }
+    }
 
     #[test]
     fn cold_watch_wakes_on_failure_and_rejects_a_different_machine() {
@@ -473,7 +516,8 @@ mod tests {
                 } else {
                     assert!(matches!(
                         watch.reading().reading,
-                        MachineReadingValue::Unreachable { .. }
+                        MachineReadingValue::Unreachable { reason, .. }
+                            if reason == "Peer did not identify the expected Machine"
                     ));
                 }
             }

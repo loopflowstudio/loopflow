@@ -96,7 +96,7 @@ final class SessionTerminalTests: XCTestCase {
             let text = "background=\(hex)\nforeground=4c4f69"
             let theme = try ThemeFile.parse(Data(text.utf8), name: "Catppuccin Latte").theme
             controller.apply(theme)
-            XCTAssertEqual(controller.view.backgroundColor, UIColor(theme.terminal.background.color))
+            XCTAssertEqual(controller.view.backgroundColor, theme.terminal.background.uiColor)
         }
     }
 
@@ -318,6 +318,31 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(carrier.inputs.count, 1)
         let operations = await server.terminalOperations
         XCTAssertEqual(operations, ["session.attach"])
+    }
+
+    func testReplyFieldDisablesAutocorrectionAndAutocapitalization() async throws {
+        let carrier = HeldTerminal()
+        let (_, client, task) = try await remoteTask(terminal: carrier)
+        let session = try XCTUnwrap(task.primarySession)
+        let link = TerminalLink(client: client, task: task, target: .session(session))
+        defer { link.close() }
+        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
+                                openLink: { _ in }, showChanges: {})
+        try await capture(view, name: "terminal-reply") { window in
+            try await self.until { carrier.waiting }
+            try carrier.attach()
+
+            @MainActor func replyField() -> UITextView? {
+                window.firstView(UITextView.self) { $0.isEditable }
+            }
+            try await self.until { replyField() != nil }
+            let reply = try XCTUnwrap(replyField())
+            XCTAssertTrue(reply.becomeFirstResponder())
+            assertTyping(reply, .literal)
+
+            reply.insertText("lf status")
+            try await self.until { link.replies.draft(for: .session(session)) == "lf status" }
+        }
     }
 
     func testReplyFieldKeepsRejectedTextAndShowsDisconnectedCopy() async throws {

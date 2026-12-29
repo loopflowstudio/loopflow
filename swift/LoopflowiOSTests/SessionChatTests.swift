@@ -31,6 +31,46 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testFindAndCommandFieldsKeepTypedWords() async throws {
+        let body = ChatText("""
+            The tests are running on the Machine where you started the Task. You can close this window while they finish.
+
+            Run lf status to check progress.
+            """)
+        let message = ChatItem(key: .init(sourceGen: "test", recordLocator: "1", partOrdinal: 0),
+                               content: .message(body: body))
+        let turn = ChatTurn(key: message.key, conversation: .init(harness: "codex", agentSessionID: "find"),
+                            state: .running, items: [message])
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
+
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let model = SessionChatModel()
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+            let chat = SessionChatView(model: model, actions: actions).ground(.surface).scene(theme)
+            try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
+                @MainActor func type(_ text: String, line: UInt = #line) async throws {
+                    try await Self.until(line: line) { window.firstView(UITextField.self)?.isFirstResponder == true }
+                    let field = try XCTUnwrap(window.firstView(UITextField.self), line: line)
+                    assertTyping(field, .literal, line: line)
+                    field.insertText(text)
+                    XCTAssertEqual(field.text, text, line: line)
+                }
+
+                model.openFind()
+                try await type("lf status")
+                try await Self.until { model.find?.query == "lf status" && model.find?.current?.key == message.key }
+                try await self.capture(window, name: "chat-find-\(theme.name)")
+                model.closeFind()
+                try await Self.until { window.firstView(UITextField.self) == nil }
+
+                model.openCommandList()
+                try await type("find")
+            }
+        }
+    }
+
     func testFindEarlierHistoryAndFollowAHandoffInLongChat() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
@@ -56,7 +96,7 @@ final class SessionChatTests: XCTestCase {
             let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
                 loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
             let chat = SessionChatView(model: model, actions: actions)
-                .background(theme.palette.surface)
+                .ground(.surface)
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
                 .environment(\.palette, theme.palette)
             try await capture(chat, name: "chat-history-\(theme.name)") { window in
@@ -177,7 +217,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         await fixture.server.setPeerOnline(false)
-        try await Self.until { fixture.feed.machineLabels["mini"] != nil }
+        try await Self.until { fixture.feed.machines["mini"] != nil }
         let tree = try XCTUnwrap(fixture.feed.tree)
         let root = WorkId(HeldServer.repository)
         let query = fixture.client.query
@@ -189,7 +229,7 @@ final class SessionChatTests: XCTestCase {
         }
         let reads = await fixture.server.reviewReads
         XCTAssertEqual(reads.map { $0["machine"] }, [.string(fixture.client.machineID)])
-        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", failed: false)])
         let page = try XCTUnwrap(review.pages.first)
         XCTAssertEqual(page.work, WorkId(fixture.task.id))
         XCTAssertEqual(page.title, "Draft recovery")
@@ -227,11 +267,10 @@ final class SessionChatTests: XCTestCase {
         var opened: [URL] = []
         let links = MobileLinks(notices: notices, files: .workspace(checkout: "/co", sheet: sheet),
                                 openWork: { work = $0 }, leave: { opened.append($0) })
-        let document = try XCTUnwrap(URL(string: "about:blank"))
         let path = ".lf/scratch/tech-map.html"
         func link(_ href: String) throws -> TerminalHyperlink {
             let url = try XCTUnwrap(URL(string: href))
-            return try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path, in: document))
+            return try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path))
         }
 
         let sibling = try link("tech-topics.html#topic:7")
@@ -341,6 +380,12 @@ final class SessionChatTests: XCTestCase {
                        ["Page unavailable", "Mini is away. This page opens when it reconnects.", "Retry"])
         XCTAssertEqual(try labels(peer.display("Study", failure: nil)), ["Study"])
 
+        let unnamed = reader(.machine(nil))
+        XCTAssertEqual(try labels(unnamed.display("Study", failure: .interrupted)),
+                       ["The Machine is away; showing what was last read", "Retry", "Study"])
+        XCTAssertEqual(try labels(unnamed.display(nil, failure: .interrupted)),
+                       ["Page unavailable", "This page opens when the Machine reconnects.", "Retry"])
+
         // A failed read can precede the link event. On return, the offline
         // attempt has no server diagnostic to show while the live retry runs.
         XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read("socket closed"))), ["Study"])
@@ -349,11 +394,26 @@ final class SessionChatTests: XCTestCase {
                        ["Page unavailable", "File missing", "Retry", "Study"])
     }
 
+    func testUnnamedPeerPageUsesReconnectCopy() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let id = "home_unnamed"
+        fixture.feed.ready.apply([.init(machine: id, label: nil, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
+        let target = ViewAddress.Target.page(machineId: id, workspace: nil, path: "study.html")
+        let view = fixture.review(.constant(target)).detail(target)
+        _ = try view.inspect().find(text: "This page opens when the Machine reconnects.")
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            try await capture(view.ground(.stage).scene(theme),
+                              name: "review-unnamed-\(theme.name)", width: 375)
+        }
+    }
+
     func testReviewAwayListAndPageDestinations() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         await fixture.server.setPeerOnline(false)
-        try await Self.until { fixture.feed.machineLabels["mini"] == "Mini" }
+        try await Self.until { fixture.feed.machines["mini"]?.name == "Mini" }
         let review = fixture.review(.constant(.review))
         let deepLink = ViewAddress.Target.page(machineId: "mini", workspace: nil, path: "study.html")
         _ = try review.detail(deepLink).inspect().find(text: "Mini is away. This page opens when it reconnects.")
@@ -363,8 +423,60 @@ final class SessionChatTests: XCTestCase {
         let work = WorkId("merged")
         let retained = ViewAddress.Target.retainedPage(machineId: "mini", work: work, path: "qa.html")
         for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: work)), ("retained", retained)] {
-            let view = fixture.review(.constant(target)).background(ThemeDefinition.light.palette.stage).scene(.light)
+            let view = fixture.review(.constant(target)).ground(.stage).scene(.light)
             try await capture(view, name: "review-away-\(name)", width: 375)
+        }
+    }
+
+    func testReviewLinkDownHidesBannerAndRestoresPeerAway() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            let feed = fixture.feed
+            await fixture.server.setPeerOnline(false)
+            try await Self.until { feed.machines["mini"]?.name == "Mini" }
+
+            for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: WorkId("merged")))] {
+                let review = fixture.review(.constant(target)).ground(.stage).scene(theme)
+                try await capture(review, name: "review-returned-\(name)-\(theme.name)", width: 375) { window in
+                    let scroll = try XCTUnwrap(window.firstView(UIScrollView.self) { !($0 is UITextView) })
+                    let withBanner = scroll.bounds.height
+                    let reads = await fixture.server.reviewReads.count
+                    feed.pendingChanges.linkLost()
+                    try await Self.until { scroll.bounds.height > withBanner }
+                    XCTAssertTrue(scroll.window === window)
+                    try await self.capture(window, name: "review-disconnected-\(name)-\(theme.name)")
+
+                    feed.pendingChanges.linkReturned()
+                    XCTAssertGreaterThan(scroll.bounds.height, withBanner)
+                    let offlineReads = await fixture.server.reviewReads.count
+                    XCTAssertEqual(offlineReads, reads)
+                    await feed.refresh()
+                    try await Self.until { await fixture.server.reviewReads.count > reads && scroll.bounds.height == withBanner }
+                }
+            }
+
+            let root = fixture.root
+            root.deck.select(MobileTask(try XCTUnwrap(feed.row(WorkId(HeldServer.repository)))))
+            root.deck.mode = .review
+            root.deck.rest(on: .companion)
+            let baseline = await fixture.server.reviewReads.count
+            try await capture(root.scene(theme), name: "review-offline-list-\(theme.name)", width: 375) { window in
+                try await Self.until { await fixture.server.reviewReads.count > baseline }
+                try await self.capture(window, name: "review-online-\(theme.name)")
+                feed.pendingChanges.linkLost()
+                _ = try root.inspect().find(ViewType.SafeAreaInset.self).find(text: "Reconnecting")
+            }
+
+            let empty = fixture.review(.constant(.review))
+            let offline = try empty.inspect()
+            _ = try offline.find(text: "Review unavailable")
+            _ = try offline.find(text: "Review opens when the Machine reconnects.")
+            _ = try offline.find(button: "Retry")
+            try await capture(empty.ground(.stage).scene(theme), name: "review-offline-empty-\(theme.name)", width: 375)
+            feed.pendingChanges.linkReturned()
+            _ = try empty.inspect().find(text: "Loading Review…")
         }
     }
 
@@ -426,7 +538,7 @@ final class SessionChatTests: XCTestCase {
             @Bindable var selection = ReviewSelection()
             selection.target = .page(machineId: machine, workspace: placement.workspace.id, path: "study.html")
             let review = fixture.review($selection.target)
-            let view = review.background(theme.palette.stage).scene(theme)
+            let view = review.ground(.stage).scene(theme)
             try await capture(view, name: "review-reconnected-\(theme.name)", width: 375) { window in
                 let study = try await Self.reviewPage(in: window)
                 try await Self.clickLink("sibling.html", in: study)
@@ -481,48 +593,6 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    func testPeerAwayReviewShowsOneCalloutAndKeepsScroll() async throws {
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        for theme in [ThemeDefinition.light, .dark, terracotta] {
-            let fixture = try await Fixture()
-            defer { fixture.forget() }
-            let feed = fixture.feed
-            let workspace = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace?.workspace.id)
-            await fixture.server.setPeerOnline(true)
-            try await Self.until { feed.liveMachines.contains("mini") }
-            @Bindable var selection = ReviewSelection()
-            let target = ViewAddress.Target.page(machineId: "mini", workspace: workspace, path: "sibling.html")
-            selection.target = target
-            let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
-            try await capture(view, name: "review-peer-returned-\(theme.name)", width: 375) { window in
-                let page = try await Self.reviewPage(in: window)
-                let offset = try await Self.scrollReview(page)
-                let height = page.bounds.height
-
-                await fixture.server.setPeerOnline(false)
-                try await Self.until { !feed.liveMachines.contains("mini") && page.bounds.height < height }
-                try await self.capture(window, name: "review-peer-away-\(theme.name)")
-                let notice = InlineCallout("Mini is away; showing what was last read", tone: .stopped) {
-                    Button("Retry") {}
-                }
-                let size = UIHostingController(rootView: notice.scene(theme)).sizeThatFits(in: page.bounds.size)
-                XCTAssertEqual(height - page.bounds.height, size.height + Spacing.sm, accuracy: 1)
-                XCTAssertTrue(window.firstView(WKWebView.self) === page)
-                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
-                try await Self.clickLink("unlisted.html", in: page)
-                try await Self.until { feed.notices.current?.key == "link" }
-                XCTAssertEqual(feed.notices.current?.text, "Mini is away. Open this link after it reconnects.")
-                XCTAssertEqual(selection.target, target)
-
-                let reads = await fixture.server.fileReads.count
-                await fixture.server.setPeerOnline(true)
-                try await Self.until { await fixture.server.fileReads.count > reads && page.bounds.height == height }
-                XCTAssertTrue(window.firstView(WKWebView.self) === page)
-                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
-            }
-        }
-    }
-
     func testReturningToReviewWhilePeerIsAway() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
@@ -532,7 +602,7 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { fixture.feed.liveMachines.contains("mini") }
             @Bindable var selection = ReviewSelection()
             selection.target = .page(machineId: "mini", workspace: nil, path: "study.html")
-            let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
+            let view = fixture.review($selection.target).ground(.stage).scene(theme)
             try await capture(view, name: "review-peer-away-list-\(theme.name)", width: 375) { window in
                 let page = try await Self.reviewPage(in: window)
                 let height = page.bounds.height
@@ -572,7 +642,7 @@ final class SessionChatTests: XCTestCase {
                                               title: own ? "Session input study" : "fixture", target: .constant(target),
                                               connectionRetry: 0, openWork: { _ in }, showChat: {}, links: links)
                 feed.notices.clear(key: "link")
-                let view = review.background(theme.palette.stage)
+                let view = review.ground(.stage)
                     .overlay(alignment: .top) {
                         NoticeView(center: feed.notices)
                             .padding(.horizontal, Spacing.md)
@@ -751,6 +821,44 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(stream.model.submissions.first?.body, "Check the logs\n\nRun the tests")
     }
 
+    func testComposerKeepsTypedTextVerbatim() throws {
+        var draft = ""
+        let input = ChatComposerInputIOS(
+            text: Binding(get: { draft }, set: { draft = $0 }),
+            focusRequest: UUID(), canRecall: false, focusChanged: { _, _ in },
+            send: {}, recall: { false }, escape: { _ in false }, attachImages: { _ in }
+        )
+        let (window, editor) = try Self.hostEditor(input)
+        defer { window.isHidden = true }
+        let command = #"lf worktree create "auth probe" --stack"#
+        editor.insertText(command)
+        XCTAssertEqual(draft, command)
+        assertTyping(editor, .prose)
+    }
+
+    func testPageCardQuestionFieldUsesProseTyping() async throws {
+        let path = ".lf/scratch/review.html"
+        let html = ReviewPageBridge.stamp + """
+        {"path":"\(path)","build_id":"b1","controls":[
+          {"kind":"question","id":"q1","label":"Answer","reference":"`\(path)` § Answer: ","options":[]}
+        ]}
+        """ + "</script>"
+        let card = ChatPageCard(
+            path: path, comments: ReviewComments(),
+            read: { filePath, _ in
+                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: filePath,
+                                 content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
+                                 sizeBytes: UInt64(html.utf8.count))
+            },
+            open: { _ in }
+        )
+        try await capture(card, name: "page-card-question") { window in
+            try await Self.until { window.firstView(UITextField.self) != nil }
+            let field = try XCTUnwrap(window.firstView(UITextField.self))
+            assertTyping(field, .prose)
+        }
+    }
+
     func testNativeComposerContinuesMarkdownAndPastesPlainText() throws {
         let model = SessionChatModel()
         var sends = 0
@@ -914,37 +1022,34 @@ final class SessionChatTests: XCTestCase {
         await fixture.server.showTranscript(try fixture.page(message: "First live reply"))
         let root = fixture.root
         let reading = fixture.feed.reading
-        try await capture(root.scene(.dark), name: "work-chat-agents") { window in
-            func workBar(titled title: String) -> UINavigationBar? {
-                window.firstView(UINavigationBar.self) {
-                    $0.topItem?.title == title && ($0.delegate as? UINavigationController)?.transitionCoordinator == nil
-                }
-            }
+        let scene = root.scene(.dark).transaction {
+            $0.disablesAnimations = true
+            $0.animation = nil
+        }
+        try await capture(scene, name: "work-chat-agents") { _ in
             try await Self.until {
                 fixture.feed.reading > reading && fixture.feed.shown(in: nil).agents.count == 1
             }
             let first = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
-            let list = try XCTUnwrap(window.firstView(UICollectionView.self))
-            let foldedRows = list.indexPathsForVisibleItems.count
             let folded = try root.inspect().find(AgentsGrid.self)
             XCTAssertThrowsError(try folded.find(button: fixture.task.title))
             try folded.find(button: "Agents").tap()
-            try await Self.until { list.indexPathsForVisibleItems.count == foldedRows + 1 }
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
             XCTAssertFalse(root.deck.agentsExpanded(at: nil))
-            try await Self.until { first.isLive && workBar(titled: "fixture") != nil }
-            let bar = try XCTUnwrap(workBar(titled: "fixture"))
+            XCTAssertEqual(root.deck.resting, .chat)
+            XCTAssertEqual(defaults.string(forKey: "scope"), HeldServer.repository)
+            try await Self.until { first.isLive }
             let subscriptions = await fixture.server.transcriptSubscriptions
             root.deck.drag(deltaX: 300, width: 390)
             root.deck.endDrag(predictedRemainingX: 0, width: 390)
             XCTAssertEqual(root.deck.resting, .list)
-            XCTAssertEqual(bar.backItem?.title, "All repositories")
+            XCTAssertEqual(defaults.string(forKey: "scope"), HeldServer.repository)
             root.deck.rest(on: .chat)
             let workspace = try root.inspect().find(TaskWorkspaceView.self)
             try workspace.find(button: fixture.task.title).tap()
-            try await Self.until {
-                window.firstView(UINavigationBar.self) { $0 !== bar && Self.isRootWorkBar($0) } != nil
-            }
+            XCTAssertEqual(root.deck.resting, .list)
+            XCTAssertEqual(defaults.string(forKey: "scope"), "")
+            XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump)
             let fromTitle = try root.inspect().find(AgentsGrid.self)
             XCTAssertNoThrow(try fromTitle.find(button: fixture.task.title))
             try fromTitle.find(button: "Agents").tap()
@@ -961,14 +1066,6 @@ final class SessionChatTests: XCTestCase {
             XCTAssertEqual(root.deck.resting, .list)
             let after = await fixture.server.transcriptSubscriptions
             XCTAssertEqual(after, subscriptions)
-            try await Self.until {
-                guard let navigation = workBar(titled: "All repositories")?.delegate as? UINavigationController,
-                      let list = navigation.view.firstView(UICollectionView.self),
-                      let presented = list.layer.presentation() else { return false }
-                let frame = presented.convert(presented.bounds, to: window.layer.presentation())
-                return abs(frame.midX - window.bounds.midX) < 1
-                    && list.numberOfSections > 0 && list.numberOfItems(inSection: 0) == 2
-            }
         }
     }
 
@@ -1047,22 +1144,6 @@ final class SessionChatTests: XCTestCase {
 
     private static func isRootWorkBar(_ bar: UINavigationBar) -> Bool {
         bar.topItem?.title == "All repositories" && (bar.delegate as? UINavigationController)?.transitionCoordinator == nil
-    }
-
-    func testBackToRootKeepsAgentsFolded() async throws {
-        let root = try await agentsDeck()
-        root.deck.homePage = .work
-        try await capture(root.scene(.light), name: "work-agents-back") { window in
-            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
-            let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
-            XCTAssertTrue(root.deck.agentsExpanded(at: nil))
-            try root.inspect().find(TaskListView.self).actualView().stepIn(WorkId(HeldServer.repository))
-            try await Self.until { bar.backItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
-            navigation.popViewController(animated: true)
-            try await Self.until { Self.isRootWorkBar(bar) }
-            XCTAssertFalse(root.deck.agentsExpanded(at: nil))
-        }
     }
 
     func testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading() async throws {
@@ -1155,16 +1236,45 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(opened?.id, live.id.rawValue)
     }
 
-    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.forget() }
-        var row = try XCTUnwrap(fixture.feed.shown(in: nil).agents.first)
-        row.placements[0].execution.statusWord = nil
-        let grid = AgentsGrid(agents: [row], columns: 1, feed: fixture.feed,
+    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        var fields = HeldServer.execution(1, status: "working", session: nil, workspace: nil, sentence: "Review")
+        fields["status_word"] = NSNull()
+        let report = try JSONDecoder().decode(WorkExecution.self, from: JSONSerialization.data(withJSONObject: fields))
+        let row = MobileTaskRow(id: report.workId, title: "Review", placements: [.init(machine: "mini", execution: report)])
+        let grid = AgentsGrid(agents: [row], columns: 1, feed: TaskFeed(client: server.client()),
                               expanded: .constant(true), active: nil, open: { _ in })
         let tile = try grid.inspect().find(button: row.title)
         _ = try tile.find(text: "Status unavailable")
         XCTAssertEqual(try tile.find(StatusDot.self).actualView().mark, .none)
+    }
+
+    func testPendingPauseAcrossThemes() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
+        await server.showLocalAndRemoteAgents()
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.select(MobileTask(row))
+        try root.inspect().find(TaskWorkspaceView.self).find(button: "Pause").tap()
+        let workspace = try root.inspect().find(TaskWorkspaceView.self)
+        XCTAssertTrue(try workspace.find(button: "Pause").isDisabled())
+        XCTAssertTrue(try workspace.find(button: "Interrupt step").isDisabled())
+
+        let list = TaskListView(feed: feed, machineMenu: .fixture, open: { _ in },
+                                scope: WorkId(HeldServer.repository), active: row.id.rawValue,
+                                agentsExpanded: .constant(true), stepIn: { _ in })
+        let tile = try list.inspect().find(AgentsGrid.self).find(button: row.title)
+        _ = try tile.find(text: "Pausing…")
+        _ = try tile.find(text: "Codex · gpt-6.2-sol")
+        XCTAssertEqual(try tile.find(StatusDot.self).actualView().mark, .none)
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            try await capture(NavigationStack { list }.scene(theme), name: "work-pausing-\(theme.name)", width: 375)
+        }
     }
 
     func testWorkScopesAcrossThemes() async throws {
@@ -1637,7 +1747,7 @@ final class SessionChatTests: XCTestCase {
 
         let live = try XCTUnwrap(feed.ready.reports[target.machine])
         let state = try XCTUnwrap(live.state)
-        XCTAssertEqual(try headingLines(), [live.label])
+        XCTAssertEqual(try headingLines(), [live.displayName])
         let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
             work: try XCTUnwrap(state.works.first { $0.workId == row.id }))
         let detail = waiting.detail(entry)
@@ -1647,7 +1757,7 @@ final class SessionChatTests: XCTestCase {
         feed.pendingChanges.linkLost()
         XCTAssertNil(feed.ready.readyTarget(for: row.id))
         let freshness = MachineReport.asOf(state.observedAt)
-        XCTAssertEqual(try headingLines(), [live.label, freshness])
+        XCTAssertEqual(try headingLines(), [live.displayName, freshness])
         XCTAssertEqual(try waiting.inspect().findAll(ViewType.Text.self) { try $0.string() == freshness }.count, 1)
 
         let offline = try detail.inspect()

@@ -18,8 +18,15 @@ extension NSView {
         }
         try await eventually("embedded review page", timeout: .seconds(5)) {
             self.window?.layoutIfNeeded()
-            guard let web = webView(in: self) else { return false }
-            return web.url != nil && (title == nil || web.title == title) && !web.isLoading && !web.bounds.isEmpty
+            guard let web = webView(in: self), web.url != nil, !web.bounds.isEmpty,
+                  title == nil || web.title == title else { return false }
+            // Offscreen WebKit can omit navigation completion. Check that
+            // the supplied document is parsed and has replaced the empty page.
+            let ready = try? await web.evaluateJavaScript("""
+                document.readyState !== 'loading' &&
+                    (document.head?.hasChildNodes() || document.body?.hasChildNodes() || false)
+                """)
+            return ready as? Bool == true
         }
         return try #require(webView(in: self))
     }
@@ -100,6 +107,7 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
+        case fileRecovery = "LoopflowMac.WorkSourceView · Incomplete save"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
         case kickoff = "LoopflowMac.WorkWindowView · Kickoff"
@@ -218,6 +226,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.changes, WorkflowStage.review.rawValue),
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
+            Surface(group: "desktop", name: "file-recovery", scene: .fileRecovery, viewports: [("narrow", 560, 520)]),
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.overview, "work-overview"),
             desktop(.unboundSession, "work-unbound-session"),
@@ -415,6 +424,14 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
                                                          density: density, alsoVisible: "Dismiss")
+                    } else if surface.scene == .fileRecovery {
+                        let message = "Incomplete save. Inspect retained files before continuing."
+                        let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
+                        let view = WorkSourceView(files: files, query: CompanionFixture.query(recovery: message),
+                                                  path: CompanionFixture.path, line: nil, revision: nil)
+                        bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: message,
+                                                         size: size, theme: theme, density: density,
+                                                         alsoVisible: "import Foundation")
                     } else if let checkout = surface.checkout {
                         let view = RepositoriesWindowView(store: try #require(fixture.repositories),
                                                           settings: .constant(.init()))
@@ -494,7 +511,8 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
-                            density: density, alsoVisible: showsList ? "Landed" : nil, capture: page ? capturePage : nil)
+                            density: density, alsoVisible: showsList ? "Landed" : nil,
+                            capture: page ? capturePage : reverting ? captureRevert : nil)
                     } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
@@ -760,6 +778,12 @@ struct OffscreenSnapshotHarnessTests {
         try await host.waitForAX(label)
         if let alsoVisible { try await host.waitForAX(alsoVisible) }
         if let capture { return try await capture(host) }
+        return try OffscreenSnapshot.bitmap(of: host)
+    }
+
+    private func captureRevert(_ host: NSView) async throws -> NSBitmapImageRep {
+        try await host.waitForAX("Offline")
+        try await host.waitForAX("Proof-of-work receipts · 1 command")
         return try OffscreenSnapshot.bitmap(of: host)
     }
 
@@ -1123,7 +1147,7 @@ final class WorkWindowSnapshotFixture {
         var snapshot = sample.snapshot
         // A working peer would outrank the interrupted Run in Waiting.
         snapshot.machines.removeValue(forKey: "travel")
-        if scene == .cachedAnswer { snapshot.machines["desk"]?.stateReach = .cached(at: nil) }
+        if scene == .cachedAnswer { snapshot.machines["desk"]?.stateReach = .cached }
         let work = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot, localMachineId: "desk")
         let repository = try #require(sample.list.works.first { $0.shortName == "studio" }).id
         let error = missingCheckout(on: "desk", repository: repository)
@@ -1301,18 +1325,6 @@ final class WorkWindowSnapshotFixture {
             fields["landed"] = [WorkFixtureTransport.openMerge(from: row), row]
             fields["follow_ups"] = [link]
         }
-        let summary = """
-                Saved drafts now survive a dropped connection. The composer clears a draft only after the server confirms delivery.
-
-                ## Verification
-                Reconnected twice with a draft in flight. Both Macs received a single copy.
-                """
-        let pr: [String: Any] = [
-            "title": "Retain queued drafts", "merge_commit": "abcd1234", "merged_at": NSNull(),
-            "body": ["state": "available", "text": summary],
-        ]
-        let data = try JSONSerialization.data(withJSONObject: pr)
-        await transport.setReviewPr(try JSONDecoder().decode(LandedPr.self, from: data))
         let row = try #require(sample.landed.first { !$0.open })
         let wave = try #require(row.parentId)
         let local = try #require(store.localMachineId)

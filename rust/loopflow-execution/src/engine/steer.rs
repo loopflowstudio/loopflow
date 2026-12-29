@@ -475,8 +475,8 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
-                 INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
-                 VALUES('repo_00000000000040008000000000000001','task_00000000000040008000000000000001','T-1',1);
+                 INSERT INTO tasks(repository_id,id,issue_identifier,created_at,updated_at)
+                 VALUES('repo_00000000000040008000000000000001','task_00000000000040008000000000000001','T-1',1,1);
                  INSERT INTO workspaces(work_id,path,repo_id) VALUES('task_00000000000040008000000000000001','/task',(SELECT repository_id FROM tasks WHERE id='task_00000000000040008000000000000001'));
                  INSERT INTO work_local(work_id,open_at) VALUES('task_00000000000040008000000000000001',1);
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task_00000000000040008000000000000001','primary');
@@ -977,6 +977,33 @@ mod tests {
             "running batch \"T-1 batch\" will read it after a tool call or on its next turn \
              · Task conversation \"T-1 memory store\" will wake when the Machine server runs \
              · 2 other Sessions: 2 will read it the next time they run"
+        );
+    }
+
+    #[test]
+    fn a_task_steer_from_its_only_reader_keeps_the_graph_forecast() {
+        use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+        let (_home, store) = task();
+        let task = TaskId::from_raw("task_00000000000040008000000000000001");
+        let comment = TaskComment {
+            id: uuid::Uuid::new_v4().to_string(),
+            author: TaskCommentAuthor::Session {
+                session_id: "primary".into(),
+                requester: Some("Author".into()),
+            },
+            body: "Review this <!-- loopflow-steer:requester --> <!-- loopflow-session:primary -->"
+                .into(),
+            created_at: Some("2026-10-08T01:01:00Z".into()),
+        };
+        let id = store
+            .append_comment(&task, &comment, None, None)
+            .unwrap()
+            .unwrap();
+        let receipt = SteerDeliveryContext::Offline.read(&store, &id).unwrap();
+        assert!(receipt.sessions.is_empty());
+        assert_eq!(
+            receipt.sentence,
+            format!("Saved {id} · the code Graph's next step reads it when T-1 runs")
         );
     }
 

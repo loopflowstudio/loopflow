@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 51 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 58 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -158,11 +158,11 @@ or `{"kind":"inline","yaml":"..."}`.
 one-shot reads and subscriptions from local clients, returning `FleetState`
 (`{ machines: Vec<MachineReading<MachineState>>, set_aside: SetAside }`).
 `machines` lists this Machine first, then registered peers sorted by
-`MachineId`, excluding ended rentals and blank routes. Each entry puts `machine`
-and `label` at the top level beside `reading` (`live | cached | unreachable`);
-`MachineState` carries no inner `machine` field. `set_aside` is computed over
-the unfiltered fleet readings and planning ancestry before any `status` filter
-applies to `machines`.
+`MachineId`, excluding ended rentals and blank routes. Each entry carries
+`machine`, `label` (required, `null` when unnamed), and `reading`
+(`live | cached | unreachable`). `MachineState` carries no inner `machine`
+field. The server computes `set_aside` from all readings and planning
+ancestry before filtering by `status`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,
@@ -189,6 +189,14 @@ roster, or planning changes (coalesced via `ReadingClock::Fleet`) before
 filtering each subscriber's `machines` by `status`.
 
 ## Steer send and read
+
+`steer.send` carries a required-nullable `sender_session_id` (`LfSessionId` or
+`null`). On a Task steer, a non-null `sender_session_id` omits that Session
+from delivery, wakes, `steer.get`, and `session.steers` across local, peer SSH,
+and keyed retry paths; empty or whitespace-only values return `invalid`.
+Browser review-page grants require `sender_session_id: null`. Non-Task targets
+(Session, Wave, Repository) ignore `sender_session_id`, and `steer.preview`
+always previews outside-Session delivery (`sender_session_id = NULL`).
 
 If a peer saves a keyed Task steer and the SSH reply drops, [retry the same
 `steer.send`](../../../../docs/server.md#retry-a-steer-after-a-lost-reply)

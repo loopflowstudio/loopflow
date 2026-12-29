@@ -28,6 +28,7 @@ struct MobileNewTaskView: View {
                         InputField("Work instructions",
                                    text: Binding(get: { model.instructions }, set: { model.editText($0) }),
                                    lines: .editor, style: .bare, focus: $editing)
+                            .prose()
                             .font(Typography.lede)
                             .frame(minHeight: 170)
                             .padding(Spacing.sm)
@@ -40,7 +41,7 @@ struct MobileNewTaskView: View {
                     }
                     destination(destinations)
                     if !model.agentChoices.isEmpty, let destinations {
-                        InlineCallout("\(destinations.machineName) has no default agent.",
+                        InlineCallout("\(destinations.name ?? "This Machine") has no default agent.",
                                       detail: "Choose one to start this Work. Loopflow uses it on this Machine from now on.",
                                       tone: .neutral) {
                             AgentButtons {
@@ -70,7 +71,7 @@ struct MobileNewTaskView: View {
                 if error != nil { scroll.scrollTo(edge: .bottom) }
             }
             .scrollDismissesKeyboard(.interactively)
-            .ground(\.background)
+            .ground(.background)
             .foregroundStyle(theme.palette.text)
             .safeAreaInset(edge: .bottom) { actions(destinations) }
             .navigationTitle("New Work")
@@ -157,7 +158,7 @@ struct MobileNewTaskView: View {
             }
         }
         .frame(maxWidth: .infinity).padding(Spacing.lg)
-        .ground(\.background)
+        .ground(.background)
     }
 }
 

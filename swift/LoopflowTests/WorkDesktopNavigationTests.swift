@@ -16,13 +16,13 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
-        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
+        let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" }?.key)
         var machines = snapshot.machines.mapValues { report in
             var live = report
             live.stateReach = .live
             return live
         }
-        let laptop = try #require(machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(machines.first { $0.value.name == "Laptop" }?.key)
         let reply = try #require(machines[laptop]?.state?.works.first)
         let failed = try #require(machines[studio]?.state?.works.first)
         let parent = try #require(works.first { $0.id == reply.workId }?.parentId)
@@ -91,7 +91,7 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         var machine = try #require(snapshot.machines[laptop])
         var body = try loadFixture("contract_machine_state.json")
         var executions = try #require(body["works"] as? [[String: Any]])
@@ -112,15 +112,15 @@ struct WorkDesktopNavigationTests {
         #expect(live.activity(in: nil).working == 1)
         #expect(live.waiting.isEmpty)
 
-        machine.stateReach = .cached(at: nil)
-        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).activity(in: nil).working == 0)
+        let cached = WorkTreeProjection(works: works, machines: [laptop: machine.cached])
+        #expect(cached.activity(in: nil).working == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         var machine = try #require(snapshot.machines[laptop])
         var body = try loadFixture("contract_machine_state.json")
         var executions = try #require(body["works"] as? [[String: Any]])
@@ -168,7 +168,7 @@ struct WorkDesktopNavigationTests {
                                   keepingIncident: Bool = false) async throws -> (WorkTreeProjection, WorkId) {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         var machine = try #require(snapshot.machines[laptop])
         var body = try loadFixture("contract_machine_state.json")
         var executions = try #require(body["works"] as? [[String: Any]])
@@ -295,7 +295,7 @@ struct WorkDesktopNavigationTests {
                                       snapshot: nil)
             let machine = try #require(workWindow.store.machines[report.machine])
             let state = try #require(machine.state)
-            let rows = [MachineReading(machine: report.machine, label: machine.label, reading: .live(value: state))]
+            let rows = [MachineReading(machine: report.machine, label: machine.name, reading: .live(value: state))]
             let fleetJSON = try JSONEncoder().encode(FleetState(machines: rows, setAside: .known(repositories: [])))
             let coldQuery = RegistryQuery(serve: { read in
                 if case .machinesState = read { return ReadOutput(String(decoding: fleetJSON, as: UTF8.self)) }
@@ -642,7 +642,7 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { workWindow.store.projection.waiting.count == 1 && workWindow.store.machines.values.allSatisfy { $0.stateReach.isLive } }
 
             let reply = try #require(workWindow.store.projection.waiting.first)
-            let studio = try #require(workWindow.store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
             let workspace = try #require(workWindow.store.projection.unboundWorkspaces.first { $0.machine == studio })
             try await fixture.reportWorkspace(workspace.value, on: studio, for: reply.work)
             try await awaitWorkChange { workWindow.store.projection.waiting.count == 2 }

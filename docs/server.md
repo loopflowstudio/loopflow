@@ -18,8 +18,8 @@ asking. `executable_sha256` names the server's own executable. A server
 `ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 51 requires an exact match
-(`x-revision: 51`, `x-min-revision: 51`). Older clients receive `incompatible`.
+servers together. Protocol revision 58 requires an exact match
+(`x-revision: 58`, `x-min-revision: 58`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -261,11 +261,12 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
-| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
+| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Include required-nullable `sender_session_id` (`LfSessionId` or `null`): on a Task steer, a non-null ID omits that Session from delivery, wakes, and receipts; empty or whitespace-only values return `invalid`; non-Task targets ignore it. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) for the declared names plus `Loopflow Light` and `Loopflow Dark` from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
-| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
+| `memory.*` | All except `memory.budget` (which takes `directory`) use `repository` (`RepositoryId`). `memory.ls` takes `work_id`, `local`, and `retired`. `memory.add` takes `work_id` and `body`. Edit, retire, and promote take the note's `id`. Edit also requires `body` and promote requires `target` (an ancestor's `WorkId` or `null` for one level up). The registered plan works without a checkout folder. Unknown or removed registrations return `not_found` with reason `checkout_missing`. Unresolved or foreign Work IDs, changed repository selections, and mismatched peer repositories return `invalid`. |
+| `repo.*`, `usage.*` | `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
 | `repositories.{get,set}` | Read [repository membership](#repositories-and-usage) on this Machine (`repositories.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`repositories.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models (`id`, `monospace`, `is_default`), and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
@@ -368,6 +369,7 @@ LOO-15 gets one comment and one steer, even if the Task has since moved.
     "target": { "kind": "work", "work_id": "task_00000000000040008000000000000015" },
     "body": "Keep the retry cap at 60s.",
     "delivery": "after_turn",
+    "sender_session_id": null,
     "work_id": null,
     "machine": null
   }
@@ -584,17 +586,22 @@ and `processes` revisions. Moving Work between repositories can change
 
 - `machines` lists this Machine first, then peers in Machine ID order, excluding
   ended rentals and peers without a route. Each `MachineReading<MachineState>`
-  carries `machine`, `label`, and `reading`. A peer identity mismatch always
-  yields `unreachable` and never falls back to a saved reading. This Machine's
-  own reading stays in memory only: a local failure yields `cached` while an
-  active subscription holds a prior reading, or `unreachable` on a cold start,
-  leaving healthy peer rows visible.
+  requires `machine`, `label`, and `reading`. The server uses the configured
+  label, then the short hostname for this Machine only, then `null`. The ID
+  stays in `machine`. For a null label, `lf machine state` and `lf ready`
+  print `this Machine` for the local Machine and `another Machine` for a peer.
+- A peer identity mismatch always yields `unreachable`, even with a saved
+  reading. This Machine's own reading stays in memory only. A local failure
+  yields `cached` while an active subscription holds a prior reading, or
+  `unreachable` on a cold start, leaving healthy peer rows visible.
 - When all readings are live or cached, `set_aside` is
   `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
   registered repositories with no `current` checkout and no execution in
   their subtrees. Any `unreachable` reading yields
   `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
-  repository visible.
+  repository visible. The sentence lists unread Machines by name and reason,
+  then `another Machine (unreachable: <reason>)` for one unnamed peer or
+  `<n> other Machines` for several.
 - One-shot reads contact peers concurrently with a three-second deadline.
   Both one-shot reads (including offline CLI reads) and subscriptions save
   each peer's unfiltered `MachineState` at
@@ -1064,12 +1071,14 @@ the local Unix socket to mint a per-page 32-byte random capability URL
 active grants per server lifetime) and opens it in your browser so `⌘↩` and
 declared action buttons speak directly to `lf server` over WebSocket.
 
-- Each page token serves only its minted HTML build over HTTP (`404` for any
-  other path or changed file). Run `lf page show` again after rebuilding. The
-  token restricts its WebSocket to the page's stamped dock steer
-  target and the `data-lf` operations compiled into `#lf-page` (only
-  `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted)
-  (pages without `#lf-page` receive zero WebSocket operations).
+- Each token serves the page and its verified scratch images. Changed files
+  and other paths return `404`. Run `lf page show` again after rebuilding.
+- The server derives the checkout from the served file's canonical path.
+  Without a Git checkout or a `#lf-page` stamp, the token grants no WebSocket
+  operations. Within the checkout's repository, the token allows the stamped
+  dock target and declared `work.create` (without `run` or an adopted Session),
+  `work.update`, `steer.send`, and memory writes. Page steers must set
+  `sender_session_id: null`.
 - `lf server status` never prints tokens, and tokens are never written to disk.
 - Restarting or stopping the server invalidates all page tokens. Any open
   browser tab shows a banner

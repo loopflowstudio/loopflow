@@ -251,6 +251,7 @@ mod tests {
                     ScopeAddress::Session(session),
                     "Alex",
                     SteerMessage {
+                        sender_session: None,
                         text: "One instruction",
                         delivery: SteerDeliveryMode::Immediate,
                         request: Some(&request),

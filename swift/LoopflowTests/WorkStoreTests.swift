@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Testing
+import ViewInspector
 
 @testable import Loopflow
 @testable import LoopflowMac
@@ -149,7 +150,7 @@ struct WorkStoreTests {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
-        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
+        let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
         let running = try #require(studio.value.state?.works.first)
         let filter = PortfolioQuery(filter: .working)
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
@@ -178,8 +179,8 @@ struct WorkStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = await fixture.snapshot()
         try seedWorkCache(snapshot, in: directory)
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
-        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
+        let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" }?.key)
         let laptopState = try #require(snapshot.machines[laptop]?.state)
         let task = try #require(laptopState.works.first?.workId)
         let studioState = try #require(snapshot.machines[studio]?.state)
@@ -190,7 +191,7 @@ struct WorkStoreTests {
         #expect(store.projection.catalog.count == 250)
         #expect(store.projection.catalog.first?.work.title == "My Work")
         #expect(store.projection.ancestors(of: task).map(\.title) == ["Delivery", "Studio", "My Work"])
-        #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
+        #expect(store.machines.values.allSatisfy { $0.stateReach == .cached })
         #expect(store.machines.count == 2)
         let runningWork = try #require(studioState.works.first?.workId)
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
@@ -207,7 +208,7 @@ struct WorkStoreTests {
         let root = try #require(store.projection.ancestors(of: task).last?.id)
         let cachedReach = store.projection.steerReach(for: root)
         #expect(cachedReach.sessions.isEmpty)
-        #expect(Set(cachedReach.unconfirmedMachines.compactMap(\.id)) == [laptop, studio])
+        #expect(Set(cachedReach.unconfirmedMachines) == [laptop, studio])
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
@@ -237,7 +238,7 @@ struct WorkStoreTests {
             #expect(store.projection.states[runningWork]?.first?.value.status == .working)
             #expect(store.projection.providerLimits.count == 2)
             let disconnectedReach = store.projection.steerReach(for: root)
-            #expect(disconnectedReach.unconfirmedMachines.compactMap(\.id) == [studio])
+            #expect(disconnectedReach.unconfirmedMachines == [studio])
 
             let detail = try await store.detail(for: task)
             let unpriced = try #require(detail.spend.machines.first { $0.syncedAt != nil })
@@ -249,10 +250,10 @@ struct WorkStoreTests {
         }
 
         // Closing the observer cannot leave a live value in memory or on disk.
-        #expect(store.machines[laptop]?.stateReach == .cached(at: laptopState.observedAt))
+        #expect(store.machines[laptop]?.stateReach == .cached)
         let relaunched = WorkStore(transport: fixture, directory: directory)
-        #expect(relaunched.machines[laptop]?.stateReach == .cached(at: nil))
-        #expect(relaunched.machines[studio]?.stateReach == .cached(at: nil))
+        #expect(relaunched.machines[laptop]?.stateReach == .cached)
+        #expect(relaunched.machines[studio]?.stateReach == .cached)
 
     }
 
@@ -262,7 +263,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = await fixture.snapshot()
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         let state = try #require(snapshot.machines[laptop]?.state)
         let execution = try #require(state.works.first)
         let address = WorkTreeProjection.SessionAddress(machine: laptop, id: try #require(execution.sessions.first?.id))
@@ -300,7 +301,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let owner = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let peer = try #require(seed.machines.first { $0.key != owner }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
@@ -356,7 +357,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let owner = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
         let opened = try state(initial, attended: true, at: initial.observedAt)
@@ -397,7 +398,7 @@ struct WorkStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
         try seedWorkCache(seed, in: directory)
-        let work = try #require(seed.machines.values.first { $0.label == "Laptop" }?.state?.works.first?.workId)
+        let work = try #require(seed.machines.values.first { $0.name == "Laptop" }?.state?.works.first?.workId)
         let previousPage = ViewAddress.Place.work(try #require(seed.work?.works.first?.id))
         let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw failure }
@@ -426,7 +427,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = await fixture.snapshot()
-        let machine = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let machine = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         let state = try #require(snapshot.machines[machine]?.state)
         let closed = try #require(state.works.first)
         let work = closed.workId
@@ -462,15 +463,61 @@ struct WorkStoreTests {
         }
     }
 
+    @Test func unnamedMachinesStayReadableAcrossCacheAndDesktop() async throws {
+        let id = "home_opaque"
+        func report(_ label: String?) -> MachineReport {
+            MachineReport(.init(machine: id, label: label, reading: .unreachable(lastSeenAt: nil, reason: "offline")),
+                          holding: nil)
+        }
+        #expect(report("  Workshop\n").name == "Workshop")
+        #expect(MachineReport(name: "  ", state: nil).name == nil)
+        for label in [nil, "", "  ", "\n"] {
+            let machine = report(label)
+            #expect(machine.name == nil)
+            #expect(machine.displayName == "another Machine")
+            let data = try JSONEncoder().encode(machine)
+            let cached = try JSONDecoder().decode(MachineReport.self, from: data)
+            #expect(cached.name == nil)
+            #expect(cached.stateReach == .cached)
+        }
+
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let machines = [id: report(nil)]
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: .init(machines: machines))
+        let work = WorkId("task_one")
+        for machine in [id, "unreported"] {
+            #expect(store.machineName(machine) == "another Machine")
+            #expect(store.refusals.take(missingCheckout(on: machine), for: work))
+            let callout = try #require(store.checkoutCallout(for: work, notices: NoticeCenter()))
+            _ = try callout.inspect().find(text: "Checkout missing on another Machine")
+        }
+        let review = await store.review(work, after: nil, checkpoints: [])
+        let banner = ReviewUnavailableCallout(review.unavailable, machineName: store.machineName) {}
+        #expect(banner.sentence == "Review unavailable on another Machine")
+        #expect(WorkHealthSummary(machines: store.machines).rows.map(\.machineName) == ["another Machine"])
+    }
+
+    @Test func snapshotNormalizesNamesAndDiscardsLegacyMachineLabels() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = DesktopSnapshotCache.url(in: directory)
+        try Data(#"{"machines":{"peer":{"name":"  ","state":null}},"setAside":null}"#.utf8).write(to: url)
+        let restored = try #require(DesktopSnapshotCache.load(from: directory)?.machines["peer"])
+        #expect(restored.name == nil)
+
+        try Data(#"{"machines":{"peer":{"label":"peer","state":null}},"setAside":null}"#.utf8).write(to: url)
+        #expect(DesktopSnapshotCache.load(from: directory) == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
     @Test func cachedAtDatesTheHeldState() throws {
         let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
         let earlier = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
         let later = UnixSeconds(rawValue: state.observedAt.rawValue + 60)
-        var report = MachineReport(label: "Mini", state: state)
+        var report = MachineReport(name: "Mini", state: state)
         #expect(report.cachedAt == state.observedAt)
         #expect(report.freshness == MachineReport.asOf(state.observedAt))
-        report.stateReach = .cached(at: earlier)
-        #expect(report.cachedAt == earlier)
         report.stateReach = .live
         #expect(report.cachedAt == nil)
 
@@ -483,17 +530,12 @@ struct WorkStoreTests {
     }
 
     @Test func freshnessWithoutAHeldReport() {
-        var report = MachineReport(label: "Mini", state: nil)
+        var report = MachineReport(name: "Mini", state: nil)
         #expect(report.cachedAt == nil)
         #expect(report.freshness == "awaiting report")
         #expect(report.staleness == "awaiting report")
 
-        let date = UnixSeconds(rawValue: 42)
-        report.stateReach = .cached(at: date)
-        #expect(report.cachedAt == date)
-        #expect(report.staleness == MachineReport.asOf(date))
-
-        report.stateReach = .unreachable(lastSeenAt: date, reason: "offline")
+        report.stateReach = .unreachable(lastSeenAt: UnixSeconds(rawValue: 42), reason: "offline")
         #expect(report.cachedAt == nil)
         report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
         #expect(report.freshness == "unreachable: offline")
@@ -506,7 +548,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let owner = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
         let opened = try state(initial, attended: true, at: initial.observedAt)
@@ -549,7 +591,7 @@ struct WorkStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
         try seedWorkCache(seed, in: directory)
-        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let owner = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
         let opened = try state(initial, attended: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1),
@@ -588,7 +630,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        let laptop = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let peer = try #require(seed.machines.first { $0.key != laptop }?.key)
         let initial = try #require(seed.machines[laptop]?.state)
         let peerState = try #require(seed.machines[peer]?.state)
@@ -622,7 +664,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let owner = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
         let (revisions, fence) = try workAnswerRevisions()
@@ -669,7 +711,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let owner = try #require(seed.machines.first { $0.value.name == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
         let fence = planning(initial) + 1
@@ -743,7 +785,7 @@ struct WorkStoreTests {
         let peer = try #require(projection.states[task]?.first { $0.label == "Studio Mac" })
         #expect(peer.value.sessions.contains { $0.availability == .available })
         #expect(peer.value.status == .idle)
-        #expect(projection.waitingItems(for: task).map { machines[$0.machine]?.label } == ["Laptop"])
+        #expect(projection.waitingItems(for: task).map { machines[$0.machine]?.name } == ["Laptop"])
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -1,6 +1,6 @@
 //! Recovery of this Machine's work, run by the Machine server's recovery pass.
 //! [`settle`] closes AgentProcesses whose lf died, releases AgentProcess
-//! ancestry that was never recorded, carries a Task's run again
+//! ancestry that was never recorded, ends dead runs and steps, carries a Task's run again
 //! when its `lf task run` died, starts a run that ended waiting on
 //! a usage limit.
 //! [`due_task_conversations`] names the Task conversations to start, and
@@ -14,17 +14,23 @@ use crate::store::ProcessIdentityEvidence;
 
 /// Settle this Machine's work, and say when the soonest Task run waiting its
 /// restart backoff comes due. Failures are logged; the next pass tries again.
-pub fn settle() -> Option<i64> {
-    let reaped = crate::store::database_path_from_env()
-        .map_err(anyhow::Error::from)
-        .and_then(|database| crate::harness::agent_process::reap_agent_processes(&database));
-    match reaped {
-        Ok(report) => {
-            for error in report.errors {
-                tracing::warn!("AgentProcess settlement: {error}");
+pub fn settle(held: impl Fn(&LfSessionId) -> bool) -> Option<i64> {
+    match crate::store::database_path_from_env() {
+        Ok(database) => {
+            match crate::harness::agent_process::reap_agent_processes(&database, held) {
+                Ok(report) => {
+                    for error in report.errors {
+                        tracing::warn!("AgentProcess settlement: {error}");
+                    }
+                }
+                Err(error) => tracing::warn!("AgentProcess settlement: {error}"),
+            }
+            let now = loopflow_storage::rows::now_unix();
+            if let Err(error) = crate::store::retention::settle_dead_runs(&database, now) {
+                tracing::warn!("run settlement: {error}");
             }
         }
-        Err(error) => tracing::warn!("AgentProcess settlement: {error}"),
+        Err(error) => tracing::warn!("recovery database: {error}"),
     }
     let runs_due = crate::ops::task::run_recovery::restart_runs()
         .inspect_err(|error| tracing::warn!("run restart: {error}"))

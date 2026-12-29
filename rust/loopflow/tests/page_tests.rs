@@ -113,6 +113,12 @@ async fn repository_page_memory() {
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let run = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
     run(&["work", "create", "--name", "parent"]);
+    isolated_read(
+        other.path(),
+        home.path(),
+        &["work", "create", "--name", "elsewhere"],
+        None,
+    );
     let foreign = isolated_read(
         other.path(),
         home.path(),
@@ -148,41 +154,58 @@ async fn repository_page_memory() {
 
     // "mem_" matches one note in each channel until the declared add runs.
     let edit = |id: &str, body: &str| json!({"kind":"memory.edit","id":id,"body":body});
-    let promote =
-        |id: &str, kind: &str| json!({"kind":"memory.promote","id":id,"target":{"kind":kind}});
+    let promote = |id: &str| json!({"kind":"memory.promote","id":id,"target":null});
     let retire = |id: &str| json!({"kind":"memory.retire","id":id});
     let edits = [
         (edit("mem_", "Revised"), &child),
-        (promote(local.as_str(), "ambient"), &parent),
-        (promote(local.as_str(), "repository"), &root),
+        (
+            json!({"kind":"memory.promote","id":local,"target":"parent"}),
+            &parent,
+        ),
+        (promote(local.as_str()), &root),
     ];
-    let add = json!({"kind":"memory.add","target":{"kind":"task","id":child},"body":"New"});
+    let add = json!({"kind":"memory.add","work_id":"parent","body":"New"});
     let missing = "No memory entry";
-    let mut refused = vec![
+    let refused = [
         (retire("mem_"), "ambiguous"),
         (edit(local.as_str(), "Retired"), "is retired"),
         (edit("", "Empty"), "Supply a memory ID"),
         (edit(personal.as_str(), "Wrong owner"), missing),
-        (promote(personal.as_str(), "ambient"), missing),
+        (promote(personal.as_str()), missing),
         (retire(personal.as_str()), missing),
         (retire(outside.id.as_str()), missing),
         (edit("mem_unknown", "Missing"), missing),
     ];
     let retire_local = retire(local.as_str());
-    for owner in [&original.owner, &outside.owner] {
-        let target = json!({"kind":"task","id":owner});
-        refused.push((
-            json!({"kind":"memory.add","target":target,"body":"Outside"}),
-            "not registered",
-        ));
-        refused.push((
-            json!({"kind":"memory.promote","id":local,"target":target}),
-            "not registered",
-        ));
+    let foreign_actions = [&original.owner, &outside.owner].map(|owner| {
+        [
+            json!({"kind":"memory.add","work_id":owner,"body":"Outside"}),
+            json!({"kind":"memory.promote","id":local,"target":owner}),
+        ]
+    });
+    for action in [
+        json!({"kind":"memory.add","work_id":"missing","body":"Outside"}),
+        json!({"kind":"memory.promote","id":local,"target":"elsewhere"}),
+    ] {
+        fs::write(
+            repo.path().join("invalid.page.html"),
+            format!("<button data-lf='{action}'>Save</button>"),
+        )
+        .unwrap();
+        let output = lf_cmd(repo.path(), home.path())
+            .args(["page", "build", "invalid.page.html", "--base", "HEAD"])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains("names no Work here"),
+            "{error}"
+        );
     }
-    let source: String = edits
+    let source: String = foreign_actions
         .iter()
-        .map(|(action, _)| action)
+        .flatten()
+        .chain(edits.iter().map(|(action, _)| action))
         .chain([&add, &retire_local, &retire_local])
         .chain(refused.iter().map(|(action, _)| action))
         .map(|action| format!("<button data-lf='{action}'>Save</button>"))
@@ -193,11 +216,17 @@ async fn repository_page_memory() {
     let html = fs::read_to_string(repo.path().join("memory.html")).unwrap();
     let stamp = page_stamp(&html);
     let mut ws = connect_page(&reqwest::Url::parse(url.trim()).unwrap()).await;
+    assert!(stamp.get("directory").is_none());
     let mut operations = stamp["operations"].as_array().unwrap().iter().enumerate();
     let mut send = async |expected: &Value| {
         let (index, operation) = operations.next().unwrap();
         let mut stamped = expected.clone();
-        stamped["directory"] = json!(channel);
+        stamped["repository"] = json!(root);
+        for field in ["work_id", "target"] {
+            if stamped[field] == "parent" {
+                stamped[field] = json!(parent);
+            }
+        }
         assert_eq!(*operation, stamped);
         let request = json!({"type":"request", "id":format!("save-{index}"), "operation":operation,
             "idempotency_key":format!("page-memory-{index}")});
@@ -212,6 +241,21 @@ async fn repository_page_memory() {
         assert_eq!(note.id.as_str(), id);
         note
     };
+    let revision = store.planning_revision().unwrap();
+    for action in foreign_actions.iter().flatten() {
+        let reply = send(action).await;
+        assert!(
+            matches!(
+                reply,
+                ServerMessage::Error {
+                    code: loopflow_execution::engine::ErrorCode::Invalid,
+                    ..
+                }
+            ),
+            "{action}: {reply:?}"
+        );
+    }
+    assert_eq!(store.planning_revision().unwrap(), revision);
     for (action, owner) in edits {
         let note = saved(send(&action).await);
         assert_eq!(note.id, local);
@@ -220,7 +264,7 @@ async fn repository_page_memory() {
         assert_eq!(note.retired_at, None);
     }
     let added = saved(send(&add).await);
-    assert_eq!(added.owner, child);
+    assert_eq!(added.owner, parent);
     assert_eq!(added.body, "New");
     assert_eq!(added.retired_at, None);
     let retired = saved(send(&retire_local).await);
@@ -530,14 +574,17 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     );
     let foreign: serde_json::Value = serde_json::from_slice(&foreign.stdout).unwrap();
     let foreign_id = foreign["task"]["id"].as_str().unwrap();
+    let foreign_repo = foreign["task"]["parent_id"].as_str().unwrap();
     let foreign_actions = [
+        serde_json::json!({"kind":"memory.add","repository":foreign_repo,"work_id":foreign_id,"body":"Taken over"}),
         serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
-        serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": foreign_id},
+        serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": foreign_id},
             "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
     ];
     let (head, rest) = page_html.split_once(r#"id="lf-page">"#).unwrap();
     let (stamp, tail) = rest.split_once("</script>").unwrap();
     let mut stamp: serde_json::Value = serde_json::from_str(stamp).unwrap();
+    stamp["directory"] = serde_json::json!(other.path().canonicalize().unwrap());
     stamp["steer"] = serde_json::json!({"kind": "work", "work_id": foreign_id});
     stamp["operations"] = serde_json::json!(foreign_actions);
     fs::write(
@@ -699,7 +746,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             request(serde_json::json!({"kind": "session.attach", "session_id": "session_fixture", "terminal_id": null, "work_id": null, "machine": null})),
             request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
             request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
-            request(serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+            request(serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
                 "body": "note", "delivery": "immediate", "work_id": null, "machine": null})),
             request(declared("Changed title", &repository_work, false)),
             request(declared("Commented action", &repository_work, false)),
@@ -738,7 +785,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             "type": "request",
             "id": "steer-1",
             "operation": {
-                "kind": "steer.send",
+                "kind": "steer.send", "sender_session_id": null,
                 "target": {"kind": "work", "work_id": task_id},
                 "delivery": "immediate",
                 "work_id": null,
@@ -1599,14 +1646,26 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     let caller = agent_caller("session_review", step.clone());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let graph = LfProcessId::new();
+    // Keep the fixture open across the server's recovery passes.
+    let pid = std::process::id();
+    let os_started_at = loopflow_execution::process::os_process::process_started_at(pid).unwrap();
+    let started_at = loopflow_storage::rows::now_unix();
     db.execute(
-        "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd) VALUES(?1,'proof','{}',1,?2)",
-        params![graph, repo.path().to_str().unwrap()],
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd,pid,os_started_at)
+         VALUES(?1,'proof','{}',?3,?2,?4,?5)",
+        params![
+            graph,
+            repo.path().to_str().unwrap(),
+            started_at,
+            pid,
+            os_started_at
+        ],
     )
     .unwrap();
     db.execute(
-        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
-         SELECT run_id,?1,?2,0,'[]',1 FROM run_attempts WHERE lf_process_id=?1",
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,pid,os_started_at)
+         SELECT run_id,?1,?2,0,'[]',started_at,pid,os_started_at
+         FROM run_attempts WHERE lf_process_id=?1",
         params![graph, step],
     )
     .unwrap();
@@ -1648,7 +1707,7 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     show("notes.txt", Some(&caller));
     show("escape.html", Some(&caller));
     db.execute(
-        "UPDATE run_steps SET ended_at=2 WHERE lf_process_id=?1",
+        "UPDATE run_steps SET ended_at=started_at WHERE lf_process_id=?1",
         [&step],
     )
     .unwrap();

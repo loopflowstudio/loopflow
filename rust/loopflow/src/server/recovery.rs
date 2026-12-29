@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;
 
+use loopflow_execution::journal::request;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{AgentProcessId, LfSessionId};
@@ -31,60 +32,100 @@ const SETTLE_EVERY: Duration = Duration::from_secs(10);
 /// records its end, and nothing writes after that.
 const ENDING: Duration = Duration::from_secs(1);
 
-/// Start the Machine's single store-watching thread for recovery and steer/Task
-/// update wakes. It runs as long as the server.
 pub(super) fn start(hosted: Arc<super::HostedSessions>, stop: CancellationToken) {
-    let path = loopflow_execution::store::default_db_path();
-    let changes = loopflow_storage::changes::StoreChanges::watch(&path);
-    let spawned = std::thread::Builder::new()
-        .name("recovery-wake".into())
-        .spawn(move || {
-            loopflow_execution::journal::request::isolate(|| watch(path, changes, hosted, stop));
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(
-            %error,
-            "Task conversations that die stay down until resumed and Task updates wait for the next turn"
-        );
+    tokio::spawn(async move {
+        if let Err(error) = watch(hosted, stop).await {
+            tracing::warn!(%error, "recovery/wake watcher stopped");
+        }
+    });
+}
+
+async fn watch(hosted: Arc<super::HostedSessions>, stop: CancellationToken) -> Result<()> {
+    let (mut revisions, mut passes) = request::spawn_blocking(move || {
+        let path = loopflow_execution::store::default_db_path();
+        let revisions = loopflow_execution::read_stream::watch_revisions(&path);
+        (
+            revisions,
+            Passes {
+                hosted,
+                path,
+                recovery: Watcher::default(),
+                idle: super::idle_shutdown::Watcher::default(),
+                wake: super::wake::Watcher::new(loopflow_execution::store::lf_home_dir()),
+            },
+        )
+    })
+    .await?;
+    while !stop.is_cancelled() {
+        // A commit during the pass must schedule another pass.
+        let seen = revisions.borrow_and_update().map(StoreRevisions::state);
+        let wait;
+        (passes, wait) = request::spawn_blocking(move || {
+            request::isolate(|| {
+                let wait = passes.read();
+                (passes, wait)
+            })
+        })
+        .await?;
+        let Some(wait) = wait else { break };
+        if !wait_for_pass(&mut revisions, seen, wait, &stop).await {
+            break;
+        }
+    }
+    Ok(())
+}
+
+async fn wait_for_pass(
+    revisions: &mut tokio::sync::watch::Receiver<Option<StoreRevisions>>,
+    seen: Option<StoreRevisions>,
+    wait: Duration,
+    stop: &CancellationToken,
+) -> bool {
+    tokio::select! {
+        _ = stop.cancelled() => false,
+        changed = revisions.wait_for(|next| next.map(StoreRevisions::state) != seen) => changed.is_ok(),
+        _ = tokio::time::sleep(wait) => true,
     }
 }
 
-fn watch(
-    path: std::path::PathBuf,
-    mut changes: loopflow_storage::changes::StoreChanges,
+struct Passes {
     hosted: Arc<super::HostedSessions>,
-    stop: CancellationToken,
-) {
-    let terminals = hosted.terminals();
-    let mut recovery = Watcher::default();
-    let mut idle = super::idle_shutdown::Watcher::default();
-    let mut wake = super::wake::Watcher::new(loopflow_execution::store::lf_home_dir());
-    while !stop.is_cancelled() {
-        if path.exists() {
-            let pass = (|| -> Result<()> {
-                let store = loopflow_execution::store::open_sqlite(&path)?;
-                if let Some(terminals) = terminals {
-                    recovery.read_with(&store, terminals)?;
-                }
-                wake.read(&store, terminals)?;
-                if let Some(terminals) = terminals {
-                    idle.read(&store, terminals);
-                }
-                Ok(())
-            })();
-            if let Err(error) = pass {
-                if hosted.stop_if_stale(&error) {
-                    return;
-                }
-                tracing::warn!(%error, "recovery/wake pass failed");
+    path: std::path::PathBuf,
+    recovery: Watcher,
+    idle: super::idle_shutdown::Watcher,
+    wake: super::wake::Watcher,
+}
+
+impl Passes {
+    fn read_pass(&mut self) -> Result<()> {
+        if !self.path.exists() {
+            return Ok(());
+        }
+        let store = loopflow_execution::store::open_sqlite(&self.path)?;
+        let terminals = self.hosted.terminals();
+        if let Some(terminals) = terminals {
+            self.recovery.read_with(&store, terminals)?;
+        }
+        self.wake.read(&store, terminals)?;
+        if let Some(terminals) = terminals {
+            self.idle.read(&store, terminals);
+        }
+        Ok(())
+    }
+
+    fn read(&mut self) -> Option<Duration> {
+        if let Err(error) = self.read_pass() {
+            if super::reader_floor_unmet(&error) {
+                return None;
             }
+            tracing::warn!(%error, "recovery/wake pass failed");
         }
         let mut wait = super::wake::UNSIGNALLED;
-        if terminals.is_some() {
+        if self.hosted.terminals().is_some() {
             let now = SystemTime::now();
-            wait = wait.min(recovery.wait(now)).min(idle.wait(now));
+            wait = wait.min(self.recovery.wait(now)).min(self.idle.wait(now));
         }
-        changes.wait(wait);
+        Some(wait)
     }
 }
 
@@ -173,9 +214,10 @@ impl Watcher {
         if let Err(error) = self.retire_idle(store, terminals) {
             tracing::warn!(%error, "idle Task conversations unread");
         }
+        let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         if self.settles(now) {
             self.settled = Some(now);
-            self.runs_due = loopflow_execution::ops::recovery::settle().map(time_at);
+            self.runs_due = loopflow_execution::ops::recovery::settle(held).map(time_at);
             if let Err(error) =
                 loopflow_execution::rental::recovery::check(super::plan_sync::drain_rental)
             {
@@ -193,7 +235,6 @@ impl Watcher {
                 .min();
         }
         self.seen = Some((revisions, now));
-        let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         let start = |conversation: &TaskConversation, request: String| {
             super::session_runtime::start(
                 terminals,
@@ -365,6 +406,46 @@ mod tests {
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_test_support::TestRepo;
     use rusqlite::params;
+
+    #[tokio::test]
+    async fn recovery_follows_store_commits_and_deadlines_until_cancelled() {
+        use super::{wait_for_pass, StoreRevisions};
+        let base = loopflow_model::revisions::Revisions::default().to_store_revisions();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let (tx, mut rx) = tokio::sync::watch::channel(Some(base));
+        let seen = Some(base.state());
+        tx.send_replace(Some(StoreRevisions { history: 1, ..base }));
+        let pending = wait_for_pass(&mut rx, seen, super::UNREAD, &stop);
+        assert!(tokio::time::timeout(Duration::from_millis(10), pending)
+            .await
+            .is_err());
+        assert!(wait_for_pass(&mut rx, seen, Duration::ZERO, &stop).await);
+        for next in [
+            Some(StoreRevisions {
+                planning: 1,
+                ..base
+            }),
+            Some(StoreRevisions {
+                sessions: 1,
+                ..base
+            }),
+            Some(StoreRevisions {
+                task_updates: 1,
+                ..base
+            }),
+            None,
+        ] {
+            tx.send_replace(next);
+            assert!(tokio::time::timeout(
+                Duration::from_secs(1),
+                wait_for_pass(&mut rx, seen, super::UNREAD, &stop)
+            )
+            .await
+            .unwrap());
+        }
+        stop.cancel();
+        assert!(!wait_for_pass(&mut rx, None, super::UNREAD, &stop).await);
+    }
 
     const NOW: i64 = 1_800_000_000;
 

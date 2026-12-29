@@ -980,7 +980,6 @@ pub async fn incompatible_on(
     if refusal.code != ErrorCode::Incompatible {
         return refusal;
     }
-    let name = machine.name();
     let within = until.map_or(HANDSHAKE, |until| {
         until
             .saturating_duration_since(Instant::now())
@@ -995,17 +994,20 @@ pub async fn incompatible_on(
             .and_then(Result::ok)
             .map(|probe| probe.version)
     };
+    let name = machine.configured_label();
+    let version = version.as_deref();
     let local_first = refusal
         .data
         .as_ref()
         .and_then(|data| data["update"].as_str())
         == Some("client");
-    let builds = version.as_ref().map_or_else(
-        || name.clone(),
-        |version| format!("{name} runs lf {version}"),
-    );
-    let commands = repair_commands(&name, version.as_deref(), local_first);
-    refusal.message = format!("{builds}: {}\n{commands}", refusal.message);
+    let prefix = match (name, version) {
+        (_, Some(version)) => format!("{} runs lf {version}: ", name.unwrap_or("Machine")),
+        (Some(name), None) => format!("{name}: "),
+        (None, None) => String::new(),
+    };
+    let commands = repair_commands(name, version, local_first);
+    refusal.message = format!("{prefix}{}\n{commands}", refusal.message);
     refusal
 }
 
@@ -1019,22 +1021,27 @@ pub fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorCode::Unavailable,
-        format!(
-            "{} is unavailable: the peer welcome did not identify Machine {}",
-            machine.name(),
+    let message = match machine.configured_label() {
+        Some(name) => format!(
+            "{name} is unavailable: the peer welcome did not identify Machine {}",
             machine.id
         ),
-    )
-    .with(serde_json::json!({
+        None => format!("The peer welcome did not identify Machine {}", machine.id),
+    };
+    let mut data = machine_error_data(machine);
+    data["identity_mismatch"] = true.into();
+    Err(Error::new(ErrorCode::Unavailable, message)
+        .with(data)
+        .into())
+}
+
+fn machine_error_data(machine: &Machine) -> serde_json::Value {
+    serde_json::json!({
         "resource": "machine",
         "machine_id": machine.id,
-        "machine_label": machine.label,
+        "machine_label": machine.configured_label(),
         "machine_name": machine.name(),
-        "identity_mismatch": true,
-    }))
-    .into())
+    })
 }
 
 pub fn wrong_machine(error: &anyhow::Error) -> bool {
@@ -1046,29 +1053,19 @@ pub fn wrong_machine(error: &anyhow::Error) -> bool {
 
 /// Name the unreachable Machine while retaining a peer's typed refusal.
 pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error {
-    let refusal = Error::refused(&error, ErrorCode::Unavailable);
+    let mut refusal = Error::refused(&error, ErrorCode::Unavailable);
     if refusal.code != ErrorCode::Unavailable || refusal.data.is_some() {
         return error;
     }
-    let name = machine.name();
-    let check = status_command(&name);
-    // SSH failures, timeouts and an exited `lf` already include a check.
-    let message = if refusal.message.contains("`ssh ") || refusal.message.contains(&check) {
-        refusal.message
-    } else {
-        format!(
-            "{name} is unavailable: {}; check `{check}`",
-            refusal.message
-        )
-    };
-    Error::new(ErrorCode::Unavailable, message)
-        .with(serde_json::json!({
-            "resource": "machine",
-            "machine_id": machine.id,
-            "machine_label": machine.label,
-            "machine_name": machine.name(),
-        }))
-        .into()
+    if let Some(name) = machine.configured_label() {
+        let check = status_command(name);
+        let message = &refusal.message;
+        // SSH failures, timeouts and an exited `lf` already include a check.
+        if !message.contains("`ssh ") && !message.contains(&check) {
+            refusal.message = format!("{name} is unavailable: {message}; check `{check}`");
+        }
+    }
+    refusal.with(machine_error_data(machine)).into()
 }
 
 fn unanswered(
@@ -1080,12 +1077,14 @@ fn unanswered(
     if !timed_out(&error) {
         return error;
     }
-    let name = machine.name();
-    let message = anyhow::anyhow!(
-        "{name} did not answer within {}s; check `{}`",
-        within.as_secs_f64().ceil(),
-        status_command(&name)
-    );
+    let seconds = within.as_secs_f64().ceil();
+    let message = match machine.configured_label() {
+        Some(name) => anyhow::anyhow!(
+            "{name} did not answer within {seconds}s; check `{}`",
+            status_command(name)
+        ),
+        None => anyhow::anyhow!("Machine did not answer within {seconds}s"),
+    };
     match code {
         ErrorCode::OutcomeUnknown => Error::outcome_unknown(&message),
         code => Error::new(code, message.to_string()),
@@ -1346,6 +1345,76 @@ mod tests {
     };
     use loopflow_model::id::LfSessionId;
 
+    fn welcome_fixture() -> Welcome {
+        let ServerMessage::Welcome(welcome) =
+            serde_json::from_str(include_str!("../../tests/fixtures/dto/server/welcome.json"))
+                .unwrap()
+        else {
+            panic!("expected welcome");
+        };
+        welcome
+    }
+
+    #[test]
+    fn peer_errors_keep_identity_in_data_and_only_offer_checks_for_real_keys() {
+        use crate::engine::{Error, ErrorCode};
+        use loopflow_model::durable::{Machine, MachineId};
+        use time::OffsetDateTime;
+
+        let welcome = welcome_fixture();
+        let mut peer = Machine {
+            id: MachineId::new(),
+            label: None,
+            route: "mini".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            observed_at: OffsetDateTime::UNIX_EPOCH,
+        };
+        for (key, expected_label) in [("  ", None), (" Mini ", Some(" Mini "))] {
+            peer.label = Some(key.into());
+            let timeout = super::unanswered(
+                std::io::Error::from(std::io::ErrorKind::TimedOut).into(),
+                &peer,
+                Duration::from_secs(3),
+                ErrorCode::Unavailable,
+            );
+            let unavailable = super::unavailable_on(&peer, timeout);
+            let mismatch = super::verify_welcome(&peer, &welcome).unwrap_err();
+            assert!(super::wrong_machine(&mismatch));
+            let refusal = crate::runtime::block_on(super::incompatible_on(
+                &peer,
+                Error::new(ErrorCode::Incompatible, "too old"),
+                Some(Instant::now()),
+            ));
+            if expected_label.is_some() {
+                assert_eq!(
+                    unavailable.to_string(),
+                    " Mini  did not answer within 3s; check `lf machine ls --check ' Mini '`"
+                );
+                assert!(mismatch.to_string().starts_with(" Mini  is unavailable:"));
+                assert!(refusal.message.contains("lf machine update ' Mini '"));
+            } else {
+                assert_eq!(unavailable.to_string(), "Machine did not answer within 3s");
+                assert_eq!(
+                    mismatch.to_string(),
+                    format!("The peer welcome did not identify Machine {}", peer.id)
+                );
+                assert_eq!(
+                    refusal.message,
+                    "too old\n  Update this Machine: lf install"
+                );
+            }
+            for error in [unavailable, mismatch] {
+                let data = error.downcast::<Error>().unwrap().data.unwrap();
+                assert_eq!(data["machine_id"], peer.id.as_str());
+                assert_eq!(data["machine_label"].as_str(), expected_label);
+                assert_eq!(
+                    data["machine_name"],
+                    expected_label.unwrap_or(peer.id.as_str())
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_pipe_that_stays_silent_past_its_bound_times_out_and_keeps_what_arrived() {
         let (mut reader, mut writer) = std::io::pipe().unwrap();
@@ -1374,12 +1443,7 @@ mod tests {
 
     #[test]
     fn an_earlier_server_cannot_negotiate_the_current_wire_cut() {
-        let ServerMessage::Welcome(mut welcome) =
-            serde_json::from_str(include_str!("../../tests/fixtures/dto/server/welcome.json"))
-                .unwrap()
-        else {
-            panic!("expected welcome");
-        };
+        let mut welcome = welcome_fixture();
         super::require_compatible(&welcome).unwrap();
         welcome.revision = 25;
         welcome.server_revision = 25;

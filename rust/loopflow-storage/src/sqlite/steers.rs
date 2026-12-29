@@ -280,20 +280,30 @@ impl SqliteStore {
             Inbox::Socket(path) => ("agent_socket", path),
         };
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let changed = conn.execute(
-            &format!(
-                "UPDATE agent_sessions SET {column}=?3 WHERE id=?1
-                    AND agent_process_id=?2 AND {column} IS NOT ?3 AND EXISTS(SELECT 1
-                    FROM steer_adapters a WHERE a.agent_process_id=?2 AND a.capability=?4)"
-            ),
-            params![
-                adapter.session,
-                adapter.agent_process_id,
-                path.to_string_lossy(),
-                adapter.capability
-            ],
-        )?;
-        Ok(changed > 0)
+        // Hooks repeat the same address. Even a no-op UPDATE would wait
+        // for the writer. Recheck the full predicate when taking the lock.
+        let target = format!(
+            "id=?1 AND agent_process_id=?2 AND {column} IS NOT ?3 AND EXISTS(
+                SELECT 1 FROM steer_adapters WHERE agent_process_id=?2 AND capability=?4)"
+        );
+        let values = params![
+            adapter.session,
+            adapter.agent_process_id,
+            path.to_string_lossy(),
+            adapter.capability
+        ];
+        let needed: bool = conn
+            .prepare_cached(&format!(
+                "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE {target})"
+            ))?
+            .query_row(values, |row| row.get(0))?;
+        if !needed {
+            return Ok(false);
+        }
+        let mut update = conn.prepare_cached(&format!(
+            "UPDATE agent_sessions SET {column}=?3 WHERE {target}"
+        ))?;
+        Ok(update.execute(values)? > 0)
     }
 
     /// Idle conversations, restricted to unfinished agents and, when
@@ -450,10 +460,9 @@ impl SteerOwner {
         source: &str,
         revision: &str,
         author: &loopflow_model::durable::Author,
-        text: &str,
-        delivery: SteerDeliveryMode,
+        message: SteerMessage<'_>,
     ) -> StoreResult<Steer> {
-        let save = || save_in(tx, self.scope(), source, revision, author, text, delivery);
+        let save = || save_in(tx, self.scope(), source, revision, author, message);
         let Self::Task(task) = self else {
             return save();
         };
@@ -496,17 +505,22 @@ pub(super) fn save_in(
     source: &str,
     revision: &str,
     author: &loopflow_model::durable::Author,
-    text: &str,
-    delivery: SteerDeliveryMode,
+    message: SteerMessage<'_>,
 ) -> StoreResult<Steer> {
+    let SteerMessage {
+        text,
+        delivery,
+        sender_session,
+        ..
+    } = message;
     if text.trim().is_empty() {
         return Err(invalid("Steer text cannot be empty"));
     }
     let column = owner_column(owner.0)?;
     conn.execute(
         &format!(
-            "INSERT INTO steers(id,{column},source,revision,author,text,created_at,delivery_mode)
-        VALUES(?1,?2,?3,?4,?5,?6,unixepoch(),?7) ON CONFLICT(source,revision) DO NOTHING"
+            "INSERT INTO steers(id,{column},source,revision,author,text,created_at,delivery_mode,sender_session_id)
+        VALUES(?1,?2,?3,?4,?5,?6,unixepoch(),?7,?8) ON CONFLICT(source,revision) DO NOTHING"
         ),
         params![
             uuid::Uuid::new_v4().to_string(),
@@ -515,7 +529,8 @@ pub(super) fn save_in(
             revision,
             serde_json::to_string(author)?,
             text,
-            delivery.as_str()
+            delivery.as_str(),
+            sender_session
         ],
     )?;
     // This transaction holds the write lock, so a hook that checks after this
@@ -591,6 +606,7 @@ fn scopes(filter: &str) -> String {
          OR p.wave_id IN work_ancestors
          OR (me.primary_scope='wave' AND p.task_id=me.task_id AND {SHARED_SOURCE})
          OR p.repo=me.repo)
+        AND p.sender_session_id IS NOT ?1
         AND {LATEST}
         -- A Task update (`update:<writer Session or ->:<key>`) is for the
         -- Task's interactive conversations, never the Session that caused it.
@@ -849,7 +865,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "WITH RECURSIVE work_ancestors(id) AS (SELECT ?1 {PARENTS})
-             SELECT COALESCE(p.task_id,p.wave_id,r.id),p.source,p.revision,p.author,p.text,p.delivery_mode
+             SELECT COALESCE(p.task_id,p.wave_id,r.id),p.source,p.revision,p.author,p.text,p.delivery_mode,p.sender_session_id
              FROM tasks t LEFT JOIN repository_plans r ON r.id=t.repository_id AND r.selected=1
              CROSS JOIN steers p
              WHERE t.id=?1 AND (p.task_id=t.id OR p.wave_id IN work_ancestors OR p.repo=r.repo)
@@ -861,6 +877,7 @@ impl SqliteStore {
         let mut pending = Vec::new();
         while let Some(row) = rows.next()? {
             pending.push(PendingSteer {
+                sender_session_id: row.get(6)?,
                 work_id: row.get(0)?,
                 source: row.get(1)?,
                 revision: row.get(2)?,
@@ -952,13 +969,12 @@ impl SqliteStore {
     ) -> StoreResult<Steer> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let steer = Self::save_task_steer_in(
+        let steer = SteerOwner::Task(task.clone()).save(
             &tx,
-            task,
-            &loopflow_model::durable::Author::Named("loopflow".into()),
-            text,
             source,
             revision,
+            &loopflow_model::durable::Author::Named("loopflow".into()),
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
         )?;
         tx.commit()?;
         Ok(steer)
@@ -1002,8 +1018,10 @@ impl SqliteStore {
             &uuid::Uuid::new_v4().to_string(),
             "1",
             &loopflow_model::durable::Author::Named(author.into()),
-            message.text,
-            message.delivery,
+            SteerMessage {
+                sender_session: None,
+                ..message
+            },
         )?;
         if let Some(request) = message.request {
             request.saved(&tx, &steer.id, None)?;
@@ -1123,8 +1141,10 @@ pub(super) fn place_moved_steers_in(
             &steer.source,
             &steer.revision,
             &steer.author,
-            &steer.text,
-            steer.delivery,
+            SteerMessage {
+                sender_session: steer.sender_session_id.as_ref(),
+                ..SteerMessage::unkeyed(&steer.text, steer.delivery)
+            },
         )?;
     }
     Ok(())
@@ -1373,8 +1393,7 @@ impl SqliteStore {
                 source,
                 "1",
                 &loopflow_model::durable::Author::Named("Loopflow".into()),
-                text,
-                SteerDeliveryMode::Immediate,
+                SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
             )?;
         }
         tx.commit()?;
@@ -1568,8 +1587,7 @@ impl SqliteStore {
             &uuid::Uuid::new_v4().to_string(),
             "1",
             &loopflow_model::durable::Author::Named(author.into()),
-            text,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
         )?;
         let steers = take_unread_in(&tx, session)?;
         tx.commit()?;

@@ -26,9 +26,10 @@ struct MobileReadyTests {
         let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
         let execution = try #require(state.works.first)
         #expect(execution.sessions.first?.availability == .available)
-        var row = MobileTaskRow(id: execution.workId, title: "Change", placements: [.init(machine: "mini", execution: execution)])
+        var row = MobileTaskRow(id: execution.workId, title: "Change")
         for status: WorkExecutionStatus in [.idle, .stopped, .waiting, .working] {
-            row.placements[0].execution.status = status
+            let report = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(status) }
+            row.placements = [.init(machine: "mini", execution: report)]
             #expect(WorkStatusFilter.allCases.filter(row.belongs).map(\.rawValue) == ["all", status.rawValue])
         }
         row.placements[0].cachedAt = state.observedAt
@@ -46,11 +47,11 @@ struct MobileReadyTests {
         let state = try #require(feed.reports[machine]?.state)
         #expect(feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work)?.id == target.id)
-        let cachedAt = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
-        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: cachedAt, value: state))])
+        let wireAt = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
+        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: wireAt, value: state))])
         let cached = try #require(feed.reports[machine])
-        #expect(cached.stateReach == .cached(at: cachedAt))
-        #expect(cached.staleness == MachineReport.asOf(cachedAt))
+        #expect(cached.stateReach == .cached)
+        #expect(cached.staleness == MachineReport.asOf(state.observedAt))
         #expect(!feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work) == nil)
 
@@ -74,12 +75,12 @@ struct MobileReadyTests {
 
         changes.linkLost()
         #expect(feed.reports[target.machine]?.state == state)
-        #expect(feed.reports[target.machine]?.stateReach == .cached(at: state.observedAt))
+        #expect(feed.reports[target.machine]?.stateReach == .cached)
         #expect(feed.readyTarget(for: target.work) == nil)
         #expect(!feed.canReply(to: target))
 
         changes.linkReturned()
-        #expect(feed.reports[target.machine]?.stateReach == .cached(at: state.observedAt))
+        #expect(feed.reports[target.machine]?.stateReach == .cached)
         #expect(feed.readyTarget(for: target.work) == nil)
         #expect(!feed.canReply(to: target))
 

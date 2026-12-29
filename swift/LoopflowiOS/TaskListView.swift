@@ -27,18 +27,16 @@ final class TaskFeed {
     private var readingLink: Int?
     @ObservationIgnored private var cachedTree: MobileWorkTree?
 
+    /// Until a reading arrives on this link, we don't know which Machines are away.
+    var currentReadingLink: Int? { pendingChanges.isCurrent(readingLink) ? readingLink : nil }
+
     var tree: MobileWorkTree? {
-        if let current = tasks.current, pendingChanges.isCurrent(readingLink) { return current }
+        if let current = tasks.current, currentReadingLink != nil { return current }
         if cachedTree == nil { cachedTree = tasks.value?.cached }
         return cachedTree
     }
 
     var machines: [String: MachineReport] { tree?.machines ?? [:] }
-    var machineLabels: [String: String] { tree?.machineLabels ?? [:] }
-
-    var liveMachines: Set<String> {
-        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
-    }
 
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(
         client: client, changes: pendingChanges, notices: notices
@@ -87,9 +85,21 @@ final class TaskFeed {
         ready.titles[work] ?? tree?.rows[work]?.title
     }
 
+    func reportedName(_ id: String) -> String? {
+        (machines[id] ?? ready.reports[id])?.name
+    }
+
+    private func isPairedMachine(_ id: String) -> Bool {
+        StructuredIdentity.prefixed(id, "home_") == StructuredIdentity.prefixed(client.machineID, "home_")
+    }
+
     func machineName(_ id: String) -> String {
-        machineLabels[id] ?? ready.reports[id]?.label
-            ?? (id == client.savedMachine.machineID ? "the paired Machine" : "another Machine")
+        reportedName(id) ?? (isPairedMachine(id) ? "the paired Machine" : MachineReport.unnamed)
+    }
+
+    func remoteMachineName(_ id: String?) -> String? {
+        guard let id, !isPairedMachine(id) else { return nil }
+        return machineName(id)
     }
 
     func sessionTitle(_ id: String) -> String? {
@@ -118,7 +128,8 @@ final class TaskFeed {
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
         guard term.isEmpty else { return ([], rows) }
-        let agents = tree.agents(under: scope) { pendingChanges.apply(to: $0, readAt: tasks.readAt) }
+        let agents = pendingChanges.apply(to: tree.agents(under: scope), readAt: tasks.readAt)
+            .filter { !$0.ended && !$0.placements.isEmpty }
         return (agents, rows)
     }
 
@@ -352,11 +363,11 @@ struct TaskListView: View {
                         }
                         .font(Typography.meta)
                         .foregroundStyle(theme.palette.textSecondary)
-                        .listRowBackground(theme.palette.stage)
+                        .listRowGround()
                     }
                     if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
                         emptyState(title)
-                            .listRowBackground(theme.palette.stage)
+                            .listRowGround()
                             .listRowSeparator(.hidden)
                     }
                 }
@@ -381,7 +392,7 @@ struct TaskListView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(MobileListSearch(prompt: "Search Work", text: $feed.search))
-        .ground(\.stage)
+        .ground(.stage)
         .sheet(item: $creation, onDismiss: {
             if let created { open(created) }
             created = nil
@@ -503,7 +514,7 @@ struct TaskListView: View {
             }
         }
         .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-        .listRowBackground(theme.palette.stage)
+        .listRowGround()
     }
 
     func link(_ task: MobileTaskRow) -> some View {
@@ -533,6 +544,6 @@ struct TaskListView: View {
             }
         }
         .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-        .listRowBackground(theme.palette.stage)
+        .listRowGround()
     }
 }

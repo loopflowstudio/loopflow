@@ -60,22 +60,29 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 
 | Role | Token | Direction & Usage |
 |---|---|---|
-| **Desk** | `palette.desk` | Recedes behind everything: window ground, sidebar ground, `6 pt` gutters, and the Work window running head. |
-| **Stage (focused)** | `palette.stage` | Active sheet: focused `Pane` with a `1 pt` border in `palette.paneFocusedBorder` (`stageEdge` normally; `borderActive` when `stage == desk`, as in `Contrast` dark, so focused framing never drops dimmer than unfocused `border`). Also iPhone list ground. |
-| **Stage (unfocused)** | `palette.stageUnfocused` | 50% mix of `stage` toward `desk`, still framed with a `1 pt` `palette.border`. Every pane always has a frame; never draw bare text on `desk`. |
-| **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
-| **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
+| **Desk** | `.desk` | Recedes behind everything: window ground, sidebar ground, `6 pt` gutters, and the Work window running head. |
+| **Stage (focused)** | `.stage` | Active sheet: focused `Pane` with a `1 pt` border in `palette.paneFocusedBorder` (`stageEdge` normally; `borderActive` when `stage == desk`, as in `Contrast` dark, so focused framing never drops dimmer than unfocused `border`). Also iPhone list ground. |
+| **Stage (unfocused)** | `.stageUnfocused` | 50% mix of `stage` toward `desk`, still framed with a `1 pt` `palette.border`. Every pane always has a frame; never draw bare text on `desk`. |
+| **Well** | `.surfaceMuted` (quiet), `.surfaceElement` (hover/pressed), `.codeWell()` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
+| **Float** | `.surface` (dark) / `.stage` (light); `.background` for sheets | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **Publish the ground when painting a surface.** Use `.ground(_:)` or `.ground(_:in:)` for `stage`, `background`, `surface` and `desk`. Use `.codeWell()` for a rounded row or `.codeWell(in:)` for another shape. Each modifier publishes the resulting color as `@Environment(\.ground)`. It defaults to the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own. `DesignDisciplineTests.surfacesPublishTheirGround` rejects direct `.background(palette.*)` calls for these tokens.
+- **Publish the ground when painting a surface.** The modifiers below set `@Environment(\.ground)` to the resolved color. It defaults to the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own.
+
+  - Pass a surface from the [`Ground` enum](swift/LoopflowDesign/Tokens/Ground.swift) to `.ground(_:)` or `.ground(_:in:)`. With `.ground(raised ? .stageUnfocused : nil)`, `nil` leaves the view clear and inherits the enclosing ground. Toggling keeps state and focus.
+  - Use `.codeWell()` for rounded rows or `.codeWell(in: .rect)` for full-bleed rows. Each layer mixes 5% text ink over the current ground.
+  - Use `.listRowGround()` to paint a `List` row with the list’s ground. `.listRowGround(.surface)` overrides the fill for that row and publishes it to descendants. See [MobileRepositoryPicker](swift/LoopflowiOS/MobileRepositoryPicker.swift).
 
   ```swift
   InputField("Note for your next message", text: $draft, lines: .growing(1...6))
+      .prose()
       .padding(Spacing.sm)
       .codeWell()
-      .ground(\.stage)
+      .ground(.stage)
   ```
 
   Here the field’s own well sits inside a second well. Mobile accounts for both layers of ink over the stage when tinting selected text.
+
+  Use `palette.inlineCodeFill` for inline code in `AttributedString` runs. Native hosts can resolve a `Ground` to `ThemeRGB` with `palette.definition[ground]`, then read `.nsColor` on macOS or `.uiColor` on iOS.
 
 - **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
@@ -100,8 +107,8 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 
 ### Colour invariants
 
-- **≥ 4.5:1 for all readable text**, including meaningful placeholders in enabled controls. For built-in and personal themes, `PaletteDefinition.readabilityErrors` checks `text`, `textSecondary`, and `textTertiary` on `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, and `stageUnfocused`. It also checks `textTertiary` on `codeWell`, `commandBarBase`, and `requestTint`.
-- **Row contrast.** Words on a row that can be hovered or selected use `text` or `textSecondary`. Reserve `textTertiary` for separators and glyphs. Over `selectionFill` on `desk`, `stage`, or `stageUnfocused`, the validator requires 4.5:1 for `text` and `textSecondary` and 3:1 for tone inks.
+- **≥ 4.5:1 for all readable text**, including meaningful placeholders in enabled controls. For built-in and personal themes, `PaletteDefinition.readabilityErrors` checks `text`, `textSecondary`, and `textTertiary` on every `Ground` case. It also checks `textTertiary` on `codeWell` and `requestTint`.
+- **Row contrast.** Words on a row that can be hovered or selected use `text` or `textSecondary`. Reserve `textTertiary` for separators and glyphs. Over `selectionFill` on `desk`, `stage`, `stageUnfocused`, `surface` (`BorderedSurface(selected:)`), or `background` (sheet rows), the validator requires 4.5:1 for `text` and `textSecondary` and 3:1 for tone inks. See [Row selection](swift/LoopflowDesign/Themes/README.md#row-selection).
 - **Text selection.** Only `TextSelectionPainter` sets `NSTextView.selectedTextAttributes`. Desktop derives a translucent paint from the stage fill. Use `HighlightedText` for inline code wells, find matches, and changed diff words so they stay visible under a selection. On Mobile, `InputField` and the Chat composer (`.textSelectionTint()`) derive the tint from `@Environment(\.ground)`. Check contrast after compositing. See [selection colors and contrast](swift/LoopflowDesign/Themes/README.md#text-selection) for thresholds and Review page behavior.
 - **Diff fills.** `LoopflowPalette.diffLine` tints additions and removals at 45%. The keyboard cursor uses `selectionFill`. A note takes precedence with 24% `keyboardFocus` and raises gutter ink from `textSecondary` to `text`. Changed words keep their opaque fill throughout. Both inks must reach 4.5:1 on each diff fill (7:1 in Contrast themes). Check `text` on the note tint over both stages and the code well at 4.5:1. See [Diff highlights](swift/LoopflowDesign/Themes/README.md#diff-highlights).
 - **Monotonic neutral button ramp.** `LoopflowButtonStyle(.neutral)` steps strictly away from rest: `surface` (rest) → `surfaceMuted` (hover) → `surfaceElement` (pressed), verified for monotonic luminance distance across all 24 themes.
@@ -142,9 +149,9 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 - `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle—and, when scoped, the quiet parent-scope back link—clear the traffic lights while `ScopeHeader` stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
 - `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first, and omitting the window's scope and ancestors above it while the sidebar is visible), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
-- `Pane` draws the sheet and publishes its ground (`stage` or `stageUnfocused`) and frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
+- `Pane` draws the sheet and publishes its ground (`stage` or `stageUnfocused`) and frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `.desk` sidebar beside a framed `Pane` on `.stage`.
 - `CanvasLayout` computes pane frames for the identity-preserving flat `ZStack` Work canvas: measure-capped wide split (`min(62%, 720 + 2 * columnInset)` with `[measureCap, 0.5]` snap targets), optional horizontal Session split (`"Open beside"`), `< 840 pt` single-pane deck, `⇧⌘↩` zoom, and optional full-width bottom `Shell` dock (`⌘J`). `SplitSizing` keeps the draggable `SplitDivider` seams inside the `6 pt` gutters.
-- `BorderedSurface(selected:)` paints and publishes `palette.surface` with a `1 pt` `palette.border` hairline and `CornerRadius.pane`. Selection adds `palette.selectionFill` over the surface. Keep the border even where `stage` and `surface` match. `SheetSurface` paints and publishes `palette.background` for sheets.
+- `BorderedSurface(selected:)` paints and publishes `.surface` with a `1 pt` `palette.border` hairline and `CornerRadius.pane`. Selection adds `palette.selectionFill` over the surface. Keep the border even where `stage` and `surface` match. `SheetSurface` paints and publishes `.background` for sheets.
 
 ### Signals (`swift/LoopflowDesign/Signals/`)
 
@@ -153,7 +160,10 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover and **Retry** restarting fleet and work-list observation).
 - **Machine health / freshness:** Trailing compact warning icon + count in `WindowHeader` (`.warning` for disk warning/unreachable, `.neutral` for cached/disk unknown) opening `MachineHealthPopover` with each Machine's name, verbatim sentence, `as of` timestamp, and **Retry**.
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
-- **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
+- **Inline notices and retained-content errors.** `InlineCallout` requires an explicit `tone: CalloutTone` for its sentence. Optional `detail` and verbatim mono `machine` text are selectable. Actions follow the text. The container uses `CornerRadius.container`, a 1 pt border, and no left stripe.
+  - Use `.failure` for a failed operation, such as a file read that offers **Retry**.
+  - Use `.warning` when someone needs to act, such as inspecting retained files after an incomplete save or reconnecting a checkout.
+  - Use `.neutral` for facts such as cached results or a truncated diff. The sentence uses `palette.textSecondary` to match the detail.
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
 - **Status marks.** `StatusDot` draws a 6 pt mark inside an 8 pt slot. **Waiting** uses a filled amber dot, **Failed** a filled failure dot, **Working** a hollow circle with a 1.5 pt neutral stroke, and **Stopped** a muted dot. Idle leaves the slot and label empty. Pair standalone dots with a name and use `status_word` for the accessible label.
 
@@ -185,8 +195,13 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`AgentsGrid`** (Mobile) uses `AgentsHeading` as a full-width button. Keep tile pairs in separate, unindented `List` rows so only visible tiles load snippets. Frame each tile with `BorderedSurface(selected:)`. On working tiles, render the running agent label in single-line, tail-truncated `MetaText` (`textSecondary`) below the title and above any remote Machine line; omit it on non-working tiles. On a switcher jump, center the active tile’s row without animation, or show `AgentsHeading` if the tile is absent. Tapping the heading keeps the scroll position.
 - **`UsageButterfly`** mirrors token counts across one baseline. Heights are `176 pt` (full), `40 pt` (card) and `16 pt` (spark, without ticks or hover). Unmetered buckets stay blank.
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
-- **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI.
-- **`CodeMetrics`, `DiffSurface`, `CodeSurface`, and `RunRail`:** Companion reading surfaces sharing $O(1)$ gutter sizing (`CodeMetrics`), lazy per-line local syntax highlighting mapped to `LoopflowPalette` (`CodeSurface`), unified patch hunks with word highlights and Shift-click line notes (`DiffSurface`), and ordered executed Run steps (`RunRail`).
+- **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI. When focused, it paints `codeWell` and publishes the result through `@Environment(\.ground)`. Otherwise it stays clear and inherits the ground.
+- **`RunRail`** shows executed Run steps in order.
+- **`CodeSurface`** numbers source lines, highlights syntax lazily, and supports per-line text selection. A final newline ends the last line. Pass a 1-based `line` to center it and highlight the full row with `palette.selectionFill`.
+- **`DiffSurface`** renders selectable hunks with `palette.diffLine` line and word highlights. Compute `maximum` alongside the patch off the main actor for $O(1)$ gutter sizing with `CodeMetrics`. `cursor` centers and highlights a row. Desktop Changes passes `select:` for navigation and Shift-click notes. Omit it on Mobile to leave text selection alone.
+
+  Both surfaces default to zero inset inside padded Desktop panes. Mobile sheets pass `inset: Spacing.md` to align gutters with the header while row fills span the screen.
+
 - **`HighlightedText`** renders an `AttributedString` that may contain `backgroundColor` runs, even on Mobile or with selection disabled. It draws run backgrounds on a non-selectable copy behind the text because TextKit drops them inside a selection. Apply layout modifiers such as `.font` and `.lineSpacing` to `HighlightedText` so both layers wrap together. Strings without backgrounds render once. Foreground-only syntax coloring can use `Text` directly.
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
@@ -199,23 +214,25 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
-- **`InputField`** owns SwiftUI text input across Desktop, Mobile, shared views, and the design catalog. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField`, and `.searchable` outside `Controls.swift`. Only `ChatComposerInputIOS` may call `.textSelectionTint()` elsewhere.
+- **`InputField`** owns SwiftUI text input across Desktop, Mobile, shared views, and the design catalog. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField`, `.searchable`, `.autocorrectionDisabled`, and `.textInputAutocapitalization` outside `Controls.swift`. Only `ChatComposerInputIOS` may call `.textSelectionTint()` elsewhere.
 
   ```swift
   InputField("Reply", text: $draft, lines: .growing(1...6), focus: $replying)
   InputField("Work instructions", text: $prompt, lines: .editor, style: .bare, focus: $editing)
+      .prose()
       .modifier(BorderedSurface())
   InputField.search("Find a file", text: $term, focus: $searching) { openFirstMatch() }
   InputField.code("Agent overrides", text: $yaml)
   ```
 
   - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.
-  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged.
-  - On Mobile, `.editor` keeps straight quotes and double hyphens in commands like `lf worktree create "auth probe" --stack` while preserving prose autocorrection. `.one` and `.growing` keep the keyboard’s punctuation settings.
+  - On Mobile, autocorrection and autocapitalization are off by default. Call `.prose()` for Work instructions, diff notes, follow-up reasons, and Review answers to keep iOS defaults for autocorrection and sentence capitalization. All fields preserve straight quotes, double hyphens, and spacing.
+  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged. `.prose()` has no effect.
+  - In native editors, `NSTextView.keepTypedText()` applies the macOS rule. `UITextView.keepTypedText()` preserves punctuation and spacing and leaves autocorrection to the editor.
   - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
-  - `InputField.search` shows a magnifier and, while the field has text, a clear button. Pass `focus` and `onSubmit` as needed. Callers handle Escape so Settings can clear the field and sheets can dismiss. Mobile shows the search keyboard. Apply `.ground(_:)` after `.modifier(MobileListSearch(...))` so the opaque search bar below navigation inherits the list’s ground.
+  - `InputField.search` shows a magnifier and, while the field has text, a clear button. Mobile labels the Return key “Search”. Pass `focus` and `onSubmit` as needed. Callers handle Escape so Settings can clear the field and sheets can dismiss. Apply `.ground(_:)` after `.modifier(MobileListSearch(...))` so the opaque search bar below navigation inherits the list’s ground.
   - Use `InputField.trigger("Search", shortcut: "⌘K") { openSearch() }` for a button with a magnifier and keycap.
-  - `InputField.code` uses `.editor` with `Typography.mono` for structured text such as YAML. On Mobile it also disables autocorrection and autocapitalization.
+  - `InputField.code` uses `.editor` with `Typography.mono` for structured text such as YAML.
 - **Switches, menus & settings (`SegmentedSwitch`, `DropdownMenu`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **`SectionHeading`** pairs a quiet section title with an optional trailing detail.
 

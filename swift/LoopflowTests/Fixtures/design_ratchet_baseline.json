@@ -2,14 +2,14 @@
   "Loopflow": {
     "plainButtonStyle": 24,
     "literalFrameDimension": 8,
-    "middleDotJoin": 6,
+    "middleDotJoin": 5,
     "progressView": 3,
-    "shapeConstructor": 50,
-    "paletteReference": 134
+    "shapeConstructor": 48,
+    "paletteReference": 125
   },
   "LoopflowMac": {
     "plainButtonStyle": 6,
-    "literalFrameDimension": 32,
+    "literalFrameDimension": 31,
     "middleDotJoin": 11,
     "progressView": 8,
     "shapeConstructor": 14,
@@ -29,6 +29,6 @@
     "middleDotJoin": 0,
     "progressView": 13,
     "shapeConstructor": 7,
-    "paletteReference": 73
+    "paletteReference": 40
   }
 }

@@ -4,45 +4,61 @@ import Foundation
 public struct MachineReport: Codable, Equatable, Sendable {
     public enum Reach: Equatable, Sendable {
         case live
-        case cached(at: UnixSeconds?)
+        case cached
         case unreachable(lastSeenAt: UnixSeconds?, reason: String)
 
         public var isLive: Bool { self == .live }
     }
 
-    public let label: String
-    public var state: MachineState?
-    public var stateReach: Reach = .cached(at: nil)
+    public static let unnamed = "another Machine"
+    public let name: String?
+    public var displayName: String { name ?? Self.unnamed }
 
-    private enum CodingKeys: String, CodingKey { case label, state }
+    public var state: MachineState?
+    public var stateReach: Reach = .cached
+
+    private enum CodingKeys: String, CodingKey { case name, state }
 
     public init(_ row: MachineReading<MachineState>, holding state: MachineState?) {
-        label = row.label
+        name = Self.normalized(row.label)
         switch row.reading {
         case .live(let value):
             self.state = value
             stateReach = .live
-        case .cached(let at, let value):
+        case .cached(_, let value):
             self.state = value
-            stateReach = .cached(at: at)
         case .unreachable(let lastSeenAt, let reason):
             self.state = state
             stateReach = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
         }
     }
 
-    public init(label: String, state: MachineState?) {
-        self.label = label
+    public init(name: String?, state: MachineState?) {
+        self.name = Self.normalized(name)
         self.state = state
     }
 
-    /// When the held state was read. Nil while live or when no timestamp is available.
+    private static func normalized(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
+        return name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(name: fields.decode(String?.self, forKey: .name),
+                      state: fields.decode(MachineState?.self, forKey: .state))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(name, forKey: .name)
+        try fields.encode(state, forKey: .state)
+    }
+
+    /// Dates the held state even if the Machine was last seen later.
     public var cachedAt: UnixSeconds? {
-        switch stateReach {
-        case .live: nil
-        case .cached(let at): at ?? state?.observedAt
-        case .unreachable: state?.observedAt
-        }
+        stateReach.isLive ? nil : state?.observedAt
     }
 
     public var freshness: String { staleness ?? "live" }
@@ -61,10 +77,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
     }
 
     public var cached: Self {
-        guard stateReach.isLive else { return self }
-        var report = self
-        report.stateReach = .cached(at: state?.observedAt)
-        return report
+        stateReach.isLive ? Self(name: name, state: state) : self
     }
 
     public func registration(_ repository: WorkId) -> RepositoryRegistration? {

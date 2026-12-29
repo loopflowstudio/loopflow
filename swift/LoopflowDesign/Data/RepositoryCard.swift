@@ -42,7 +42,7 @@ public struct RepositoryCard: View {
                 }
             }
             .padding(density.textInset)
-            .background(hovered ? palette.surfaceMuted : palette.stage, in: shape)
+            .ground(hovered ? .surfaceMuted : .stage, in: shape)
             .overlay(shape.strokeBorder(focused || highlighted ? palette.borderActive : palette.border, lineWidth: Mark.hairline))
             .contentShape(shape)
         }

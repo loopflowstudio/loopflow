@@ -310,12 +310,19 @@ pub fn old_reader_recognizes(conn: &rusqlite::Connection) -> bool {
     applied_versions(conn).is_ok_and(|applied| applied.into_iter().eq(prior))
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SCHEMA_VALIDATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Validate the applied schema and report the first pending migration in the
 /// same snapshot. Only the install switch may advance the shared store.
 pub fn validate_sqlite_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
 ) -> StoreResult<Option<&'static Migration>> {
+    #[cfg(test)]
+    SCHEMA_VALIDATIONS.set(SCHEMA_VALIDATIONS.get() + 1);
     _read_snapshot(conn, |conn| {
         validate_set(MIGRATIONS).map_err(StoreError::InvalidData)?;
         if !has_ledger(conn)? {
@@ -1145,6 +1152,62 @@ fn insert_applied_migration(
     Ok(())
 }
 
+type FloorCallback = Arc<dyn Fn() + Send + Sync>;
+static FLOOR_WATCHERS: Mutex<Vec<(PathBuf, FloorCallback)>> = Mutex::new(Vec::new());
+
+/// Unregisters the observation when the server stops.
+#[must_use]
+pub struct ReaderFloorGuard(FloorCallback);
+
+impl std::fmt::Debug for ReaderFloorGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReaderFloorGuard").finish_non_exhaustive()
+    }
+}
+
+impl Drop for ReaderFloorGuard {
+    fn drop(&mut self) {
+        FLOOR_WATCHERS
+            .lock()
+            .expect("reader floor watchers poisoned")
+            .retain(|(_, callback)| !Arc::ptr_eq(callback, &self.0));
+    }
+}
+
+/// Called synchronously inside a store read. Only signal shutdown here, never
+/// re-enter the store or wait for a worker to finish.
+pub fn watch_reader_floor(
+    path: &Path,
+    on_unmet: impl Fn() + Send + Sync + 'static,
+) -> ReaderFloorGuard {
+    let path =
+        crate::copy::canonicalize_with_missing_tail(path).unwrap_or_else(|_| path.to_owned());
+    let guard = ReaderFloorGuard(Arc::new(on_unmet));
+    FLOOR_WATCHERS
+        .lock()
+        .expect("reader floor watchers poisoned")
+        .push((path, guard.0.clone()));
+    guard
+}
+
+fn notify_reader_floor(conn: &rusqlite::Connection) {
+    let Some(path) = conn.path().filter(|path| !path.is_empty()).map(Path::new) else {
+        return;
+    };
+    let path =
+        crate::copy::canonicalize_with_missing_tail(path).unwrap_or_else(|_| path.to_owned());
+    let callbacks: Vec<_> = FLOOR_WATCHERS
+        .lock()
+        .expect("reader floor watchers poisoned")
+        .iter()
+        .filter(|(watched, _)| *watched == path)
+        .map(|(_, callback)| callback.clone())
+        .collect();
+    for callback in callbacks {
+        callback();
+    }
+}
+
 /// Lightweight readers may open pre-ledger databases. Check only constraints
 /// imposed by unknown migrations: known rows can contain legacy release numbers.
 pub(crate) fn check_reader_floor(conn: &rusqlite::Connection) -> StoreResult<()> {
@@ -1187,6 +1250,7 @@ fn refuse_unmet_reader_floor(
             .map(|b| format!("lf {}", b.version))
             .unwrap_or_else(|| "This build".to_owned());
         let latest = set.last().map_or("none", |m| m.version);
+        notify_reader_floor(conn);
         return Err(StoreError::ReaderFloorUnmet {
             floor,
             detail: format!(
@@ -4896,6 +4960,37 @@ mod tests {
     fn apply_draft(conn: &rusqlite::Connection, name: &str) {
         let section = section(name);
         conn.execute_batch(&section.sql[section.body]).unwrap();
+    }
+
+    #[test]
+    fn clear_confirmed_tracker_action_errors_preserves_pending_and_retired_reasons() {
+        let conn = open();
+        let slug = "clear_confirmed_tracker_action_errors";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected)
+             VALUES('repo_11111111111111111111111111111111','/repo',1);
+             INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+             VALUES('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','lf-123456',1);
+             INSERT INTO tracker_actions(id,task_id,kind,value_json,phase,tracker,error)
+             SELECT column1,'task_11111111111111111111111111111111','comment','{}',column1,'linear','reason'
+             FROM (VALUES ('queued'),('sent'),('confirmed'),('retired'));"
+        ).unwrap();
+        apply_draft(&conn, slug);
+        for phase in ["queued", "sent", "confirmed", "retired"] {
+            let error: Option<String> = conn
+                .query_row(
+                    "SELECT error FROM tracker_actions WHERE phase=?1",
+                    [phase],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                error.as_deref(),
+                (phase != "confirmed").then_some("reason"),
+                "{phase}"
+            );
+        }
     }
 
     #[test]

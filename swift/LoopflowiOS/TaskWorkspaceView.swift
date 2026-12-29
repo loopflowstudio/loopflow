@@ -131,7 +131,7 @@ struct TaskWorkspaceView: View {
                 panelHeader(.chat, row: current)
                 chatPanel.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .ground(\.stage)
+            .ground(.stage)
             .preference(key: MobilePanelAsOf.self, value: chatAsOf)
             .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
 
@@ -139,7 +139,7 @@ struct TaskWorkspaceView: View {
                 panelHeader(.companion, row: current)
                 companion.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .ground(\.stage)
+            .ground(.stage)
             .mobilePanel(.companion, in: deck, width: width, covered: inSheet)
         }
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
@@ -217,7 +217,7 @@ struct TaskWorkspaceView: View {
                 }
             }
             .padding(.horizontal, Spacing.xs)
-            if let machine = remoteMachine {
+            if let machine = feed.remoteMachineName(workspace?.machineId) {
                 Label("On \(machine)", systemImage: "desktopcomputer")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.textSecondary)
@@ -435,12 +435,6 @@ struct TaskWorkspaceView: View {
     }
 
     private var workspace: WorkspaceIdentity? { row?.location ?? task.workspace }
-
-    private var remoteMachine: String? {
-        guard let id = workspace?.machineId,
-              id != StructuredIdentity.prefixed(client.savedMachine.machineID, "home_") else { return nil }
-        return feed.machineLabels[id] ?? id
-    }
 
     private func replyTitle(_ address: TerminalAddress) -> MetaText {
         switch address {
@@ -693,10 +687,10 @@ struct TaskChangesView: View {
                         try await client.query.workProof(work: task.id)
                     }
                     .id(task.id)
-                    .listRowBackground(theme.palette.stage)
+                    .listRowGround()
                     if changes.files.isEmpty {
                         Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
-                            .listRowBackground(theme.palette.stage)
+                            .listRowGround()
                     }
                     ForEach(changes.files) { file in
                         Button {
@@ -712,7 +706,7 @@ struct TaskChangesView: View {
                                     .lineLimit(2)
                             }
                         }
-                        .listRowBackground(theme.palette.stage)
+                        .listRowGround()
                     }
                 }
                 .listStyle(.plain)
@@ -721,7 +715,7 @@ struct TaskChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ground(\.stage)
+        .ground(.stage)
         .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
         .task(id: [machine, String(connectionRetry)]) { await load() }
     }
@@ -750,27 +744,6 @@ struct TaskChangesView: View {
     }
 }
 
-/// Code that scrolls both ways and starts at the top left, as the states beside it do.
-/// A two-axis scroll view centres content shorter or narrower than itself.
-private struct CodeScroll<Content: View>: View {
-    let target: Int?
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ScrollViewReader { scroll in
-            GeometryReader { proxy in
-                ScrollView([.vertical, .horizontal]) {
-                    content
-                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
-                        .task(id: target) {
-                            if let target { scroll.scrollTo(target, anchor: .topLeading) }
-                        }
-                }
-            }
-        }
-    }
-}
-
 /// One file as it stands in the Task's checkout.
 struct TaskFileView: View {
     let client: RemoteMobileClient
@@ -779,8 +752,8 @@ struct TaskFileView: View {
     var line: Int? = nil
     var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void,
                  fragmentChanged: @MainActor (String?) -> Void)?
-    @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
+    @State private var attempt = 0
 
     var body: some View {
         Group {
@@ -788,60 +761,36 @@ struct TaskFileView: View {
             case .loading: ProgressView()
             case .failed(let message):
                 StateView("Couldn’t load", sentence: message) {
-                    Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
+                    Button("Try again") { attempt += 1 }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .value(let file):
-                if let content = file.content {
+                if file.state != .text {
+                    StateView(file.state.title)
+                } else if let content = file.content, !content.isEmpty {
                     if let review {
                         MobileReviewPage(html: content, path: path, fragment: review.fragment, client: client,
                                          interaction: (review.comments, {
                             try await client.file(task: task.id, path: $0)
                         }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
                     } else {
-                        source(content)
+                        CodeSurface(source: content, path: path, line: line, inset: Spacing.md)
                     }
                 } else {
-                    StateView(file.state.title)
+                    StateView(file.content == nil ? "No readable text" : "This file is empty")
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ground(\.stage)
-        .task { await load() }
-    }
-
-    private func source(_ content: String) -> some View {
-        CodeScroll(target: line) {
-            Group {
-                if let line, let parts = Self.around(line, in: content) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if !parts.before.isEmpty { Text(verbatim: parts.before) }
-                        Text(verbatim: parts.line.isEmpty ? " " : parts.line)
-                            .background(theme.palette.surfaceMuted)
-                            .id(line)
-                        if !parts.after.isEmpty { Text(verbatim: parts.after) }
-                    }
-                } else {
-                    Text(verbatim: content)
-                }
+        .ground(.stage)
+        .task(id: attempt) {
+            file = .loading
+            let result: Loaded<TaskFileSnapshot>
+            do {
+                result = .value(try await client.file(task: task.id, path: path))
+            } catch {
+                result = .failed(machineConnectionMessage(error))
             }
-            .font(Typography.mono)
-            .foregroundStyle(theme.palette.text)
-            .textSelection(.enabled)
-            .padding(Spacing.md)
-        }
-    }
-
-    private static func around(_ line: Int, in content: String) -> (before: String, line: String, after: String)? {
-        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard lines.indices.contains(line - 1) else { return nil }
-        return (lines.prefix(line - 1).joined(separator: "\n"), String(lines[line - 1]),
-                lines.dropFirst(line).joined(separator: "\n"))
-    }
-
-    private func load() async {
-        do { file = .value(try await client.file(task: task.id, path: path)) } catch {
-            file = .failed(machineConnectionMessage(error))
+            if !Task.isCancelled { file = result }
         }
     }
 }
@@ -853,14 +802,24 @@ struct TaskDiffView: View {
     let line: Int?
     let sheet: MobileSheetStack
     let machine: String?
-    @Environment(\.theme) private var theme
     @State private var diff = Loaded<Patch>.loading
 
-    private struct Patch {
-        let rows: [PatchLine]
+    private struct Patch: Sendable {
+        let rows: [DiffSurface.Row]
+        let maximum: Int
         let target: Int?
         let binary: Bool
         let truncated: Bool
+
+        @concurrent
+        init(_ snapshot: TaskDiffSnapshot, line: Int?) async {
+            let file = snapshot.binary ? nil : ReviewDiff.parse(snapshot.patch).files.first
+            binary = snapshot.binary || file?.status == .binary
+            truncated = snapshot.truncated
+            rows = binary ? [] : file?.rows ?? []
+            maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
+            target = if let line { rows.firstIndex { $0.new == line } } else { nil }
+        }
     }
 
     var body: some View {
@@ -874,29 +833,21 @@ struct TaskDiffView: View {
             case .value(let diff) where diff.binary:
                 StateView("Binary file")
             case .value(let diff):
-                CodeScroll(target: diff.target) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(diff.rows.indices, id: \.self) { index in
-                            let row = diff.rows[index]
-                            Text(verbatim: row.text.isEmpty ? " " : String(row.text))
-                                .font(Typography.mono)
-                                .foregroundStyle(theme.palette.text)
-                                .padding(.horizontal, Spacing.md)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(tint(row.kind))
-                        }
-                        if diff.truncated {
-                            Text("The rest of this diff is too long to show.")
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .padding(Spacing.md)
-                        }
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    if diff.truncated {
+                        InlineCallout.diffTruncation
+                            .padding([.horizontal, .top], Spacing.md)
+                    }
+                    if diff.rows.isEmpty {
+                        StateView("No text changes")
+                    } else {
+                        DiffSurface(rows: diff.rows, maximum: diff.maximum, cursor: diff.target, inset: Spacing.md)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ground(\.stage)
+        .ground(.stage)
         .task { await load() }
     }
 
@@ -904,24 +855,16 @@ struct TaskDiffView: View {
         do {
             let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
             guard !Task.isCancelled else { return }
-            let rows = snapshot.binary ? [] : PatchLine.parse(snapshot.patch)
-            let target = line.flatMap { number in rows.firstIndex { $0.newLine == number } }
-            if let line, target == nil {
+            let patch = await Patch(snapshot, line: line)
+            guard !Task.isCancelled else { return }
+            if let line, patch.target == nil {
                 sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))
                 return
             }
-            diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))
+            diff = .value(patch)
         } catch {
+            guard !Task.isCancelled else { return }
             diff = .failed(machineConnectionMessage(error))
-        }
-    }
-
-    private func tint(_ kind: PatchLine.Kind) -> Color {
-        switch kind {
-        case .added: theme.palette.diffAdded.line
-        case .removed: theme.palette.diffRemoved.line
-        case .hunk: theme.palette.surface
-        case .header, .context: .clear
         }
     }
 }

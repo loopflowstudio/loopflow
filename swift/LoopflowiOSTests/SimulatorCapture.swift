@@ -3,6 +3,19 @@ import UIKit
 import WebKit
 import XCTest
 
+enum TypingTraits { case raw, literal, prose }
+
+@MainActor
+func assertTyping(_ input: UIKeyInput, _ expected: TypingTraits,
+                  file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(input.autocorrectionType, expected == .literal ? .no : .default, file: file, line: line)
+    XCTAssertEqual(input.autocapitalizationType, expected == .literal ? UITextAutocapitalizationType.none : .sentences,
+                   file: file, line: line)
+    XCTAssertEqual(input.smartQuotesType, expected == .raw ? .default : .no, file: file, line: line)
+    XCTAssertEqual(input.smartDashesType, expected == .raw ? .default : .no, file: file, line: line)
+    XCTAssertEqual(input.smartInsertDeleteType, expected == .raw ? .default : .no, file: file, line: line)
+}
+
 extension UIView {
     func firstView<T: UIView>(_ type: T.Type, matching: (T) -> Bool = { _ in true }) -> T? {
         if let view = self as? T, matching(view) { return view }

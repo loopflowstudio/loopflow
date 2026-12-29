@@ -12,8 +12,22 @@ use crate::id::WorkId;
 #[schemars(rename = "MachineReading_{T}")]
 pub struct MachineReading<T> {
     pub machine: MachineId,
-    pub label: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub label: Option<String>,
     pub reading: MachineReadingValue<T>,
+}
+
+impl<T> MachineReading<T> {
+    pub fn trimmed_label(&self) -> Option<&str> {
+        self.label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn display_name(&self) -> &str {
+        self.trimmed_label().unwrap_or("another Machine")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -33,6 +47,15 @@ pub enum MachineReadingValue<T> {
         last_seen_at: Option<UnixSeconds>,
         reason: String,
     },
+}
+
+impl<T> MachineReadingValue<T> {
+    pub fn held(&self) -> Option<&T> {
+        match self {
+            Self::Live { value } | Self::Cached { value, .. } => Some(value),
+            Self::Unreachable { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

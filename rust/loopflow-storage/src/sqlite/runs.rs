@@ -301,8 +301,10 @@ impl SqliteStore {
                 &source,
                 &revision,
                 &loopflow_model::durable::Author::Named("Loopflow".into()),
-                &text,
-                crate::steer::SteerDeliveryMode::Immediate,
+                crate::steer::SteerMessage::unkeyed(
+                    &text,
+                    crate::steer::SteerDeliveryMode::Immediate,
+                ),
             )?;
             saved += 1;
         }

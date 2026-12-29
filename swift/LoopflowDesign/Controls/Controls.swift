@@ -250,7 +250,7 @@ public struct InputField: View {
         case bare
     }
 
-    private enum Role { case plain, search, code }
+    private enum Role { case plain, prose, search, code }
 
     let placeholder: String
     @Binding var text: String
@@ -303,18 +303,26 @@ public struct InputField: View {
     }
 
     @ViewBuilder private var input: some View {
-        let verbatim = VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true)
-        #if os(macOS)
-        let field = control.autocorrectionDisabled().background { verbatim }
-        #else
-        let field = control.textSelectionTint()
-            .background { if lines == .editor { verbatim } }
-        #endif
+        let field = platformControl
+            .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
         if let onSubmit, lines != .editor {
             field.onSubmit(onSubmit)
         } else {
             field
         }
+    }
+
+    @ViewBuilder private var platformControl: some View {
+        #if os(macOS)
+        control.autocorrectionDisabled()
+        #else
+        let field = control.textSelectionTint()
+        if role == .prose {
+            field
+        } else {
+            field.textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        #endif
     }
 
     @ViewBuilder private var control: some View {
@@ -333,26 +341,27 @@ public struct InputField: View {
         }
     }
 
+    private func withRole(_ role: Role) -> Self {
+        var field = self
+        field.role = role
+        return field
+    }
+
+    /// Keep iOS defaults for autocorrection and sentence capitalization. No effect on macOS.
+    public func prose() -> Self { withRole(.prose) }
+
     public static func search(_ prompt: String, text: Binding<String>,
                               focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
-        var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
-        field.role = .search
-        #if os(iOS)
-        return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-        #else
-        return field
-        #endif
+        InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
+            .withRole(.search)
+            #if os(iOS)
+            .submitLabel(.search)
+            #endif
     }
 
     /// A monospaced editor for structured text such as YAML.
     public static func code(_ label: String, text: Binding<String>) -> some View {
-        var field = InputField(label, text: text, lines: .editor)
-        field.role = .code
-        #if os(iOS)
-        return field.textInputAutocapitalization(.never).autocorrectionDisabled()
-        #else
-        return field
-        #endif
+        InputField(label, text: text, lines: .editor).withRole(.code)
     }
 
     public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {

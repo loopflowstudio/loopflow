@@ -126,7 +126,7 @@ struct GrantedFile {
 pub(super) struct PageGrant {
     files: HashMap<PathBuf, GrantedFile>,
     actions: Option<PageActions>,
-    uploads: Option<Arc<Semaphore>>,
+    uploads: Option<(PathBuf, Arc<Semaphore>)>,
 }
 
 impl PageGrant {
@@ -146,26 +146,29 @@ impl PageGrant {
         if !content_type.starts_with("text/html") {
             return Ok(grant);
         }
-        grant.actions = PageActions::from_html(&bytes);
+        // The canonical document path determines the checkout, never the stamp.
+        let Some(root) = path
+            .parent()
+            .and_then(|parent| {
+                loopflow_execution::repo::discover_repo_root(parent)
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|root| root.canonicalize().ok())
+            .filter(|root| path.starts_with(root))
+        else {
+            return Ok(grant);
+        };
+        grant.actions = PageActions::from_html(&bytes, &root);
         let Some(page) = &mut grant.actions else {
             return Ok(grant);
         };
-
-        // An authored stamp can only grant file access in the document's checkout.
-        let images = std::mem::take(&mut page.images);
-        let root = &page.directory;
-        if !path.starts_with(root) || root.canonicalize().ok().as_ref() != Some(root) {
-            return Ok(grant);
-        }
-        if page.steer.is_some() {
-            grant.uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));
-        }
-        for image in images {
+        for image in page.images.drain(..) {
             let absolute = root.join(&image.path);
             if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&absolute) {
                 continue;
             }
-            let Some(content_type) = image.verified_mime(root) else {
+            let Some(content_type) = image.verified_mime(&root) else {
                 continue;
             };
             grant.files.insert(
@@ -176,6 +179,9 @@ impl PageGrant {
                     limit: MAX_BINARY_DATA_BYTES,
                 },
             );
+        }
+        if page.steer.is_some() {
+            grant.uploads = Some((root, Arc::new(Semaphore::new(MAX_ATTACHMENTS))));
         }
         Ok(grant)
     }
@@ -339,7 +345,7 @@ async fn handle_attachment(
     grant: &PageGrant,
     origin: &str,
 ) -> Response<Full<Bytes>> {
-    let (Some(page), Some(uploads)) = (&grant.actions, &grant.uploads) else {
+    let Some((checkout, uploads)) = &grant.uploads else {
         return empty(StatusCode::NOT_FOUND);
     };
     if !matches!(
@@ -371,7 +377,7 @@ async fn handle_attachment(
         }
         Err(_) => return empty(StatusCode::BAD_REQUEST),
     };
-    let directory = page.directory.clone();
+    let directory = checkout.clone();
     let saved = spawn_blocking(move || {
         if directory.canonicalize().ok().as_ref() != Some(&directory) {
             return Err(StatusCode::NOT_FOUND);
@@ -704,6 +710,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stamp_outside_git_grants_only_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().canonicalize().unwrap().join("page.html");
+        std::fs::write(&path, r#"<script type="application/json" id="lf-page">{"work":{"kind":"repository"},"directory":"/","steer":null}</script>"#).unwrap();
+        let grant = super::PageGrant::read(&path).unwrap();
+        assert!(grant.actions.is_none());
+        assert!(grant.uploads.is_none());
+        assert_eq!(grant.files.len(), 1);
+    }
+
+    #[test]
     fn path_encoding_round_trips_spaces_and_rejects_parent_traversal() {
         let path = Path::new("/tmp/my repo/scratch/ship review #1.html");
         let encoded = encode_absolute_path(path).unwrap();
@@ -843,7 +860,7 @@ mod tests {
             for operation in [
                 serde_json::json!({"kind": "page.url", "path": page}),
                 serde_json::json!({"kind": "server.diagnostics"}),
-                serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
                     "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
             ] {
                 let request = serde_json::json!({

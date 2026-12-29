@@ -111,6 +111,9 @@ pub(super) fn graphs_in(
             })
         })?
         .collect::<StoreResult<Vec<_>>>()?;
+    if graphs.is_empty() {
+        return Ok(graphs);
+    }
     // Fetch all selected Graphs' steps in launch order with one more statement.
     let mut steps: HashMap<_, _> = graphs
         .iter_mut()
@@ -133,13 +136,9 @@ pub(super) fn graphs_in(
     Ok(graphs)
 }
 
-/// What the Graph process says of the Graph, including the Task it started for.
-pub(super) fn entry_in(
-    conn: &Connection,
-    graph: &GraphExecution,
-) -> StoreResult<GraphProcessInventoryEntry> {
-    let wave = match &graph.task_id {
-        Some(task) => super::durable::task_wave_in(conn, task)?,
+fn graph_wave_in(conn: &Connection, graph: &GraphExecution) -> StoreResult<Option<WaveId>> {
+    match &graph.task_id {
+        Some(task) => super::durable::task_wave_in(conn, task),
         None => conn
             .query_row(
                 "SELECT c.wave_id FROM run_steps gs
@@ -152,19 +151,26 @@ pub(super) fn entry_in(
             .optional()?
             .map(|id| WaveId::parse(&id))
             .transpose()
-            .map_err(invalid)?,
-    };
-    Ok(entry_of(graph, wave))
+            .map_err(invalid),
+    }
 }
 
 /// The Graph's inventory entry in its Wave.
-pub fn entry_of(graph: &GraphExecution, wave_id: Option<WaveId>) -> GraphProcessInventoryEntry {
+pub fn entry_of(
+    graph: &GraphExecution,
+    wave_id: Option<WaveId>,
+    observe: impl Fn(&Execution) -> ExecutionResult,
+) -> GraphProcessInventoryEntry {
     let run = &graph.run;
+    let result = match run.result() {
+        ExecutionResult::Running if !graph.waiting_at_breakpoint => observe(run),
+        result => result,
+    };
     GraphProcessInventoryEntry {
         summary: GraphProcessSummary {
             id: run.id.to_string(),
             name: graph.name.clone(),
-            state: GraphProcessSummaryState::of_run(run.result(), graph.waiting_at_breakpoint),
+            state: GraphProcessSummaryState::of_run(result, graph.waiting_at_breakpoint),
             continued_by: graph.continued_by.clone(),
             task_id: graph.task_id.clone(),
             wave_id,
@@ -414,29 +420,35 @@ impl SqliteStore {
         filter: &GraphProcessFilter,
         after: Option<&str>,
         limit: NonZeroU32,
-        observe: impl Fn(&Execution) -> crate::graph_process::ExecutionResult,
+        observe: impl Fn(&Execution) -> ExecutionResult,
     ) -> StoreResult<GraphProcessPage> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let conn = conn.savepoint()?;
-        let graphs = match (filter.state, &filter.task_id) {
-            (Some(GraphProcessSummaryState::Breakpoint), Some(task)) => graphs_in(
-                &conn,
-                &format!("{WAITING_AT_BREAKPOINT} AND g.task_id=?1"),
-                &[&task.as_str()],
-            )?,
-            (Some(GraphProcessSummaryState::Breakpoint), None) => {
-                graphs_in(&conn, WAITING_AT_BREAKPOINT, &[])?
-            }
-            (_, Some(task)) => super::task_work::graphs_of_task(&conn, task)?,
-            (_, None) => graphs_in(&conn, "1", &[])?,
+        let graphs = {
+            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let conn = conn.savepoint()?;
+            let graphs = match (filter.state, &filter.task_id) {
+                (Some(GraphProcessSummaryState::Breakpoint), Some(task)) => graphs_in(
+                    &conn,
+                    &format!("{WAITING_AT_BREAKPOINT} AND g.task_id=?1"),
+                    &[&task.as_str()],
+                )?,
+                (Some(GraphProcessSummaryState::Breakpoint), None) => {
+                    graphs_in(&conn, WAITING_AT_BREAKPOINT, &[])?
+                }
+                (_, Some(task)) => super::task_work::graphs_of_task(&conn, task)?,
+                (_, None) => graphs_in(&conn, "1", &[])?,
+            };
+            graphs
+                .into_iter()
+                .map(|graph| {
+                    let wave = graph_wave_in(&conn, &graph)?;
+                    Ok((graph, wave))
+                })
+                .collect::<StoreResult<Vec<_>>>()?
         };
         let search = filter.search.as_deref().map(str::to_lowercase);
         let mut entries = Vec::new();
-        for graph in &graphs {
-            let mut entry = entry_in(&conn, graph)?;
-            if entry.summary.state == GraphProcessSummaryState::Current {
-                entry.summary.state = GraphProcessSummaryState::of_run(observe(&graph.run), false);
-            }
+        for (graph, wave) in graphs {
+            let entry = entry_of(&graph, wave, &observe);
             let summary = &entry.summary;
             if filter
                 .repo
@@ -468,21 +480,26 @@ impl SqliteStore {
     pub fn graph_process(
         &self,
         selector: &str,
+        observe: impl Fn(&Execution) -> ExecutionResult,
     ) -> StoreResult<Option<(GraphExecution, GraphProcessInventoryEntry)>> {
         let canonical = selector.to_ascii_lowercase();
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let conn = conn.savepoint()?;
-        // Exact identity wins; otherwise a unique literal prefix.
-        let mut graphs = graphs_in(&conn, "g.lf_process_id=?1", &[&canonical])?;
-        if graphs.is_empty() {
-            let pattern = format!("{}%", canonical.replace(['%', '_'], ""));
-            graphs = graphs_in(&conn, "g.lf_process_id LIKE ?1", &[&pattern])?;
-        }
-        if graphs.len() != 1 {
-            return Ok(None);
-        }
-        let graph = graphs.pop().expect("one Graph matched");
-        let entry = entry_in(&conn, &graph)?;
+        let (graph, wave) = {
+            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let conn = conn.savepoint()?;
+            // Exact identity wins; otherwise a unique literal prefix.
+            let mut graphs = graphs_in(&conn, "g.lf_process_id=?1", &[&canonical])?;
+            if graphs.is_empty() {
+                let pattern = format!("{}%", canonical.replace(['%', '_'], ""));
+                graphs = graphs_in(&conn, "g.lf_process_id LIKE ?1", &[&pattern])?;
+            }
+            if graphs.len() != 1 {
+                return Ok(None);
+            }
+            let graph = graphs.pop().expect("one Graph matched");
+            let wave = graph_wave_in(&conn, &graph)?;
+            (graph, wave)
+        };
+        let entry = entry_of(&graph, wave, observe);
         Ok(Some((graph, entry)))
     }
 
@@ -1028,7 +1045,7 @@ mod tests {
             None,
         );
         let steps = store
-            .graph_process(graph.as_str())
+            .graph_process(graph.as_str(), Execution::result)
             .unwrap()
             .unwrap()
             .0
@@ -1068,7 +1085,7 @@ mod tests {
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
         let graph = store.test_graph("code", "/repo", &[("implement", None)], None);
         let step = store
-            .graph_process(graph.as_str())
+            .graph_process(graph.as_str(), Execution::result)
             .unwrap()
             .unwrap()
             .0
@@ -1113,7 +1130,7 @@ mod tests {
             None,
         );
         let steps = store
-            .graph_process(graph.as_str())
+            .graph_process(graph.as_str(), Execution::result)
             .unwrap()
             .unwrap()
             .0
@@ -1145,7 +1162,10 @@ mod tests {
             store.graph_failure_cause(&graph).unwrap(),
             Some((7, "gate: tests failed".into()))
         );
-        let (graph, entry) = store.graph_process(&graph.as_str()[..8]).unwrap().unwrap();
+        let (graph, entry) = store
+            .graph_process(&graph.as_str()[..8], Execution::result)
+            .unwrap()
+            .unwrap();
         assert_eq!(graph.steps[1].run.ended_at, Some(5));
         assert_eq!(graph.steps[1].run.pid, None);
         // `lf run show <RUN_ID> --json` shows why the step failed.
@@ -1264,8 +1284,13 @@ mod tests {
         );
 
         let all = NonZeroU32::new(10).unwrap();
+        let observe = |run: &Execution| {
+            assert!(store.conn.try_lock().is_ok());
+            assert_eq!(run.id, running);
+            run.result()
+        };
         let page = store
-            .graph_inventory(&GraphProcessFilter::default(), None, all, Execution::result)
+            .graph_inventory(&GraphProcessFilter::default(), None, all, observe)
             .unwrap();
         assert_eq!(page.entries.len(), 3);
         let state = |id: &loopflow_model::id::LfProcessId| {
@@ -1280,7 +1305,10 @@ mod tests {
         assert_eq!(state(&failed), GraphProcessSummaryState::Stopped);
         assert_eq!(state(&done), GraphProcessSummaryState::Completed);
 
-        let (graph, entry) = store.graph_process(running.as_str()).unwrap().unwrap();
+        let (graph, entry) = store
+            .graph_process(running.as_str(), observe)
+            .unwrap()
+            .unwrap();
         assert_eq!(entry.summary.name, "feature");
         assert_eq!(
             graph
@@ -1384,7 +1412,7 @@ mod tests {
 
         let store = crate::test_fixture::open(&database).unwrap();
         let (graph, entry) = store
-            .graph_process("00000000-0000-4000-8000-00000000f100")
+            .graph_process("00000000-0000-4000-8000-00000000f100", Execution::result)
             .unwrap()
             .expect("the released Flow process reads as a Graph process");
         assert_eq!(

@@ -22,10 +22,10 @@ struct MobileAgentsTests {
         #expect(live.agentLabel == "Codex · gpt-6.2-sol")
         #expect(try row(1, session: "chat", machine: "local").agentLabel == nil)
 
-        // A pending pause can change the status before the next Machine reading.
         for status in [WorkExecutionStatus.stopped, .waiting, .idle] {
+            let report = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(status) }
             var changed = live
-            changed.placements[0].execution.status = status
+            changed.placements = [.init(machine: "local", execution: report)]
             #expect(changed.agentLabel == nil)
         }
         var cached = live
@@ -38,16 +38,11 @@ struct MobileAgentsTests {
         #expect(ended.agentLabel == nil)
     }
 
-    @Test func onlyOtherMachinesHaveLabels() throws {
-        let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
-        let local = try row(1, session: "s-local", machine: paired)
-        let remote = try row(2, session: "s-remote", machine: "remote")
-        let notStarted = try row(3, session: nil, machine: paired)
-        let unknown = try row(4, session: "s-unknown", machine: "unlabelled")
-        let owner = MobileTaskRow(id: WorkId("owner"), title: "Setup", owner: "remote")
-        let rows = [local, notStarted, remote, unknown, owner]
-        let labels = rows.map { $0.agentMachineLabel(pairedMachine: paired.uppercased(), labels: ["remote": "Workshop"]) }
-        #expect(labels == [nil, nil, "Workshop", "unlabelled", "Workshop"])
+    @Test func agentMachineFallsBackToTheOwner() throws {
+        let running = try row(1, session: "s-remote", machine: "remote")
+        let setup = MobileTaskRow(id: WorkId("owner"), title: "Setup", owner: "desk")
+        #expect(running.agentMachine == "remote")
+        #expect(setup.agentMachine == "desk")
     }
 
     @Test func agentRowsUseTheExecutionMarkAndItsTone() throws {

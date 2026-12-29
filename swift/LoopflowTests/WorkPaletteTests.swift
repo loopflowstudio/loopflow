@@ -21,7 +21,6 @@ struct WorkPaletteTests {
         let palette = definition.palette
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
-        let surfaces = [palette.desk, palette.stage, palette.stageUnfocused, palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
         let text = [palette.text, palette.textSecondary, palette.textTertiary,
                     palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
                     palette.available, palette.warning, palette.failure, palette.success]
@@ -35,32 +34,36 @@ struct WorkPaletteTests {
         for selected in colors.selectedTextBackgrounds {
             #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(selected.css)")
         }
-        for surface in surfaces {
-            let base = rgb(surface, environment)
-            #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
+        let selectionEdge = rgb(palette.selectionEdge, environment)
+        for ground in Ground.allCases {
+            let base = rgb(colors[ground].color, environment)
+            #expect(ratio(selectionEdge, base) >= 3)
             for ink in text {
-                #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(base)")
+                #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(ground) (\(base))")
             }
         }
-        for surface in [palette.desk, palette.stage, palette.stageUnfocused] {
-            let base = rgb(surface, environment)
-            let selected = composite(rgb(palette.selectionFill, environment), over: base)
+        let stage = rgb(colors.stage.color, environment)
+        let unfocused = rgb(colors.stageUnfocused.color, environment)
+        for base in [rgb(colors.desk.color, environment), stage, unfocused] {
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
+        }
+        for ground in Ground.selectedRow {
+            let base = rgb(colors[ground].color, environment)
+            let selected = composite(rgb(palette.selectionFill, environment), over: base)
             for ink in [palette.text, palette.textSecondary] {
-                #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selection")
+                #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selected \(ground)")
             }
             for ink in [palette.selectionEdge, palette.keyboardFocus, palette.working, palette.available,
                         palette.warning, palette.failure, palette.success, palette.stoppedTone.ink] {
-                #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selection")
+                #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selected \(ground)")
             }
         }
-        let stage = rgb(palette.stage, environment)
         let well = composite(rgb(palette.codeWell, environment), over: stage)
         let context = DiffSurface.Row(old: 1, new: 1, text: "context")
         let noted = palette.diffLine(context, selected: true)
         #expect(noted.gutter == palette.text)
         #expect(noted.fill == palette.keyboardFocus.opacity(0.24))
-        for base in [stage, rgb(palette.stageUnfocused, environment), well] {
+        for base in [stage, unfocused, well] {
             let line = composite(rgb(noted.fill, environment), over: base)
             #expect(ratio(rgb(noted.gutter, environment), line) >= 4.5, "\(theme): selected diff line")
         }
@@ -86,10 +89,127 @@ struct WorkPaletteTests {
                 #expect(ratio(foreground, cardWash) >= 4.5, "\(theme): \(ink) on diff card")
             }
         }
-        for tint in [palette.commandBarBase, palette.requestTint, palette.codeWell] {
-            let inset = composite(rgb(tint, environment), over: stage)
+        let request = composite(rgb(palette.requestTint, environment), over: stage)
+        for inset in [well, request] {
             #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")
         }
+    }
+
+    @Test("Unreadable text on the pressed surface invalidates a theme")
+    func pressedSurfaceContrast() {
+        var colors = LoopflowPalette.dark.definition
+        colors.surfaceElement = colors.text
+        #expect(!colors.readabilityErrors.isEmpty)
+    }
+
+    @Test("Only the selected row on a sheet or bordered surface fails contrast", arguments: [false, true])
+    func selectedRowOffStage(dark: Bool) {
+        var colors = (dark ? LoopflowPalette.dark : .light).definition
+        if dark {
+            colors.selectionFill.opacity = 0.18
+        } else {
+            colors.background = ThemeRGB(0xE3E3E3)
+            colors.textSelectionFill = ThemeRGB(0xBCBCBC)
+        }
+        let base = dark ? colors.surface : colors.background
+        #expect(base != colors.stage)
+        #expect(colors.textSecondary.contrast(base) >= 4.5)
+        let selected = colors.selectionFill.over(base)
+        #expect(colors.readabilityErrors == [
+            "App selected row secondary text requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
+        ])
+    }
+
+    @Test("A stage shared with a sheet or bordered surface reports each failure once", arguments: [false, true])
+    func selectedRowAliases(dark: Bool) {
+        var colors = (dark ? LoopflowPalette.dark : .light).definition
+        colors.selectionFill.opacity = 0.3
+        let selected = colors.selectionFill.over(colors.stage)
+        let errors = colors.readabilityErrors
+        #expect(errors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        #expect(Set(errors).count == errors.count)
+    }
+
+    @Test("Composer publishes the well over its inherited ground only when focused", arguments: [false, true])
+    @MainActor
+    func composerGround(focused: Bool) throws {
+        let theme = try #require(ThemeDefinition.builtins.first {
+            $0.palette.definition.background != $0.palette.definition.stage
+        })
+        let colors = theme.palette.definition
+        var observed: ThemeRGB?
+        let view = Composer(focused: focused) {
+            GroundProbe { color, _ in observed = color }
+        }
+        .ground(.background)
+        OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)
+            .layoutSubtreeIfNeeded()
+        #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))
+    }
+
+    @Test("A list row inherits the list ground or publishes its own surface")
+    @MainActor
+    func listRowGround() {
+        let theme = ThemeDefinition.dark
+        var inherited: ThemeRGB?
+        var overridden: ThemeRGB?
+        let view = VStack {
+            GroundProbe { color, _ in inherited = color }.listRowGround()
+            GroundProbe { color, _ in overridden = color }.listRowGround(.surface)
+        }
+        .ground(.desk)
+        OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 100), theme: theme, density: .compact)
+            .layoutSubtreeIfNeeded()
+        #expect(inherited == theme.palette.definition.desk)
+        #expect(overridden == theme.palette.definition.surface)
+    }
+
+    @Test("Raising and lowering a row changes its ground without resetting its label")
+    @MainActor
+    func rowGround() throws {
+        let palette = LoopflowPalette.light
+        var observed: (ground: ThemeRGB, identity: UUID)?
+        func row(raised: Bool) -> some View {
+            RowChrome(raised: raised, select: {}) {
+                GroundProbe { observed = ($0, $1) }
+            }
+            .ground(.surfaceMuted)
+            .environment(\.palette, palette)
+        }
+        let host = NSHostingView(rootView: row(raised: false))
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 40)
+        host.layoutSubtreeIfNeeded()
+        let original = try #require(observed?.identity)
+        #expect(observed?.ground == palette.definition.surfaceMuted)
+        for raised in [true, false] {
+            host.rootView = row(raised: raised)
+            host.layoutSubtreeIfNeeded()
+            #expect(observed?.ground == (raised ? palette.definition.stageUnfocused : palette.definition.surfaceMuted))
+            #expect(observed?.identity == original)
+        }
+    }
+
+    @Test("A clear shape leaves the stage fallback relative to the inner palette")
+    @MainActor
+    func clearGround() {
+        var observed: ThemeRGB?
+        let view = GroundProbe { color, _ in observed = color }
+            .environment(\.palette, .light)
+            .ground(nil, in: Rectangle())
+        OffscreenSnapshot.host(view, size: NSSize(width: 40, height: 40), theme: .dark, density: .compact)
+            .layoutSubtreeIfNeeded()
+        #expect(observed == LoopflowPalette.light.definition.stage)
+    }
+
+    @Test("A notice in a separate host paints the presenting window’s palette")
+    @MainActor
+    func noticeGround() throws {
+        let pill = NoticePill(notice: Notice(" "), center: NoticeCenter(), palette: .light)
+        func centerColor(in theme: ThemeDefinition) throws -> NSColor {
+            let bitmap = try OffscreenSnapshot.render(pill, size: NSSize(width: 100, height: 40), theme: theme, density: .compact)
+            return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        }
+        #expect(try centerColor(in: .dark) == centerColor(in: .light))
     }
 
     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
@@ -129,7 +249,7 @@ struct WorkPaletteTests {
     func referenceSelection(name: String) throws {
         let palette = try #require(ThemeDefinition.builtins.first { $0.name == name }).palette
         let environment = EnvironmentValues()
-        let desk = rgb(palette.desk, environment)
+        let desk = rgb(palette.definition.desk.color, environment)
         // The measured prototype reports the composited eight-bit swatches.
         let selected = composite(rgb(palette.selectionFill, environment), over: desk)
             .map { ($0 * 255).rounded() / 255 }
@@ -148,6 +268,9 @@ struct WorkPaletteTests {
         #expect(palette.selectionEdge != palette.failure)
         #expect(palette.keyboardFocus != palette.selectionEdge)
         #expect(palette.keyboardFocus != palette.failure)
+        #expect(CalloutTone.neutral.ink(in: palette) == palette.textSecondary)
+        #expect(CalloutTone.warning.ink(in: palette) == palette.warning)
+        #expect(CalloutTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.warning.ink(in: palette) == palette.warning)
         #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
@@ -161,8 +284,8 @@ struct WorkPaletteTests {
         #expect(try row.findAll(ViewType.Text.self).map { try $0.string() } == ["Draft"])
         #expect(row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.isEmpty)
 
-        var failed = try #require(rows.first { $0.failed })
-        failed.statusWord = "Xyzzy"
+        let reported = try #require(rows.first { $0.failed })
+        let failed = try WorkFixtureTransport.editing(reported) { $0["status_word"] = "Xyzzy" }
         let palette = LoopflowPalette.dark
         let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
             .environment(\.palette, palette).inspect()
@@ -221,6 +344,17 @@ struct WorkPaletteTests {
         }
         let first = luminance(a), second = luminance(b)
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+}
+
+private struct GroundProbe: View {
+    @Environment(\.ground) private var ground
+    @State private var identity = UUID()
+    let observe: (ThemeRGB, UUID) -> Void
+
+    var body: some View {
+        let _ = observe(ground, identity)
+        Color.clear
     }
 }
 #endif

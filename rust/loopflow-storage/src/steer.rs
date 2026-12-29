@@ -40,6 +40,7 @@ pub enum SteerOwner {
 /// both Machines, even when its repository has a different checkout path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingSteer {
+    pub sender_session_id: Option<loopflow_model::id::LfSessionId>,
     pub work_id: loopflow_model::id::WorkId,
     pub source: String,
     pub revision: String,
@@ -53,6 +54,7 @@ pub struct PendingSteer {
 
 #[derive(Debug, Clone, Copy)]
 pub struct SteerMessage<'a> {
+    pub sender_session: Option<&'a loopflow_model::id::LfSessionId>,
     pub text: &'a str,
     pub delivery: SteerDeliveryMode,
     pub request: Option<&'a crate::sqlite::steer_receipts::SteerRequest>,
@@ -63,6 +65,7 @@ impl<'a> SteerMessage<'a> {
         Self {
             text,
             delivery,
+            sender_session: None,
             request: None,
         }
     }

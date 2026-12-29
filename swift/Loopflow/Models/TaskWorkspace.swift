@@ -47,8 +47,7 @@ public struct TaskChangedFile: Codable, Sendable, Identifiable, Hashable {
     public let staged: Bool
     public let unstaged: Bool
     public let untracked: Bool
-    /// Runs of changed lines in the file's patch: the Diff's stops, known
-    /// before its lines are read.
+    /// Runs of changed lines in the file's patch, known before its lines are read.
     public let changes: Int
     public struct ChangedLines: Codable, Hashable, Sendable {
         public let added: Int
@@ -169,36 +168,6 @@ public enum TaskFileState: String, Decodable, Sendable {
         case .missing: "File no longer exists"
         case .truncated: "File exceeds 1 MB · preview unavailable"
         case .unsupportedEncoding: "Unsupported text encoding"
-        }
-    }
-}
-
-/// A raw patch row, including headers and markers that occupy space but have no source line.
-public struct PatchLine: Sendable {
-    public enum Kind: Sendable { case header, hunk, added, removed, context }
-
-    public let text: Substring
-    public let kind: Kind
-    public let newLine: Int?
-
-    public static func parse(_ patch: String) -> [PatchLine] {
-        var next: Int?
-        // Git delimits rows with LF. Swift treats CRLF as one character.
-        let rows = patch.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
-        return rows.map { text in
-            if text.hasPrefix("@@") {
-                next = ReviewDiff.hunkSpan(String(text)).new
-                return PatchLine(text: text, kind: .hunk, newLine: nil)
-            }
-            if text.hasPrefix("diff ") { next = nil }
-            guard let number = next else { return PatchLine(text: text, kind: .header, newLine: nil) }
-            switch text.first {
-            case "+", " ":
-                next = number + 1
-                return PatchLine(text: text, kind: text.first == "+" ? .added : .context, newLine: number)
-            case "-": return PatchLine(text: text, kind: .removed, newLine: nil)
-            default: return PatchLine(text: text, kind: .context, newLine: nil)
-            }
         }
     }
 }

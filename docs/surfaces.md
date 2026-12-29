@@ -148,7 +148,7 @@ On the page:
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
-  confirmation sheet in Desktop. Confirm to run it and replace the button
+  confirmation dialog in Desktop and Mobile. Confirm to run it and replace the button
   with an in-place receipt
   (`Filed LOO-1200`). It never enters the browser dock or Desktop's comments
   strip; if you also send queued notes with `⌘↩`, a short
@@ -171,9 +171,14 @@ appear as plain links. If `lf server` stops or restarts while a
 page is open in a browser (or a stale URL fails to reconnect), the page shows a
 banner (`Loopflow server disconnected — run lf page show <path>`) and `⌘↩`
 falls back to copying. Browser loopback serves checkouts
-on this Machine. For peer-owned Tasks, open **Review** on Desktop or Mobile. Hand-written
-`.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
-dock. Passing a raw `*.page.html` source to `lf page show` exits with the
+on this Machine. For peer-owned Tasks, open **Review** on Desktop or Mobile.
+
+Desktop and Mobile load Review pages on `about:blank` without `localStorage`.
+Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,
+styles and scripts directly because sibling files do not load. Compiled pages
+can also display captures stamped by `lf page build`.
+
+Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
 merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
 `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
@@ -1102,7 +1107,7 @@ Desktop’s bottom Notice bar.
 | `#42` in Chat | Opens PR #42 in the same `github.com` repository as the Work’s PR. Without a valid GitHub PR link, Desktop posts `No pull request link is available for #42.` |
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
-| A compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
+| A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
 | A relative path, absolute path, or `file://…` URL inside the active Workspace (including `.page.html` sources) | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
 | A file or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
@@ -1624,12 +1629,19 @@ steering and switching Work preserve the terminal grid on your Machine.
   Run starts. If the Task has ended or been removed, the explanation appears in
   a Notice instead.
 - **Work actions.** Open the header’s `···` menu for
-  **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
-  **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
-  with any refusal reason) alongside Chat activity, **Live tail**, and Session
-  switching. **Auto** runs through checkpoints and merges without waiting;
-  **Attend** routes checkpoints to you. Repository Work omits **Complete Work**
-  and **Abandon Work** (and has no **Complete** swipe in the list).
+  **Run**, **Continue**, **Pause**, **Interrupt step**, **Review checkpoint**,
+  **Turn Auto on/off**, **Attend** or **Unattend**, **Complete Work**,
+  **Start from…**, and **Abandon Work** (along with any refusal reason)
+  alongside Chat activity, **Live tail**, and Session switching. **Auto** runs
+  through checkpoints and merges without waiting. **Attend** routes checkpoints
+  to you. Repository Work omits **Complete Work** and **Abandon Work** (and has
+  no **Complete** swipe in the list).
+
+  Tap **Pause** and the Work row and **Agents** tile show **Pausing…** without
+  a dot. Run controls stay disabled while the request is pending. The Work
+  stays under **Working** with its agent label and count until the Machine
+  reports a new status. A refusal restores the prior status. If the link
+  drops, the row shows the last report time.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
   The row returns immediately. If the connection drops, Mobile waits for the
@@ -1715,17 +1727,20 @@ steering and switching Work preserve the terminal grid on your Machine.
 
   An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
   The `···` menu shows the last report time in place of Run controls until a
-  longer outage hides Work edits. **Companion → Review** clears waiting marks
-  for away Machines but keeps their pages until they answer again or leave
-  the fleet. **Review unavailable on …** appears on the list and landed-Work
-  detail. It turns red only if a live Machine fails to answer.
+  longer outage hides Work edits.
 
-  An open Review page keeps your scroll position, even if you followed a link
-  to get there. If your phone disconnects, the connection line is the only
-  notice on the open page. If a connected phone reports the page’s Machine
-  is away, one notice names the Machine and offers **Retry**. A page that
-  hasn’t loaded yet shows **Page unavailable** with **Retry** and opens
-  automatically when its Machine returns.
+  **Companion → Review** keeps loaded pages and landed Work while your phone
+  is offline. The connection line is the only notice on the list, landed-Work
+  detail, and open pages. If you open Review or a page for the first time
+  offline, you’ll see **Review unavailable** or **Page unavailable** with
+  **Retry**. It loads automatically when the Machine reconnects.
+
+  If a fresh reading shows a Machine is away, the list and landed-Work detail
+  show **Review unavailable on …** with **Retry**. The notice turns red only
+  if a live Machine fails to answer. Review clears waiting marks for away
+  Machines but keeps their pages until they answer or leave the fleet.
+  An open page names only its own Machine when it’s away and offers **Retry**.
+  You keep your scroll position, even if you followed a link to the page.
 
   Mobile reconnects automatically, even if it opens offline. Live status returns
   with the first fresh reading. Backgrounding the app pauses retries.
@@ -1761,7 +1776,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   | **Open PR #42** in the Work `···` menu or the PR in a landed Work’s header | Opens directly in the browser. An invalid web URL hides the menu item and leaves the PR as plain text in the header. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. While the Machine is away, same-page links still scroll in place. A link to another page keeps your place and asks you to open it again after the Machine reconnects. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
+  | A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. While the Machine is away, same-page links still scroll in place. A link to another page keeps your place and asks you to open it again after the Machine reconnects. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |

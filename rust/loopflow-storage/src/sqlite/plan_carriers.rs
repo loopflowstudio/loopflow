@@ -1602,27 +1602,24 @@ fn comments_arrived(
         .collect::<BTreeSet<_>>();
 
     for id in comments {
-        let (task, body, author, created_at): (String, String, String, Option<String>) = tx
-            .query_row(
-                "SELECT task_id,body,author,created_at FROM task_comments WHERE id=?1",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )?;
-        let task = TaskId::from_raw(task);
+        let (task, comment) = tx.query_row(
+            "SELECT id,body,author,created_at,task_id FROM task_comments WHERE id=?1",
+            [id],
+            |row| {
+                Ok((
+                    TaskId::from_raw(row.get::<_, String>(4)?),
+                    super::task_comments::read_comment(row)?,
+                ))
+            },
+        )?;
         super::task_ownership::ingest_marker_in(
             tx,
             &task,
-            &body,
-            super::task_ownership::provider_order(created_at.as_deref()),
+            &comment.body,
+            super::task_ownership::provider_order(comment.created_at.as_deref()),
             names,
         )?;
         if arriving.contains(id) {
-            let comment = loopflow_model::comment::TaskComment {
-                id: id.to_owned(),
-                author: serde_json::from_str(&author)?,
-                body,
-                created_at,
-            };
             super::task_comments::comment_steer_in(tx, &task, &comment)?;
         }
         touched.push(task);
@@ -2198,6 +2195,48 @@ mod tests {
                 !conn.query_row(&sql, [], |r| r.get::<_, bool>(0)).unwrap(),
                 "{table}.{column}"
             );
+        }
+    }
+
+    #[test]
+    fn hub_steers_restore_the_sender_from_the_comment_marker() {
+        use loopflow_model::comment::TaskCommentAuthor;
+        use loopflow_model::plan::CommentContent;
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, spoke) = (machine(&dir, "hub"), machine(&dir, "spoke"));
+        let task = TaskId::new();
+        let root = hub.repository_id(REPO).unwrap().unwrap();
+        let records = vec![
+            PlanRecord {
+                kind: Work,
+                id: task.to_string(),
+                fields: vec![
+                    PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                    PlanField::Title(Some("Review".into())),
+                ],
+            },
+            PlanRecord {
+                kind: Comment,
+                id: uuid::Uuid::new_v4().to_string(),
+                fields: vec![
+                    PlanField::CommentTask(task.as_str().parse().unwrap()),
+                    PlanField::CommentContent(CommentContent {
+                        body: "Review this <!-- loopflow-steer:1 --> <!-- loopflow-session:primary -->"
+                            .into(),
+                        author: TaskCommentAuthor::Person { name: Some("Author".into()) },
+                        created_at: None,
+                    }),
+                ],
+            },
+        ];
+        assert!(crate::test_fixture::upload(&hub, REPO, records)
+            .unwrap()
+            .is_empty());
+        exchange(&spoke, &hub);
+        for store in [&hub, &spoke] {
+            let pending = store.pending_task_steers(&task).unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].sender_session_id.as_deref(), Some("primary"));
         }
     }
 
@@ -4802,7 +4841,7 @@ mod tests {
             .unwrap();
         let graph_summary = |store: &SqliteStore| {
             store
-                .graph_process(graph.as_str())
+                .graph_process(graph.as_str(), crate::graph_process::Execution::result)
                 .unwrap()
                 .unwrap()
                 .1

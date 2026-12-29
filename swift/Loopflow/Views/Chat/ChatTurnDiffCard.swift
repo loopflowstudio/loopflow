@@ -81,7 +81,7 @@ struct ChatTurnDiffCard: View {
             Button("Open in Changes") { openChanges(before, after) }.buttonStyle(LoopflowButtonStyle())
         }
         if let patch = patch.value {
-            if patch.snapshot.truncated { Text("Patch preview is truncated").foregroundStyle(palette.warning) }
+            if patch.snapshot.truncated { InlineCallout.diffTruncation }
             if patch.diff.files.isEmpty {
                 Text(patch.snapshot.binary ? "Binary changes" : "No text patch available")
             }
@@ -194,6 +194,7 @@ struct ChatTurnDiffFile: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: "\(selection.path):\(selection.range)").font(Typography.mono)
             InputField("Note for your next message", text: $comments.draft, lines: .growing(1...6))
+                .prose()
             HStack {
                 Button("Pin note") { comments.pin(in: file) }
                     .disabled(comments.draft.allSatisfy(\.isWhitespace))

@@ -449,13 +449,19 @@ impl Drain<'_> {
         if action.phase == ActionPhase::Sent {
             self.store
                 .sqlite
-                .look_tracker_action(&action.id, loopflow_storage::rows::now_unix())
+                .look_tracker_action(
+                    &action.id,
+                    loopflow_storage::rows::now_unix(),
+                    observed.as_ref().err().map(String::as_str),
+                )
+                .map_err(message)?;
+        } else if let Err(error) = &observed {
+            self.store
+                .sqlite
+                .tracker_action_error(&action.id, error)
                 .map_err(message)?;
         }
-        match observed {
-            Ok(observed) => Ok(Ok(observed)),
-            Err(error) => Ok(Err(self.error(action, &error)?)),
-        }
+        Ok(observed.map_err(|_| self.after_failure()))
     }
 
     async fn send(&self, action: &TrackerAction) -> OpsResult<Step> {
@@ -517,22 +523,24 @@ impl Drain<'_> {
                     .map_err(message)?;
                 return Ok(Step::Wait);
             }
-            Sent::Unknown(error) => return self.error(action, &error),
+            Sent::Unknown(error) => {
+                self.store
+                    .sqlite
+                    .tracker_action_error(&action.id, &error)
+                    .map_err(message)?;
+                return Ok(self.after_failure());
+            }
             Sent::Unsupported(reason) => self.resolve(action, &Resolution::Retire { reason })?,
         }
         Ok(Step::Done)
     }
 
-    fn error(&self, action: &TrackerAction, error: &str) -> OpsResult<Step> {
-        self.store
-            .sqlite
-            .tracker_action_error(&action.id, error)
-            .map_err(message)?;
-        Ok(if self.expired() {
+    fn after_failure(&self) -> Step {
+        if self.expired() {
             Step::Spent
         } else {
             Step::Wait
-        })
+        }
     }
 
     fn resolve(&self, action: &TrackerAction, resolution: &Resolution) -> OpsResult<()> {
@@ -826,6 +834,47 @@ mod tests {
         f.pass().await;
         assert_eq!(f.fake.requests(), 1);
         assert_eq!(f.phases(&task), [ActionPhase::Confirmed]);
+    }
+
+    #[tokio::test]
+    async fn a_successful_look_clears_the_failure_even_when_order_is_still_unknown() {
+        let f = fixture();
+        let task = f.bound_task();
+        let id = uuid::Uuid::new_v4().to_string();
+        f.sql(
+            "INSERT INTO tracker_actions(id,task_id,kind,value_json,phase,tracker,error)
+             VALUES(?2,?1,'order','[]','sent','linear','Could not read the credential')",
+            &[task.as_str(), &id],
+        );
+        f.pass().await;
+        let action = f.store.sqlite.tracker_action(&id).unwrap().unwrap();
+        assert_eq!(action.phase, ActionPhase::Sent);
+        assert!(action.looked_at.is_some());
+        assert_eq!(action.error, None);
+    }
+
+    #[tokio::test]
+    async fn a_lost_reply_reconciles_before_the_next_edit_to_the_same_field() {
+        let f = fixture();
+        let task = f.bound_task();
+        f.title(&task, "First", "sent", None);
+        f.sql("UPDATE tracker_actions SET error='request timed out'", &[]);
+        f.title(&task, "Second", "queued", None);
+        f.hold("First");
+        f.pass().await;
+        assert_eq!(f.fake.requests(), 2);
+        let actions = f
+            .store
+            .sqlite
+            .tracker_actions_for(&ActionOwner::Task(task))
+            .unwrap();
+        assert_eq!(actions.len(), 2);
+        assert!(actions[0].looked_at.is_some());
+        assert_eq!(actions[1].value["value"], "Second");
+        for action in actions {
+            assert_eq!(action.phase, ActionPhase::Confirmed);
+            assert_eq!(action.error, None);
+        }
     }
 
     #[tokio::test]

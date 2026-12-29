@@ -2196,6 +2196,7 @@ async fn snapshot_task_detail(
             graph.detail(loopflow_storage::sqlite::entry_of(
                 graph,
                 task.wave_id.clone(),
+                loopflow_execution::process::os_process::observed_result,
             ))
         }),
         execution: Some(execution),

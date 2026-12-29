@@ -31,7 +31,7 @@ struct WorkReviewView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 if wide || !readingPage, !review.unavailable.isEmpty {
-                    ReviewUnavailableCallout(review.unavailable) {
+                    ReviewUnavailableCallout(review.unavailable, machineName: store.machineName) {
                         store.retryFleet()
                         reload()
                     }
@@ -125,7 +125,7 @@ struct WorkReviewView: View {
 
     private func pageAway(_ machine: String) -> PageAway? {
         if store.isLive(machine) { return nil }
-        return .machine(store.machines[machine]?.label ?? "Another Machine")
+        return .machine(store.machines[machine]?.name)
     }
 
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
@@ -133,7 +133,7 @@ struct WorkReviewView: View {
             PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
-                TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
+                TaskHTMLView(path: path, html: html) { window.openLink($0, files: .landed) }
             }
             .id(selected)
         } else if case .page(let machine, let id, let path, let fragment) = selected {
@@ -142,7 +142,7 @@ struct WorkReviewView: View {
             let pageID = selected.withoutFragment
             let listed = review.pages.first { $0.id == pageID }
             if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
-                reader(files, workspace: workspace, path: path, fragment: fragment,
+                reader(files, path: path, fragment: fragment,
                        owner: owner, title: store.projection.work(owner)?.displayName ?? listed?.workTitle)
                     .id(pageID)
             } else {
@@ -183,29 +183,17 @@ struct WorkReviewView: View {
         return owner
     }
 
-    static func baseURL(machine: String, local: String?, directory: String, path: String) -> URL? {
-        guard machine == local, directory.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: directory).appending(path: path)
-    }
-
-    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
+    private func reader(_ files: WorkspaceAddress, path: String,
                         fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
         let comments = window.deck.transcripts.reviewQueues[owner]
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,
                           away: pageAway(files.machine)) { path, html in
-            let base = workspace.flatMap {
-                Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
-            }
             let bridge = html.contains(ReviewPageBridge.stamp)
                 ? TaskHTMLBridge(comments: comments, readImage: {
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
-                }, localDirectoryOverride: {
-                    if base != nil { return nil }
-                    guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
-                    return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
-            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,
+            TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,
                          fragmentChanged: { [canvas = window.canvas] live in
                 let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,
                                                    path: path, fragment: live)

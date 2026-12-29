@@ -83,7 +83,7 @@ lf steer SESSION 'skip the vendored code'             # read after its next tool
 ## Steer and interrupt
 
 ```bash
-lf steer INF-123 "keep the public API"                # every Session on the Task (syncs to tracker)
+lf steer INF-123 "keep the public API"                # other Sessions on the Task (syncs to tracker)
 lf steer SESSION "skip the vendored code"             # one Session
 lf --work parser steer "tokenizer first"              # Sessions under parser
 lf session steers SESSION --json                      # deliveries and reasons for waiting
@@ -104,6 +104,14 @@ has each Session's line. In `lf session steers SESSION --json`, `waiting`
 explains pending delivery and is `null` when nothing is pending.
 
 `lf steer INF-123` saves direction for the Task's running or future Run steps.
+When run from inside a Session (via `LF_AGENT_CALLER`), `lf` excludes the
+sending Session from delivery, wakes, `delivery.sessions`, and
+`lf session steers` so a Task conversation steering a worker—or a worker
+steering the Task—does not echo back to itself. Sent outside a Session,
+`lf steer INF-123` reaches every eligible Session on the Task. Explicit
+Session steers (`lf steer SESSION "…"`) still deliver to the named Session,
+including itself, and Area/repository steers are unchanged.
+
 It also wakes an idle primary conversation if the Task is attended
 (`lf attend INF-123`) and `auto` is off. Starting a stopped conversation
 requires the same conditions and no live Run. These rules also apply while the
@@ -181,9 +189,10 @@ lf ready --json                                       # Waiting Work and provide
 ```
 
 Both Machine commands return `FleetState` (`{ "machines": […], "set_aside": … }`).
-Each entry in `machines` has `machine`, `label`, and `reading`. Check
-`reading.kind` before reading `reading.value`. When every Machine has a live
-or cached reading, `set_aside` is `{ "state": "known", "repositories": […] }`.
+Each entry requires `machine`, `label`, and `reading`. An unnamed Machine has
+`"label": null`. Check `reading.kind` before reading `reading.value`.
+When every Machine has a live or cached reading, `set_aside` is
+`{ "state": "known", "repositories": […] }`.
 If any Machine is unread, it is `{ "state": "unknown", "sentence": "…" }`.
 `lf ready` filters execution to Waiting Work and leaves `set_aside` unchanged.
 

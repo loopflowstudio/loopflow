@@ -34,6 +34,7 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
     private var palette = LoopflowPalette.light
     private var results = TerminalSearchResults()
     private var pasteboardChange: Int?
+    private var fieldEditor: NSTextView? { field.currentEditor() as? NSTextView }
     var query: String { field.stringValue }
 
     init(terminal: GhosttyMetalView) {
@@ -70,13 +71,13 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
         appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
         layer?.backgroundColor = theme.terminal.background.nsColor.cgColor
         field.textColor = NSColor(theme.palette.text)
-        field.backgroundColor = NSColor(theme.palette.surface)
+        field.backgroundColor = theme.palette.definition.surface.nsColor
         count.textColor = NSColor(theme.palette.textSecondary)
         field.placeholderAttributedString = NSAttributedString(string: "Find in terminal", attributes: [
             .foregroundColor: NSColor(palette.textTertiary),
         ])
         for button in buttons { button.contentTintColor = NSColor(palette.actionInk) }
-        applyEditorPalette()
+        fieldEditor?.applyInputPalette(palette)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -116,7 +117,7 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if let editor = field.currentEditor() as? NSTextView, window?.firstResponder === editor,
+        if let editor = fieldEditor, window?.firstResponder === editor,
            !editor.hasMarkedText(),
            GhosttyTerminalShortcut(characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags) == .find {
             open(needle: nil)
@@ -180,11 +181,10 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) { editFind(field.stringValue, using: .shared) }
 
-    func controlTextDidBeginEditing(_ notification: Notification) { applyEditorPalette() }
-
-    private func applyEditorPalette() {
-        guard let editor = field.currentEditor() as? NSTextView else { return }
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        guard let editor = fieldEditor else { return }
         editor.applyInputPalette(palette)
+        editor.keepTypedText()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

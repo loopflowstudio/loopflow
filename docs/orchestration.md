@@ -519,7 +519,7 @@ Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 HTML entities once, falling back to the file stem when there is no `<h1>`) so
 `lf work review` and **Companion → Review** can list pages by title. It wraps
 the body with the theme CSS, runtime script,
-and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+and a `#lf-page` JSON work stamp (work target, base/head, build hash,
 the validated `images` manifest authorizing embedded `.lf/scratch/` captures,
 the validated `data-lf` `operations` authorized for browser loopback grants,
 and a `controls` list describing each `data-choice`, `data-multiselect`, and
@@ -580,27 +580,38 @@ and expands:
   includes the nearest region name alongside the CSS selector in the reply.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
-- `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
-  `Operation` using the build checkout (injecting `work_id` / `parent_id` and
-  per-click `creation_id` where needed), validates it at build time, and records
-  only filing and steering Work and memory edits (`work.create` without `run`,
-  `work.update`, `steer.send`, `memory.*`) in
-  `#lf-page` (`operations`), so browser loopback grants authorize only those
-  compiled actions.
+- `data-lf='<partial JSON>'` declares a Machine operation. The compiler fills
+  in IDs from the checkout, validates the operation, and stamps eligible actions
+  in `#lf-page` for browser loopback. These are `work.create` without `run` or
+  an adopted Session, `work.update`, `steer.send`, and memory writes.
+  Omit `creation_id` to generate one per click.
 
-Pages can add, edit, promote, or retire notes only in the checkout's registered
-repository. Use a full ID or a unique prefix from `lf memory ls`. If several
-notes match, use a longer prefix.
+Memory buttons carry the checkout's `repository` ID. Desktop and Mobile can
+run them on any Machine where the repository is registered, even if the
+checkout folder is missing.
+
+- `memory.add` saves to the page's Work by default. Repository and Session
+  pages save to the repository. Set `work_id` to choose another Work.
+- `memory.edit`, `memory.promote`, and `memory.retire` take a note ID or unique
+  prefix from `lf memory ls`. Promotion moves one level up when `target` is
+  omitted or `null`. Set `target` to choose a specific ancestor.
+
+Both `work_id` and `target` accept a Work ID or an address such as `billing`
+or `LOO-14`. `lf page build` resolves addresses in this repository and fails
+if it cannot find the Work. The serving Machine checks IDs when the button runs.
 
 ```html
+<button data-lf='{"kind":"memory.add","body":"Retry budgets reset per Task, not per process."}'>Save note</button>
 <button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
+<button data-lf='{"kind":"memory.promote","id":"mem_4d8b"}'>Promote one level up</button>
+<button data-lf='{"kind":"memory.promote","id":"mem_4d8b","target":"billing"}'>Promote to billing</button>
 ```
 
-In the browser, **Run** replaces the active note's text and shows its full ID
-for use with `lf memory show`. **Cancel** restores the button without sending
-the edit.
+In the browser, **Run** applies the change and shows the note's full ID for use
+with `lf memory show`. On Desktop and Mobile, confirm in the native dialog.
+**Cancel** restores the button without sending the change.
 
-An ID found only in Personal Work or another repository appears as missing.
+A note ID found only in Personal Work or another repository appears as missing.
 To edit a Personal note, use
 [`lf memory edit`](work.md#memory) with its full ID.
 

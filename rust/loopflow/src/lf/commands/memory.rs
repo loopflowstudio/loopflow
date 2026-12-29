@@ -7,12 +7,14 @@ use clap::{Args, Subcommand};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
-use loopflow_execution::repository::location::ensure_repository;
-use loopflow_execution::store::SharedStore;
+use loopflow_execution::repository::location::{checkout_refusal, ensure_repository};
+use loopflow_execution::runtime::block_on;
+use loopflow_execution::store::{self, SharedStore, Store, StoreError, StoreResult};
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
 use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryLookup, MemoryRepository};
+use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
@@ -26,7 +28,7 @@ pub struct TargetArgs {
 }
 
 impl TargetArgs {
-    fn target(&self, directory: &Path, global_work: Option<&str>) -> Result<Target> {
+    fn select(&self, directory: &Path, global_work: Option<&str>) -> Result<Target> {
         anyhow::ensure!(
             global_work.is_none() || (self.work.is_none() && !self.repository),
             "select one Work scope"
@@ -37,7 +39,7 @@ impl TargetArgs {
             return Ok(if work.is_repository() {
                 Target::Repository
             } else {
-                Target::Task(work.id.to_string())
+                Target::Work(work.id)
             });
         }
         Ok(if self.repository {
@@ -48,57 +50,63 @@ impl TargetArgs {
     }
 }
 
-/// Which Work owns or inherits the note. Ambient scope follows the checkout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(
     tag = "kind",
     content = "id",
     rename_all = "snake_case",
     deny_unknown_fields
 )]
-pub enum Target {
+enum Target {
     Ambient,
     Repository,
-    Wave(String),
-    Task(String),
+    Work(WorkId),
 }
 
 impl Target {
-    pub fn flags(&self) -> Vec<String> {
-        match self {
-            Self::Ambient => vec![],
-            Self::Repository => vec!["--repository".into()],
-            Self::Wave(work) | Self::Task(work) => vec!["--work".into(), work.clone()],
+    fn registered(
+        &self,
+        store: Option<SharedStore>,
+        repo: &str,
+    ) -> Result<Option<(SharedStore, RepositoryId)>> {
+        if let Some(store) = store {
+            if let Some(id) = store.sqlite.repository_id(repo)? {
+                return Ok(Some((store, id)));
+            }
         }
+        if matches!(self, Self::Work(_)) {
+            bail!("No Work is registered in this checkout");
+        }
+        Ok(None)
     }
 
     async fn resolve(
         &self,
         store: &SharedStore,
         directory: &Path,
-        repo: &str,
         repository: RepositoryId,
     ) -> Result<WorkId> {
-        let (task, wave) = match self {
-            Self::Ambient => (None, None),
-            Self::Repository => return Ok(WorkId::parse(repository.as_str())?),
-            Self::Wave(wave) => (None, Some(wave.as_str())),
-            Self::Task(task) => (Some(task.as_str()), None),
-        };
-        memory::select_owner(store, directory, repo, repository, task, wave).await
+        match self.explicit(&repository)? {
+            Some(owner) => Ok(owner),
+            None => memory::ambient_owner(store, directory, repository).await,
+        }
     }
 
-    fn requires_store(&self) -> bool {
-        matches!(self, Self::Wave(_) | Self::Task(_))
+    fn explicit(&self, repository: &RepositoryId) -> Result<Option<WorkId>> {
+        Ok(match self {
+            Self::Ambient => None,
+            Self::Repository => Some(WorkId::parse(repository.as_str())?),
+            Self::Work(id) => Some(id.clone()),
+        })
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ListArgs {
-    pub target: Target,
-    pub local: bool,
-    pub retired: bool,
+struct ListArgs {
+    target: Target,
+    local: bool,
+    retired: bool,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -119,21 +127,13 @@ pub(crate) struct MemorySaved {
     pub(crate) id: MemoryId,
 }
 
-/// The same store projection for one-shot CLI, served reads and live watches.
 async fn list(
     store: Option<SharedStore>,
     directory: &Path,
     repo: &str,
     args: ListArgs,
 ) -> Result<MemoryReading> {
-    let registered = match store.as_ref() {
-        Some(store) => store.sqlite.repository_id(repo)?,
-        None => None,
-    };
-    let (Some(store), Some(repository)) = (store, registered) else {
-        if args.target.requires_store() {
-            bail!("No Work is registered in this checkout");
-        }
+    let Some((store, repository)) = args.target.registered(store, repo)? else {
         return Ok(MemoryReading {
             selected: None,
             entries: Vec::new(),
@@ -143,205 +143,124 @@ async fn list(
     };
     let owner = args
         .target
-        .resolve(&store, directory, repo, repository)
+        .resolve(&store, directory, repository.clone())
         .await?;
-    let (selected, entries) = if args.target == Target::Ambient
-        && !args.local
-        && store
-            .sqlite
-            .work_by_id(&owner)?
-            .is_some_and(|work| work.is_repository())
-    {
-        (
-            None,
-            store.sqlite.repository_memory(repo, None, args.retired)?,
-        )
-    } else {
-        let (selected, entries) =
-            store
-                .sqlite
-                .list_memory(repo, &owner, args.local, args.retired)?;
-        (Some(selected), entries)
-    };
-    let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
+    let (selected, entries) =
+        if args.target == Target::Ambient && !args.local && owner.as_str() == repository.as_str() {
+            (
+                None,
+                store.sqlite.repository_memory(repo, None, args.retired)?,
+            )
+        } else {
+            let (selected, entries) =
+                store
+                    .sqlite
+                    .list_memory(repo, &owner, args.local, args.retired)?;
+            (Some(selected), entries)
+        };
+    Ok(reading(&store, repo, selected, entries))
+}
+
+fn reading(
+    store: &Store,
+    repo: &str,
+    selected: Option<WorkId>,
+    entries: Vec<MemoryEntry>,
+) -> MemoryReading {
+    let (hub, plan_error) = match super::tracker::hub_status(store, repo) {
         Ok(hub) => (Some(hub), None),
         Err(error) => (None, Some(format!("{error:#}"))),
     };
-    Ok(MemoryReading {
+    MemoryReading {
         selected,
         entries,
         hub,
         plan_error,
+    }
+}
+
+/// Resolve the registration on every pull. The checkout itself can be offline.
+fn in_repository<T>(
+    store: Option<&Store>,
+    id: &RepositoryId,
+    run: impl FnOnce(&Store, MemoryRepository<'_>) -> StoreResult<T>,
+) -> Result<T> {
+    let sqlite = store.map(|store| &store.sqlite);
+    let record = super::work_route::registration(sqlite, id)?;
+    let (Some(store), Some(path)) = (store, record.path.as_deref().filter(|_| !record.removed))
+    else {
+        return Err(checkout_refusal(sqlite, id, &record).into());
+    };
+    run(store, MemoryRepository { path, id }).map_err(|err| match err {
+        StoreError::InvalidData(message) | StoreError::InvalidAuthority(message) => {
+            Error::new(ErrorCode::Invalid, message).into()
+        }
+        _ => err.into(),
     })
 }
 
-pub(crate) fn read_list(directory: &Path, args: ListArgs) -> Result<MemoryReading> {
-    let repo = loopflow_execution::repository::discover(directory)?.to_string();
-    loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
-        list(store, directory, &repo, args).await
+fn list_by_id(
+    store: Option<&Store>,
+    id: &RepositoryId,
+    work: &WorkId,
+    local: bool,
+    retired: bool,
+) -> Result<MemoryReading> {
+    in_repository(store, id, |store, repo| {
+        let (selected, entries) = store
+            .sqlite
+            .list_repository_memory(repo, work, local, retired)?;
+        Ok(reading(store, repo.path, Some(selected), entries))
     })
 }
 
-pub(crate) fn subscribe_list(
-    directory: PathBuf,
-    args: ListArgs,
+pub(super) fn read_by_id(
+    id: &RepositoryId,
+    work: &WorkId,
+    local: bool,
+    retired: bool,
+) -> Result<MemoryReading> {
+    let store = store::read_existing_registry()?;
+    list_by_id(store.as_ref(), id, work, local, retired)
+}
+
+pub(super) fn subscribe_by_id(
+    id: RepositoryId,
+    work: WorkId,
+    local: bool,
+    retired: bool,
     transport: Transport,
 ) -> Result<Option<Subscription>> {
-    let repo = loopflow_execution::repository::discover(&directory)?.to_string();
     read_stream::start(
         Watch::Planning,
-        args,
-        move |store, args| {
-            let directory = directory.clone();
-            let repo = repo.clone();
-            async move { list(store, &directory, &repo, args).await }
-        },
+        (id, work),
+        move |store, (id, work)| async move { list_by_id(store.as_deref(), &id, &work, local, retired) },
         transport,
     )
 }
 
-#[derive(Debug)]
-pub(crate) enum Change<'a> {
-    Add {
-        target: &'a Target,
-        text: &'a str,
-        source: &'a str,
-    },
-    Edit {
-        id: &'a str,
-        text: &'a str,
-    },
-    Retire {
-        id: &'a str,
-    },
-    /// `Target::Ambient` moves the note one step up.
-    Promote {
-        id: &'a str,
-        target: &'a Target,
-    },
-}
-
-impl Change<'_> {
-    fn id(&self) -> Option<&str> {
-        match self {
-            Self::Add { .. } => None,
-            Self::Edit { id, .. } | Self::Retire { id } | Self::Promote { id, .. } => Some(id),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Scope<'a> {
-    Cli(&'a str),
-    Repository(MemoryRepository<'a>),
-}
-
-async fn save(
-    store: &SharedStore,
-    directory: &Path,
-    scope: Scope<'_>,
-    change: Change<'_>,
+pub(super) fn write_repository(
+    id: &RepositoryId,
+    write: impl FnOnce(&SqliteStore, MemoryRepository<'_>) -> StoreResult<MemoryId>,
 ) -> Result<MemorySaved> {
-    let sqlite = &store.sqlite;
-    let lookup = |prefix| -> Result<MemoryLookup<'_>> {
-        let repo = match scope {
-            Scope::Repository(repo) => return Ok(MemoryLookup::Prefix(repo, prefix)),
-            Scope::Cli(repo) => repo,
-        };
-        let id = match sqlite.find_memory(repo, prefix)? {
-            Some(id) => id,
-            None => sqlite
-                .find_memory(PERSONAL_CHANNEL, prefix)?
-                .with_context(|| format!("No memory entry {prefix} in this repository"))?,
-        };
-        Ok(MemoryLookup::Id(id))
-    };
-    let resolve = async |target: &Target| {
-        let (path, id) = match (scope, &change) {
-            (Scope::Repository(repo), _) => (repo.path, repo.id.clone()),
-            (Scope::Cli(path), Change::Add { .. }) => (path, ensure_repository(sqlite, path)?),
-            (Scope::Cli(path), _) => (
-                path,
-                sqlite
-                    .repository_id(path)?
-                    .context("No Work is registered in this checkout")?,
-            ),
-        };
-        target.resolve(store, directory, path, id).await
-    };
-    let id = match change {
-        Change::Add {
-            target,
-            text,
-            source,
-        } => {
-            let owner = resolve(target).await?;
-            match scope {
-                Scope::Cli(_) => work::add_memory(sqlite, &owner, text, source)?,
-                Scope::Repository(repo) => {
-                    work::add_repository_memory(sqlite, repo, &owner, text, source)?
-                }
-            }
-        }
-        Change::Edit { id, text } => work::edit_memory(sqlite, lookup(id)?, text)?,
-        Change::Retire { id } => work::retire_memory(sqlite, lookup(id)?)?,
-        Change::Promote { id, target } => {
-            let destination = match target {
-                Target::Ambient => None,
-                target => Some(resolve(target).await?),
-            };
-            work::promote_memory(sqlite, lookup(id)?, destination.as_ref())?
-        }
-    };
+    let store = block_on(store::open_existing_store())?;
+    let id = in_repository(store.as_ref(), id, |store, repo| write(&store.sqlite, repo))?;
     Ok(MemorySaved { id })
 }
 
-/// Machine operations carry a checkout, including those sent over native links.
-pub(crate) fn write_repository(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
-    let unregistered = || {
-        Error::new(
-            ErrorCode::NotFound,
-            "No Work is registered in this checkout. Run `lf memory add --repository <text>` here, then reload the page.",
-        )
+/// Only the CLI can fall back to personal notes.
+fn existing_note(repo: &str, prefix: &str) -> Result<(SqliteStore, MemoryLookup<'static>)> {
+    let missing = || format!("No memory entry {prefix} in this repository");
+    let sqlite = block_on(store::open_existing_store())?
+        .with_context(missing)?
+        .sqlite;
+    let id = match sqlite.find_memory(repo, prefix)? {
+        Some(id) => id,
+        None => sqlite
+            .find_memory(PERSONAL_CHANNEL, prefix)?
+            .with_context(missing)?,
     };
-    let path = loopflow_execution::repository::containing(directory)?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::Invalid,
-                "Memory changes require a repository checkout",
-            )
-        })?
-        .to_string();
-    loopflow_execution::runtime::block_on(async {
-        let store = Arc::new(
-            loopflow_execution::store::open_existing_store()
-                .await?
-                .ok_or_else(unregistered)?,
-        );
-        let id = store
-            .sqlite
-            .repository_id(&path)?
-            .ok_or_else(unregistered)?;
-        let scope = Scope::Repository(MemoryRepository {
-            path: &path,
-            id: &id,
-        });
-        save(&store, directory, scope, change).await
-    })
-}
-
-fn write_cli(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
-    let repo = loopflow_execution::repository::discover(directory)?.to_string();
-    loopflow_execution::runtime::block_on(async {
-        let store = match change.id() {
-            Some(id) => loopflow_execution::store::open_existing_store()
-                .await?
-                .with_context(|| format!("No memory entry {id} in this repository"))?,
-            None => planning_sync::planning_store().await?,
-        };
-        save(&Arc::new(store), directory, Scope::Cli(&repo), change).await
-    })
+    Ok((sqlite, MemoryLookup::Id(id)))
 }
 
 /// A note is its text; its first line reads as the heading.
@@ -439,34 +358,10 @@ impl MemoryCommand {
 }
 
 pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool) -> Result<()> {
-    let source;
-    let selected;
-    let text;
-    let change = match cmd {
-        MemoryCommand::Add { target, note } => {
-            source = memory::source();
-            selected = target.target(directory, work)?;
-            text = note.read(directory)?;
-            Change::Add {
-                target: &selected,
-                text: &text,
-                source: &source,
-            }
-        }
+    let repo = loopflow_execution::repository::discover(directory)?.to_string();
+    let id = match cmd {
         MemoryCommand::Budget { .. } => {
             unreachable!("memory budget dispatches before Work binding")
-        }
-        MemoryCommand::Edit { id, note } => {
-            text = note.read(directory)?;
-            Change::Edit { id, text: &text }
-        }
-        MemoryCommand::Retire { id } => Change::Retire { id },
-        MemoryCommand::Promote { id, target } => {
-            selected = target.target(directory, work)?;
-            Change::Promote {
-                id,
-                target: &selected,
-            }
         }
         MemoryCommand::List {
             target,
@@ -475,14 +370,17 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             subscribe,
         } => {
             let args = ListArgs {
-                target: target.target(directory, work)?,
+                target: target.select(directory, work)?,
                 local: *local,
                 retired: *retired,
             };
             if *subscribe {
-                return subscribe_list(directory.to_owned(), args, Transport::Stdio).map(drop);
+                return read_stream::run(Watch::Planning, args, |store, args| {
+                    list(store, directory, &repo, args)
+                });
             }
-            let reading = read_list(directory, args)?;
+            let store = store::read_existing_registry()?.map(Arc::new);
+            let reading = block_on(list(store, directory, &repo, args))?;
             if json {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
@@ -495,39 +393,26 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             target,
             retired,
         } => {
-            let target = target.target(directory, work)?;
-            return loopflow_execution::runtime::block_on(async {
-                let repo = loopflow_execution::repository::discover(directory)?.to_string();
-                let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
-                let registered = match store.as_ref() {
-                    Some(store) => store.sqlite.repository_id(&repo)?,
-                    None => None,
-                };
-                let entries = if let (Some(store), Some(repository)) = (&store, registered) {
-                    let owner = if target == Target::Ambient {
-                        None
-                    } else {
-                        Some(target.resolve(store, directory, &repo, repository).await?)
-                    };
+            let target = target.select(directory, work)?;
+            let store = store::read_existing_registry()?.map(Arc::new);
+            let entries = match target.registered(store, &repo)? {
+                Some((store, repository)) => {
+                    let owner = target.explicit(&repository)?;
                     store
                         .sqlite
                         .search_memory(&repo, owner.as_ref(), text, *retired)?
-                } else if target.requires_store() {
-                    bail!("No Work is registered in this checkout")
-                } else {
-                    Vec::new()
-                };
-                if json {
-                    println!("{}", serde_json::to_string_pretty(&entries)?);
-                } else {
-                    print_list(&entries, None);
                 }
-                Ok(())
-            });
+                None => Vec::new(),
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            } else {
+                print_list(&entries, None);
+            }
+            return Ok(());
         }
         MemoryCommand::Show { id } => {
-            let repo = loopflow_execution::repository::discover(directory)?.to_string();
-            let store = loopflow_execution::store::read_existing_registry()?
+            let store = store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
             let entry = store.sqlite.show_memory(&repo, id)?;
             let mut output = io::stdout().lock();
@@ -536,8 +421,39 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
                 result => Ok(result?),
             };
         }
+        MemoryCommand::Add { target, note } => {
+            let target = target.select(directory, work)?;
+            let text = note.read(directory)?;
+            let store = Arc::new(block_on(planning_sync::planning_store())?);
+            let repository = ensure_repository(&store.sqlite, &repo)?;
+            let owner = block_on(target.resolve(&store, directory, repository))?;
+            work::add_memory(&store.sqlite, &owner, &text, &memory::source())?
+        }
+        MemoryCommand::Edit { id, note } => {
+            let text = note.read(directory)?;
+            let (sqlite, note) = existing_note(&repo, id)?;
+            work::edit_memory(&sqlite, note, &text)?
+        }
+        MemoryCommand::Retire { id } => {
+            let (sqlite, note) = existing_note(&repo, id)?;
+            work::retire_memory(&sqlite, note)?
+        }
+        MemoryCommand::Promote { id, target } => {
+            let target = target.select(directory, work)?;
+            let (sqlite, note) = existing_note(&repo, id)?;
+            let destination = match target {
+                Target::Ambient => None,
+                _ => {
+                    let repository = sqlite
+                        .repository_id(&repo)?
+                        .context("No Work is registered in this checkout")?;
+                    target.explicit(&repository)?
+                }
+            };
+            work::promote_memory(&sqlite, note, destination.as_ref())?
+        }
     };
-    let saved = write_cli(directory, change)?;
+    let saved = MemorySaved { id };
     if json {
         println!("{}", serde_json::to_string(&saved)?);
     } else {

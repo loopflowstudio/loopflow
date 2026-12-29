@@ -152,28 +152,37 @@ loopback browser pages receive a per-page scoped capability instead.
     captures listed in its `#lf-page` stamp under `.lf/scratch/`. The server
     checks canonical paths, opens with `O_NOFOLLOW`, and verifies SHA-256 on
     each read. Changed files and unstamped siblings return `404`.
-  - `POST /<token>/attachments` requires a steer grant and a document inside
-    the stamped checkout. The server checks PNG/JPEG content types and file
-    signatures, limits uploads to 20 MiB each and 64 saves per grant, and
+  - `POST /<token>/attachments` requires a steer grant and a document inside a
+    Git checkout (derived by the server from the served file's canonical path on
+    disk, never from `#lf-page`). The server checks PNG/JPEG content types and
+    file signatures, limits uploads to 20 MiB each and 64 saves per grant, and
     creates new files exclusively under `<checkout>/.lf/scratch/attachments/`
     with symlink checks. Page scripts can exercise this grant directly.
   - The WebSocket at `/<token>/machine` permits only the stamped dock steer
     target and declared `data-lf` operations (`work.create` without `run`,
-    `work.update`, `steer.send`, `memory.*`). Other requests, including reads,
-    subscriptions, and WebSocket upload tickets, return `invalid`. Unstamped
-    HTML receives no operations or upload access.
+    `work.update`, `steer.send`, `memory.*`) confined to that checkout's
+    repository. Other requests, including reads, subscriptions, and WebSocket
+    upload tickets, return `invalid`. For unstamped HTML or files outside a Git
+    checkout, the token grants access only to the document itself.
 - **Native review.** Inline Chat cards render only the stamp's `controls` as
-  plain text. Full pages in Desktop and Mobile block network requests and
-  require native confirmation for `data-lf` operations. The bridge verifies
+  plain text. Full pages in Desktop and Mobile load their supplied HTML once on
+  `about:blank` (with no `file:` origin), block network requests, and require
+  native confirmation for `data-lf` operations. Links in any frame follow
+  [Loopflow's link policy](surfaces.md#links-in-chat-and-terminal-panes).
+  Only same-document anchors in the main frame and inline frames
+  (`about:blank` or `about:srcdoc`) can load in place. Desktop and Mobile
+  silently cancel script redirects, `<meta>` refreshes, reloads, form submissions,
+  and attempts to load files or remote pages in frames. The bridge verifies
   stamped scratch paths and SHA-256 before returning capture bytes. Marked
   PNGs stay in memory until Chat saves them as Session attachments on send.
 - **Local-socket and peer-only operations:** minting a page URL (`page.url`),
   reading runtime counters (`server.diagnostics`), managing phone access
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,
-  `session.boundary`, `session.status`) are permitted only over the local Unix
-  socket. Hub replication (`plan.{apply,changes,tracker,watch,replica}`,
-  `repo.checkout`) requires an SSH peer. `rental.*` requires a local or peer
-  connection. Requests outside their permitted carriers return `invalid`.
+  `tracker.sync`, `session.boundary`, `session.status`) are permitted only over
+  the local Unix socket. Hub replication
+  (`plan.{apply,changes,tracker,watch,replica}`, `repo.checkout`) requires an
+  SSH peer. `rental.*` requires a local or peer connection. Requests outside
+  their permitted carriers return `invalid`.
 - **Peer frames** require a `machine` client over SSH with local socket
   authority. `peer_read` and `peer_subscribe` accept only a repository ID as
   context. Their schemas reject `sender`, `selection`, and `secrets`.

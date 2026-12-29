@@ -224,8 +224,8 @@ actor WorkFixtureTransport: WorkTransport {
         ]
         localMachineId = laptopId
         readings = [
-            laptopId: .init(label: laptopReading.label, state: laptop),
-            secondId: .init(label: secondLabel, state: studio),
+            laptopId: .init(name: laptopReading.label, state: laptop),
+            secondId: .init(name: secondLabel, state: studio),
         ]
     }
 
@@ -309,7 +309,7 @@ actor WorkFixtureTransport: WorkTransport {
         }
         machine["works"] = executions
         let state: MachineState = try Self.decode(machine)
-        readings = [laptop: .init(label: "MacBook", state: state)]
+        readings = [laptop: .init(name: "MacBook", state: state)]
     }
 
     private func workList(includeEnded: Bool) -> WorkList {
@@ -493,8 +493,9 @@ actor WorkFixtureTransport: WorkTransport {
     func workProof(_ work: WorkId, on machine: String?) throws -> WorkProof {
         proofReads.append((work, machine))
         callCount += 1
+        if let proof = workProofs[work] { return proof }
         guard works[work] != nil else { throw FixtureError.missingWork }
-        return workProofs[work] ?? emptyProof
+        return emptyProof
     }
 
     func setWorkProof(_ proof: WorkProof?, for work: WorkId) {
@@ -616,7 +617,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var fleetState: Reading<FleetState> {
         let machines: [MachineReading<MachineState>] = readings.keys.sorted().compactMap { id in
             guard let snapshot = readings[id], let state = snapshot.state else { return nil }
-            return .init(machine: id, label: snapshot.label, reading: stateReadings[id] ?? .live(value: state))
+            return .init(machine: id, label: snapshot.name, reading: stateReadings[id] ?? .live(value: state))
         }
         return .available(FleetState(machines: machines, setAside: setAside))
     }
@@ -644,6 +645,12 @@ actor WorkFixtureTransport: WorkTransport {
 
     private static func decode<T: Decodable>(_ object: [String: Any]) throws -> T {
         try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    static func editing(_ execution: WorkExecution, _ edit: (inout [String: Any]) -> Void) throws -> WorkExecution {
+        var copy = try fields(execution)
+        edit(&copy)
+        return try decode(copy)
     }
 
     private static func fields(_ value: some Encodable) throws -> [String: Any] {
@@ -879,6 +886,12 @@ extension WorkFixtureTransport {
 
     func hasSessionFeed(_ id: String, on machine: String) -> Bool {
         !(sessionFeeds[machine]?[id]?.isEmpty ?? true)
+    }
+
+    func finishSessionFeed(_ id: String, on machine: String, throwing error: (any Error)?) {
+        for feed in sessionFeeds[machine]?[id]?.values ?? [:].values {
+            feed.finish(throwing: error)
+        }
     }
 
     private func publishSession(_ session: Session, on machine: String) {

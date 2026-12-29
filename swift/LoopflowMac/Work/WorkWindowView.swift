@@ -66,10 +66,6 @@ extension FocusedValues {
     }
 }
 
-func workMachineName(_ machine: MachineRef) -> String {
-    machine.label ?? machine.id ?? "Unknown Machine"
-}
-
 func workEvidence<Value: Sendable>(_ report: WorkTreeProjection.Report<Value>) -> String {
     MetaLine.plainText([report.label, report.cachedAt.map(MachineReport.asOf)])
 }

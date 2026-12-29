@@ -1,4 +1,11 @@
 import LoopflowDesign
+import SwiftUI
+
+public extension InlineCallout where Actions == EmptyView {
+    static var diffTruncation: Self {
+        Self("The rest of this diff is too long to show.", tone: .neutral)
+    }
+}
 
 public extension ReviewFile {
     var rows: [DiffSurface.Row] {

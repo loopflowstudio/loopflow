@@ -477,7 +477,7 @@ extension PortfolioFixture {
             fields["repositories"] = records
             fields["works"] = []
             let body = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
-            var report = MachineReport(label: name, state: body)
+            var report = MachineReport(name: name, state: body)
             report.stateReach = .live
             return report
         }
@@ -550,7 +550,7 @@ extension RepositoriesTests {
         func check(_ checkout: PortfolioFixture.Checkout, cached: Bool = false,
                    manuallyListed: Bool = false, finder: Bool) async throws {
             var snapshot = try PortfolioFixture.checkouts(local: checkout, peer: .current)
-            if cached { snapshot.machines["desk"]?.stateReach = .cached(at: nil) }
+            if cached { snapshot.machines["desk"]?.stateReach = .cached }
             let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
             let store = RepositoriesStore(work: work)
             let seat = try #require(store.stage(usage).seats.first)

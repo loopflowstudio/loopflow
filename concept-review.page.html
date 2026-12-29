@@ -1,0 +1,209 @@
+<h1>Concept Review: LOO-1265 — Held-Terminal Exit Receipts &amp; Holder Adoption</h1>
+
+<p>
+  <strong>Area &amp; setup:</strong> Held-terminal exit receipts, Session exit settlement, and
+  holder adoption (<code>transport/{registry,hosted}.rs</code>,
+  <code>harness/{exit,native_session}.rs</code>) serving a laptop or always-on Machine running one
+  Loopflow Machine server and long-lived <code>lf holder run</code> processes (one per build
+  SHA-256) across <code>lf install</code> upgrades and restarts, hosting held work Sessions across
+  all five harnesses (<code>claude</code>, <code>codex</code>, <code>opencode</code>,
+  <code>pi</code>, <code>antigravity</code>) alongside Desktop Task shells.
+</p>
+
+<p>
+  <strong>Review stage:</strong> Pre-implementation plan review (no production diff yet;
+  <code>## Review targets</code> is not yet populated in <code>.lf/scratch/plan.md</code>).
+</p>
+
+<h2>Domain vs. code concepts</h2>
+
+<p>
+  In the domain model after LOO-1259 (<code>3ba7c6859</code>), every held terminal has one holder
+  and at most two kinds of occupant: a <strong>Desktop shell</strong> (<code>Registry::start</code>,
+  no provider receipt) or a <strong>direct held Session</strong>
+  (<code>Registry::start_session</code>, owns a <code>ProviderReceipt</code> in
+  <code>exit-record.json</code> plus viewer return lines in <code>native-client.json</code>).
+  There is no longer a third category of "indirect pre-LOO-1259 CLI re-exec launcher."
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Concept</th>
+      <th>Domain truth</th>
+      <th>Current code</th>
+      <th>Alignment</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>ProviderReceipt</code></td>
+      <td>Pairs the holder start <code>request</code> with <code>ExitSettlement</code> so restart adoption detects a crash mid-wake-preparation.</td>
+      <td><code>request: Option&lt;String&gt;</code> with <code>#[serde(default)]</code> + <code>capture: Option&lt;LegacyExitRecord&gt;</code> fallback.</td>
+      <td><strong>Mismatch</strong> — legacy shim (fixed in plan).</td>
+    </tr>
+    <tr>
+      <td><code>ExitSettlement</code></td>
+      <td>Harness-side settlement payload (<code>session</code>, <code>attachment</code>, <code>provider</code>, <code>client</code>, <code>cwd</code>, <code>capture_key</code>).</td>
+      <td>Carries dead <code>diagnostics: Option&lt;(PathBuf, u64)&gt;</code> (always <code>None</code>) and no-op <code>#[serde(default)]</code> on <code>capture_key</code>.</td>
+      <td><strong>Mismatch</strong> — legacy shim (fixed in plan).</td>
+    </tr>
+    <tr>
+      <td><code>Meta</code> vs. <code>Meta.direct</code></td>
+      <td><code>meta.json</code> records terminal-level start identity (<code>session</code>, <code>request</code>). Presence of <code>exit-record.json</code> already owns "this terminal hosts a Session provider."</td>
+      <td><code>Meta</code> carries a third migration-era flag <code>#[serde(default)] direct: bool</code> used in <code>adopt</code>, <code>retry</code>, and <code>readopt</code>.</td>
+      <td><strong>Mismatch (missed in initial plan)</strong> — plan kept <code>Meta.direct</code> as a "Session vs. shell" discriminator; in reality it is a pre-LOO-1259 coexistence guard that leaks orphaned Desktop shells on crash.</td>
+    </tr>
+    <tr>
+      <td><code>exit-record.json</code> vs. <code>native-client.json</code></td>
+      <td>Settlement receipt (lives until SQLite/capture commits) vs. viewer return instructions (removed when exit text drains).</td>
+      <td>Two small files in <code>&lt;holder-state&gt;/&lt;terminal&gt;/</code> with separate removal points.</td>
+      <td><strong>Aligned</strong> — distinct lifecycles; keep separate.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch &amp; recommendation: <code>Meta.direct</code> is a pre-LOO-1259 shim, not a shell-vs-Session concept</h2>
+
+<p>
+  The initial plan marked <code>Meta.direct</code> as <em>survives</em> on the assumption that it
+  separates held Sessions from Desktop shells during <code>adopt</code>, <code>retry</code>, and
+  <code>readopt</code>. Inspecting all three read sites shows the opposite:
+</p>
+
+<ol>
+  <li>
+    <strong><code>readopt()</code></strong> already checks
+    <code>ProviderReceipt::read(&amp;exit_record_file(place, terminal))</code> immediately inside
+    <code>if meta.direct</code>. Desktop shells never write <code>exit-record.json</code>, so
+    <code>ProviderReceipt::read</code> is already <code>None</code> for every shell. The
+    <code>meta.direct</code> guard existed only to skip <em>pre-LOO-1259</em> Session receipts whose
+    holder lacked <code>ChildIdentity.started_at</code> — which <code>ProviderReceipt::read</code>
+    will now reject anyway once <code>request: String</code> is required.
+  </li>
+  <li>
+    <strong><code>adopt()</code> and <code>retry()</code></strong> cite the true reason right in
+    the comment: <code>// A launcher from an older build could be establishing its own record.</code>
+    Because <code>Registry::open</code> holds the exclusive Machine server lock, no concurrent
+    process starts terminals on a live holder during startup. Skipping
+    <code>place.claimed() &amp;&amp; !meta.direct</code> does not protect running Desktop shells (live
+    shells are already in <code>known</code> from <code>client.list()</code>); it only causes
+    orphaned Desktop shells whose server crashed between <code>create_terminal</code> and
+    <code>client.start</code> to stay stuck as "running" in <code>held_terminals</code> until the
+    holder exits.
+  </li>
+  <li>
+    <strong>Live-upgrade safety:</strong> Removing <code>direct: bool</code> from <code>Meta</code>
+    is non-breaking during <code>lf install</code> — serde ignores unknown <code>"direct"</code>
+    fields in post-LOO-1259 <code>meta.json</code> files already on disk.
+  </li>
+</ol>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Current code on disk (<code>Meta.direct</code> + legacy receipt shims)</h4>
+    <lf-file path="rust/loopflow-execution/src/transport/registry.rs" lines="77-86"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/transport/registry.rs" lines="108-135"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/transport/registry.rs" lines="1080-1100"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/transport/registry.rs" lines="1194-1215"></lf-file>
+  </div>
+  <div slot="after">
+    <h4>Proposed shape (applied to <code>.lf/scratch/plan.md</code>)</h4>
+    <pre><code>// Proposed — transport/registry.rs
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Meta {
+    #[serde(deserialize_with = "Option::deserialize")]
+    session: Option&lt;LfSessionId&gt;,
+    /// Identifies the start; repeating it answers this terminal.
+    request: String,
+}
+
+/// Which holder start owns the prepared exit record.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct ProviderReceipt {
+    request: String,
+    #[serde(flatten)]
+    pub(super) exit: crate::harness::exit::ExitSettlement,
+}
+
+impl ProviderReceipt {
+    pub(super) fn read(file: &amp;Path) -&gt; Option&lt;Self&gt; {
+        super::hosted::read_kept(file)
+    }
+}
+
+// Proposed — adopt(): settle every recorded terminal absent from live holders
+// (no `place.claimed() &amp;&amp; !meta.direct` bypass)
+unsettled.push(Unsettled::recorded(&amp;place, terminal));
+
+// Proposed — readopt(): ProviderReceipt presence is the single owner
+if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, terminal)) {
+    if let Err(error) = crate::journal::process_ledger()
+        .map_err(anyhow::Error::from)
+        .and_then(|store| record_child(&amp;store, &amp;record.exit, held.child))
+    {
+        tracing::warn!(%error, %terminal, "could not recover held provider identity");
+    }
+}</code></pre>
+    <p>
+      In <code>harness/exit.rs</code>, <code>ExitSettlement</code> drops dead
+      <code>diagnostics: Option&lt;(PathBuf, u64)&gt;</code> (and its unreachable branch in
+      <code>settle_exit</code>) plus the redundant <code>#[serde(default)]</code> on
+      <code>capture_key</code>:
+    </p>
+    <lf-file path="rust/loopflow-execution/src/harness/exit.rs" lines="15-31"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/harness/exit.rs" lines="82-95"></lf-file>
+  </div>
+</lf-component>
+
+<h2>Findings &amp; open questions</h2>
+
+<lf-component name="decision" id="f1" title="Delete Meta.direct alongside LegacyExitRecord and ExitSettlement.diagnostics" recommendation="Fix here">
+  <p>
+    <strong>Scope:</strong> <em>This work</em> (trivial cost; removes ~15 lines across
+    <code>registry.rs</code> and one test literal in <code>registry_tests.rs</code>). Reversible and
+    live-upgrade compatible (serde ignores <code>"direct"</code> in existing post-LOO-1259
+    <code>meta.json</code> files). Applied directly to <code>.lf/scratch/plan.md</code>.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Test stale wake-preparation receipt mismatch and readopt/adopt without Meta.direct" recommendation="Fix here">
+  <p>
+    <strong>Scope:</strong> <em>This work</em> (small test addition in
+    <code>registry_tests.rs</code>). <code>ProviderReceipt.request</code> survives specifically so
+    <code>take_up</code> settles an interrupted wake preparation as killed (<code>SIGKILL</code>)
+    when <code>receipt.request != held.request</code>, even if the old child exited <code>0</code>;
+    today no unit test exercises that mismatch. Added to Pass 1 step 3 of
+    <code>.lf/scratch/plan.md</code> alongside tests for <code>readopt</code> identity recovery and
+    orphaned shell cleanup in <code>adopt</code>.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs" recommendation="File Task">
+  <p>
+    <strong>Scope:</strong> <em>Separate outcome</em> (small-to-medium cost; touches
+    <code>terminal_holder/wire.rs</code>, <code>transport/held.rs</code>,
+    <code>terminal_holder/tests.rs</code>, and <code>harness/launch_matrix.rs</code>).
+    <code>ChildIdentity.started_at: Option&lt;i64&gt;</code>, <code>supports_end()</code>,
+    <code>holder_revision &gt;= 3</code>, and <code>revision &gt;= 2</code> govern cross-build
+    holder wire compatibility rather than <code>exit-record.json</code> parsing. Recorded under
+    <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code>.
+  </p>
+</lf-component>
+
+<h3>Notes (non-blocking / no change)</h3>
+<ul>
+  <li>
+    <strong><code>exit-record.json</code> vs. <code>native-client.json</code>:</strong> Both live
+    in <code>&lt;holder-state&gt;/&lt;terminal&gt;/</code>, but <code>native-client.json</code> is
+    removed as soon as <code>finish_client</code> drains the exit line while
+    <code>exit-record.json</code> stays until <code>Settling</code> commits. Keeping them separate
+    preserves crash-safe idempotency.
+  </li>
+  <li>
+    <strong>Double read of <code>exit-record.json</code> during <code>take_up</code> -&gt;
+    <code>Unsettled::record</code>:</strong> Speculative optimization only; reading the small JSON
+    file once on discovery and once on settlement keeps <code>Unsettled</code> lightweight across
+    retries.
+  </li>
+</ul>

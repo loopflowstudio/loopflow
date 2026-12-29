@@ -1,17 +1,23 @@
-at: 9acf6fcc3aca16e421b8576d63aaf20b5f782338
+at: b71be78934f807300e8afa522793aa6700f11a54
 first:
   - path: docs/work.md
     why: User-facing behavior of tracker sync routing
+  - path: rust/loopflow-execution/src/machine/wire.rs
+    why: Local tracker.sync operation and revision 55 bump
   - path: rust/loopflow/src/lf/commands/tracker.rs
-    why: CLI now calls the Machine server
+    why: CLI explicit sync delegates to the Machine server
+  - path: rust/loopflow-execution/src/engine/creation.rs
+    why: Post-create claim requests server sync when tracker is local
   - path: rust/loopflow/src/server/service.rs
-    why: Server side of tracker sync
+    why: Server dispatch for local tracker.sync
   - path: rust/loopflow-execution/src/ops/tracker.rs
-    why: Shared sync and claim logic
+    why: Shared sync_work, sync_target, and fresh-home paths
   - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
-    why: Error clearing on advance
+    why: Error clearing on look and rebase advances
+  - path: rust/loopflow-storage/src/migrations/clear_confirmed_tracker_action_errors.sql
+    why: Upgrade cleanup for historical confirmed errors
   - path: rust/loopflow/tests/machine_credentials.rs
-    why: Proves CLI needs no credentials
+    why: Proves CLI needs no tracker credentials
 hide:
   - path: rust/loopflow/tests/fixtures/dto/
     why: Pinned wire fixtures

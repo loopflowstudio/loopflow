@@ -127,3 +127,7 @@ A settled dev or pinned build can skip the download and still honor an explicit 
 ## Owned sync onto main
 
 Keep the branch timeout diagnostic and main’s repository-scoped fixture lookup. Run only the terminal-close test that exercises the combined helper, using a disposable Simulator and local Xcode package caches.
+
+## Sync onto 123bd0fe12
+
+The footprint scan reads filesystem metadata only. Include its required report and check during verification while keeping the hold check ahead of it and skipping the existing process, Git and file-access probes.

@@ -298,11 +298,10 @@ final class SessionChatTests: XCTestCase {
         var opened: [URL] = []
         let links = MobileLinks(notices: notices, files: .workspace(checkout: "/co", sheet: sheet),
                                 openWork: { work = $0 }, leave: { opened.append($0) })
-        let document = try XCTUnwrap(URL(string: "about:blank"))
         let path = ".lf/scratch/tech-map.html"
         func link(_ href: String) throws -> TerminalHyperlink {
             let url = try XCTUnwrap(URL(string: href))
-            return try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path, in: document))
+            return try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path))
         }
 
         let sibling = try link("tech-topics.html#topic:7")

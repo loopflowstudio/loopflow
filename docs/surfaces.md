@@ -171,9 +171,14 @@ appear as plain links. If `lf server` stops or restarts while a
 page is open in a browser (or a stale URL fails to reconnect), the page shows a
 banner (`Loopflow server disconnected — run lf page show <path>`) and `⌘↩`
 falls back to copying. Browser loopback serves checkouts
-on this Machine. For peer-owned Tasks, open **Review** on Desktop or Mobile. Hand-written
-`.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
-dock. Passing a raw `*.page.html` source to `lf page show` exits with the
+on this Machine. For peer-owned Tasks, open **Review** on Desktop or Mobile.
+
+Desktop and Mobile load Review pages on `about:blank` without `localStorage`.
+Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,
+styles and scripts directly because sibling files do not load. Compiled pages
+can also display captures stamped by `lf page build`.
+
+Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
 merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
 `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
@@ -1102,7 +1107,7 @@ Desktop’s bottom Notice bar.
 | `#42` in Chat | Opens PR #42 in the same `github.com` repository as the Work’s PR. Without a valid GitHub PR link, Desktop posts `No pull request link is available for #42.` |
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
-| A compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
+| A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
 | A relative path, absolute path, or `file://…` URL inside the active Workspace (including `.page.html` sources) | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
 | A file or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
@@ -1761,7 +1766,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   | **Open PR #42** in the Work `···` menu or the PR in a landed Work’s header | Opens directly in the browser. An invalid web URL hides the menu item and leaves the PR as plain text in the header. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. While the Machine is away, same-page links still scroll in place. A link to another page keeps your place and asks you to open it again after the Machine reconnects. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
+  | A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. While the Machine is away, same-page links still scroll in place. A link to another page keeps your place and asks you to open it again after the Machine reconnects. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |

@@ -43,7 +43,8 @@ private struct WorkMemorySheet: View {
 
     var body: some View {
         if let directory {
-            WorkMemoryView(directory: directory, target: work.isRepository ? .repository : .task(work.id.rawValue),
+            WorkMemoryView(repository: repository, directory: directory,
+                           target: work.isRepository ? .repository : .task(work.id.rawValue),
                            name: work.title, query: query)
         } else {
             VStack(spacing: Spacing.md) {
@@ -76,6 +77,7 @@ struct WorkMemoryView: View {
         }
     }
 
+    let repository: WorkId
     let directory: String
     let target: MemoryTarget
     let name: String
@@ -94,7 +96,8 @@ struct WorkMemoryView: View {
     @State private var pending: PendingChanges
     @State private var notices = NoticeCenter()
 
-    init(directory: String, target: MemoryTarget, name: String, query: RegistryQuery) {
+    init(repository: WorkId, directory: String, target: MemoryTarget, name: String, query: RegistryQuery) {
+        self.repository = repository
         self.directory = directory
         self.target = target
         self.name = name
@@ -239,11 +242,11 @@ struct WorkMemoryView: View {
                             Button("Edit") { draft = Draft(entry) }
                             if !entry.owner.isRepository {
                                 Button("Promote to parent") {
-                                    write(.memoryPromote(directory: directory, id: entry.id, target: .ambient), verb: "promoted")
+                                    write(.memoryPromote(repository: repository, id: entry.id, target: .ambient), verb: "promoted")
                                 }
                             }
                             Button("Retire") {
-                                write(.memoryRetire(directory: directory, id: entry.id), verb: "retired")
+                                write(.memoryRetire(repository: repository, id: entry.id), verb: "retired")
                             }
                         }
                         .menuStyle(.borderlessButton)
@@ -263,9 +266,9 @@ struct WorkMemoryView: View {
     private func submit(_ submitted: Draft) {
         let update: ServedWrite
         if let id = submitted.entryID {
-            update = .memoryEdit(directory: directory, id: id, body: submitted.body)
+            update = .memoryEdit(repository: repository, id: id, body: submitted.body)
         } else {
-            update = .memoryAdd(directory: directory, target: target, body: submitted.body)
+            update = .memoryAdd(repository: repository, target: target, body: submitted.body)
         }
         saving = true
         draft = nil

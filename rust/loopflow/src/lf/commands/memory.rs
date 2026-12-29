@@ -7,7 +7,7 @@ use clap::{Args, Subcommand};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
-use loopflow_execution::repository::location::ensure_repository;
+use loopflow_execution::repository::location::{checkout_refusal, ensure_repository};
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
@@ -48,7 +48,7 @@ impl TargetArgs {
     }
 }
 
-/// Which Work owns or inherits the note. Ambient scope follows the checkout.
+/// Which Work owns or inherits the note. Ambient follows the checkout when one is supplied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "kind",
@@ -75,17 +75,25 @@ impl Target {
     async fn resolve(
         &self,
         store: &SharedStore,
-        directory: &Path,
+        directory: Option<&Path>,
         repo: &str,
         repository: RepositoryId,
     ) -> Result<WorkId> {
-        let (task, wave) = match self {
-            Self::Ambient => (None, None),
-            Self::Repository => return Ok(WorkId::parse(repository.as_str())?),
-            Self::Wave(wave) => (None, Some(wave.as_str())),
-            Self::Task(task) => (Some(task.as_str()), None),
-        };
-        memory::select_owner(store, directory, repo, repository, task, wave).await
+        match (self, directory) {
+            (Self::Ambient, Some(cwd)) => memory::ambient_owner(store, cwd, repository).await,
+            (Self::Ambient | Self::Repository, _) => Ok(WorkId::parse(repository.as_str())?),
+            (Self::Task(address) | Self::Wave(address), _) => store
+                .sqlite
+                .work_at(repo, address)?
+                .map(|work| work.id)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::NotFound,
+                        format!("Work {address:?} is not registered"),
+                    )
+                    .into()
+                }),
+        }
     }
 
     fn requires_store(&self) -> bool {
@@ -143,7 +151,7 @@ async fn list(
     };
     let owner = args
         .target
-        .resolve(&store, directory, repo, repository)
+        .resolve(&store, Some(directory), repo, repository)
         .await?;
     let (selected, entries) = if args.target == Target::Ambient
         && !args.local
@@ -233,21 +241,16 @@ impl Change<'_> {
 
 #[derive(Clone, Copy)]
 enum Scope<'a> {
-    Cli(&'a str),
+    Cli { directory: &'a Path, repo: &'a str },
     Repository(MemoryRepository<'a>),
 }
 
-async fn save(
-    store: &SharedStore,
-    directory: &Path,
-    scope: Scope<'_>,
-    change: Change<'_>,
-) -> Result<MemorySaved> {
+async fn save(store: &SharedStore, scope: Scope<'_>, change: Change<'_>) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
     let lookup = |prefix| -> Result<MemoryLookup<'_>> {
         let repo = match scope {
             Scope::Repository(repo) => return Ok(MemoryLookup::Prefix(repo, prefix)),
-            Scope::Cli(repo) => repo,
+            Scope::Cli { repo, .. } => repo,
         };
         let id = match sqlite.find_memory(repo, prefix)? {
             Some(id) => id,
@@ -258,15 +261,17 @@ async fn save(
         Ok(MemoryLookup::Id(id))
     };
     let resolve = async |target: &Target| {
-        let (path, id) = match (scope, &change) {
-            (Scope::Repository(repo), _) => (repo.path, repo.id.clone()),
-            (Scope::Cli(path), Change::Add { .. }) => (path, ensure_repository(sqlite, path)?),
-            (Scope::Cli(path), _) => (
-                path,
-                sqlite
-                    .repository_id(path)?
-                    .context("No Work is registered in this checkout")?,
-            ),
+        let (directory, path, id) = match scope {
+            Scope::Repository(repo) => (None, repo.path, repo.id.clone()),
+            Scope::Cli { directory, repo } => {
+                let id = match change {
+                    Change::Add { .. } => ensure_repository(sqlite, repo)?,
+                    _ => sqlite
+                        .repository_id(repo)?
+                        .context("No Work is registered in this checkout")?,
+                };
+                (Some(directory), repo, id)
+            }
         };
         target.resolve(store, directory, path, id).await
     };
@@ -278,7 +283,7 @@ async fn save(
         } => {
             let owner = resolve(target).await?;
             match scope {
-                Scope::Cli(_) => work::add_memory(sqlite, &owner, text, source)?,
+                Scope::Cli { .. } => work::add_memory(sqlite, &owner, text, source)?,
                 Scope::Repository(repo) => {
                     work::add_repository_memory(sqlite, repo, &owner, text, source)?
                 }
@@ -297,37 +302,22 @@ async fn save(
     Ok(MemorySaved { id })
 }
 
-/// Machine operations carry a checkout, including those sent over native links.
-pub(crate) fn write_repository(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
-    let unregistered = || {
-        Error::new(
-            ErrorCode::NotFound,
-            "No Work is registered in this checkout. Run `lf memory add --repository <text>` here, then reload the page.",
-        )
-    };
-    let path = loopflow_execution::repository::containing(directory)?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::Invalid,
-                "Memory changes require a repository checkout",
-            )
-        })?
-        .to_string();
+/// Memory belongs to the registered plan even when its checkout is offline.
+pub(crate) fn write_repository(id: &RepositoryId, change: Change<'_>) -> Result<MemorySaved> {
     loopflow_execution::runtime::block_on(async {
-        let store = Arc::new(
-            loopflow_execution::store::open_existing_store()
-                .await?
-                .ok_or_else(unregistered)?,
-        );
-        let id = store
-            .sqlite
-            .repository_id(&path)?
-            .ok_or_else(unregistered)?;
-        let scope = Scope::Repository(MemoryRepository {
-            path: &path,
-            id: &id,
-        });
-        save(&store, directory, scope, change).await
+        let store = loopflow_execution::store::open_existing_store()
+            .await?
+            .map(Arc::new);
+        let sqlite = store.as_ref().map(|store| &store.sqlite);
+        let record = super::work_route::registration(sqlite, id)?;
+        let (Some(store), Some(path)) = (
+            store.as_ref(),
+            record.path.as_deref().filter(|_| !record.removed),
+        ) else {
+            return Err(checkout_refusal(sqlite, id, &record).into());
+        };
+        let scope = Scope::Repository(MemoryRepository { path, id });
+        save(store, scope, change).await
     })
 }
 
@@ -340,7 +330,15 @@ fn write_cli(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
                 .with_context(|| format!("No memory entry {id} in this repository"))?,
             None => planning_sync::planning_store().await?,
         };
-        save(&Arc::new(store), directory, Scope::Cli(&repo), change).await
+        save(
+            &Arc::new(store),
+            Scope::Cli {
+                directory,
+                repo: &repo,
+            },
+            change,
+        )
+        .await
     })
 }
 
@@ -507,7 +505,11 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
                     let owner = if target == Target::Ambient {
                         None
                     } else {
-                        Some(target.resolve(store, directory, &repo, repository).await?)
+                        Some(
+                            target
+                                .resolve(store, Some(directory), &repo, repository)
+                                .await?,
+                        )
                     };
                     store
                         .sqlite

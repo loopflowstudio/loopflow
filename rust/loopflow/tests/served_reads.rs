@@ -3819,37 +3819,12 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
     use loopflow::lf::commands::write::Write;
     let path = |path: &Path| path.display().to_string();
     let (directory, words): (String, Vec<String>) = match write {
-        Write::MemoryAdd {
-            directory,
-            target,
-            body,
-        } => {
-            let mut args = words(&["memory", "add", "--json"]);
-            args.extend(target.flags());
-            args.extend(words(&["--", body]));
-            (path(directory), args)
+        Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryRetire { .. }
+        | Write::MemoryPromote { .. } => {
+            unreachable!("names no checkout; covered by the memory watch test")
         }
-        Write::MemoryEdit {
-            directory,
-            id,
-            body,
-        } => (
-            path(directory),
-            words(&["memory", "edit", id, "--json", "--", body]),
-        ),
-        Write::MemoryRetire { directory, id } => {
-            (path(directory), words(&["memory", "retire", id, "--json"]))
-        }
-        Write::MemoryPromote {
-            directory,
-            id,
-            target,
-        } => {
-            let mut args = words(&["memory", "promote", id, "--json"]);
-            args.extend(target.flags());
-            (path(directory), args)
-        }
-
         Write::RunAdmit(request) => {
             use loopflow_model::contract::FlowSelector;
 

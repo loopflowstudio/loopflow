@@ -15784,7 +15784,7 @@
       "type": "object"
     },
     "Target": {
-      "description": "Which Work owns or inherits the note. Ambient scope follows the checkout.",
+      "description": "Which Work owns or inherits the note. Ambient follows the checkout when one is supplied.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -19865,8 +19865,8 @@
           "examples": [
             {
               "body": "Keep the receipt.",
-              "directory": "/repo",
               "kind": "memory.add",
+              "repository": "repo_33333333333333333333333333333333",
               "target": {
                 "id": "task_11111111111111111111111111111111",
                 "kind": "task"
@@ -19877,11 +19877,11 @@
             "body": {
               "type": "string"
             },
-            "directory": {
-              "type": "string"
-            },
             "kind": {
               "const": "memory.add",
+              "type": "string"
+            },
+            "repository": {
               "type": "string"
             },
             "target": {
@@ -19890,7 +19890,7 @@
           },
           "required": [
             "kind",
-            "directory",
+            "repository",
             "target",
             "body"
           ],
@@ -19916,16 +19916,13 @@
           "examples": [
             {
               "body": "Keep the immutable receipt.",
-              "directory": "/repo",
               "id": "mem_11111111111111111111111111111111",
-              "kind": "memory.edit"
+              "kind": "memory.edit",
+              "repository": "repo_33333333333333333333333333333333"
             }
           ],
           "properties": {
             "body": {
-              "type": "string"
-            },
-            "directory": {
               "type": "string"
             },
             "id": {
@@ -19934,11 +19931,14 @@
             "kind": {
               "const": "memory.edit",
               "type": "string"
+            },
+            "repository": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
+            "repository",
             "id",
             "body"
           ],
@@ -19960,23 +19960,23 @@
           "description": "`lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.",
           "examples": [
             {
-              "directory": "/repo",
               "id": "mem_11111111111111111111111111111111",
               "kind": "memory.promote",
+              "repository": "repo_33333333333333333333333333333333",
               "target": {
                 "kind": "ambient"
               }
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "id": {
               "type": "string"
             },
             "kind": {
               "const": "memory.promote",
+              "type": "string"
+            },
+            "repository": {
               "type": "string"
             },
             "target": {
@@ -19985,7 +19985,7 @@
           },
           "required": [
             "kind",
-            "directory",
+            "repository",
             "id",
             "target"
           ],
@@ -20007,26 +20007,26 @@
           "description": "`lf memory retire`: stop including a note in default reads and launches.",
           "examples": [
             {
-              "directory": "/repo",
               "id": "mem_11111111111111111111111111111111",
-              "kind": "memory.retire"
+              "kind": "memory.retire",
+              "repository": "repo_33333333333333333333333333333333"
             }
           ],
           "properties": {
-            "directory": {
-              "type": "string"
-            },
             "id": {
               "type": "string"
             },
             "kind": {
               "const": "memory.retire",
               "type": "string"
+            },
+            "repository": {
+              "type": "string"
             }
           },
           "required": [
             "kind",
-            "directory",
+            "repository",
             "id"
           ],
           "type": "object",
@@ -22276,8 +22276,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 55,
-  "x-revision": 55,
+  "x-min-revision": 56,
+  "x-revision": 56,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

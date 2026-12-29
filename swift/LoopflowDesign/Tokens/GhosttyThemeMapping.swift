@@ -57,12 +57,13 @@ enum GhosttyThemeMapping {
         let lightInk = textEnd.hex != 0
         let opacity = PaletteDefinition.selectionOpacity(dark: dark)
         let groundEnd = ThemeRGB(textEnd.hex ^ 0xFFFFFF)
+        let surfaceTint = ThemePaint(rgb: textEnd, opacity: 0.025)
         // Near middle gray there may be no readable ink on the derived overlays.
         // Move only the app ground far enough to make room for the full paint.
         let background = (0...255).lazy.map {
             base.mixed(with: groundEnd, amount: Double($0) / 255)
         }.first { ground in
-            let surface = ground.mixed(with: textEnd, amount: 0.025)
+            let surface = surfaceTint.over(ground)
             let stage = dark ? ground : surface
             let desk = Self.desk(for: stage)
             let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: textEnd)
@@ -70,17 +71,10 @@ enum GhosttyThemeMapping {
                 textEnd.contrast($0.mixed(with: textEnd, amount: opacity)) >= 4.55
             }
         } ?? groundEnd
-        func surfaceStep(_ amount: Double) -> ThemeRGB {
-            // Near middle gray, retain one readable text polarity across the ladder.
-            for step in stride(from: Int(amount * 1000), through: 0, by: -1) {
-                let value = background.mixed(with: textEnd, amount: Double(step) / 1000)
-                if textEnd.contrast(value) >= 4.55 { return value }
-            }
-            return background
-        }
-        let surface = surfaceStep(0.025)
-        let muted = surfaceStep(0.045)
-        let element = surfaceStep(0.07)
+        // The 12–13% selection checked above moves further toward textEnd than any surface.
+        let surface = surfaceTint.over(background)
+        let muted = background.mixed(with: textEnd, amount: 0.045)
+        let element = background.mixed(with: textEnd, amount: 0.07)
         let stage = dark ? background : surface
         let desk = Self.desk(for: stage)
         let stageUnfocused = stage.mixed(with: desk, amount: 0.5)

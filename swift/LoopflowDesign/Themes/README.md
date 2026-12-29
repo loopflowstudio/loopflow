@@ -74,33 +74,22 @@ for 1.08:1 contrast against white.
 
 ### Row selection
 
-Selected rows and the Choose Theme **Selected row** preview paint
-`loopflow-selection-fill` at `loopflow-selection-opacity` over the row’s
-surface. The tint defaults to `loopflow-text` at 12% opacity in dark themes
-and 13% in light themes. Edit both under **Selection → Row selection tint**
-and **Row selection opacity**, or in `~/.lf/themes/<name>`:
+Under **Selection**, edit **Row selection tint** (`loopflow-selection-fill`)
+and **Row selection opacity** (`loopflow-selection-opacity`). The tint defaults
+to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 
-```text
-loopflow-selection-fill = #f5f1ea
-loopflow-selection-opacity = 0.18
-```
+Loopflow checks the blended color on the desk, both stages, `loopflow-surface`
+(bordered rows and pickers) and `loopflow-background` (sheets and the Choose
+Theme preview). Primary and secondary text need 4.5:1 contrast and status
+icons need 3:1. Ghostty imports fit text to these colors by default.
 
-With Loopflow Dark’s `#323437` surface, `0.18` stays readable on the desk and
-stage, but blends to `#555657` on a bordered surface and drops secondary text
-(`#C9C6C1`) to 4.32:1. Desktop disables **Apply** and reports the failing
-blended color once, even when stage shares a hex value with background or
-surface:
+In Loopflow Dark, raising opacity to 18% keeps the desk and stage readable
+but drops secondary text on bordered rows to 4.32:1. Desktop disables
+**Apply** and reports each failing blend once.
 
 ```text
 App selected row secondary text requires 4.5:1 contrast (#C9C6C1 on #555657).
 ```
-
-Contrast is measured after blending across five surfaces: desk, stage,
-unfocused stage, `loopflow-surface` (bordered surfaces and pickers), and
-`loopflow-background` (sheets and theme previews). Primary and secondary text
-require 4.5:1; status tone inks require 3:1. Ghostty imports derive app
-backgrounds and text so selected rows stay readable across all five surfaces,
-while explicit `loopflow-` overrides stay as written.
 
 ### Text selection
 

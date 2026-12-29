@@ -519,7 +519,7 @@ Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 HTML entities once, falling back to the file stem when there is no `<h1>`) so
 `lf work review` and **Companion → Review** can list pages by title. It wraps
 the body with the theme CSS, runtime script,
-and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+and a `#lf-page` JSON work stamp (work target, base/head, build hash,
 the validated `images` manifest authorizing embedded `.lf/scratch/` captures,
 the validated `data-lf` `operations` authorized for browser loopback grants,
 and a `controls` list describing each `data-choice`, `data-multiselect`, and
@@ -581,24 +581,32 @@ and expands:
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
-  `Operation` using the build checkout (injecting `work_id` / `parent_id` and
-  per-click `creation_id` where needed), validates it at build time, and records
-  only filing and steering Work and memory edits (`work.create` without `run`,
-  `work.update`, `steer.send`, `memory.*`) in
+  `Operation` using the build checkout (injecting `repository`, `work_id` /
+  `parent_id`, and per-click `creation_id` where needed), validates it at build
+  time, and records only filing and steering Work and memory edits (`work.create`
+  without `run`, `work.update`, `steer.send`, `memory.*`) in
   `#lf-page` (`operations`), so browser loopback grants authorize only those
   compiled actions.
 
 Pages can add, edit, promote, or retire notes only in the checkout's registered
-repository. Use a full ID or a unique prefix from `lf memory ls`. If several
-notes match, use a longer prefix.
+repository. Compiled `memory.*` buttons carry the portable `repository` ID
+rather than a Machine-local checkout path, so they run from Loopflow Desktop and
+Mobile against any Machine with that repository registered. For `memory.add`,
+omitting `target` (or setting `{"kind":"ambient"}`) freezes the button at build
+time to the page's own Work (or to the repository on a repository or session
+page); the build fails if that Work is unregistered. For `memory.promote`,
+`{"kind":"ambient"}` promotes one level up. For `memory.edit`, `memory.promote`,
+and `memory.retire`, use a full ID or a unique prefix from `lf memory ls` (if
+several notes match, use a longer prefix).
 
 ```html
+<button data-lf='{"kind":"memory.add","body":"Retry budgets reset per Task, not per process."}'>Save note</button>
 <button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
 ```
 
-In the browser, **Run** replaces the active note's text and shows its full ID
-for use with `lf memory show`. **Cancel** restores the button without sending
-the edit.
+In the browser, **Run** applies the change and shows the note's full ID for use
+with `lf memory show`; on Desktop and Mobile, confirm in the native dialog.
+**Cancel** restores the button without sending the change.
 
 An ID found only in Personal Work or another repository appears as missing.
 To edit a Personal note, use

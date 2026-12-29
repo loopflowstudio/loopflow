@@ -70,7 +70,7 @@ struct ChatComposerView: View {
             .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xs)
             .readingColumn(density)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(stageFocused ? palette.stage : Color.clear)
+            .ground(stageFocused ? \.stage : nil)
         }
     }
 

@@ -157,8 +157,8 @@ struct ChatCommandList: View {
                                     }
                                     .padding(.horizontal, Spacing.sm)
                                     .frame(minHeight: HitTarget.control)
-                                    .background(offset == index ? palette.surfaceMuted : .clear,
-                                                in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                                    .ground(offset == index ? \.surfaceMuted : nil,
+                                            in: RoundedRectangle(cornerRadius: CornerRadius.row))
                                     .contentShape(Rectangle())
                                 }
                                 .id(offset)

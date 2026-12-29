@@ -161,6 +161,7 @@ struct NoticePill: View {
     var widthLimit: CGFloat?
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
         HStack(spacing: Spacing.md) {
             Text(notice.text)
                 .lineLimit(1)
@@ -187,9 +188,9 @@ struct NoticePill: View {
         .padding(.leading, Spacing.lg)
         .padding(.trailing, Spacing.md)
         .padding(.vertical, Spacing.sm)
-        .ground(\.surfaceElement, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .ground(\.surfaceElement, in: shape)
+        .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
         .environment(\.palette, palette) // The Desktop panel has its own hosting view.
-        .overlay(RoundedRectangle(cornerRadius: CornerRadius.row).strokeBorder(palette.border, lineWidth: 1))
         .frame(maxWidth: widthLimit)
         .fixedSize(horizontal: widthLimit != nil, vertical: widthLimit != nil)
     }

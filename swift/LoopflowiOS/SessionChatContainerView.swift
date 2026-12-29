@@ -39,7 +39,10 @@ struct SessionChatContainerView: View {
                 }
                 receiptHeader
             } else {
-                if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
+                if let notice = stream.notice {
+                    message(notice, ink: palette.textSecondary)
+                        .ground(\.surfaceMuted)
+                }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
                                 showsComposer: stream.showsComposer, composerHeader: receiptHeader)
             }
@@ -90,7 +93,6 @@ struct SessionChatContainerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Spacing.md)
             .padding(.vertical, Spacing.xs)
-            .ground(\.surfaceMuted)
     }
 }
 

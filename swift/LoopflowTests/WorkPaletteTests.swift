@@ -104,48 +104,46 @@ struct WorkPaletteTests {
             GroundProbe { color, _ in observed = color }
         }
         .ground(\.background)
-        _ = try OffscreenSnapshot.render(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)
+        OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)
+            .layoutSubtreeIfNeeded()
         #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))
     }
 
     @Test("Raising and lowering a row changes its ground without resetting its label")
     @MainActor
     func rowGround() throws {
-        let palette = ThemeDefinition.light.palette
-        var observed: ThemeRGB?
-        var identity: UUID?
+        let palette = LoopflowPalette.light
+        var observed: (ground: ThemeRGB, identity: UUID)?
         func row(raised: Bool) -> some View {
             RowChrome(raised: raised, select: {}) {
-                GroundProbe { color, id in
-                    observed = color
-                    identity = id
-                }
+                GroundProbe { observed = ($0, $1) }
             }
             .ground(\.surfaceMuted)
             .environment(\.palette, palette)
         }
         let host = NSHostingView(rootView: row(raised: false))
         host.frame = NSRect(x: 0, y: 0, width: 180, height: 40)
-        _ = try OffscreenSnapshot.bitmap(of: host)
-        let original = try #require(identity)
-        #expect(observed == palette.definition.surfaceMuted)
+        host.layoutSubtreeIfNeeded()
+        let original = try #require(observed?.identity)
+        #expect(observed?.ground == palette.definition.surfaceMuted)
         for raised in [true, false] {
             host.rootView = row(raised: raised)
-            _ = try OffscreenSnapshot.bitmap(of: host)
-            #expect(observed == (raised ? palette.definition.stageUnfocused : palette.definition.surfaceMuted))
-            #expect(identity == original)
+            host.layoutSubtreeIfNeeded()
+            #expect(observed?.ground == (raised ? palette.definition.stageUnfocused : palette.definition.surfaceMuted))
+            #expect(observed?.identity == original)
         }
     }
 
     @Test("A clear shape leaves the stage fallback relative to the inner palette")
     @MainActor
-    func clearGround() throws {
+    func clearGround() {
         var observed: ThemeRGB?
         let view = GroundProbe { color, _ in observed = color }
             .environment(\.palette, .light)
             .ground(nil, in: Rectangle())
-        _ = try OffscreenSnapshot.render(view, size: NSSize(width: 40, height: 40), theme: .dark, density: .compact)
-        #expect(observed == ThemeDefinition.light.palette.definition.stage)
+        OffscreenSnapshot.host(view, size: NSSize(width: 40, height: 40), theme: .dark, density: .compact)
+            .layoutSubtreeIfNeeded()
+        #expect(observed == LoopflowPalette.light.definition.stage)
     }
 
     @Test("A notice in a separate host paints the presenting window’s palette")

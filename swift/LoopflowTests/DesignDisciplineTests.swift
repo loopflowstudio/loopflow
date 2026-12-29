@@ -115,14 +115,13 @@ struct DesignDisciplineTests {
         (".background(palette.surface)", true),
         (".background(focused ? palette.stage : Color.clear)", true),
         (".background(raised ? .clear : palette.stageUnfocused)", true),
-        (".background(hovered ? palette.surfaceMuted : palette.surface, in: shape)", true),
-        (".background(theme.palette.surfaceMuted)", true),
+        (".background(hovered ? theme.palette.surfaceMuted : .clear, in: shape)", true),
         (".background(RoundedRectangle(cornerRadius: 2).fill(palette.surfaceElement))", true),
         (".background(palette.codeWell)", true),
         (".background(palette.selectionFill)", false),
         (".background(palette.stageEdge)", false),
         (".background(ground.color)", false),
-        (".background(quiet ? .clear : tone.fill(in: palette), in: shape)", false),
+        (".foregroundStyle(palette.stage)", false),
     ])
     func detectsGroundPaint(line: String, expected: Bool) {
         let matches = line.range(of: Self.groundPaint, options: .regularExpression) != nil

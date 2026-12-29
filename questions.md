@@ -7,3 +7,5 @@ Nothing here is irreversible; each can change before or after shipping.
 3. **Non-interactive `MissingLf` hint:** unchanged; it still names the `curl …/latest/…` installer. Options are in `plan.md` → Deferred findings.
 4. **Bare-host destination is fixed:** `$HOME/.local/bin/lf`, and on a Mac `${LF_APPLICATIONS_DIR:-/Applications}/Loopflow.app`. Passed over (concept review): mirroring `install.sh`'s `LF_INSTALL_DIR`, `LF_INSTALL_CLI_ONLY`, and private-Home detection in the probe. The candidate's `install promote` still decides private vs main Home.
 5. **Real promotion is tested on Linux CI only**, per `AGENTS.md`. On a Mac the confirmed-install path is covered by unit tests with a stub candidate plus a failed-probe CLI test. Passed over: running the real `CARGO_BIN_EXE_lf install promote` under a temporary `HOME` in `machine_commands.rs`.
+
+6. The Mac has an executable /opt/homebrew/bin/lf. Isolate simulated SSH by stripping host-wide tool paths in the fixture. Run the bare probe shell body with a controlled PATH in unit tests. Keep the rental's unprobed HOME expansion in promotion_script.

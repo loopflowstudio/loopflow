@@ -12,7 +12,7 @@ Runs on any Machine, a live Mac included (nothing here promotes a real build):
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib lf::commands::install::remote:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test machine_commands interactive_add_offers_this_build broken_existing_lf_and_failed_install missing_lf_never_installs < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration -- interactive_add_offers_this_build broken_existing_lf_and_failed_install missing_lf_never_installs < /dev/null
 ```
 
 The confirmed install itself is proven only on Linux CI, over real loopback OpenSSH (ignored on macOS, like the existing update test; do not run it with `--ignored` on a live Mac):
@@ -91,35 +91,13 @@ Migration-only pieces: **none** (no SQLite schema or wire DTO changes).
 - The yes-installs half of `interactive_add_offers_install_defaults_yes_and_records_the_new_identity` (it proved the curl stand-in); the real yes path moves to `ssh_shells`.
 - **Untouched:** `release/install.sh`, `PROMOTE`'s body, `install_private_cli`, server startup (`docs/server.md`).
 
+## Check correction
+
+Cargo rejected the planned CLI command. `tests/integration.rs` includes `machine_commands.rs` as a module. Use `--test integration --` before the filters as above.
+
 ## Passes
 
-### Pass 1 — `install_bare` in `remote.rs`, `lf machine add` cutover, Mac-safe tests
-
-1. **`install/remote.rs`:**
-   - Factor `RemoteTarget { os, arch, cli, app }`, `parse_platform`, `validate_paths`; `RemoteInstall` holds `id`, `version`, `target`.
-   - `promotion_script(&RemoteTarget, Option<&MachineId>, version, revision)`; the `None => "$HOME/.local/bin/lf"` arm goes, and `bootstrap_rental` passes a target whose `cli` is that literal shell word (or keeps a private constructor for it — the one place an unprobed path is allowed).
-   - `BARE_PROBE` and `pub(in crate::lf::commands) fn install_bare(ssh: impl Fn() -> Command) -> Result<()>`: probe → `matching_package(os, arch, app.is_some(), dir)` → payload (tar with DMG when `app`) → promote with no expected identity → `"$HOME/.local/bin/lf" install schedule` as a separate `run_ssh`, warning on failure.
-   - Unit tests, in the style of the two existing ones (`/bin/sh -c` as ssh, fake `uname`, stub candidate; no real promote, no network):
-     - bare probe: Linux → CLI only; Darwin with writable `LF_APPLICATIONS_DIR` → app target; Darwin with unwritable one → error naming it; `lf` already present → no target; `SunOS` → error.
-     - `promotion_script` with no expected identity installs to the probed `cli` and returns the receipt (extend `remote_promotion_checks_the_candidate_before_replacing_the_cli` rather than adding a sibling).
-2. **`install.rs`:** re-export `install_bare`.
-3. **`machine.rs`:**
-   - `install_bare` must not run on the thread inside `runtime::block_on(run_async(..))` (probed fact 5). Either dispatch `MachineCommand::Add` before it, as `Update` is, or keep `Add` async and wrap the call in `tokio::task::spawn_blocking`; take whichever is the smaller diff. The failed-probe CLI test below is what proves there is no nested-runtime panic.
-   - Replace `install_remote(target).await?` with `install_bare`; delete `install_remote` and its imports; update `confirm_install`.
-4. **`tests/machine_commands.rs`** (all three run anywhere, none promotes):
-   - `missing_remote` only removes the remote `lf`.
-   - `interactive_add_offers_this_build_and_declining_registers_nothing`: PTY output contains `Install lf <BUILD_VERSION>?`; `n` leaves the registry at the local Machine.
-   - `broken_existing_lf_and_failed_install_do_not_register_a_machine`: keep the broken-`lf` leg; replace the curl leg with a fake `remote/bin/uname` reporting `SunOS`, answer `y`, assert the error and an unchanged registry. This runs the real `install_bare` from the real CLI.
-   - `missing_lf_never_installs_from_status_batch_json_or_nonterminal` stays green.
-
-### Pass 2 — Real OpenSSH bare-host add, docs
-
-1. **`tests/transport/ssh_shells.rs`:** `machine_add_bare_host_over_ssh_installs_the_drivers_build`, same `cfg_attr` as `machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver`, destination has no `lf`: drive `lf machine add fixture` on a PTY, answer with Enter, then assert the installed entry reports `BUILD_VERSION`, the recorded `MachineId` is the destination's, and `lf machine ls --check fixture` prints `remote lf <local> / local lf <local>` with no `versions differ`.
-2. **Docs (drafted ahead of code):**
-   - `docs/ops.md` (*SSH machines, pools, and on-demand rentals* and *Keep remote Machines on the same build*)
-   - `docs/lf-reference.md` (`lf machine add` summary)
-   Verify examples and wording match final prompts/warnings after Pass 1.
-3. Focused Cargo tests and `cargo fmt`.
+1–2. 58d807920 implemented interactive add through shared promotion, verified the existing docs, and added the Linux OpenSSH proof. Four installer tests, three CLI tests and formatting passed. Real promotion remains for Linux CI.
 
 ## Deferred findings
 

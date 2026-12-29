@@ -1,13 +1,15 @@
 import Foundation
 
 extension URL {
+    static let reviewDocument = URL(string: "about:blank")!
+
     /// WebKit can encode the anchor separator itself on about:blank.
-    func reviewAnchor(in document: URL) -> String? {
-        let base = document.absoluteString
+    var reviewAnchor: String? {
+        let base = Self.reviewDocument.absoluteString
         guard absoluteString.hasPrefix(base) else { return nil }
         let suffix = absoluteString.dropFirst(base.count)
         if suffix.hasPrefix("#") { return String(suffix.dropFirst()) }
-        if base == "about:blank", suffix.hasPrefix("%23") { return String(suffix.dropFirst(3)) }
+        if suffix.hasPrefix("%23") { return String(suffix.dropFirst(3)) }
         return nil
     }
 }
@@ -42,47 +44,45 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case refused(String)
 
     /// Only a fragment on the current document stays in WebKit.
-    public init?(pageLink url: URL, from path: String, in document: URL) {
+    public init?(pageLink url: URL, from path: String) {
         let target = url.absoluteString
         guard let decoded = target.removingPercentEncoding, !Self.hasUnsafeCharacters(decoded) else {
             self = .refused("Invalid link.")
             return
         }
-        let blank = document.absoluteString == "about:blank"
-        if target.hasPrefix("#") || url.reviewAnchor(in: document) != nil { return nil }
+        if target.hasPrefix("#") || url.reviewAnchor != nil { return nil }
 
         // WebKit adds about:/ to relative links after a jump on about:blank.
-        let aboutPath = blank && target.hasPrefix("about:/") && !target.hasPrefix("about://")
-        guard aboutPath || url.scheme == nil || url.isFileURL else {
+        let aboutPath = target.hasPrefix("about:/") && !target.hasPrefix("about://")
+        guard aboutPath || url.scheme == nil else {
             self.init(url: url)
             return
         }
         let fileTarget = aboutPath ? String(target.dropFirst("about:/".count)) : target
-        guard var parts = URLComponents(string: fileTarget), !parts.path.isEmpty, parts.query == nil,
-              !aboutPath || parts.scheme == nil else {
+        guard var parts = URLComponents(string: fileTarget), parts.scheme == nil,
+              !parts.path.isEmpty, parts.query == nil else {
             self = .refused("Invalid file link.")
             return
         }
         let directory = (path as NSString).deletingLastPathComponent
-        let base = document.isFileURL && url.isFileURL ? document.deletingLastPathComponent().path : ""
         func resolve(_ linkedPath: String) -> String? {
-            guard let relative = checkoutRelativePath(linkedPath, in: base) else { return nil }
+            guard let relative = checkoutRelativePath(linkedPath, in: "") else { return nil }
             return directory.isEmpty ? relative : directory + "/" + relative
         }
 
-        // Even #L12 names a view on a compiled page. Validate the file URL
-        // without asking the source-line parser to interpret that fragment.
+        // Even #L12 names a view on a sibling page. Validate the path without
+        // asking the source-line parser to interpret that fragment.
         let fragment = parts.fragment
         let sibling = resolve(parts.path)
-        let compiled = parts.host?.isEmpty != false && sibling.map(ReviewPageItem.isCompiledPath) == true
-        if compiled || fragment?.hasPrefix("L") != true { parts.fragment = nil }
+        let isPage = sibling.map(ReviewPageItem.isCompiledPath) == true
+        if isPage || fragment?.hasPrefix("L") != true { parts.fragment = nil }
         guard let fileURL = parts.url else {
             self = .refused("Invalid link.")
             return
         }
         self.init(url: fileURL)
-        guard case .file(let file) = self, file.host == nil else { return }
-        if compiled, let sibling {
+        guard case .file(let file) = self else { return }
+        if isPage, let sibling {
             self = .page(path: sibling, fragment: fragment == "" ? nil : fragment)
         } else if let resolved = resolve(file.path) {
             self = Self(path: resolved, line: file.line)

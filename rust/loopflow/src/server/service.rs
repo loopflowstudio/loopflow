@@ -2826,7 +2826,8 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::SteerPreview { target, .. }) => {
-            with_machine_store(reservation, open_read_only_validated, move |store| {
+            // Preview inserts a steer for the delivery resolver, then rolls it back.
+            with_machine_store(reservation, open_sqlite, move |store| {
                 let context = hosted.steering();
                 Ok(serde_json::to_value(context.preview(store, &target)?)?)
             })
@@ -6127,7 +6128,7 @@ mod tests {
     }
 
     #[test]
-    fn a_breaking_reader_floor_signals_shutdown_on_preview_write_and_subscription() {
+    fn a_breaking_reader_floor_signals_shutdown_on_reads_writes_and_subscriptions() {
         use crate::lf::commands::write::Write;
         use loopflow_model::contract::SteerTarget;
         use loopflow_model::id::{LfSessionId, WorkId};
@@ -6135,6 +6136,27 @@ mod tests {
         with_empty_home(async {
             let store = home_store();
             let path = loopflow_execution::store::default_db_path();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let session_id = LfSessionId::from("session_00000000000040008000000000000000");
+            store.test_session(
+                session_id.as_str(),
+                &loopflow_storage::session_record::new_artifact_key(),
+            );
+            let preview = ClientMessage::Request {
+                id: "preview".into(),
+                operation: Operation::Server(ServerOperation::SteerPreview {
+                    target: SteerTarget::Session {
+                        session_id: session_id.clone(),
+                    },
+                    machine: None,
+                }),
+                idempotency_key: None,
+            };
+            client.send(&preview).await;
+            let reply = client.receive().await.unwrap();
+            assert!(matches!(reply, ServerMessage::Response { .. }), "{reply:?}");
+
             store
                 .conn
                 .lock()
@@ -6145,17 +6167,15 @@ mod tests {
                     [],
                 )
                 .unwrap();
-            let mut client = Client::connect();
-            client.hello(REVISION, REVISION).await;
             for message in [
+                preview,
                 ClientMessage::Request {
-                    id: "preview".into(),
-                    operation: Operation::Server(ServerOperation::SteerPreview {
-                        target: SteerTarget::Session {
-                            session_id: LfSessionId::from(
-                                "session_00000000000040008000000000000000",
-                            ),
-                        },
+                    id: "steers".into(),
+                    operation: Operation::Server(ServerOperation::SessionSteers {
+                        session_id,
+                        work_id: None,
+                        after: 0,
+                        limit: 10,
                         machine: None,
                     }),
                     idempotency_key: None,

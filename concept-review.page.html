@@ -1,0 +1,99 @@
+<h1>Concept review: painted grounds and the rule that checks them</h1>
+
+<p>Area: how a SwiftUI surface in Loopflow Desktop and Mobile tells its content what colour it sits on (<code>@Environment(\.ground)</code>), and the test that keeps painting and publishing together. Setup it serves: one design module (<code>LoopflowDesign</code>) used by the Mac and iPhone apps, 24 themes, three readers of the ground. This is a plan review; no code exists on the branch yet.</p>
+
+<p><strong>Verdict: the plan holds. Build it as written, with three small corrections already applied to <code>plan.md</code>.</strong> No irreversible choice is open.</p>
+
+<h2>Domain concept against code concept</h2>
+
+<table>
+<thead><tr><th>Domain</th><th>Code today</th><th>After the plan</th></tr></thead>
+<tbody>
+<tr>
+<td><strong>Ground</strong>: the opaque colour under content.</td>
+<td>One environment value, three readers: <code>InputField</code> (<code>Controls.swift:232</code>), <code>Composer</code> (<code>Composer.swift:7</code>), <code>MobileListHeading</code> (<code>MobileListHeading.swift:26</code>). Matches.</td>
+<td>Unchanged.</td>
+</tr>
+<tr>
+<td><strong>Which colours are grounds</strong>: eight tokens (seven text-checked grounds in <code>DESIGN.md:103</code>, plus <code>codeWell</code>).</td>
+<td>The rule knows five. <code>stageUnfocused</code>, <code>surfaceMuted</code> and <code>surfaceElement</code> are checked for text contrast as grounds but may be painted without publishing. Mismatch.</td>
+<td>The rule lists all eight. Matches.</td>
+</tr>
+<tr>
+<td><strong>Painting a ground publishes it.</strong></td>
+<td>The rule checks one spelling: <code>.background(</code> immediately followed by the token. A ternary, a shape fill or a <code>theme.</code> prefix inside a ternary escapes. 14 sites escape.</td>
+<td>The rule checks any ground token on a <code>.background(</code> line. 14 sites move to <code>.ground</code>. Still a spelling check: see the biggest mismatch.</td>
+</tr>
+<tr>
+<td><strong>A surface that is sometimes there</strong> (raised row, focused composer, selected search hit).</td>
+<td>No way to say it through <code>.ground</code>, so these sites paint by hand and publish nothing.</td>
+<td><code>.ground(flag ? \.stage : nil)</code>. <code>nil</code> paints nothing and passes the inherited ground through. One modifier, no new name.</td>
+</tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the rule checks a spelling, the concept is a paint</h2>
+
+<p>The plan's rule is correct for every <code>.background(</code> line, and that is where all 14 current escapes live. It cannot see a ground painted any other way. After this Task these still paint a ground token without publishing it:</p>
+
+<table>
+<thead><tr><th>Spelling</th><th>Count</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><code>.listRowBackground(palette.&lt;ground&gt;)</code></td><td>22, all <code>LoopflowiOS</code></td><td>Rows that can hold <code>InputField</code> or <code>MobileListSearch</code>, both ground readers.</td></tr>
+<tr><td>A helper that returns the colour</td><td>1</td><td><code>TaskWorkspaceView.swift:886</code> paints <code>.background(tint(row.kind))</code>; <code>tint(.hunk)</code> returns <code>theme.palette.surface</code> at line 923. The plan had not listed this one.</td></tr>
+<tr><td><code>.background { … }</code> closure</td><td>1</td><td><code>MarkdownBlocks.swift:257</code>, a negative-inset code well.</td></tr>
+</tbody>
+</table>
+
+<lf-component name="before-after">
+<slot name="before">
+<p><strong>This Task (recommended now):</strong> widen the spelling check. The colour stays reachable from app targets; a test reads source lines.</p>
+<lf-file path="swift/LoopflowTests/DesignDisciplineTests.swift" lines="110-117"></lf-file>
+<p>Proposed replacement pattern, not yet written:</p>
+<pre><code>static let groundPaint = #"\.background\s*\(.*\bpalette\.(?:desk|background|surface|surfaceMuted|surfaceElement|stage|stageUnfocused|codeWell)\b"#</code></pre>
+</slot>
+<slot name="after">
+<p><strong>End state (separate outcome):</strong> app targets cannot spell an unpublished ground. The eight ground <code>Color</code> accessors on <code>LoopflowPalette</code> become internal to <code>LoopflowDesign</code>; app code reaches a ground only through the modifiers below, plus one new <code>.listRowGround(_:)</code>. The regex test is then deleted, and the compiler holds the rule.</p>
+<lf-file path="swift/LoopflowDesign/Tokens/Ground.swift" lines="13-25"></lf-file>
+</slot>
+</lf-component>
+
+<p>Recommendation: ship the plan's rule now. It closes every escape that exists on a <code>.background(</code> line and costs one PR. The end state needs the 22 row sites moved on the <code>mobile</code> flow with Simulator screenshots, because publishing a row ground can change Mobile selection tints, and it needs a home for the four AppKit and UIKit bridges that read a ground as <code>NSColor</code> or <code>UIColor</code>. That is a separate Task of roughly a day.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Make unpublished grounds unspellable from app targets" recommendation="File Task">
+<p><em>Separate outcome, about a day on the <code>mobile</code> flow.</em> Add <code>.listRowGround(_:)</code>, move the 22 <code>.listRowBackground</code> sites, the <code>tint(.hunk)</code> helper and the <code>MarkdownBlocks.swift:257</code> closure, make the ground accessors internal to <code>LoopflowDesign</code>, then delete <code>surfacesPublishTheirGround</code>. Until then the test's title promises more than it checks.</p>
+<button data-lf='{"kind":"work.create","title":"Make ground colours reachable from app targets only through .ground, and delete the surfacesPublishTheirGround regex"}'>File this Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="DESIGN.md must describe the rule as a .background( check" recommendation="Fix here">
+<p><em>This work; applied to <code>plan.md</code>.</em> The planned wording said the test "rejects any <code>.background(</code> referencing them", which is true, but the surrounding sentence reads as if every ground paint is covered. The doc update now names the three spellings the rule does not see.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="The acceptance line said 0 escaping ground paints" recommendation="Fix here">
+<p><em>This work; applied to <code>plan.md</code>.</em> It now says 0 matches of the rule, and the exclusions list gains <code>TaskWorkspaceView.swift:886</code> / <code>:923</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Eight tokens and 14 sites, against the brief's three sites" recommendation="Fix here">
+<p><em>This work; challenged constraint, kept.</em> A smaller change exists: add only <code>stageUnfocused</code> and the ternary match. That catches five sites and touches no iPhone file. I recommend against it. <code>RepositoryCard.swift:45</code> would then publish <code>\.surfaceMuted</code> through <code>.ground</code> while the rule still allowed <code>.background(palette.surfaceMuted)</code> next door, so the same token would be a ground in one place and not in another. The recorded reason in <code>questions.md</code> was slightly off (that site is caught by <code>palette.stage</code> alone) and is corrected there.</p>
+<p>The five iPhone sites paint the same colour as before. Their content is text and <code>LoopflowButtonStyle</code> buttons; none holds a ground reader, so no selection tint changes. CI's <code>ios</code> suite compiles them.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title=".ground(nil) as the one way to say a conditional surface" recommendation="Fix here">
+<p><em>This work; kept as planned.</em> Four sites need it (<code>ChatComposerView.swift:73</code>, <code>RowChrome.swift:54</code>, <code>ChatReadingControls.swift:160</code>, <code>Chip.swift:33</code>). The plan's reason for not branching on the token is sound: an <code>if let</code> in the modifier body would rebuild the composer's subtree and drop its focus every time the pane gains or loses focus. Existing callers compile unchanged because Swift promotes a key path to an optional one.</p>
+<p>Note for the implement pass, not a target: <code>content.transformEnvironment(\.paintedGround) { if let painted { $0 = painted } }</code> gives the same pass-through without the modifier reading <code>paintedGround</code> itself. Either form is fine.</p>
+</lf-component>
+
+<h2>Notes (speculative, no action)</h2>
+
+<ul>
+<li><strong>Four writers of the ground inside <code>LoopflowDesign</code>.</strong> <code>SurfaceGround</code>, <code>CodeWell</code>, <code>Pane.swift:34</code> and <code>Composer.swift:18</code> each set it. <code>Pane</code> writes by hand because its fill animates. All four are inside the module that owns the setter, so this is not an escape.</li>
+<li><strong>A tinted <code>Chip</code> publishes nothing.</strong> A non-neutral chip paints a translucent tone fill over the inherited ground. Nothing inside a chip reads the ground, so the composite is never needed.</li>
+<li><strong>A raised, selected <code>RowChrome</code> publishes <code>stageUnfocused</code>, not the selection composite.</strong> Same as <code>BorderedSurface(selected:)</code>; already recorded in <code>questions.md</code>.</li>
+<li><strong>The eight token names live in three places</strong>: the rule, <code>PaletteDefinition.readabilityErrors</code> and <code>DESIGN.md:103</code>. Finding f1 removes the first copy.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<p>None that block. Finding f1 is the only decision, and it does not affect this PR.</p>

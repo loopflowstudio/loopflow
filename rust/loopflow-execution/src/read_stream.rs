@@ -968,12 +968,12 @@ struct Follower {
     last_seen: Option<StoreRevisions>,
 }
 
-type RevisionCallback = Arc<Mutex<dyn FnMut(Option<StoreRevisions>) + Send>>;
+type RevisionCallback = dyn Fn(Option<StoreRevisions>, Option<StoreRevisions>) + Send + Sync;
 
 enum RevisionSink {
     Watch(tokio::sync::watch::Sender<Option<StoreRevisions>>),
     Notify {
-        callback: Weak<Mutex<dyn FnMut(Option<StoreRevisions>) + Send>>,
+        callback: Weak<RevisionCallback>,
         last_seen: Option<StoreRevisions>,
     },
 }
@@ -991,7 +991,7 @@ impl RevisionSink {
 /// thread until dropped.
 pub struct RevisionFollow {
     database: PathBuf,
-    callback: Option<RevisionCallback>,
+    callback: Option<Arc<RevisionCallback>>,
 }
 
 impl std::fmt::Debug for RevisionFollow {
@@ -1059,10 +1059,10 @@ pub fn watch_revisions(database: &Path) -> tokio::sync::watch::Receiver<Option<S
 /// revisions move after registration, until the returned guard drops.
 pub(crate) fn follow_revisions(
     database: &Path,
-    on_change: impl FnMut(Option<StoreRevisions>) + Send + 'static,
+    on_change: impl Fn(Option<StoreRevisions>, Option<StoreRevisions>) + Send + Sync + 'static,
 ) -> RevisionFollow {
     let initial = read_store_revisions(database);
-    let callback: RevisionCallback = Arc::new(Mutex::new(on_change));
+    let callback: Arc<RevisionCallback> = Arc::new(on_change);
     let mut observers = observers();
     let entry = ensure_observer(&mut observers, database);
     entry.revisions.retain(RevisionSink::is_live);
@@ -1079,6 +1079,13 @@ pub(crate) fn follow_revisions(
 /// Every subscription of a store in this process shares one observer of it, so an
 /// app serving many subscriptions follows its store once.
 static OBSERVERS: OnceLock<Mutex<HashMap<PathBuf, ObserverEntry>>> = OnceLock::new();
+
+#[cfg(test)]
+pub(crate) fn has_revision_listener(path: &Path) -> bool {
+    observers()
+        .get(path)
+        .is_some_and(|entry| entry.revisions.iter().any(RevisionSink::is_live))
+}
 
 fn observers() -> MutexGuard<'static, HashMap<PathBuf, ObserverEntry>> {
     OBSERVERS
@@ -1286,8 +1293,8 @@ fn observe(database: &Path, mut store: StoreChanges) {
                         return false;
                     };
                     if *last_seen != current_revisions {
+                        notifications.push((cb, *last_seen));
                         *last_seen = current_revisions;
-                        notifications.push(cb);
                     }
                     true
                 }
@@ -1298,10 +1305,8 @@ fn observe(database: &Path, mut store: StoreChanges) {
             }
             empty
         };
-        for callback in notifications {
-            if let Ok(mut cb) = callback.lock() {
-                cb(current_revisions);
-            }
+        for (callback, previous) in notifications {
+            callback(previous, current_revisions);
         }
         if finished {
             return;

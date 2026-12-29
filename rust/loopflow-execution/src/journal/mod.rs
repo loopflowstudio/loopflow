@@ -764,7 +764,7 @@ pub(crate) fn process_ledger() -> Result<SqliteStore, crate::store::StoreError> 
     }
 }
 
-fn ledger_db_path() -> Result<PathBuf, crate::store::StoreError> {
+pub(crate) fn ledger_db_path() -> Result<PathBuf, crate::store::StoreError> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(path) = TEST_LEDGER_DB_PATH.with(|path| path.borrow().clone()) {
         return Ok(path);

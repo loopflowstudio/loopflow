@@ -1,0 +1,107 @@
+<h1>LOO-460 concept review: disk footprint in <code>lf machine doctor</code></h1>
+
+<p>Area: how one Machine reports disk, for one laptop with a long-lived <code>~/.lf</code>. That is the <code>disk</code> line of <code>lf machine doctor</code>, the full accounting in <code>lf machine doctor --disk</code>, and the planned line for what Loopflow itself holds. No code exists yet at <code data-no-check>a940377bb</code>, so this reviews the plan. The fixes below are already applied to <code>.lf/scratch/plan.md</code>. The plan has no <code>## Review targets</code>, and nothing here needs a decision before building.</p>
+
+<section data-region="concepts">
+<h2>Domain concepts and where the code holds them</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Fit</th></tr></thead>
+<tbody>
+<tr><td>Free space on the volume holding Home</td><td><code>disk::notice</code>, <code>disk::doctor_check</code>, <code>DiskNotice</code> on <code>lf machine state</code> and Desktop</td><td>Matches. One sentence, one owner.</td></tr>
+<tr><td>Everything in Home, per entry, and what pruning reclaims</td><td><code>MachineDiskReport.home</code> from <code>lf machine doctor --disk</code></td><td>Matches. Slow because it walks <code>workspaces/</code>.</td></tr>
+<tr><td>What Loopflow's own records hold</td><td>Nothing. This is the Task.</td><td>The plan added it as <code>storage</code> with a new walker. Two mismatches, below.</td></tr>
+<tr><td>Session captures</td><td><code>file_retention</code> <code>captures()</code>: <code>runs/</code> under Home and under each <code>machines/*</code></td><td>The plan's bucket uses the same roots. Matches.</td></tr>
+<tr><td>Allocated bytes of a tree</td><td><code>Scan::sizes</code> in <code>disk/report.rs</code>, and <code>Cleanup::credit</code> in <code>file_retention.rs</code></td><td>Two owners already. The plan added a third.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="biggest">
+<h2>Biggest mismatch: the line reads as "what Loopflow holds" and covers 3% of it</h2>
+
+<p>The Task is for someone whose disk is filling. Measured on this Machine today:</p>
+
+<table>
+<thead><tr><th>Where</th><th>Allocated</th><th>In the planned line</th></tr></thead>
+<tbody>
+<tr><td><code>~/.lf/workspaces</code> (checkouts and build output)</td><td>49.4 GiB</td><td>no</td></tr>
+<tr><td>Session captures (<code>runs/</code>, 36,708 entries)</td><td>397 MiB</td><td>yes</td></tr>
+<tr><td>Binaries (<code>~/.lf/bin</code>, install <code>artifacts</code> and <code>gates</code>)</td><td>493 MiB</td><td>yes</td></tr>
+<tr><td>Store (<code>loopflow.db</code>, <code>history.db</code>)</td><td>261 MiB</td><td>yes</td></tr>
+<tr><td>Migration backups</td><td>206 MiB</td><td>yes</td></tr>
+<tr><td>WAL and shm</td><td>42 MiB</td><td>yes</td></tr>
+<tr><td><code>scratch</code>, <code>logs</code>, <code>accounts</code>, <code>context-deliveries</code>, <code>screens</code>, <code>review</code></td><td>445 MiB</td><td>no</td></tr>
+</tbody>
+</table>
+
+<p>The plan's line would print about 1.4 GiB, mark it ok against a 10 GiB limit, and say nothing else. The five buckets are what the acceptance asks for, and walking <code>workspaces/</code> is what makes <code>--disk</code> slow, so the buckets stay. The sentence changes so it cannot be read as the whole Home, and a warning names the command that acts on it.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>Plan before this review (proposed output, not code):</p>
+<pre>ok    store         selected database is compatible with this build
+ok    disk          278.6 GB free on the volume holding /Users/jack/.lf
+ok    storage       1.4 GiB of 10.0 GiB: store 261 MiB, WAL 42 MiB, ...</pre>
+<pre>lf doctor --json | jq '.store, .storage'</pre>
+</div>
+<div slot="after">
+<p>Plan now (proposed output, not code):</p>
+<pre>ok    store         selected database is compatible with this build
+ok    disk          278.6 GB free on the volume holding /Users/jack/.lf
+ok    footprint     1399.0 MiB of a 10 GiB limit: store 261.0 MiB, WAL 42.0 MiB,
+                    migration backups 206.0 MiB, Session captures 397.0 MiB,
+                    binaries 493.0 MiB. Checkouts and build output are not
+                    counted: lf doctor --disk.</pre>
+<pre>lf doctor --json | jq '.store, .footprint'</pre>
+</div>
+</lf-component>
+
+<p>The doc already tells readers the default doctor skips this walk, so the pointer has a home:</p>
+<lf-file path="docs/troubleshooting.md" lines="92-97"></lf-file>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. The line must say what it leaves out" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> The ok sentence ends with the exclusion and <code>lf doctor --disk</code>. Past the limit it adds that <code>lf doctor --prune</code> removes expired captures and old backups. Cost: two sentences and their test.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. `storage` beside `store` is one name twice" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> <code>DoctorReport</code> already has a <code>store</code> field and a <code>store</code> check:</p>
+<lf-file path="rust/loopflow/src/lf/commands/doctor.rs" lines="17-22"></lf-file>
+<p>The new check, field and type are now <code>footprint</code> and <code>Footprint</code>. <code>store_bytes</code> inside it keeps its name because it is the store. The name ships on the wire with protocol revision 53. This Machine protocol makes no cross-version promise, so it stays cheap to change, but it is cheapest now.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. A third allocated-bytes walker" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> The plan described a new walk with <code>symlink_metadata</code>, hardlink dedupe on <code>(dev, ino)</code>, <code>blocks * 512</code>, a budget and a <code>truncated</code> flag. That function exists:</p>
+<lf-file path="rust/loopflow-execution/src/disk/report.rs" lines="129-168"></lf-file>
+<p>The footprint now calls <code>Scan::sizes</code> with a tighter budget. <code>captures_bytes</code> and the <code>runs</code> row of <code>--disk</code> then come from one function and cannot drift. One wrinkle for the implementer: <code>Scan::note</code> records a missing root as a warning, so the footprint skips absent roots before walking.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Sizes print in the unit `--disk` prints" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> <code>--disk</code> prints MiB through a closure in <code>commands/machine.rs</code>. The plan now moves that formatter into <code>disk</code> and uses it for both, so <code>runs</code> shows the same digits in both reports. The neighbouring <code>disk</code> line stays decimal GB. Bringing all three disk surfaces to one unit is a <em>separate outcome</em>, an hour or so, and changes documented output.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. A sixth bucket for the rest of Home" recommendation="Drop">
+<p><em>Separate outcome, small. Challenges the acceptance's five buckets.</em> Everything in Home except <code>workspaces/</code> and the five buckets is about 445 MiB here, in few entries. Counting it would make the total mean "Home minus checkouts" and catch a runaway <code>logs</code> or <code>scratch</code>. Not needed for the stated outcome. Listed under Deferred findings.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. `install_root` is skipped under a custom LF_HOME" recommendation="Drop">
+<p><em>Note.</em> <code>check_installation</code> in the same report reads the account's install root whatever Home is selected, so the footprint's skip is a second policy inside one report. It is kept because it lets the integration test assert exact totals in a disposable Home. The alternative is to always count it and assert exact bytes per Home bucket only.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="7. The 10 GiB limit" recommendation="Drop">
+<p><em>Note.</em> It is seven times this Machine's heavy-use footprint. It catches a runaway and stays quiet while captures double. It is one named constant with no config key. A retention budget from the LOO-390 follow-ups is what would set it properly.</p>
+</lf-component>
+</section>
+
+<section data-region="checked">
+<h2>Checked and left alone</h2>
+<ul>
+<li><strong>Serving cost.</strong> <code>lf machine doctor</code> takes about 1.0 s here today. The capture walk is 36,708 entries and took 0.2 s warm. Nothing subscribes to <code>machine.doctor</code> and Swift only encodes the request, so no cache is planned.</li>
+<li><strong>Folding sizes into the <code>disk</code> line.</strong> That line is the volume's free space and travels to <code>lf machine state</code> and Desktop as <code>DiskNotice</code>. A separate line is right.</li>
+<li><strong><code>lf home doctor</code>.</strong> The Task title uses the old name. The plan targets <code>lf machine doctor</code> and does not revive <code>home</code>.</li>
+<li><strong><code>docs/reviews/storage-footprint.md</code>.</strong> The brief cites it as the source of proposal 6. It is not in the tree at this base, so the review worked from the brief and the measured Home.</li>
+</ul>
+</section>

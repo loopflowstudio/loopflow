@@ -909,6 +909,7 @@ final class TaskFeedTests: XCTestCase {
         let work = WorkId(HeldServer.task(1))
         await feed.start()
         try await until { !feed.liveMachines.isEmpty }
+        let firstLink = try XCTUnwrap(feed.currentReadingLink)
         let live = try XCTUnwrap(feed.tree)
         let checkpoints = live.reviewCheckpoints(in: repo)
         let checkpoint = try XCTUnwrap(checkpoints.pages.first)
@@ -918,6 +919,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
 
         feed.pendingChanges.linkLost()
+        XCTAssertNil(feed.currentReadingLink)
         let cached = try XCTUnwrap(feed.tree)
         XCTAssertEqual(cached, live.cached)
         XCTAssertTrue(feed.liveMachines.isEmpty)
@@ -934,9 +936,11 @@ final class TaskFeedTests: XCTestCase {
         feed.filter = .all
 
         feed.pendingChanges.linkReturned()
+        XCTAssertNil(feed.currentReadingLink)
         XCTAssertEqual(feed.tree, cached)
         XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
         await feed.refresh()
+        XCTAssertNotEqual(try XCTUnwrap(feed.currentReadingLink), firstLink)
         XCTAssertEqual(feed.tree, live)
         XCTAssertEqual(feed.row(work)?.status?.word, "Working")
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
@@ -976,13 +980,10 @@ final class TaskFeedTests: XCTestCase {
         review.apply(await load(), appending: false)
         XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
         XCTAssertEqual(review.pages.map(\.id), pages)
+        XCTAssertEqual(review.pages.map(\.title), ["Draft recovery", "Draft recovery"])
 
         feed.pendingChanges.linkLost()
-        review.apply(await load(), appending: false)
-        XCTAssertEqual(review.unavailable.map(\.machine), [feed.client.machineID, "mini"])
-        XCTAssertEqual(ReviewUnavailableCallout(review.unavailable) {}.tone, .stopped)
-        XCTAssertEqual(review.pages.map(\.id), pages)
-        XCTAssertEqual(review.pages.map(\.title), ["Draft recovery", "Draft recovery"])
+        XCTAssertNil(feed.currentReadingLink)
         let offline = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
         XCTAssertTrue(offline.pages.isEmpty)
         XCTAssertTrue(offline.waiting.isEmpty)
@@ -1007,6 +1008,7 @@ final class TaskFeedTests: XCTestCase {
         await server.showArchive(foundAt: ["/src/moved"], source: .cached)
         await feed.refresh()
         try await until { !feed.failed }
+        XCTAssertNotNil(feed.currentReadingLink)
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
 

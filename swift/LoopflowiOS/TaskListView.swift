@@ -27,8 +27,11 @@ final class TaskFeed {
     private var readingLink: Int?
     @ObservationIgnored private var cachedTree: MobileWorkTree?
 
+    /// Until a reading arrives on this link, we don't know which Machines are away.
+    var currentReadingLink: Int? { pendingChanges.isCurrent(readingLink) ? readingLink : nil }
+
     var tree: MobileWorkTree? {
-        if let current = tasks.current, pendingChanges.isCurrent(readingLink) { return current }
+        if let current = tasks.current, currentReadingLink != nil { return current }
         if cachedTree == nil { cachedTree = tasks.value?.cached }
         return cachedTree
     }

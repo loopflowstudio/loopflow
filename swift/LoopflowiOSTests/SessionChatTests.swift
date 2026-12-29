@@ -368,6 +368,57 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testReviewLinkDownHidesBannerAndRestoresPeerAway() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            let feed = fixture.feed
+            await fixture.server.setPeerOnline(false)
+            try await Self.until { feed.machineLabels["mini"] == "Mini" }
+
+            for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: WorkId("merged")))] {
+                let review = fixture.review(.constant(target)).background(theme.palette.stage).scene(theme)
+                try await capture(review, name: "review-returned-\(name)-\(theme.name)", width: 375) { window in
+                    let scroll = try XCTUnwrap(window.firstView(UIScrollView.self) { !($0 is UITextView) })
+                    let withBanner = scroll.bounds.height
+                    let reads = await fixture.server.reviewReads.count
+                    feed.pendingChanges.linkLost()
+                    try await Self.until { scroll.bounds.height > withBanner }
+                    XCTAssertTrue(scroll.window === window)
+                    try await self.capture(window, name: "review-disconnected-\(name)-\(theme.name)")
+
+                    let empty = fixture.review(.constant(.review))
+                    if target == .review {
+                        let view = empty.background(theme.palette.stage).scene(theme)
+                        try await self.capture(view, name: "review-offline-empty-\(theme.name)", width: 375)
+                    }
+                    _ = try empty.inspect().find(text: "Review unavailable")
+                    _ = try empty.inspect().find(text: "Review opens when the Machine reconnects.")
+                    _ = try empty.inspect().find(button: "Retry")
+                    feed.pendingChanges.linkReturned()
+                    _ = try empty.inspect().find(text: "Loading Review…")
+                    XCTAssertGreaterThan(scroll.bounds.height, withBanner)
+                    let offlineReads = await fixture.server.reviewReads.count
+                    XCTAssertEqual(offlineReads, reads)
+                    await feed.refresh()
+                    try await Self.until { await fixture.server.reviewReads.count > reads && scroll.bounds.height == withBanner }
+                }
+            }
+            let root = fixture.root
+            root.deck.select(MobileTask(try XCTUnwrap(feed.row(WorkId(HeldServer.repository)))))
+            root.deck.mode = .review
+            root.deck.rest(on: .companion)
+            let baseline = await fixture.server.reviewReads.count
+            try await capture(root.scene(theme), name: "review-offline-list-\(theme.name)", width: 375) { window in
+                try await Self.until { await fixture.server.reviewReads.count > baseline }
+                try await self.capture(window, name: "review-online-\(theme.name)")
+                feed.pendingChanges.linkLost()
+                _ = try root.inspect().find(ViewType.SafeAreaInset.self).find(text: "Reconnecting")
+            }
+        }
+    }
+
     @Observable fileprivate final class ReviewReaderState {
         var connected = true
         var reads: [Bool] = []
@@ -499,8 +550,9 @@ final class SessionChatTests: XCTestCase {
                 let offset = try await Self.scrollReview(page)
                 let height = page.bounds.height
 
+                await fixture.server.showArchive(foundAt: [], source: .cached)
                 await fixture.server.setPeerOnline(false)
-                try await Self.until { !feed.liveMachines.contains("mini") && page.bounds.height < height }
+                try await Self.until { feed.liveMachines.isEmpty && page.bounds.height < height }
                 try await self.capture(window, name: "review-peer-away-\(theme.name)")
                 let notice = InlineCallout("Mini is away; showing what was last read", tone: .stopped) {
                     Button("Retry") {}

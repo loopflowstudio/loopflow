@@ -28,6 +28,7 @@ struct MobileReviewView: View {
     var body: some View {
         let tree = feed.tree
         let machines = feed.machines
+        let link = feed.currentReadingLink
         let reach = machines.mapValues { $0.stateReach.isLive }
         let selected = review.hasAnswer ? review.selection(target, wide: false) : nil
         let readingPage = switch selected {
@@ -37,15 +38,10 @@ struct MobileReviewView: View {
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? ReviewCheckpoints()
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
-            if !readingPage, !review.unavailable.isEmpty {
+            if !readingPage, link != nil, !review.unavailable.isEmpty {
                 ReviewUnavailableCallout(review.unavailable, retry: retry)
             }
-            if !review.hasAnswer {
-                if loading { StateView("Loading Review…") }
-                else if review.unavailable.isEmpty {
-                    StateView("No Machine reports yet") { Button("Retry", action: retry) }
-                }
-            } else if let selected {
+            if let selected {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     if case .retainedPage(_, let owner, _) = selected {
                         Button { target = .landed(work: owner) } label: {
@@ -62,9 +58,7 @@ struct MobileReviewView: View {
                 .padding(Spacing.sm)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if review.pages.isEmpty && review.landed.isEmpty {
-                if review.unavailable.isEmpty {
-                    StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
-                }
+                emptyState
             } else {
                 ReviewList(pages: review.pages, waiting: checkpoints.waiting, queues: feed.reviewQueues,
                            groups: groups, selected: nil, machineName: feed.machineName, select: { target = $0 }, complete: complete,
@@ -73,10 +67,12 @@ struct MobileReviewView: View {
             }
         }
         .onChange(of: reach) { reload() }
+        .onChange(of: link) { reload() }
         .onChange(of: connectionRetry) { reload() }
         .onChange(of: checkpoints.listed) { reload() }
         .task(id: request) { [request, query] in
             loading = true
+            guard let link, feed.currentReadingLink == link else { return }
             let after = request.earlier ? groups.resumeAfter : nil
             let root = work
             let window = await ReviewContents.load(
@@ -85,9 +81,24 @@ struct MobileReviewView: View {
             ) { machine in
                 try await query.workReview(root, after: after, on: machine)
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, feed.currentReadingLink == link else { return }
             review.apply(window, appending: request.earlier)
             loading = false
+        }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        let awaitingLink = feed.currentReadingLink == nil
+        if review.hasAnswer, review.unavailable.isEmpty {
+            StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
+        } else if feed.pendingChanges.link != .connected {
+            StateView("Review unavailable", sentence: "Review opens when the Machine reconnects.") {
+                Button("Retry", action: retry)
+            }
+        } else if awaitingLink ? !feed.failed : loading {
+            StateView("Loading Review…")
+        } else if awaitingLink || review.unavailable.isEmpty {
+            StateView("No Machine reports yet") { Button("Retry", action: retry) }
         }
     }
 
@@ -112,10 +123,8 @@ struct MobileReviewView: View {
     }
 
     private func pageAway(_ machine: String) -> PageAway? {
-        let live = feed.liveMachines
-        if live.contains(machine) { return nil }
-        // Until the first fresh reading after reconnect, we know nothing about peers.
-        if live.isEmpty { return .link }
+        if feed.currentReadingLink == nil { return .link }
+        if feed.liveMachines.contains(machine) { return nil }
         return .machine(feed.machines[machine]?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
     }
 

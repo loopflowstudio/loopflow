@@ -998,6 +998,10 @@ struct WorkTreeProjection: Sendable {
         return report.cachedAt == nil && Self.isWakeable(report.value)
     }
 
+    func machineName(_ id: String) -> String {
+        machines[id]?.displayName ?? MachineReport.unnamed
+    }
+
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
     func machine(for selection: ViewAddress.Place) -> String? {
         switch selection {

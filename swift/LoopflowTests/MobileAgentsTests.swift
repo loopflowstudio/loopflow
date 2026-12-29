@@ -38,18 +38,11 @@ struct MobileAgentsTests {
         #expect(ended.agentLabel == nil)
     }
 
-    @Test func onlyOtherMachinesHaveLabels() throws {
-        let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
-        let local = try row(1, session: "s-local", machine: paired)
-        let remote = try row(2, session: "s-remote", machine: "remote")
-        let notStarted = try row(3, session: nil, machine: paired)
-        let unknown = try row(4, session: "s-unknown", machine: "unlabelled")
-        let owner = MobileTaskRow(id: WorkId("owner"), title: "Setup", owner: "remote")
-        let rows = [local, notStarted, remote, unknown, owner]
-        let machines = ["remote": MachineReport(name: "Workshop", state: nil)]
-        let labels = rows.map { $0.agentMachineLabel(pairedMachine: paired.uppercased(), machines: machines) }
-        #expect(labels == [nil, nil, "Workshop", "another Machine", "Workshop"])
-        #expect(remote.agentMachineLabel(pairedMachine: paired, machines: ["remote": .init(name: nil, state: nil)]) == "another Machine")
+    @Test func agentMachineFallsBackToTheOwner() throws {
+        let running = try row(1, session: "s-remote", machine: "remote")
+        let setup = MobileTaskRow(id: WorkId("owner"), title: "Setup", owner: "desk")
+        #expect(running.agentMachine == "remote")
+        #expect(setup.agentMachine == "desk")
     }
 
     @Test func agentRowsUseTheExecutionMarkAndItsTone() throws {

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Testing
+import ViewInspector
 
 @testable import Loopflow
 @testable import LoopflowMac
@@ -462,7 +463,7 @@ struct WorkStoreTests {
         }
     }
 
-    @Test func unnamedMachinesStayReadableAcrossCacheAndDesktop() throws {
+    @Test func unnamedMachinesStayReadableAcrossCacheAndDesktop() async throws {
         let id = "home_opaque"
         func report(_ label: String) -> MachineReport {
             MachineReport(.init(machine: id, label: label, reading: .unreachable(lastSeenAt: nil, reason: "offline")),
@@ -484,8 +485,16 @@ struct WorkStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let machines = [id: report(id)]
         let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: .init(machines: machines))
-        #expect(store.machineName(id) == "another Machine")
-        #expect(store.machineName("unreported") == "another Machine")
+        let work = WorkId("task_one")
+        for machine in [id, "unreported"] {
+            #expect(store.machineName(machine) == "another Machine")
+            #expect(store.refusals.take(missingCheckout(on: machine), for: work))
+            let callout = try #require(store.checkoutCallout(for: work, notices: NoticeCenter()))
+            _ = try callout.inspect().find(text: "Checkout missing on another Machine")
+        }
+        let review = await store.review(work, after: nil, checkpoints: [])
+        let banner = ReviewUnavailableCallout(review.unavailable, machineName: store.machineName) {}
+        #expect(banner.sentence == "Review unavailable on another Machine")
         #expect(WorkHealthSummary(machines: store.machines).rows.map(\.machineName) == ["another Machine"])
     }
 

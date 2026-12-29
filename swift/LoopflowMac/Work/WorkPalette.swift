@@ -48,11 +48,11 @@ final class WorkPaletteController {
                 return visit(.init(title, symbol: "list.bullet", detail: "Work"), "\(title) Work")
             case .workspace(let machine, let id):
                 let title = projection.title(for: place)
-                let label = projection.machines[machine]?.displayName ?? MachineReport.unnamed
+                let label = projection.machineName(machine)
                 return visit(.init(title, symbol: "folder", detail: label), "\(title) \(label) Workspace \(id.rawValue)")
             case .session(let machine, let id):
                 let title = projection.title(for: place)
-                let label = projection.machines[machine]?.displayName ?? MachineReport.unnamed
+                let label = projection.machineName(machine)
                 return visit(.init(title, symbol: "bubble.left", detail: label), "\(title) \(label) Session Conversation \(id)")
             }
         }

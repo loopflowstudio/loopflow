@@ -217,7 +217,7 @@ struct TaskWorkspaceView: View {
                 }
             }
             .padding(.horizontal, Spacing.xs)
-            if let machine = remoteMachine {
+            if let machine = feed.remoteMachineName(workspace?.machineId) {
                 Label("On \(machine)", systemImage: "desktopcomputer")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.textSecondary)
@@ -435,11 +435,6 @@ struct TaskWorkspaceView: View {
     }
 
     private var workspace: WorkspaceIdentity? { row?.location ?? task.workspace }
-
-    private var remoteMachine: String? {
-        guard let id = workspace?.machineId, !feed.isPairedMachine(id) else { return nil }
-        return feed.machineName(id)
-    }
 
     private func replyTitle(_ address: TerminalAddress) -> MetaText {
         switch address {

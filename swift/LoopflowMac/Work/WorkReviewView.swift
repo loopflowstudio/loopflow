@@ -31,7 +31,7 @@ struct WorkReviewView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 if wide || !readingPage, !review.unavailable.isEmpty {
-                    ReviewUnavailableCallout(review.unavailable) {
+                    ReviewUnavailableCallout(review.unavailable, machineName: store.machineName) {
                         store.retryFleet()
                         reload()
                     }

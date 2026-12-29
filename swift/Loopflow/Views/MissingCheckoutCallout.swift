@@ -37,14 +37,14 @@ public struct MissingCheckoutCallout: View {
     private let reconnect: (String) -> Void
 
     public init?(for work: WorkId, refusals: LaunchRefusals, report: @escaping @MainActor (String) -> MachineReport?,
-                 machineName: ((String) -> String)? = nil, openRepositories: (() -> Void)? = nil,
+                 machineName: (String) -> String, openRepositories: (() -> Void)? = nil,
                  relocate: @escaping @MainActor (WorkId, String, String) async throws -> Void) {
         guard let refusal = refusals.entries[work]?.refusal else { return nil }
         let machine = refusal.machine.flatMap(report)
         let row = machine?.registration(refusal.repository)
         if machine?.stateReach.isLive == true, row?.launchable == true { return nil }
 
-        let name = refusal.machine.map { machineName?($0) ?? machine?.displayName ?? MachineReport.unnamed }
+        let name = refusal.machine.map(machineName)
         self.work = work
         self.refusals = refusals
         self.refusal = refusal

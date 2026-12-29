@@ -85,16 +85,21 @@ final class TaskFeed {
         ready.titles[work] ?? tree?.rows[work]?.title
     }
 
-    func report(_ id: String) -> MachineReport? {
-        machines[id] ?? ready.reports[id]
+    func reportedName(_ id: String) -> String? {
+        (machines[id] ?? ready.reports[id])?.name
     }
 
-    func isPairedMachine(_ id: String) -> Bool {
+    private func isPairedMachine(_ id: String) -> Bool {
         StructuredIdentity.prefixed(id, "home_") == StructuredIdentity.prefixed(client.machineID, "home_")
     }
 
     func machineName(_ id: String) -> String {
-        report(id)?.name ?? (isPairedMachine(id) ? "the paired Machine" : MachineReport.unnamed)
+        reportedName(id) ?? (isPairedMachine(id) ? "the paired Machine" : MachineReport.unnamed)
+    }
+
+    func remoteMachineName(_ id: String?) -> String? {
+        guard let id, !isPairedMachine(id) else { return nil }
+        return machineName(id)
     }
 
     func sessionTitle(_ id: String) -> String? {

@@ -233,7 +233,7 @@ final class SessionChatTests: XCTestCase {
         }
         let reads = await fixture.server.reviewReads
         XCTAssertEqual(reads.map { $0["machine"] }, [.string(fixture.client.machineID)])
-        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", failed: false)])
         let page = try XCTUnwrap(review.pages.first)
         XCTAssertEqual(page.work, WorkId(fixture.task.id))
         XCTAssertEqual(page.title, "Draft recovery")

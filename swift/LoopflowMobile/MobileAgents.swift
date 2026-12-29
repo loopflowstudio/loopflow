@@ -14,12 +14,7 @@ public extension MobileTaskRow {
         return execution.agent?.label
     }
 
-    func agentMachineLabel(pairedMachine: String, machines: [String: MachineReport]) -> String? {
-        guard let id = primaryRun?.machine ?? location?.machineId ?? owner,
-              StructuredIdentity.prefixed(id, "home_") != StructuredIdentity.prefixed(pairedMachine, "home_")
-        else { return nil }
-        return machines[id]?.displayName ?? MachineReport.unnamed
-    }
+    var agentMachine: String? { primaryRun?.machine ?? location?.machineId ?? owner }
 }
 
 public enum AgentGridRow: Hashable, Sendable {

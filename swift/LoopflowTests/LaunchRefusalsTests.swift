@@ -47,14 +47,6 @@ struct LaunchRefusalsTests {
         #expect(callout(nil) != nil)
     }
 
-    @Test func missingCheckoutUsesReadableNamesForUnreportedAndUnnamedPeers() throws {
-        #expect(refusals.take(missingCheckout(), for: work))
-        for report in [nil, MachineReport(name: nil, state: nil)] {
-            let view = try #require(callout(report))
-            _ = try view.inspect().find(text: "Checkout missing on another Machine")
-        }
-    }
-
     @Test func missingCheckoutShowsCachedTimeAndOmitsLiveStatus() throws {
         let machines = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing).machines
         let live = try #require(machines["away"])
@@ -72,7 +64,8 @@ struct LaunchRefusalsTests {
     }
 
     private func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
-        MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
+        MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report },
+                               machineName: { _ in "Away" }) { _, _, _ in }
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {

@@ -3,7 +3,6 @@ import Foundation
 public struct ReviewContents: Sendable {
     public struct Unavailable: Equatable, Sendable {
         public let machine: String
-        public let name: String
         public let failed: Bool
     }
 
@@ -63,7 +62,6 @@ public struct ReviewContents: Sendable {
 
     @MainActor
     public static func load(machines: [String: MachineReport], local: String?,
-                            machineName: ((String) -> String)? = nil,
                             checkpoints: [ReviewPageItem], parentName: (WorkId) -> String?,
                             read: @escaping @Sendable (String) async throws -> WorkReview) async -> Self {
         let replies = await withTaskGroup(of: (String, WorkReview?).self) { group in
@@ -83,8 +81,7 @@ public struct ReviewContents: Sendable {
             if let reply = replies[id] {
                 reports.insert((id, reply), at: id == local ? 0 : reports.count)
             } else {
-                let name = machineName?(id) ?? report.displayName
-                result.unavailable.append(Unavailable(machine: id, name: name, failed: report.stateReach.isLive))
+                result.unavailable.append(Unavailable(machine: id, failed: report.stateReach.isLive))
             }
         }
         guard let (machine, primary) = reports.first else { return result }

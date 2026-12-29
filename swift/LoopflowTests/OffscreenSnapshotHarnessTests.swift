@@ -1123,7 +1123,7 @@ final class WorkWindowSnapshotFixture {
         var snapshot = sample.snapshot
         // A working peer would outrank the interrupted Run in Waiting.
         snapshot.machines.removeValue(forKey: "travel")
-        if scene == .cachedAnswer { snapshot.machines["desk"]?.stateReach = .cached(at: nil) }
+        if scene == .cachedAnswer { snapshot.machines["desk"]?.stateReach = .cached }
         let work = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot, localMachineId: "desk")
         let repository = try #require(sample.list.works.first { $0.shortName == "studio" }).id
         let error = missingCheckout(on: "desk", repository: repository)

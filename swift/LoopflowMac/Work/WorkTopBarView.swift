@@ -137,7 +137,7 @@ struct WorkHealthSummary: Equatable {
             if let state = machine.state, let disk = state.disk {
                 let kind: Kind = disk.condition == .warning ? .diskLow : .diskUnknown
                 rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.label,
-                                sentence: disk.sentence, evidence: MachineReport.asOf(machine.cachedAt ?? state.observedAt)))
+                                sentence: disk.sentence, evidence: MachineReport.asOf(state.observedAt)))
             }
             let kind: Kind
             switch machine.stateReach {

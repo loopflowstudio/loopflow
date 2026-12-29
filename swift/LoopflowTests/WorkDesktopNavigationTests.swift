@@ -112,7 +112,7 @@ struct WorkDesktopNavigationTests {
         #expect(live.activity(in: nil).working == 1)
         #expect(live.waiting.isEmpty)
 
-        machine.stateReach = .cached(at: nil)
+        machine.stateReach = .cached
         #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).activity(in: nil).working == 0)
     }
 

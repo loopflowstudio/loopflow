@@ -129,8 +129,9 @@ private extension PortfolioFixture {
 }
 
 struct MobileWorkTreeTests {
-    private func machineState(edit: (inout [String: Any]) throws -> Void) throws -> MachineState {
+    private func machineState(observedAt: Int64? = nil, edit: (inout [String: Any]) throws -> Void) throws -> MachineState {
         var state = try loadFixture("contract_machine_state.json")
+        if let observedAt { state["observed_at"] = observedAt }
         var executions = try #require(state["works"] as? [[String: Any]])
         try edit(&executions[0])
         state["works"] = executions
@@ -147,7 +148,7 @@ struct MobileWorkTreeTests {
         let restored = live.cached
         #expect(restored.destinations(on: "away")?.live == false)
         #expect(restored.machineLabels == ["away": "Away"])
-        #expect(restored.machines["away"]?.stateReach == .cached(at: state.observedAt))
+        #expect(restored.machines["away"]?.stateReach == .cached)
         #expect(restored.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
 
         #expect(live.destinations(on: "away")?.live == true)
@@ -165,15 +166,14 @@ struct MobileWorkTreeTests {
         }
         let works = sample.list.works
         let desk = try #require(sample.machines["desk"]?.state)
-        let peer = try machineState { execution in
+        let peer = try machineState(observedAt: desk.observedAt.rawValue + 60) { execution in
             execution["primary_run"] = ["id": "run_peer", "state": "running", "current_step_id": NSNull()] as [String: Any]
             execution.setExecutionStatus(.working)
             execution["checkpoints"] = []
         }
-        let earlier = UnixSeconds(rawValue: 42)
         let fleet = FleetState(machines: [
             .init(machine: "travel", label: "Travel", reading: .live(value: peer)),
-            .init(machine: "desk", label: "Desk", reading: .cached(at: earlier, value: desk)),
+            .init(machine: "desk", label: "Desk", reading: .cached(at: desk.observedAt, value: desk)),
             .init(machine: "mini", label: "Mini", reading: .live(value: peer)),
             .init(machine: "away", label: "Away", reading: .unreachable(lastSeenAt: nil, reason: "Offline")),
         ], setAside: sample.setAside)
@@ -186,7 +186,7 @@ struct MobileWorkTreeTests {
         let cached = tree.cached
         let saved = try #require(cached.rows[row.id])
         #expect(saved.placements.map(\.machine) == ["desk", "travel", "mini"])
-        #expect(saved.placements.map(\.cachedAt) == [earlier, peer.observedAt, peer.observedAt])
+        #expect(saved.placements.map(\.cachedAt) == [desk.observedAt, peer.observedAt, peer.observedAt])
         #expect(saved.primaryRun?.status == row.primaryRun?.status)
         #expect(saved.runningRun == nil)
         #expect(saved.state == nil)

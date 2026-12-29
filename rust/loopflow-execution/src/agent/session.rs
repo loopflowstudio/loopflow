@@ -1,5 +1,5 @@
 //! Policy for continuing a recorded conversation.
-use super::AgentConfig;
+use super::{AgentConfig, AgentFallbacks};
 use anyhow::Result;
 
 /// Explicit continuation reloads policy at the saved checkout, retaining native identity.
@@ -82,6 +82,9 @@ pub fn resolve_session_config(
         chrome: current.chrome,
         codex_service_tier: current.codex.service_tier,
         output_schema: output_schema.cloned(),
+        fallbacks: AgentFallbacks::Session {
+            restart: session.interactive.then(|| session.id.clone()),
+        },
         ..AgentConfig::new(crate::config::Agent::parse(&agent)?)
     };
     if importing || selected.is_some_and(|agent| agent == "claude") {

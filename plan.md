@@ -144,18 +144,9 @@ In `swift/LoopflowiOS/TaskWorkspaceView.swift`:
 
 ## Passes
 
-1. **Unify `DiffSurface` & `TaskDiffView`, delete `PatchLine`, update tests & ratchet.**
-   - Update `DiffSurface.init` with `cursor: Int? = nil`, `selected: Set<Int> = []`, `inset: CGFloat = 0`, and `select: ((Int) -> Void)? = nil`; omit `.contentShape` + `.onTapGesture` when `select == nil`, and apply `.padding(.horizontal, inset)` inside `line(at:metrics:width:)` after `.fixedSize()` and before `LineWidth` measurement, `.frame(minWidth: width, alignment: .leading)`, and `.background(paint.fill)`.
-   - Rewrite `TaskDiffView` onto `ReviewDiff.parse` (in `Task.detached`) + `DiffSurface(rows: diff.rows, maximum: diff.maximum, cursor: diff.target, inset: Spacing.md)` + `InlineCallout(..., tone: .stopped)` + `StateView("No text changes")` / `StateView("Binary file")`.
-   - Delete `PatchLine` from `TaskWorkspace.swift`.
-   - Replace `SessionLinksTests.diffRowsFollowNewLineNumbersAcrossHunks` with `ReviewDiff.parse(...).files.first?.rows` coverage (multi-hunk `new` numbers, `\ No newline`, CRLF, word spans) and verify `DiffSurface` with `select: nil` and `inset` in `WorkCompanionTests` (or `SessionLinksTests`).
-   - Update `LoopflowiOS.paletteReference` (`45` → `41`) in `design_ratchet_baseline.json`.
-   - Verify with `scripts/test_desktop.sh --filter 'SessionLinksTests|WorkCompanionTests|WorkPaletteTests|DesignDisciplineTests|DesignRatchetTests'` and `scripts/check_swift_multiplatform_boundaries.py` + `scripts/check_repo_rules.py`.
+1. Built in `ddec3d765b`. Moved LF/CRLF splitting into ReviewDiff because Swift treats CRLF as one character. All 58 focused Desktop tests and both boundary and repository checks passed.
 
-2. **Simulator tests & rendered screenshot inspection.**
-   - Add `testTaskDiffViewRendersDiffSurfaceAcrossThemes` in `swift/LoopflowiOSTests/MachineThemeTests.swift` rendering `TaskDiffView` with a hunk header, context, removed/added word-diff lines, cursor line, long line verifying horizontal scroll, and truncated `InlineCallout` across `Loopflow Light`, `Loopflow Dark`, and `Terracotta`.
-   - Run `uv run python scripts/test_ios.py --screenshots` for the new test, `SessionChatTests/testTranscriptFileLinksOpenADiffOrTheWholeFile`, and `SessionTerminalTests/testTerminalLinkNoticeAndFileSheet`.
-   - Inspect every PNG in `.lf/scratch/screenshots/` across all three themes; check full-bleed row fills, `Spacing.md` gutter alignment with the sheet header, word highlights, muted hunk header on `codeWell`, cursor centering on line 42, and callout spacing; refine if needed and re-capture.
+2. Built in `6988515e17`. All 3 targeted Simulator tests passed. Inspected 12 PNGs in `.lf/scratch/screenshots/` including centered line 42 and mixed changes across Light, Dark, and Terracotta.
 
 ## Documentation
 

@@ -72,10 +72,35 @@ If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
 for 1.08:1 contrast against white.
 
-Selected rows and the Choose Theme **Selected row** preview use `loopflow-text`
-over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint defaults
-to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
-Edit both under **Selection → Row selection tint** and **Row selection opacity**.
+### Row selection
+
+Selected rows and the Choose Theme **Selected row** preview paint
+`loopflow-selection-fill` at `loopflow-selection-opacity` over the row’s
+surface. The tint defaults to `loopflow-text` at 12% opacity in dark themes
+and 13% in light themes. Edit both under **Selection → Row selection tint**
+and **Row selection opacity**, or in `~/.lf/themes/<name>`:
+
+```text
+loopflow-selection-fill = #f5f1ea
+loopflow-selection-opacity = 0.18
+```
+
+With Loopflow Dark’s `#323437` surface, `0.18` stays readable on the desk and
+stage, but blends to `#555657` on a bordered surface and drops secondary text
+(`#C9C6C1`) to 4.32:1. Desktop disables **Apply** and reports the failing
+blended color once, even when stage shares a hex value with background or
+surface:
+
+```text
+App selected row secondary text requires 4.5:1 contrast (#C9C6C1 on #555657).
+```
+
+Contrast is measured after blending across five surfaces: desk, stage,
+unfocused stage, `loopflow-surface` (bordered surfaces and pickers), and
+`loopflow-background` (sheets and theme previews). Primary and secondary text
+require 4.5:1; status tone inks require 3:1. Ghostty imports derive app
+backgrounds and text so selected rows stay readable across all five surfaces,
+while explicit `loopflow-` overrides stay as written.
 
 ### Text selection
 

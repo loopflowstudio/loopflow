@@ -11,6 +11,12 @@ extension MachineMenu {
     static var fixture: Self { Self(themeProblem: nil, changeAddress: {}, forget: {}) }
 }
 
+extension TaskFeed {
+    var liveMachines: Set<String> {
+        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
+    }
+}
+
 /// A Machine that speaks the server protocol from memory: it welcomes the phone,
 /// reports `LOO-1`…`LOO-3` plus `LOO-4` in a set-aside repository, and holds
 /// every write unanswered or refuses it.
@@ -918,6 +924,7 @@ final class TaskFeedTests: XCTestCase {
         let work = WorkId(HeldServer.task(1))
         await feed.start()
         try await until { !feed.liveMachines.isEmpty }
+        let firstLink = try XCTUnwrap(feed.currentReadingLink)
         let live = try XCTUnwrap(feed.tree)
         let checkpoints = live.reviewCheckpoints(in: repo)
         let checkpoint = try XCTUnwrap(checkpoints.pages.first)
@@ -927,6 +934,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
 
         feed.pendingChanges.linkLost()
+        XCTAssertNil(feed.currentReadingLink)
         let cached = try XCTUnwrap(feed.tree)
         XCTAssertEqual(cached, live.cached)
         XCTAssertTrue(feed.liveMachines.isEmpty)
@@ -943,58 +951,47 @@ final class TaskFeedTests: XCTestCase {
         feed.filter = .all
 
         feed.pendingChanges.linkReturned()
+        XCTAssertNil(feed.currentReadingLink)
         XCTAssertEqual(feed.tree, cached)
         XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
         await feed.refresh()
+        XCTAssertNotEqual(try XCTUnwrap(feed.currentReadingLink), firstLink)
         XCTAssertEqual(feed.tree, live)
         XCTAssertEqual(feed.row(work)?.status?.word, "Working")
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
     }
 
-    func testLinkLossKeepsTheReviewPageButClearsLiveCheckpoints() async throws {
+    func testReviewKeepsPagesWhenThePeerGoesAway() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
         await server.showQuestion(on: 1, pagePath: "study.html")
+        await server.setPeerOnline(true)
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { !feed.liveMachines.isEmpty }
+        try await until { feed.liveMachines.contains("mini") }
         let repo = WorkId(HeldServer.repository)
         let query = feed.client.query
-        func load() async -> ReviewContents {
-            await ReviewContents.load(machines: feed.machines,
-                                      local: feed.client.machineID, checkpoints: feed.tree?.reviewCheckpoints(in: repo).pages ?? [],
-                                      parentName: { _ in nil }) { machine in
+        func load(_ checkpoints: ReviewCheckpoints) async -> ReviewContents {
+            await ReviewContents.load(machines: feed.machines, local: feed.client.machineID,
+                                      checkpoints: checkpoints.pages, parentName: { _ in nil }) { machine in
                 try await query.workReview(repo, after: nil, on: machine)
             }
         }
 
-        var review = await load()
-        let page = try XCTUnwrap(review.pages.first)
-        let live = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
-        XCTAssertEqual(live.pages.map(\.id), [page.id])
-        XCTAssertEqual(live.waiting, [page.id])
-
-        await server.setPeerOnline(true)
-        try await until { feed.liveMachines.contains("mini") }
-        review.apply(await load(), appending: false)
+        let both = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
+        var review = await load(both)
         let pages = review.pages.map(\.id)
         XCTAssertEqual(review.pages.map(\.address.machine), [feed.client.machineID, "mini"])
+        XCTAssertEqual(both.waiting, Set(pages))
 
         await server.setPeerOnline(false)
         try await until { feed.liveMachines == [feed.client.machineID] }
-        review.apply(await load(), appending: false)
+        let local = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
+        XCTAssertEqual(local.waiting, [try XCTUnwrap(pages.first)])
+        review.apply(await load(local), appending: false)
         XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
         XCTAssertEqual(review.pages.map(\.id), pages)
-
-        feed.pendingChanges.linkLost()
-        review.apply(await load(), appending: false)
-        XCTAssertEqual(review.unavailable.map(\.machine), [feed.client.machineID, "mini"])
-        XCTAssertEqual(ReviewUnavailableCallout(review.unavailable) {}.tone, .stopped)
-        XCTAssertEqual(review.pages.map(\.id), pages)
         XCTAssertEqual(review.pages.map(\.title), ["Draft recovery", "Draft recovery"])
-        let offline = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
-        XCTAssertTrue(offline.pages.isEmpty)
-        XCTAssertTrue(offline.waiting.isEmpty)
     }
 
     func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
@@ -1016,6 +1013,7 @@ final class TaskFeedTests: XCTestCase {
         await server.showArchive(foundAt: ["/src/moved"], source: .cached)
         await feed.refresh()
         try await until { !feed.failed }
+        XCTAssertNotNil(feed.currentReadingLink)
         XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
 

@@ -139,7 +139,7 @@ struct WorkReviewTests {
         #expect(review.selection(.review, wide: true) == pages.first)
         let banner = ReviewUnavailableCallout(review.unavailable, machineName: tree.machineName) {}
         #expect(banner.sentence == "Review unavailable on Mini")
-        #expect(banner.tone == .stopped)
+        #expect(banner.tone == .neutral)
 
         review.apply(await load(both), appending: true)
         #expect(review.pages.map(\.id) == pages)

@@ -46,7 +46,7 @@ struct ChatTurnDiffTests {
     }
 
     @Test func diffTruncationUsesNeutralInk() {
-        #expect(InlineCallout.diffTruncation.tone == .stopped)
+        #expect(InlineCallout.diffTruncation.tone == .neutral)
     }
 
     @Test(arguments: [false, true])

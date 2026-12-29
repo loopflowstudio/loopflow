@@ -92,7 +92,7 @@ public struct PageReader<Content: View>: View {
         // Keep the browser mounted in the same slot as the notice changes.
         return VStack(alignment: .leading, spacing: Spacing.sm) {
             if html != nil, failure != nil, let notice = away?.heldNotice {
-                InlineCallout(notice, tone: .stopped) {
+                InlineCallout(notice, tone: .neutral) {
                     Button("Retry") { attempt += 1 }
                 }
             }

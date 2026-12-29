@@ -33,7 +33,7 @@ struct WorkOutlinerView: View {
                 .padding(.top, Spacing.md)
 
             if query.root == nil, let missing {
-                InlineCallout("Nothing set aside", detail: missing)
+                InlineCallout("Nothing set aside", detail: missing, tone: .neutral)
                     .padding(.horizontal, Spacing.paneInset)
             }
             ForEach(limits.keys.sorted(), id: \.self) { sentence in

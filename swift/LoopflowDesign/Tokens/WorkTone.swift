@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared tones for status dots, chips, and callouts.
+/// Shared tones for status dots, chips, and metadata.
 public enum WorkTone: Sendable {
     case available, warning, failure, stopped, neutral
 

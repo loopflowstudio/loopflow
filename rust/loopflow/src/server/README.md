@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 51 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 54 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -189,6 +189,14 @@ roster, or planning changes (coalesced via `ReadingClock::Fleet`) before
 filtering each subscriber's `machines` by `status`.
 
 ## Steer send and read
+
+`steer.send` carries a required-nullable `sender_session_id` (`LfSessionId` or
+`null`). On a Task steer, a non-null `sender_session_id` omits that Session
+from delivery, wakes, `steer.get`, and `session.steers` across local, peer SSH,
+and keyed retry paths; empty or whitespace-only values return `invalid`.
+Browser review-page grants require `sender_session_id: null`. Non-Task targets
+(Session, Wave, Repository) ignore `sender_session_id`, and `steer.preview`
+always previews outside-Session delivery (`sender_session_id = NULL`).
 
 If a peer saves a keyed Task steer and the SSH reply drops, [retry the same
 `steer.send`](../../../../docs/server.md#retry-a-steer-after-a-lost-reply)

@@ -590,6 +590,7 @@ mod gap {
 
     fn operation() -> Operation {
         Operation::Write(Write::SteerSend {
+            sender_session_id: Some(SESSION.into()),
             target: SteerTarget::Session {
                 session_id: SESSION.into(),
             },

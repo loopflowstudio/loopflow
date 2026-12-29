@@ -91,7 +91,7 @@ During the gap between Sessions, the receipt forecasts the next step.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f4 · the code Flow's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
+Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
 If the Run has stopped or has not started yet, `lf run` starts the next worker. Whether `lf steer LOO-12` also
@@ -104,7 +104,7 @@ manually:
 
   ```console
   $ lf steer LOO-14 "keep the retry budget at 3"
-  Saved 0199a2f6 · the code Flow's next step reads it when LOO-14 runs · Task conversation "LOO-14 retry budget" will read it the next time it runs
+  Saved 0199a2f6 · the code Graph's next step reads it when LOO-14 runs · Task conversation "LOO-14 retry budget" will read it the next time it runs
   ```
 
 - **Attended manual Task** (`lf attend LOO-12`, `auto` off) with no live Run:
@@ -112,20 +112,38 @@ manually:
 
   ```console
   $ lf steer LOO-12 "keep the retry budget at 3"
-  Saved 0199a2f7 · the code Flow's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
+  Saved 0199a2f7 · the code Graph's next step reads it when LOO-12 runs · Task conversation "LOO-12 retry budget" is set to reopen
   ```
 
 To wake or start a specific conversation directly on any Task—including an
 unattended child or an `auto` Task—address its Session ID (`lf steer <session> "…"`)
 or send a message from Desktop **Chat**.
 
-A steer reaches every Session working on the Task before its next Flow step,
-after a tool call or on its next turn. Only an attended manual Task's idle
-conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
+A Task steer sent from a shell outside a Session, Desktop, Mobile, or a
+review page reaches every eligible Session on the Task. When a Session runs
+`lf steer LOO-12 "…"`, Loopflow skips the sender. It receives no copy, stays
+asleep if idle, and doesn't appear in the receipt. Other eligible Sessions
+still receive the steer. If no worker has read it, the next worker can.
+
+```console
+$ lf steer LOO-12 "keep the retry budget at 3"   # run from the Task conversation while implement is running
+Saved 0199a2f9 · running implement step "LOO-12 implement" will read it after a tool call or on its next turn
+```
+
+If the sending Session is the only Session on the Task, the receipt names only
+the next Flow step (`the code Graph's next step reads it when LOO-12 runs`) or
+reports `nothing reads it until LOO-12 runs`. Explicit Session steers
+(`lf steer <session> "…"`) still reach the named Session even when sent from
+the same Session.
+
+Only an attended manual Task's idle conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
 doesn't start a stopped conversation.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).
+SSH, Hub sync, Linear comments, and `lf work move` preserve the sender.
+Asana strips hidden markers, so a steer arriving only through Asana reaches
+every eligible Session on the Task.
 
 `lf steer LOO-12 --json` returns the receipt: `delivery.reached` is `owner`
 (the steer is in the store of the Machine running the Task), `shared` (it is

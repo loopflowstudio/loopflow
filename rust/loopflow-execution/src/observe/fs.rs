@@ -44,6 +44,21 @@ impl Cache {
         matches!(watches.checkouts.get(checkout), Some(Ok(watch)) if watch.state == WatchState::Installed)
     }
 
+    /// Subscribe a Task files callback to the shared watcher for `checkout` and
+    /// its Git metadata directory. Path preparation and worker spawn errors return
+    /// before registration. Backend failures after registration arrive through `changed`.
+    pub(crate) fn watch_checkout_paths(
+        self: &Arc<Self>,
+        checkout: &Path,
+        changed: impl Fn(PathChanges) + Send + Sync + 'static,
+    ) -> anyhow::Result<FsWatchGuard> {
+        let paths = WatchPaths::checkout(checkout)?;
+        let watcher = self
+            .fs_watcher()
+            .ok_or_else(|| anyhow::anyhow!("shared filesystem watcher could not start"))?;
+        Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))
+    }
+
     /// Watch all existing harness transcript roots through this cache's single
     /// shared filesystem watcher until the returned guard drops.
     pub(crate) fn watch_transcripts(self: &Arc<Self>) -> FsWatchGuard {
@@ -85,21 +100,6 @@ impl Drop for FsWatchGuard {
     }
 }
 
-/// Subscribe a Task files callback to the shared watcher for `checkout` and
-/// its Git metadata directory. Path preparation and worker spawn errors return
-/// before registration. Backend failures after registration arrive through `changed`.
-pub(crate) fn watch_checkout_paths(
-    checkout: &Path,
-    changed: impl Fn(PathChanges) + Send + Sync + 'static,
-) -> anyhow::Result<FsWatchGuard> {
-    let paths = WatchPaths::checkout(checkout)?;
-    let cache = Cache::shared();
-    let watcher = cache
-        .fs_watcher()
-        .ok_or_else(|| anyhow::anyhow!("shared filesystem watcher could not start"))?;
-    Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))
-}
-
 #[derive(Debug)]
 enum FsEvent {
     Path {
@@ -118,18 +118,23 @@ trait RootWatcher {
 
 #[cfg(not(target_os = "macos"))]
 fn native_watcher(queue: Arc<FsEventQueue>) -> Result<RecommendedWatcher, String> {
-    notify::recommended_watcher(move |result: notify::Result<notify::Event>| match result {
+    notify::recommended_watcher(move |result| enqueue_notify_event(&queue, result))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn enqueue_notify_event(queue: &FsEventQueue, result: notify::Result<notify::Event>) {
+    match result {
         Err(error) => queue.push(FsEvent::Error(error.to_string())),
-        Ok(event) if event.need_rescan() => queue.push(FsEvent::Rescan(None)),
         Ok(event) if event.kind.is_access() => {}
+        Ok(event) if event.need_rescan() => queue.push(FsEvent::Rescan(None)),
         Ok(event) => {
             let created = event.kind.is_create();
             for path in event.paths {
                 queue.push(FsEvent::Path { path, created });
             }
         }
-    })
-    .map_err(|error| error.to_string())
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -158,6 +163,8 @@ struct FsEventQueueState {
     overflowed: bool,
     wanted_changed: bool,
     closed: bool,
+    #[cfg(test)]
+    processed: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl FsEventQueue {
@@ -179,6 +186,10 @@ impl FsEventQueue {
         let mut state = self
             .ready
             .wait_while(self.state.lock().expect("fs event queue"), |state| {
+                #[cfg(test)]
+                if state.processed.is_some() {
+                    return false;
+                }
                 !state.closed
                     && !state.wanted_changed
                     && !state.overflowed
@@ -369,6 +380,10 @@ impl FsWatcher {
                     route_fs_events(&worker_watches, &cache, batch.events, batch.overflowed);
                     if batch.wanted_changed {
                         reconcile_watches(&worker_watches, &cache, &mut backend, &mut installed);
+                    }
+                    #[cfg(test)]
+                    if let Some(processed) = batch.processed {
+                        let _ = processed.send(());
                     }
                 }
             })?;

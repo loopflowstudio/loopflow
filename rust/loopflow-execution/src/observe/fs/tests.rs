@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -9,8 +10,8 @@ use loopflow_harness::{transcript, HarnessKind};
 use loopflow_test_support::TestRepo;
 
 use super::{
-    watch_checkout_paths, Cache, FsEvent, FsWatchGuard, FsWatcher, PathChanges, RootWatcher, Sink,
-    Watch, WatchPaths, FS_EVENT_QUEUE_CAPACITY,
+    Cache, FsEvent, FsWatchGuard, FsWatcher, PathChanges, RootWatcher, Sink, Watch, WatchPaths,
+    FS_EVENT_QUEUE_CAPACITY,
 };
 use crate::observe::{
     derived, git, read_to_string, thread_spawns, transcript_turn, Dependencies, Derived,
@@ -28,9 +29,11 @@ struct Backend {
 impl RootWatcher for Backend {
     fn watch_root(&mut self, path: &Path) -> Result<(), String> {
         let _ = self.applying.send(path.to_owned());
-        self.resume
-            .recv_timeout(WAIT)
-            .expect("release watch installation")
+        match self.resume.recv_timeout(WAIT) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("release watch installation"),
+        }
     }
 
     fn unwatch_root(&mut self, path: &Path) -> Result<(), String> {
@@ -77,6 +80,65 @@ fn fake_cache() -> (Arc<Cache>, BackendControl) {
             removed: finished,
         },
     )
+}
+
+#[derive(Debug)]
+pub(crate) struct FakeFsWatch {
+    queue: Arc<super::FsEventQueue>,
+    added: mpsc::Receiver<PathBuf>,
+}
+
+impl Cache {
+    pub(crate) fn with_fake_watcher() -> (Arc<Self>, FakeFsWatch) {
+        let (
+            cache,
+            BackendControl {
+                applying: added,
+                resume,
+                ..
+            },
+        ) = fake_cache();
+        drop(resume);
+        let queue = cache.fs_watcher().unwrap().queue.clone();
+        (cache, FakeFsWatch { queue, added })
+    }
+}
+
+impl FakeFsWatch {
+    // Wait for the worker, independently of whether any listener was notified.
+    fn flush(&self, events: impl IntoIterator<Item = FsEvent>) {
+        let (processed, done) = mpsc::channel();
+        let mut state = self.queue.state.lock().unwrap();
+        state.events.extend(events);
+        state.processed = Some(processed);
+        self.queue.ready.notify_one();
+        drop(state);
+        done.recv_timeout(WAIT).unwrap();
+    }
+
+    pub(crate) fn added_roots(&self) -> HashSet<PathBuf> {
+        self.flush([]);
+        self.added.try_iter().collect()
+    }
+
+    pub(crate) fn push_changes(&self, paths: Vec<PathBuf>) {
+        self.flush(paths.into_iter().map(|path| FsEvent::Path {
+            path,
+            created: false,
+        }));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn push_read(&self, path: PathBuf) {
+        use notify::event::AccessKind;
+        use notify::{Event, EventKind};
+
+        super::enqueue_notify_event(
+            &self.queue,
+            Ok(Event::new(EventKind::Access(AccessKind::Read)).add_path(path)),
+        );
+        self.flush([]);
+    }
 }
 
 fn wait_for(mut ready: impl FnMut() -> bool) {
@@ -221,7 +283,8 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
 fn an_unpreparable_checkout_is_refused_before_registration() {
     const CHECKOUT: &str = "LOOPFLOW_TEST_WATCH_CHECKOUT";
     if let Some(checkout) = std::env::var_os(CHECKOUT) {
-        let error = watch_checkout_paths(Path::new(&checkout), |_| {})
+        let error = Cache::shared()
+            .watch_checkout_paths(Path::new(&checkout), |_| {})
             .expect_err("the missing checkout must fail before a watch is registered");
         assert_eq!(
             error.downcast_ref::<io::Error>().unwrap().kind(),

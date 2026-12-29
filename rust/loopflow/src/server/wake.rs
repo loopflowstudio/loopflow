@@ -1883,7 +1883,7 @@ mod tests {
             }
 
             // Settlement and replacement both precede the next watcher reading.
-            loopflow_execution::ops::recovery::settle();
+            loopflow_execution::ops::recovery::settle(|_| false);
             let graph = store.latest_task_graph(&fixture.task).unwrap().unwrap();
             assert!(graph.run.ended_at.is_some());
             let step = &graph.steps[0].run;
@@ -2102,7 +2102,7 @@ mod tests {
         set_test_machine_booted_at(Some(opened + 1));
         watcher.last_wake_pass = None;
         watcher.read(store, None).unwrap();
-        loopflow_execution::ops::recovery::settle();
+        loopflow_execution::ops::recovery::settle(|_| false);
         set_test_machine_booted_at(None);
         // Its real end is unknown, so the line shows no span.
         assert_eq!(

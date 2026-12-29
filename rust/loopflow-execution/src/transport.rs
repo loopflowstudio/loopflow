@@ -78,10 +78,8 @@ pub(crate) fn provider_exit_code(status: std::process::ExitStatus) -> u8 {
 struct Settling {
     settled: mpsc::Receiver<Settled>,
     since: Instant,
-    fallback: Settled,
+    fallback: Option<Settled>,
     process: String,
-    /// The terminal has its exit; only the records are still being written.
-    delivered: bool,
 }
 
 impl Settling {
@@ -89,7 +87,7 @@ impl Settling {
         record: ExitSettlement,
         status: std::process::ExitStatus,
         waker: UnixStream,
-        departure: Option<Settled>,
+        departure: Option<String>,
     ) -> Self {
         let process = format!(
             "lf/{}",
@@ -99,6 +97,7 @@ impl Settling {
                 .as_str()
                 .replace('-', "")
         );
+        let fallback = Settled::new(&record.provider, status, departure);
         let (sender, settled) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(crate::harness::exit::settle_exit(&record, status));
@@ -107,39 +106,31 @@ impl Settling {
         Self {
             settled,
             since: Instant::now(),
-            fallback: departure.unwrap_or_else(|| Settled {
-                code: provider_exit_code(status),
-                moved: false,
-                lines: Vec::new(),
-            }),
+            fallback: Some(fallback),
             process,
-            delivered: false,
         }
     }
 
     /// When the terminal stops waiting for records, while it still waits.
     fn deadline(&self) -> Option<Instant> {
-        (!self.delivered).then(|| self.since + SETTLE_WAIT)
+        self.fallback.as_ref().map(|_| self.since + SETTLE_WAIT)
     }
 
     /// The settlement once its records are written, or the provider's own exit
     /// once the terminal has waited long enough for them. Delivered once.
     fn poll(&mut self) -> Option<Settled> {
         let deadline = self.deadline()?;
-        let settled = match self.settled.try_recv() {
-            Ok(settled) => settled,
-            Err(mpsc::TryRecvError::Empty) if Instant::now() < deadline => return None,
+        match self.settled.try_recv() {
+            Ok(settled) => {
+                self.fallback = None;
+                Some(settled)
+            }
+            Err(mpsc::TryRecvError::Empty) if Instant::now() < deadline => None,
             Err(_) => {
                 tracing::warn!(process = self.process, "exit records are still being written; returning the terminal with its known outcome");
-                Settled {
-                    code: self.fallback.code,
-                    moved: self.fallback.moved,
-                    lines: std::mem::take(&mut self.fallback.lines),
-                }
+                self.fallback.take()
             }
-        };
-        self.delivered = true;
-        Some(settled)
+        }
     }
 
     /// Give records still being written time to land before the host lets go.
@@ -1559,24 +1550,28 @@ mod tests {
     }
 
     #[test]
-    fn slow_exit_recording_keeps_an_already_observed_move() {
-        let (_sender, settled) = std::sync::mpsc::channel();
-        let mut settling = super::Settling {
-            settled,
-            since: std::time::Instant::now() - super::SETTLE_WAIT,
-            fallback: crate::harness::exit::Settled {
-                moved: true,
-                code: 0,
-                lines: vec!["This conversation moved to tmux %9".into()],
-            },
-            process: "test".into(),
-            delivered: false,
-        };
-        let outcome = settling.poll().unwrap();
-        assert_eq!(outcome.code, 0);
-        assert!(outcome.moved);
-        assert_eq!(outcome.lines, ["This conversation moved to tmux %9"]);
-        assert!(settling.poll().is_none());
+    fn slow_exit_recording_keeps_the_failure_line_or_observed_move() {
+        use crate::harness::exit::Settled;
+        use std::os::unix::process::ExitStatusExt;
+        let status = std::process::ExitStatus::from_raw(24 << 8);
+        let notice = "This conversation moved to tmux %9";
+        for (departure, code, line) in [
+            (Some(notice.into()), 0, notice),
+            (None, 24, "codex exited with 24."),
+        ] {
+            let (_sender, settled) = std::sync::mpsc::channel();
+            let mut settling = super::Settling {
+                settled,
+                since: std::time::Instant::now() - super::SETTLE_WAIT,
+                fallback: Some(Settled::new("codex", status, departure)),
+                process: "test".into(),
+            };
+            let outcome = settling.poll().unwrap();
+            assert_eq!(outcome.code, code);
+            assert_eq!(outcome.moved, code == 0);
+            assert_eq!(outcome.line.as_deref(), Some(line));
+            assert!(settling.poll().is_none());
+        }
     }
 
     #[test]

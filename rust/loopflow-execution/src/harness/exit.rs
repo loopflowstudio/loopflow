@@ -32,7 +32,23 @@ pub struct Settled {
     /// This attachment yielded to another place or provider.
     pub moved: bool,
     /// What a viewer reads after the provider's own exit text.
-    pub lines: Vec<String>,
+    pub line: Option<String>,
+}
+
+impl Settled {
+    pub(crate) fn new(provider: &str, status: ExitStatus, departure: Option<String>) -> Self {
+        let moved = departure.is_some();
+        let code = if moved {
+            0
+        } else {
+            crate::transport::provider_exit_code(status)
+        };
+        Self {
+            code,
+            moved,
+            line: departure.or_else(|| (code != 0).then(|| exit_line(provider, code))),
+        }
+    }
 }
 
 /// What a view prints for a provider that failed, however it learns of the exit.
@@ -63,22 +79,7 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
     if let Some(key) = &exit.capture_key {
         finish_capture(key, outcome);
     }
-    // A failure carries the provider's own code, so the person and the store
-    // read it.
-    let failed = command.failed();
-    let code = if failed {
-        crate::transport::provider_exit_code(status)
-    } else {
-        0
-    };
-    let mut settled = Settled {
-        code,
-        moved: command.moved.is_some(),
-        lines: command.moved.into_iter().collect(),
-    };
-    if failed {
-        settled.lines.push(exit_line(&exit.provider, code));
-    }
+    let settled = Settled::new(&exit.provider, status, command.moved);
     if let Some(Recording {
         store, attachment, ..
     }) = &owner
@@ -88,8 +89,8 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
         // and, as a Graph's step, on its step.
         // A plain interrupt is no error: it reads as interrupted.
         let error = settled
-            .lines
-            .first()
+            .line
+            .as_deref()
             .filter(|_| !matches!(settled.code, 0 | 130));
         let recorded = (|| {
             // A departure succeeded for the launcher. Its zero does not mean
@@ -105,7 +106,7 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
                 &attachment.launcher_lf_process_id,
                 time::OffsetDateTime::now_utc().unix_timestamp(),
                 Some(i32::from(settled.code)),
-                error.map(String::as_str),
+                error,
             )
         })();
         if let Err(error) = recorded {
@@ -163,16 +164,12 @@ pub(crate) fn observe_exit(
             tracing::warn!(%error, session = %owner.session, "cannot record the provider's exit");
         }
     }
-    let lost = owner.is_some_and(|owner| {
-        attachment_lost(owner).unwrap_or_else(|error| {
-            tracing::warn!(%error, session = %owner.session, "cannot read this launch's Session attachment");
-            false
-        })
-    });
+    // Recovery may have released a dead child before its exit arrived.
+    // Only a recorded departure means this launch yielded to another.
     crate::harness::native_session::NativeOutcome {
         status,
-        interrupted: interrupted || lost,
-        moved: lost.then(|| owner.and_then(departure)).flatten(),
+        interrupted,
+        moved: owner.and_then(departure),
     }
 }
 
@@ -222,17 +219,6 @@ pub(crate) fn record_exit(owner: &Recording) -> Result<()> {
         Ok(()) | Err(StoreError::InvalidAuthority(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
-}
-
-/// Whether a mover ended this launch's attachment.
-pub(crate) fn attachment_lost(
-    Recording {
-        store,
-        session,
-        attachment: expected,
-    }: &Recording,
-) -> crate::store::StoreResult<bool> {
-    Ok(store.session_attachment(session)?.as_ref() != Some(expected))
 }
 
 /// Where this launch's conversation went, when a mover ended its attachment.
@@ -374,7 +360,7 @@ mod tests {
                 .unwrap();
             let settled = settle_exit(&exit, ExitStatus::from_raw(0));
             assert_eq!(settled.code, 0);
-            assert!(settled.lines.is_empty(), "{:?}", settled.lines);
+            assert!(settled.line.is_none(), "{settled:?}");
             let terminal: serde_json::Value = serde_json::from_slice(
                 &std::fs::read(capture.artifact_dir().join("terminal.json")).unwrap(),
             )
@@ -387,20 +373,23 @@ mod tests {
     /// step and the capture, whether it exited or a signal ended it.
     #[test]
     fn a_failed_provider_exit_carries_its_own_code_and_says_so() {
-        for (status, code, outcome) in [
-            (3 << 8, 3, "failed"),
-            (7 << 8, 7, "failed"),
-            (130 << 8, 130, "interrupted"),
-            (libc::SIGINT, 130, "interrupted"),
-            (libc::SIGKILL, 137, "failed"),
+        for (status, code, outcome, reaped) in [
+            (3 << 8, 3, "failed", None),
+            (7 << 8, 7, "failed", None),
+            (130 << 8, 130, "interrupted", None),
+            (libc::SIGINT, 130, "interrupted", None),
+            (libc::SIGKILL, 137, "failed", None),
+            (24 << 8, 24, "failed", Some("codex")),
+            (24 << 8, 24, "failed", Some("claude")),
         ] {
+            let provider = reaped.unwrap_or("claude");
             let ledger = TestLedgerGuard::new();
             let home = ledger.home();
             journal::with_runtime(home, &["lf".into(), "-i".into()], || {
                 let capture = crate::session_record::SessionRecorder::begin_at(
                     home,
                     SessionCaptureSpec {
-                        harness: "claude".into(),
+                        harness: provider.into(),
                         model: None,
                         surface: "tui".into(),
                         cwd: home.into(),
@@ -430,14 +419,25 @@ mod tests {
                 let exit = ExitSettlement {
                     session: session.id.to_string(),
                     attachment,
-                    provider: "claude".into(),
-                    client: false,
+                    provider: provider.into(),
+                    client: provider == "codex",
                     cwd: home.into(),
                     capture_key: Some(capture.artifact_key()),
                 };
+                if reaped.is_some() {
+                    // A reused PID proves both processes have exited. Force recovery
+                    // to release the attachment before the holder gets the status.
+                    let pid = std::process::id();
+                    let birth = crate::process::os_process::process_started_at(pid).unwrap().unwrap();
+                    store.record_attachment_holder(&session.id, &exit.attachment, pid, birth - 3600, true).unwrap();
+                    let report = crate::harness::agent_process::reap_in(&store, |_| false).unwrap();
+                    assert_eq!(report.settled, 1, "{report:?}");
+                    assert!(store.session_attachment(&session.id).unwrap().unwrap().lf_process_id.is_none());
+                }
                 let settled = settle_exit(&exit, ExitStatus::from_raw(status));
+                assert_eq!(store.agent_process(&exit.attachment.agent_process_id).unwrap().unwrap().exit_code, Some(i32::from(code)));
                 assert_eq!(settled.code, code, "{status}");
-                assert_eq!(settled.lines, [format!("claude exited with {code}.")]);
+                assert_eq!(settled.line, Some(format!("{provider} exited with {code}.")));
                 assert_eq!(
                     step_end(&store, &launcher),
                     (Some(i32::from(code)), Some(outcome)),
@@ -526,9 +526,8 @@ mod tests {
             assert_eq!(settled.code, 0);
             assert!(settled.moved);
             assert!(settled
-                .lines
-                .iter()
-                .any(|line| line.contains("moved to tmux %9")));
+                .line
+                .is_some_and(|line| line.contains("moved to tmux %9")));
             assert_eq!(
                 store.session_attachment(&session.id).unwrap(),
                 Some(next.clone())

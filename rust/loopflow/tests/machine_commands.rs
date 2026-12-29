@@ -9058,6 +9058,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
         laptop
             .request_with_key(
                 Write::SteerSend {
+                    sender_session_id: None,
                     target: loopflow_model::contract::SteerTarget::Session {
                         session_id: session.to_string().into(),
                     },
@@ -9624,6 +9625,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(cli["body"], page);
 
     let steer = |task: Option<String>, message: &str| Write::SteerSend {
+        sender_session_id: None,
         target: loopflow_model::contract::SteerTarget::Session {
             session_id: id.into(),
         },
@@ -11421,6 +11423,18 @@ fn sweep_answer(store: &loopflow_storage::sqlite::SqliteStore, key: &str) {
     );
 }
 
+fn assert_steer_sender(store: &loopflow_execution::store::sqlite::SqliteStore, receipt: &Value) {
+    let sender: String = rusqlite::Connection::open(store.path().unwrap())
+        .unwrap()
+        .query_row(
+            "SELECT sender_session_id FROM steers WHERE id=?1",
+            [receipt["steer_id"].as_str().unwrap()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(sender, "writer");
+}
+
 #[test]
 fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
     use loopflow::lf::commands::write::Write;
@@ -11441,6 +11455,7 @@ fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
     let _owner = served_mini(&fixture);
     let (server, socket) = served(&fixture);
     let request = Write::SteerSend {
+        sender_session_id: Some("writer".into()),
         target: SteerTarget::Work {
             work_id: WorkId::parse(task.as_str()).unwrap(),
         },
@@ -11483,6 +11498,7 @@ fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
     assert!(plan.local.task_steers(&task).unwrap().is_empty());
     let original = plan.remote.command_answer(key).unwrap().unwrap();
     let mut expected = original.outcome.unwrap();
+    assert_steer_sender(&plan.remote, &expected);
     assert_eq!(expected["delivery"]["reached"], "owner");
     expected["delivery"]["sentence"] = json!(format!(
         "mini · {}",
@@ -11575,6 +11591,7 @@ fn cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame() {
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let request = Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Session {
             session_id: session.into(),
         },
@@ -11629,6 +11646,7 @@ fn cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame() {
 
     // A pin naming the gateway also overrides the Task's current owner.
     let here = Write::SteerSend {
+        sender_session_id: None,
         target: SteerTarget::Work {
             work_id: WorkId::parse(task.as_str()).unwrap(),
         },
@@ -11660,6 +11678,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     let send = |message: &str| {
         fixture
             .command(&["steer", task.as_str(), message, "--json"])
+            .env("LF_AGENT_CALLER", serde_json::json!({"session_id":"writer", "origin_exec_id":uuid::Uuid::new_v4().to_string()}).to_string())
             .current_dir(&plan.local_path)
             .output()
             .unwrap()
@@ -11667,6 +11686,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     let output = send("Use the existing parser");
     assert_success(&output);
     let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_steer_sender(&plan.remote, &receipt);
     assert_eq!(receipt["delivery"]["reached"], "owner");
     assert_eq!(receipt["delivery"]["runs_on"]["label"], "mini");
     assert!(receipt["delivery"]["sentence"]
@@ -11684,6 +11704,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     let error = Connection::open_at(Path::new(&socket))
         .unwrap()
         .request(Operation::Write(Write::SteerSend {
+            sender_session_id: None,
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             },
@@ -11737,6 +11758,7 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
             .unwrap()
             .request_with_key(
                 Operation::Write(Write::SteerSend {
+                    sender_session_id: None,
                     target: loopflow_model::contract::SteerTarget::Work {
                         work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
                     },
@@ -11792,6 +11814,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     let receipt = Connection::open_at(Path::new(&socket))
         .unwrap()
         .request(Operation::Write(Write::SteerSend {
+            sender_session_id: Some("writer".into()),
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             },
@@ -11802,6 +11825,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
         }))
         .unwrap()
         .result;
+    assert_steer_sender(&plan.local, &receipt);
     assert_eq!(receipt["delivery"]["reached"], "here", "{receipt}");
     assert_eq!(receipt["delivery"]["runs_on"]["id"], owner.as_str());
     assert!(
@@ -11815,6 +11839,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     let refused = Connection::open_at(Path::new(&socket))
         .unwrap()
         .request(Operation::Write(Write::SteerSend {
+            sender_session_id: None,
             target: loopflow_model::contract::SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
             },

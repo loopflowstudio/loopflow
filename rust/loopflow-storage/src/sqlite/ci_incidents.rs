@@ -500,8 +500,7 @@ impl super::SqliteStore {
             &format!("ci-fix:{}", landing.id),
             identity,
             &loopflow_model::durable::Author::Named("lf land".into()),
-            text,
-            crate::steer::SteerDeliveryMode::AfterTurn,
+            crate::steer::SteerMessage::unkeyed(text, crate::steer::SteerDeliveryMode::AfterTurn),
         )?;
         tx.commit()?;
         Ok(true)

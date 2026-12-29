@@ -276,7 +276,8 @@ echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"'"$thread"'
 # A fixture that left `tool_turn.py` gets the hooks lf declared, run around a tool.
 if [ -f "$LF_HOME/tool_turn.py" ]; then
     hooks=$(printf '%s' "$thread_start" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["params"]["config"]["hooks"]))')
-    python3 "$LF_HOME/tool_turn.py" "$thread" "$hooks" || exit 1
+    caller=$(printf '%s' "$thread_start" | python3 -c 'import json, sys; print(json.load(sys.stdin)["params"]["config"]["shell_environment_policy.set"]["LF_AGENT_CALLER"])')
+    LF_AGENT_CALLER="$caller" python3 "$LF_HOME/tool_turn.py" "$thread" "$hooks" || exit 1
 fi
 if [ -f "$LF_HOME/ask-question" ]; then
     echo '{"id":40,"method":"item/tool/requestUserInput","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","itemId":"question","questions":[{"id":"fixture","header":"Fixture","question":"Use the fixture?","options":null,"isOther":false,"isSecret":false}]}}'

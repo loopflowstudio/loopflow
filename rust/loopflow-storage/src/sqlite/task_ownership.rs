@@ -925,8 +925,7 @@ fn notify_superseded_in(
         &format!("ownership:{}", entry.id),
         "local",
         &loopflow_model::durable::Author::Named("Loopflow".into()),
-        &text,
-        crate::steer::SteerDeliveryMode::Immediate,
+        crate::steer::SteerMessage::unkeyed(&text, crate::steer::SteerDeliveryMode::Immediate),
     )?;
     super::children::insert_task_event_in(
         conn,

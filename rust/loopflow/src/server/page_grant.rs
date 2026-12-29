@@ -109,6 +109,7 @@ impl PageActions {
         matches!(
             operation,
             Operation::Write(Write::SteerSend {
+                sender_session_id: None,
                 target,
                 delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
                 work_id: None,
@@ -202,6 +203,7 @@ pub(crate) fn declared(
         }
         | Write::WorkUpdate { .. } => true,
         Write::SteerSend {
+            sender_session_id: None,
             target,
             work_id: None,
             machine: None,
@@ -224,6 +226,37 @@ mod tests {
 
     use super::{PageActions, WorkStamp};
     use crate::server::wire::ClientMessage;
+
+    #[test]
+    fn neither_the_dock_nor_a_stamped_action_can_exclude_a_session() {
+        use crate::lf::commands::write::Write;
+        use crate::server::wire::Operation;
+        let target = loopflow_model::contract::SteerTarget::Work {
+            work_id: loopflow_model::id::WorkId::parse("task_00000000000040008000000000000001")
+                .unwrap(),
+        };
+        let mut page = PageActions {
+            directory: PathBuf::from("/nowhere"),
+            work: WorkStamp::Repository,
+            steer: Some(target.clone()),
+            operations: Vec::new(),
+            images: Vec::new(),
+        };
+        let send = |sender_session_id| {
+            Operation::Write(Write::SteerSend {
+                target: target.clone(),
+                body: "Review".into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                sender_session_id,
+                work_id: None,
+                machine: None,
+            })
+        };
+        assert!(page.allows(&send(None)));
+        let forged = send(Some("reader".into()));
+        page.operations.push(serde_json::to_value(&forged).unwrap());
+        assert!(!page.allows(&forged));
+    }
 
     /// A review page's browser carrier reaches only what the page stamps, and
     /// stamping an operation outside the grantable few grants nothing.

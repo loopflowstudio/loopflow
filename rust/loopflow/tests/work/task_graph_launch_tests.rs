@@ -2206,11 +2206,10 @@ fn worker(harness: HarnessKind) -> (&'static str, String, &'static str) {
 }
 
 /// One `implement` step on each stand-in: it settles and the Graph moves on,
-/// with its answer, native thread and usage recorded. While its one tool
-/// runs, `lf steer` saves a steer; the hooks lf gave the harness return the
-/// step's context before the tool and the steer after it.
+/// with its answer, native thread and usage recorded. Compare the receipts
+/// from both sides of the conversation with what each hook actually renders.
 #[test]
-fn a_task_step_runs_as_a_worker_on_every_harness() {
+fn task_steer_skips_sending_session_on_every_harness() {
     for harness in HarnessKind::ALL {
         let provider = harness.as_str();
         let (agent, script, answer) = worker(harness);
@@ -2227,7 +2226,83 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
 
         let started = task.run(&["task", "run", "INF-123", "worker", "-a", agent]);
         wait_for("the worker's tool", || home.join("holding").exists());
-        task.ok(&["steer", "INF-123", "WORKER_DIRECTION"]);
+        let store = &task.registered.store.sqlite;
+        let scope = loopflow_storage::session::PrimaryScope::Task(task.registered.task.id.clone());
+        let primary = store.primary_session(&scope).unwrap().unwrap().id;
+        let primary = primary.as_str();
+        let started_at =
+            loopflow_execution::process::os_process::process_started_at(std::process::id())
+                .unwrap()
+                .unwrap();
+        let adapter = loopflow_storage::test_fixture::attach_steer_session(
+            store, primary, "native", started_at,
+        );
+        let context = fs::read_to_string(home.join("hook-context")).unwrap();
+        let worker = context
+            .split_once("This Session: ")
+            .unwrap()
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        let check = |receipt: serde_json::Value, expected: &[&str]| {
+            let sessions = receipt["delivery"]["sessions"].as_array().unwrap();
+            let actual: Vec<_> = sessions
+                .iter()
+                .map(|s| s["session"].as_str().unwrap())
+                .collect();
+            assert_eq!(actual.len(), expected.len(), "{provider}: {receipt}");
+            assert!(
+                expected.iter().all(|id| actual.contains(id)),
+                "{provider}: {receipt}"
+            );
+        };
+        let json = |output: std::process::Output| {
+            assert!(output.status.success(), "{provider}: {output:?}");
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+        };
+        let caller = serde_json::json!({"session_id":primary, "origin_exec_id":loopflow_model::id::LfProcessId::new()});
+        let sent = command(
+            task.repo.path(),
+            home,
+            &["steer", "INF-123", "FROM_PRIMARY", "--json"],
+        )
+        .env("LF_AGENT_CALLER", caller.to_string())
+        .output()
+        .unwrap();
+        check(json(sent), &[worker]);
+        assert!(!store.has_undelivered_steers(primary).unwrap());
+        assert_eq!(
+            json(task.run(&["session", "steers", primary, "--json"]))["pending"],
+            0
+        );
+        let primary_hook = || {
+            loopflow_execution::steer::claim(
+                store,
+                task.repo.path(),
+                &adapter,
+                "native",
+                loopflow_execution::steer::NativeBoundary::Turn,
+            )
+            .unwrap()
+        };
+        assert!(primary_hook().is_none());
+        check(
+            json(task.run(&["steer", "INF-123", "FROM_OUTSIDE", "--json"])),
+            &[primary, worker],
+        );
+        // Run inside the provider's tool environment, including Codex's thread settings.
+        fs::write(
+            home.join("tool.sh"),
+            format!(
+                r#"set -eu
+"{lf}" steer INF-123 FROM_WORKER --json > "$LF_HOME/from-worker"
+"{lf}" steer "{worker}" SELF_DIRECT --json > "$LF_HOME/self-direct"
+"#,
+                lf = loopflow_test_support::lf_binary()
+            ),
+        )
+        .unwrap();
         fs::write(home.join("tool-done"), "").unwrap();
         let ran = task.ran(started);
         assert!(ran.success(), "{provider}: {}", ran.text);
@@ -2261,14 +2336,30 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
             "{provider}: missing worker answer"
         );
 
-        let context = fs::read_to_string(home.join("hook-context")).unwrap();
+        assert_eq!(worker, session);
         assert!(
-            context.contains(&format!("This Session: {session}\n"))
-                && context.contains("This Session's Task: INF-123"),
+            context.contains("This Session's Task: INF-123"),
             "{provider}: {context}",
         );
         let steer = fs::read_to_string(home.join("hook-steer")).unwrap();
-        assert!(steer.contains("WORKER_DIRECTION"), "{provider}: {steer}");
+        for direction in ["FROM_PRIMARY", "FROM_OUTSIDE", "SELF_DIRECT"] {
+            assert!(steer.contains(direction), "{provider}: {steer}");
+        }
+        assert!(!steer.contains("FROM_WORKER"), "{provider}: {steer}");
+        for (file, reader) in [("from-worker", primary), ("self-direct", worker)] {
+            check(
+                serde_json::from_slice(&fs::read(home.join(file)).unwrap()).unwrap(),
+                &[reader],
+            );
+        }
+        let heard = primary_hook().unwrap().text;
+        for direction in ["FROM_OUTSIDE", "FROM_WORKER", "FROM_PRIMARY", "SELF_DIRECT"] {
+            assert_eq!(
+                heard.contains(direction),
+                matches!(direction, "FROM_OUTSIDE" | "FROM_WORKER"),
+                "{provider}: {heard:?}"
+            );
+        }
 
         let runs = task.run(&["usage", "--days", "0", "--work", "INF-123", "--json"]);
         let runs: serde_json::Value = serde_json::from_slice(&runs.stdout).unwrap();

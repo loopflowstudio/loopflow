@@ -975,7 +975,7 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
 }
 
 fn update(label: &str) -> anyhow::Result<()> {
-    use super::install::RemoteInstall;
+    use super::install::RemoteTarget;
 
     let local_only = || anyhow!("run `lf install` to update this Machine");
     if label == "local" {
@@ -1004,16 +1004,16 @@ fn update(label: &str) -> anyhow::Result<()> {
     })?;
     let name = machine.name();
     let ssh = install_ssh(&machine.route)?;
-    let remote = RemoteInstall::probe(ssh(), &machine.id, private)
+    let (target, version) = RemoteTarget::probe_update(ssh(), &machine.id, private)
         .with_context(|| format!("inspect {name} before updating it"))?;
     let local = crate::build_info::BUILD_VERSION;
-    let pin = pinned_install_command(&remote.version);
-    if remote.version == local && pin.is_some() {
+    let pin = pinned_install_command(&version);
+    if version == local && pin.is_some() {
         println!("{name}: already running lf {local}");
         return Ok(());
     }
-    println!("{name}: {} → {local}", remote.version);
-    remote.update(ssh(), private).with_context(|| match pin {
+    println!("{name}: {version} → {local}");
+    target.install(ssh(), private).with_context(|| match pin {
         Some(command) => format!(
             "could not update {name}; to install its build on this Machine, run `{command}`"
         ),

@@ -632,20 +632,13 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 
 ### Keep remote Machines on the same build
 
-When `lf machine add <target>` reaches an SSH host without `lf` in an
-interactive terminal, it offers to install this Machine's exact build, sets up
-scheduled updates there, and registers the host so both sides start in sync.
-Non-interactive calls (`-b`, `--json`, or without a terminal) do not install
-and return a manual install hint instead.
+In a terminal, `lf machine add <target>` offers to install this Machine's
+exact build if the SSH host lacks `lf`. With `-b`, `--json`, or no terminal,
+it prints manual installation instructions instead.
 
-```text
-$ lf machine add mini
-No lf on mini. Install lf 0.17.0+e7966415a? [Y/n]: y
-mini  mini  home_11111111111111111111111111111111
-
-$ lf machine ls --check mini
-mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a
-```
+On first install, Loopflow schedules updates and leaves the server off until
+the first peer connection. If scheduling fails, the host still registers.
+Retry with `lf --machine <name> install schedule`.
 
 Run `lf machine ls --check <name>` at any time to compare builds. If they
 differ or protocol negotiation fails, Loopflow suggests a command for each
@@ -666,14 +659,11 @@ mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a
 ```
 
 `lf machine update <name>` installs this build on an added Mac, Linux host,
-or live rental over SSH, even if the remote runs a newer build. Both
-`lf machine add` (on a bare host) and `lf machine update` promote through
-`lf install promote` on the remote (refreshing any active server); if an
-existing store there has migrations this build cannot read, promotion refuses
-and leaves the installation unchanged. A bare host keeps its server off until
-the first peer connection needs it, and if scheduling automatic updates fails,
-`lf machine add` still registers the host and warns with
-`lf --machine <name> install schedule`.
+or live rental over SSH, even if the remote runs a newer build.
+Both `add` and `update` run `lf install promote` on the host to refresh any
+active server.
+If this build cannot read the remote store, promotion leaves the installation
+unchanged.
 
 To match the remote here, use the suggested `lf install --version <tag>` or
 `lf install --revision <sha>`. Neither direction changes the recorded update

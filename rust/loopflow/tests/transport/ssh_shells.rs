@@ -134,6 +134,30 @@ impl Ssh {
         command
     }
 
+    fn assert_matching_build(&self) {
+        let local = loopflow::build_info::BUILD_VERSION;
+        let entry = self.destination.home.path().join(".local/bin/lf");
+        let digest = loopflow_execution::installation::file_sha256;
+        assert_eq!(
+            digest(&entry).unwrap(),
+            digest(Path::new(env!("CARGO_BIN_EXE_lf"))).unwrap()
+        );
+        let status = self
+            .source_command(&["machine", "ls", "--check", "fixture"])
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "{status:?}");
+        assert!(
+            String::from_utf8_lossy(&status.stdout)
+                .contains(&format!("reachable  remote lf {local} / local lf {local}")),
+            "{status:?}"
+        );
+        assert!(
+            !String::from_utf8_lossy(&status.stderr).contains("lf versions differ"),
+            "{status:?}"
+        );
+    }
+
     fn control(&self, socket: &Path, operation: &str) -> Command {
         let mut command = Command::new("/usr/bin/ssh");
         command
@@ -422,31 +446,12 @@ fn machine_add_bare_host_over_ssh_installs_the_drivers_build() {
         String::from_utf8_lossy(&add.screen)
     );
 
-    let entry = home.join(".local/bin/lf");
-    let version = success(fixture.destination.command_from(&entry, &["--version"]));
-    assert_eq!(
-        loopflow_execution::build_identity::parse_version(&version),
-        Some(local)
-    );
     let saved: serde_json::Value = serde_json::from_str(&success(
         fixture.source_command(&["machine", "ls", "fixture", "--json"]),
     ))
     .unwrap();
     assert_eq!(saved[0]["id"], fixture.machine);
-    let status = fixture
-        .source_command(&["machine", "ls", "--check", "fixture"])
-        .output()
-        .unwrap();
-    assert!(status.status.success(), "{status:?}");
-    assert!(
-        String::from_utf8_lossy(&status.stdout)
-            .contains(&format!("reachable  remote lf {local} / local lf {local}")),
-        "{status:?}"
-    );
-    assert!(
-        !String::from_utf8_lossy(&status.stderr).contains("lf versions differ"),
-        "{status:?}"
-    );
+    fixture.assert_matching_build();
 }
 
 #[test]
@@ -471,13 +476,10 @@ fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {
     std::os::unix::fs::symlink(&previous, &entry).unwrap();
     script(&fixture.bin.join("gh"), "#!/bin/sh\nexit 1\n");
 
-    let status = || {
-        fixture
-            .source_command(&["machine", "ls", "--check", "fixture"])
-            .output()
-            .unwrap()
-    };
-    let before = status();
+    let before = fixture
+        .source_command(&["machine", "ls", "--check", "fixture"])
+        .output()
+        .unwrap();
     assert!(before.status.success(), "{before:?}");
     let warning = String::from_utf8_lossy(&before.stderr);
     assert!(warning.contains("lf versions differ"), "{warning}");
@@ -516,25 +518,10 @@ fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {
         success(update()),
         format!("fixture: 0.17.0+0c85961b13 → {local}\n")
     );
-    let digest = loopflow_execution::installation::file_sha256;
-    assert_eq!(
-        digest(&entry).unwrap(),
-        digest(Path::new(env!("CARGO_BIN_EXE_lf"))).unwrap()
-    );
     assert!(std::fs::read_to_string(previous)
         .unwrap()
         .contains("0c85961b13"));
-    let after = status();
-    assert!(after.status.success(), "{after:?}");
-    assert!(
-        String::from_utf8_lossy(&after.stdout)
-            .contains(&format!("reachable  remote lf {local} / local lf {local}")),
-        "{after:?}"
-    );
-    assert!(
-        !String::from_utf8_lossy(&after.stderr).contains("lf versions differ"),
-        "{after:?}"
-    );
+    fixture.assert_matching_build();
     if !local.ends_with(".dirty") {
         assert_eq!(
             success(update()),

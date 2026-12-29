@@ -14,34 +14,21 @@ use loopflow_model::durable::MachineId;
 use super::published::{checked, matching_package, require_revision};
 
 #[derive(Debug)]
-pub(in crate::lf::commands) struct RemoteInstall {
-    id: MachineId,
-    pub version: String,
-    target: RemoteTarget,
-}
-
-#[derive(Debug)]
-struct RemoteTarget {
+pub(in crate::lf::commands) struct RemoteTarget {
+    expected: Option<MachineId>,
     os: &'static str,
     arch: &'static str,
     cli: String,
     app: Option<String>,
 }
 
-impl RemoteInstall {
-    pub(in crate::lf::commands) fn probe(
+impl RemoteTarget {
+    pub(in crate::lf::commands) fn probe_update(
         ssh: Command,
         expected: &MachineId,
         private: bool,
-    ) -> Result<Self> {
-        let script = format!("{}\n{PROBE}", lf_remote_path());
-        let output = run_ssh(
-            ssh,
-            &script,
-            Stdio::null(),
-            private,
-            Duration::from_secs(20),
-        )?;
+    ) -> Result<(Self, String)> {
+        let output = run_probe(ssh, PROBE, private)?;
         let fields: Vec<_> = std::str::from_utf8(&output)?
             .split_terminator('\0')
             .collect();
@@ -53,20 +40,17 @@ impl RemoteInstall {
         verify_identity(expected, &id)?;
         let version = loopflow_execution::build_identity::parse_version(version)
             .context("remote did not return its lf version")?;
-        Ok(Self {
-            id,
-            version: version.to_owned(),
-            target: RemoteTarget::parse(os, arch, cli, app)?,
-        })
+        let target = Self::parse(os, arch, cli, app, Some(id))?;
+        Ok((target, version.to_owned()))
     }
 
-    pub(in crate::lf::commands) fn update(&self, ssh: Command, private: bool) -> Result<()> {
-        self.target.install(ssh, Some(&self.id), private)
-    }
-}
-
-impl RemoteTarget {
-    fn parse(os: &str, arch: &str, cli: &str, app: &str) -> Result<Self> {
+    fn parse(
+        os: &str,
+        arch: &str,
+        cli: &str,
+        app: &str,
+        expected: Option<MachineId>,
+    ) -> Result<Self> {
         let os = match os {
             "Darwin" => "macos",
             "Linux" => "linux",
@@ -85,6 +69,7 @@ impl RemoteTarget {
             );
         }
         Ok(Self {
+            expected,
             os,
             arch,
             cli: cli.to_owned(),
@@ -92,7 +77,7 @@ impl RemoteTarget {
         })
     }
 
-    fn install(&self, ssh: Command, expected: Option<&MachineId>, private: bool) -> Result<()> {
+    pub(in crate::lf::commands) fn install(&self, ssh: Command, private: bool) -> Result<()> {
         let directory = tempfile::tempdir()?;
         let cli = matching_package(self.os, self.arch, self.app.is_some(), directory.path())?;
         let payload = if self.app.is_some() {
@@ -106,7 +91,7 @@ impl RemoteTarget {
         } else {
             cli
         };
-        promote_remote(ssh, &payload, Some(self), expected, private)
+        promote_remote(ssh, &payload, Some(self), private)
     }
 }
 
@@ -136,24 +121,17 @@ fn bare_target(output: &[u8]) -> Result<Option<RemoteTarget>> {
         .collect();
     match fields[..] {
         ["present"] => Ok(None),
-        [os, arch, cli, app] => RemoteTarget::parse(os, arch, cli, app).map(Some),
+        [os, arch, cli, app] => RemoteTarget::parse(os, arch, cli, app, None).map(Some),
         _ => bail!("remote did not return its installation target"),
     }
 }
 
 pub(in crate::lf::commands) fn install_bare(ssh: impl Fn() -> Command, label: &str) -> Result<()> {
-    let script = format!("{}\n{BARE_PROBE}", lf_remote_path());
-    let output = run_ssh(
-        ssh(),
-        &script,
-        Stdio::null(),
-        false,
-        Duration::from_secs(20),
-    )?;
+    let output = run_probe(ssh(), BARE_PROBE, false)?;
     let Some(target) = bare_target(&output)? else {
         return Ok(());
     };
-    target.install(ssh(), None, false)?;
+    target.install(ssh(), false)?;
     let schedule = format!("{} install schedule", sh_quote(&target.cli));
     if let Err(error) = run_ssh(
         ssh(),
@@ -198,7 +176,7 @@ pub(in crate::lf::commands) fn bootstrap_rental(
     let directory = tempfile::tempdir()?;
     let cli = matching_package("linux", arch, false, directory.path())?;
     let digest = file_sha256(&cli)?;
-    promote_remote(ssh, &cli, None, None, private)?;
+    promote_remote(ssh, &cli, None, private)?;
     Ok(digest)
 }
 
@@ -206,11 +184,10 @@ fn promote_remote(
     ssh: Command,
     payload: &Path,
     remote: Option<&RemoteTarget>,
-    expected: Option<&MachineId>,
     private: bool,
 ) -> Result<()> {
     let revision = crate::build_info::source_revision();
-    let script = promotion_script(remote, expected, crate::build_info::BUILD_VERSION, revision);
+    let script = promotion_script(remote, crate::build_info::BUILD_VERSION, revision);
     let output = run_remote(ssh, &script, Stdio::from(File::open(payload)?), private)?;
     serde_json::from_slice::<super::BinaryPreflight>(&output)
         .context("read the installed remote build's identity")
@@ -231,6 +208,17 @@ pub(in crate::lf::commands) fn run_remote(
     private: bool,
 ) -> Result<Vec<u8>> {
     run_ssh(ssh, script, input, private, Duration::from_secs(300))
+}
+
+fn run_probe(ssh: Command, probe: &str, private: bool) -> Result<Vec<u8>> {
+    let script = format!("{}\n{probe}", lf_remote_path());
+    run_ssh(
+        ssh,
+        &script,
+        Stdio::null(),
+        private,
+        Duration::from_secs(20),
+    )
 }
 
 fn run_ssh(
@@ -273,20 +261,19 @@ fn run_ssh(
     Ok(output.stdout)
 }
 
-fn promotion_script(
-    remote: Option<&RemoteTarget>,
-    expected: Option<&MachineId>,
-    version: &str,
-    revision: &str,
-) -> String {
-    let (cli, app) = match remote {
-        Some(remote) => (sh_quote(&remote.cli), remote.app.as_deref().unwrap_or("")),
-        None => (r#""$HOME/.local/bin/lf""#.into(), ""),
+fn promotion_script(remote: Option<&RemoteTarget>, version: &str, revision: &str) -> String {
+    let (cli, app, id) = match remote {
+        Some(remote) => (
+            sh_quote(&remote.cli),
+            remote.app.as_deref().unwrap_or(""),
+            remote.expected.as_ref().map_or("", MachineId::as_str),
+        ),
+        None => (r#""$HOME/.local/bin/lf""#.into(), "", ""),
     };
     format!(
         "cli_target={cli}\napp_target={}\nexpected_machine={}\nversion={}\nrevision={}\n{PROMOTE}",
         sh_quote(app),
-        sh_quote(expected.map_or("", MachineId::as_str)),
+        sh_quote(id),
         sh_quote(version),
         sh_quote(revision),
     )
@@ -445,14 +432,11 @@ mod tests {
             .arg("-c")
             .env("HOME", &root)
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
-        let remote = RemoteInstall::probe(shell, &id, false).unwrap();
-        assert_eq!((remote.target.os, remote.target.arch), ("macos", "aarch64"));
-        assert_eq!(remote.version, "0.17.0");
-        assert_eq!(Path::new(&remote.target.cli), entry);
-        assert_eq!(
-            remote.target.app.as_deref().map(Path::new),
-            Some(app.as_path())
-        );
+        let (target, version) = RemoteTarget::probe_update(shell, &id, false).unwrap();
+        assert_eq!((target.os, target.arch), ("macos", "aarch64"));
+        assert_eq!(version, "0.17.0");
+        assert_eq!(Path::new(&target.cli), entry);
+        assert_eq!(target.app.as_deref().map(Path::new), Some(app.as_path()));
     }
 
     #[test]
@@ -468,12 +452,13 @@ mod tests {
         let run = |expected: Option<&MachineId>, revision: &str, refusal: bool| {
             use std::io::{Seek, Write};
             let remote = RemoteTarget {
+                expected: expected.cloned(),
                 os: "linux",
                 arch: "x86_64",
                 cli: target.to_str().unwrap().into(),
                 app: None,
             };
-            let script = promotion_script(Some(&remote), expected, "0.17.0+123456789", "wanted");
+            let script = promotion_script(Some(&remote), "0.17.0+123456789", "wanted");
             let mut input = tempfile::tempfile().unwrap();
             let promote = if refusal {
                 "echo 'store is ahead' >&2; exit 1"

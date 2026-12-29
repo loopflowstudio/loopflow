@@ -45,7 +45,7 @@ mod epoch_fence_tests;
 mod published;
 mod remote;
 pub use published::{parse_release_pin, parse_revision_pin, Selection, Stream};
-pub(super) use remote::{bootstrap_rental, install_bare, run_remote, RemoteInstall};
+pub(super) use remote::{bootstrap_rental, install_bare, run_remote, RemoteTarget};
 
 pub fn run(
     selection: Option<Selection<'_>>,

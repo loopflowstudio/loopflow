@@ -1698,6 +1698,20 @@ pub fn now() -> time::OffsetDateTime {
     time::OffsetDateTime::from_unix_timestamp(at).expect("observed system timestamp")
 }
 
+/// Doctor is a one-shot read. Keep its bounded walk out of the long-lived
+/// fact cache so each report measures current allocation, including WAL growth.
+pub fn footprint(database: &Path) -> crate::disk::Footprint {
+    if crate::store::custom_home_selected() {
+        return crate::disk::footprint(database, None);
+    }
+    let root = crate::installation::root();
+    let mut report = crate::disk::footprint(database, root.as_deref().ok());
+    if root.is_err() {
+        report.unreadable_paths += 1;
+    }
+    report
+}
+
 /// Free bytes on the volume holding `path`, or `None` while at least `limit`.
 /// Below the limit the figure is rounded down to 100 MB, so a healthy volume
 /// never changes the answer.

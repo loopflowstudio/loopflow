@@ -65,7 +65,7 @@ impl DbId {
 
 type Frontier = Mutex<Option<ValidatedFrontier>>;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct PoolKey {
     db: DbId,
     mode: PoolMode,
@@ -73,18 +73,11 @@ pub(crate) struct PoolKey {
 }
 
 impl PoolKey {
-    pub(crate) fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
-        let db = DbId::for_path(path, mode)?;
-        let mut pool = POOL.lock().ok()?;
-        if let Some(frontier) = pool.databases.get(&db).and_then(Weak::upgrade) {
-            return Some(Self { db, mode, frontier });
-        }
-        let evicted = pool.evict(&db.path);
-        let frontier = Arc::new(Mutex::new(None));
-        pool.databases.insert(db.clone(), Arc::downgrade(&frontier));
-        drop(pool);
-        drop(evicted);
-        Some(Self { db, mode, frontier })
+    /// A newly created database has no identity until SQLite has opened it.
+    pub(crate) fn created(path: &Path) -> Option<Self> {
+        let db = DbId::for_path(path, PoolMode::Write)?;
+        let (key, _evicted) = POOL.lock().ok()?.register(db, PoolMode::Write);
+        Some(key)
     }
 
     fn matches(&self, other: &Self) -> bool {
@@ -109,14 +102,6 @@ fn is_accessible(path: &Path, mode: PoolMode) -> bool {
     };
     // SAFETY: `c_path` is a valid NUL-terminated C string; `access` only checks permissions.
     unsafe { libc::access(c_path.as_ptr(), flags) == 0 }
-}
-
-/// Plain readers share connections with validated readers. A floor check alone
-/// cannot establish schema integrity or that every shared migration was applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Validation {
-    ReaderFloor,
-    Current,
 }
 
 /// What a pooled connection last validated against this binary's schema.
@@ -144,6 +129,39 @@ pub(crate) struct ValidatedFrontier {
 }
 
 impl ValidatedStamp {
+    /// Capture before validation so a concurrent upgrade cannot stamp a newer
+    /// ledger with an older snapshot's successful validation.
+    pub(crate) fn capture(conn: &Connection) -> Option<Self> {
+        let schema = ValidatedSchema {
+            data_version: read_data_version(conn).ok()?,
+            schema_version: read_schema_version(conn).ok()?,
+        };
+        Some(Self {
+            ledger: ledger_fingerprint(conn).ok()?,
+            schema: Some(schema),
+            tokens_migrated: false,
+        })
+    }
+
+    fn is_current(&mut self, conn: &Connection) -> bool {
+        let Some(schema) = &mut self.schema else {
+            return false;
+        };
+        let Ok(version) = read_data_version(conn) else {
+            return false;
+        };
+        if version == schema.data_version {
+            return true;
+        }
+        if read_schema_version(conn).ok() != Some(schema.schema_version)
+            || ledger_fingerprint(conn).ok() != Some(self.ledger)
+        {
+            return false;
+        }
+        schema.data_version = version;
+        true
+    }
+
     pub(crate) fn frontier(&self) -> Option<ValidatedFrontier> {
         Some(ValidatedFrontier {
             schema_version: self.schema.as_ref()?.schema_version,
@@ -166,17 +184,32 @@ impl ValidatedStamp {
 
 pub(crate) struct PooledConn {
     pub(crate) conn: Connection,
-    pub(crate) history: Arc<HistoryFile>,
+    // Fresh connections join the directory’s history only after validation.
+    pub(crate) history: Option<Arc<HistoryFile>>,
     pub(crate) validated: Option<ValidatedStamp>,
-    pub(crate) busy: Option<Duration>,
+}
+
+impl PooledConn {
+    pub(crate) fn is_current(&mut self, require_tokens: bool) -> bool {
+        self.validated.as_mut().is_some_and(|stamp| {
+            (!require_tokens || stamp.tokens_migrated) && stamp.is_current(&self.conn)
+        })
+    }
+
+    pub(crate) fn new(conn: Connection) -> Self {
+        Self {
+            conn,
+            history: None,
+            validated: None,
+        }
+    }
 }
 
 /// Returns a borrowed connection to the process pool when the last handle to a
 /// [`crate::sqlite::SqliteStore`] drops.
 #[derive(Debug)]
 pub(crate) struct PoolLease {
-    key: PoolKey,
-    conn: Option<Arc<Mutex<Connection>>>,
+    handle: Option<(PoolKey, Arc<Mutex<Connection>>)>,
     history: Option<Arc<HistoryFile>>,
     validated: Option<ValidatedStamp>,
     pub(crate) busy: Option<Duration>,
@@ -191,8 +224,7 @@ impl PoolLease {
         busy: Option<Duration>,
     ) -> Self {
         Self {
-            key,
-            conn: Some(conn),
+            handle: Some((key, conn)),
             history: Some(history),
             validated,
             busy,
@@ -202,10 +234,7 @@ impl PoolLease {
 
 impl Drop for PoolLease {
     fn drop(&mut self) {
-        let Some(arc_conn) = self.conn.take() else {
-            return;
-        };
-        let Some(history) = self.history.take() else {
+        let Some((key, arc_conn)) = self.handle.take() else {
             return;
         };
         // Only return when no other clone (such as test-support `pub conn`) escaped.
@@ -219,16 +248,15 @@ impl Drop for PoolLease {
             return;
         }
         // Skip pooling if the database file was removed or replaced on disk.
-        if !self.key.still_current() {
+        if !key.still_current() {
             return;
         }
         put(
-            self.key.clone(),
+            key,
             PooledConn {
                 conn,
-                history,
+                history: self.history.take(),
                 validated: self.validated.take(),
-                busy: self.busy,
             },
         );
     }
@@ -250,9 +278,14 @@ impl PoolState {
             .collect()
     }
 
-    fn take(&mut self, key: &PoolKey) -> Option<PooledConn> {
-        let index = self.idle.iter().rposition(|(k, _)| k.matches(key))?;
-        Some(self.idle.remove(index).1)
+    fn register(&mut self, db: DbId, mode: PoolMode) -> (PoolKey, Vec<(PoolKey, PooledConn)>) {
+        if let Some(frontier) = self.databases.get(&db).and_then(Weak::upgrade) {
+            return (PoolKey { db, mode, frontier }, Vec::new());
+        }
+        let evicted = self.evict(&db.path);
+        let frontier = Arc::new(Mutex::new(None));
+        self.databases.insert(db.clone(), Arc::downgrade(&frontier));
+        (PoolKey { db, mode, frontier }, evicted)
     }
 
     fn put(&mut self, key: PoolKey, item: PooledConn) -> Option<PooledConn> {
@@ -272,10 +305,26 @@ impl PoolState {
 
 static POOL: LazyLock<Mutex<PoolState>> = LazyLock::new(Mutex::default);
 
-pub(crate) fn take(key: &PoolKey) -> Option<PooledConn> {
-    let pooled = POOL.lock().ok()?.take(key)?;
-    crate::history::catch_up(&pooled.conn);
-    Some(pooled)
+pub(crate) fn checkout(path: &Path, mode: PoolMode) -> (Option<PoolKey>, Option<PooledConn>) {
+    let Some(db) = DbId::for_path(path, mode) else {
+        return (None, None);
+    };
+    let Ok(mut pool) = POOL.lock() else {
+        return (None, None);
+    };
+    let (key, evicted) = pool.register(db, mode);
+    let idle = pool
+        .idle
+        .iter()
+        .rposition(|(k, _)| k.matches(&key))
+        .map(|index| pool.idle.remove(index).1);
+    drop(pool);
+    drop(evicted);
+    if let Some(pooled) = &idle {
+        crate::history::catch_up(&pooled.conn);
+        crate::instrumentation::rearm_sqlite(&pooled.conn);
+    }
+    (Some(key), idle)
 }
 
 fn put(key: PoolKey, item: PooledConn) {
@@ -297,50 +346,26 @@ fn idle_count(path: &Path, mode: PoolMode) -> usize {
         .count()
 }
 
-pub(crate) fn is_stamp_fresh(
+/// Plain readers check only the append-only ledger. Preserve a matching
+/// schema stamp so a later validated checkout still detects intervening DDL.
+pub(crate) fn validate_plain_reader(
     conn: &Connection,
-    stamp: &mut ValidatedStamp,
-    required: Validation,
-) -> bool {
-    // Reader floors are recorded by appending to the ledger. Check it directly
-    // so ordinary writes cost no extra statements. Leave any stronger schema
-    // stamp untouched: a later validated reader still needs to detect DDL.
-    if required == Validation::ReaderFloor {
-        return ledger_fingerprint(conn).ok() == Some(stamp.ledger);
-    }
-    let Some(schema) = &mut stamp.schema else {
-        return false;
-    };
-    let Ok(data_version) = read_data_version(conn) else {
-        return false;
-    };
-    if data_version == schema.data_version {
-        return true;
-    }
-    if read_schema_version(conn).ok() != Some(schema.schema_version)
-        || ledger_fingerprint(conn).ok() != Some(stamp.ledger)
+    validated: &mut Option<ValidatedStamp>,
+) -> crate::StoreResult<()> {
+    let ledger = ledger_fingerprint(conn).ok();
+    if validated
+        .as_ref()
+        .is_some_and(|stamp| Some(stamp.ledger) == ledger)
     {
-        return false;
+        return Ok(());
     }
-    schema.data_version = data_version;
-    true
-}
-
-/// Capture before validating so a concurrent upgrade cannot stamp a newer
-/// ledger with an older snapshot's successful validation.
-pub(crate) fn stamp_for(conn: &Connection, validation: Validation) -> Option<ValidatedStamp> {
-    let schema = match validation {
-        Validation::ReaderFloor => None,
-        Validation::Current => Some(ValidatedSchema {
-            data_version: read_data_version(conn).ok()?,
-            schema_version: read_schema_version(conn).ok()?,
-        }),
-    };
-    Some(ValidatedStamp {
-        ledger: ledger_fingerprint(conn).ok()?,
-        schema,
+    crate::migration_runner::check_reader_floor(conn)?;
+    *validated = ledger.map(|ledger| ValidatedStamp {
+        ledger,
+        schema: None,
         tokens_migrated: false,
-    })
+    });
+    Ok(())
 }
 
 fn read_data_version(conn: &Connection) -> rusqlite::Result<i64> {
@@ -372,6 +397,19 @@ mod tests {
     use crate::test_fixture;
     use crate::token_crypto::{TokenCryptoError, TokenKeySource};
     use crate::{CredentialType, ProviderToken, StoreResult};
+
+    fn token() -> ProviderToken {
+        ProviderToken {
+            provider: "linear".into(),
+            access_token: "test".into(),
+            refresh_token: Some("refresh".into()),
+            oauth_client_id: None,
+            expires_at: None,
+            login: None,
+            updated_at: 1,
+            credential_type: CredentialType::OAuth,
+        }
+    }
 
     fn unavailable_key() -> Result<[u8; 32], TokenCryptoError> {
         Err(TokenCryptoError::KeyRetrieval("key unavailable".into()))
@@ -508,16 +546,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
         let writer = || open_writer(&path, false, true, test_fixture::key).unwrap();
-        let token = ProviderToken {
-            provider: "linear".into(),
-            access_token: "test".into(),
-            refresh_token: None,
-            oauth_client_id: None,
-            expires_at: None,
-            login: None,
-            updated_at: 1,
-            credential_type: CredentialType::OAuth,
-        };
+        let token = token();
         let store = writer();
         let other = Connection::open(&path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -525,19 +554,15 @@ mod tests {
         assert!(store
             .replace_provider_token(&token, &token, deadline)
             .is_err());
+        // The deadline must not leak into the next write on this lease.
+        std::thread::scope(|scope| {
+            let write = scope.spawn(|| store.upsert_provider_token(&token));
+            std::thread::sleep(Duration::from_millis(30));
+            other.execute_batch("ROLLBACK").unwrap();
+            write.join().unwrap().unwrap();
+        });
         drop(store);
-        for round in 0..2 {
-            let store = writer();
-            if round > 0 {
-                other.execute_batch("BEGIN IMMEDIATE").unwrap();
-            }
-            std::thread::scope(|scope| {
-                let write = scope.spawn(|| store.upsert_provider_token(&token));
-                std::thread::sleep(Duration::from_millis(30));
-                other.execute_batch("ROLLBACK").unwrap();
-                write.join().unwrap().unwrap();
-            });
-        }
+        assert_eq!(writer().get_provider_token("linear").unwrap(), Some(token));
     }
 
     #[test]
@@ -584,17 +609,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loopflow.db");
 
-        let token = ProviderToken {
-            provider: "linear".into(),
-            access_token: "secret-access".into(),
-            refresh_token: Some("secret-refresh".into()),
-            oauth_client_id: None,
-            expires_at: None,
-            login: None,
-            updated_at: 1,
-            credential_type: CredentialType::OAuth,
-        };
-
+        let token = token();
         let writer = open_writer(&path, false, true, test_fixture::key).unwrap();
         let handle = conn_handle(&writer);
         writer.upsert_provider_token(&token).unwrap();

@@ -345,6 +345,15 @@ fn connected(server: &Server) -> Vec<ConnectedClient> {
     rows
 }
 
+pub(super) fn watch_reader_floor(
+    path: &std::path::Path,
+) -> (loopflow_storage::ReaderFloorGuard, CancellationToken) {
+    let stale = CancellationToken::new();
+    let signal = stale.clone();
+    let guard = loopflow_storage::watch_reader_floor(path, move || signal.cancel());
+    (guard, stale)
+}
+
 pub(super) async fn run(
     home: PathBuf,
     path: PathBuf,
@@ -376,12 +385,7 @@ pub(super) async fn run(
     };
     // Register before any worker can observe an upgrade, including callers
     // that turn store errors into wire messages before returning.
-    let stale = Arc::new(Notify::new());
-    let _reader_floor =
-        loopflow_storage::watch_reader_floor(&loopflow_execution::store::default_db_path(), {
-            let stale = stale.clone();
-            move || stale.notify_one()
-        });
+    let (_reader_floor, stale) = watch_reader_floor(&loopflow_execution::store::default_db_path());
     super::maintenance::start();
     super::pr_resync::start();
     // Covers a hand-edited file, and a `config set` that ran before the store existed.
@@ -461,7 +465,7 @@ pub(super) async fn run(
     let reason = tokio::select! {
         biased;
         _ = terminate.recv() => shutdown(),
-        _ = stale.notified() => {
+        _ = stale.cancelled() => {
             tracing::warn!("Server cannot read the upgraded store. Held terminals keep running. Run `lf install server` to start the installed build.");
             shutdown()
         },
@@ -6197,13 +6201,9 @@ mod tests {
                     resume: None,
                 },
             ] {
-                let stale = Arc::new(tokio::sync::Notify::new());
-                let _guard = loopflow_storage::watch_reader_floor(&path, {
-                    let stale = stale.clone();
-                    move || stale.notify_one()
-                });
+                let (_guard, stale) = super::watch_reader_floor(&path);
                 client.send(&message).await;
-                tokio::time::timeout(Duration::from_secs(5), stale.notified())
+                tokio::time::timeout(Duration::from_secs(5), stale.cancelled())
                     .await
                     .unwrap_or_else(|_| panic!("no shutdown signal for {message:?}"));
                 let reply = client.receive().await.unwrap();

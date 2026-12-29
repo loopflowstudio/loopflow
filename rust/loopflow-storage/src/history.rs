@@ -318,7 +318,7 @@ pub(crate) fn reader<'a>(
         });
     }
     let reader = slot.as_mut().expect("history reader just opened");
-    crate::sqlite::validate_plain_reader(&reader.conn, &mut reader.validated)?;
+    crate::pool::validate_plain_reader(&reader.conn, &mut reader.validated)?;
     Ok(&mut reader.conn)
 }
 
@@ -718,6 +718,22 @@ mod tests {
         assert_eq!(reader.export_cursor().unwrap().history, 0);
         assert!(!history_path(&path).exists());
         assert_eq!(store.history.gap(), None);
+    }
+
+    #[test]
+    fn a_refused_reader_cannot_claim_the_directorys_history() {
+        let home = tempfile::tempdir().unwrap();
+        let rejected = home.path().join("future.db");
+        crate::test_database::copy(&rejected).unwrap();
+        Connection::open(&rejected).unwrap().execute(
+            "INSERT INTO schema_migrations(version,applied_at,reader_floor) VALUES ('future',0,'future')",
+            [],
+        ).unwrap();
+        assert!(SqliteStore::open_read_only(&rejected, crate::test_fixture::key).is_err());
+
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        store.test_session("session", &crate::session_record::new_artifact_key());
+        assert!(append(&store, "first").is_some());
     }
 
     #[test]

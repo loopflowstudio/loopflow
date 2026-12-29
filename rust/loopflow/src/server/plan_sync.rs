@@ -2388,11 +2388,7 @@ mod tests {
         let replacement = dir.path().join("replacement");
         drop(open_ephemeral(&path).unwrap());
         drop(open_ephemeral(&replacement).unwrap());
-        let stale = std::sync::Arc::new(tokio::sync::Notify::new());
-        let _guard = loopflow_storage::watch_reader_floor(&path, {
-            let stale = stale.clone();
-            move || stale.notify_one()
-        });
+        let (_guard, stale) = crate::server::service::watch_reader_floor(&path);
         let (handle, stop, worker) = start_watch(&path);
         let result = tokio::time::timeout(super::Duration::from_secs(5), async {
             let before = handle.changed(None).await?;
@@ -2412,7 +2408,7 @@ mod tests {
                 [],
             )?;
             handle.wake.wake();
-            stale.notified().await;
+            stale.cancelled().await;
             let answer = handle.changed(Some(after)).await;
             Ok::<_, anyhow::Error>((before, after, answer))
         })

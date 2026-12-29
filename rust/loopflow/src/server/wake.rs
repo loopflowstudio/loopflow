@@ -1196,15 +1196,10 @@ mod tests {
                     )
                     .unwrap_err();
                     assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
-                    let (stale, observed) = std::sync::mpsc::channel();
-                    let _reader_floor =
-                        loopflow_storage::watch_reader_floor(&fixture.store_path(), move || {
-                            stale.send(()).unwrap();
-                        });
+                    let (_guard, stale) =
+                        crate::server::service::watch_reader_floor(&fixture.store_path());
                     boundary::after(After::Reachable(session.clone()), Some(&registry));
-                    observed
-                        .try_recv()
-                        .expect("boundary signaled server shutdown");
+                    assert!(stale.is_cancelled(), "boundary must signal server shutdown");
                     assert!(store.has_steers_to_wake(session, false).unwrap());
                 }
             }

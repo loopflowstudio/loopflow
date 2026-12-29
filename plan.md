@@ -102,36 +102,18 @@ A busy Machine (~4–8 transcript roots + ~10–50 active checkouts/worktrees at
 
 ## Passes
 
-### Pass 1 — `FsEvent` seam, per-root macOS FSEvents backend, & `RootWatcher`
-- Introduce internal `FsEvent` (`Path { path: PathBuf, created: bool }`, `Rescan(Option<PathBuf>)`, `Error(String)`) and `RootWatcher` (`watch_root`, `unwatch_root` returning `Result<(), String>`) in `observe/fs.rs`.
-- Move `notify = { version = "8", default-features = false }` under `[target.'cfg(not(target_os = "macos"))'.dependencies]` in `rust/loopflow-execution/Cargo.toml`; wrap `notify::RecommendedWatcher` in a small `#[cfg(not(target_os = "macos"))]` `NotifyRootWatcher` adapter that drops `is_access()` and maps `notify::Result<notify::Event>` to `FsEvent`.
-- Update `watch_checkout_paths` callback and `ops/task/workspace.rs` (`PendingPaths`) from `notify::Result<Vec<String>>` / `notify::Error` to `Result<Vec<String>, String>` / `String`.
-- Add `rust/loopflow-execution/src/observe/fs/macos.rs` (`#![cfg(target_os = "macos")]` so `scripts/macos_inputs.py` matches it automatically) implementing `MacOsFsEvents` with one serial `dispatch_queue_t`, one `FSEventStream` per canonical root (`FileEvents | NoDefer | WatchRoot`, `latency = 0.0`), `CFStringCreateWithFileSystemRepresentation`, safe `StreamContext { queue, root }` ownership (`Box::into_raw` + `release_context`), `is_dir()` check, `FSEventStreamCreate` / `FSEventStreamStart` failure reporting, raw-byte `OsStr` path decoding, bitmask flag translation (`HistoryDone` ignored; `MustScanSubDirs | UserDropped | KernelDropped | EventIdsWrapped | RootChanged | Mount | Unmount` → `FsEvent::Rescan(Some(scoped))` clamped to `ctx.root` when outside `ctx.root`; `ItemCreated` → `FsEvent::Path { path, created: true }`; others → `FsEvent::Path { path, created: false }`), and ordered teardown (`streams` dropped before `dispatch_release`).
-- Delete the stale macOS UTF-8 guard in `WatchPath::new`, remove `restarted: bool` from `reconcile_watches` and `finish_watches`, remove unwanted roots before adding new roots, and add `WatchPaths::overlaps` so scoped `FsEvent::Rescan(Some(path))` rescans only overlapping watches while unrelated watches in the same batch still receive normal path events.
+Pass 1 complete in 19e851fafe. Native per-root stream isolation, scope routing and CI selection passed on macOS.
 
-### Pass 2 — Held fact slots as wanted checkout watches (off-thread Git prep)
-- Remove `Hold._checkouts`, `Cache::hold_checkout_watches`, `FsWatcher::acquire_checkouts`, `FsWatches::retain_checkout`, `WatchKey`, and `Sink::Checkout { holders }`.
-- Add `Cache::held_checkouts(&self) -> HashSet<PathBuf>` from held `FactSlot`s (`slot.is_held()` + `slot.fact.checkout_root()`).
-- Store `fs_watcher: Option<Weak<FsWatcher>>` on `Hold` (resolved via `self.fs_watcher().map(Arc::downgrade)` whenever `self.watch_held_checkouts` and any slot has `checkout_root().is_some()`, preventing the concurrent `0->1`/`1->2` `OnceLock` stream-leak race); notify `watcher.wanted_changed()` after storing `Hold` in `capture_inner` on `0 -> 1` checkout-slot transitions and in `Hold::drop` on `1 -> 0` transitions.
-- In `reconcile_watches`, sync `watches.checkouts` against `cache.held_checkouts()`, running `stat_stamp` checks for `PrepareFailed { stamp }` and `WatchPaths::checkout` unlocked on `observe-fs`, and re-checking `held_checkouts()` before inserting so transient checkouts never open streams.
-- In `Cache::refresh_due_at`, when a held checkout fact's answer changes while `!checkout_watched` (and `self.watch_held_checkouts` is true), notify `wanted_changed()` so a checkout that appears or recovers after an earlier `PrepareFailed` transitions off 3 s polling without needing to be unheld.
-- Allow `Cache::new(watch_held_checkouts)` to honor its flag directly (while `PROCESS_CACHE` passes `cfg!(target_os = "macos")`) so fake-backend checkout-watch tests run on both Linux and macOS CI.
+Pass 2 complete in 09af28fc81. Held slots drive off-thread Git preparation. Blocked backend, failed stream polling and missing checkout recovery tests passed.
 
-### Pass 3 — Isolation tests, CI input coverage, and verification
-- Update and add tests in `rust/loopflow-execution/src/observe/fs/tests.rs`:
-  - Fake-backend tests (cross-platform):
-    - Blocked backend leaves watch registration and unrelated reads responsive; adding C refreshes only C (0 extra refreshes on A).
-    - Stream-start failure keeps checkout status on 3 s polling and reports `Err` to Task Files; freeing a root recovers on next reconcile.
-    - Subscription re-read (`capture` then drop old `Dependencies`) shares the existing watch with 0 `unwatch_root`/`watch_root` calls and 0 reading-thread `git rev-parse` spawns.
-    - `PrepareFailed` skips `git rev-parse` on unrelated churn while stamp is unchanged, and recovers onto native watching once the checkout appears and its fact changes without unholding.
-    - Scoped `FsEvent::Rescan(Some(path))` rescans only overlapping watches while unrelated path events in the same batch still deliver; `FsEvent::Rescan(None)` and queue overflow rescan all.
-  - Native macOS FSEvents tests (`#[cfg(target_os = "macos")]`):
-    - Opening and closing 8 neighbor checkouts B1..B8 causes **0** extra `git status` runs and **0** Task Files rescans in A, while an edit in A during churn still arrives in both status and Task Files.
-    - Linked worktree observes external `.git/worktrees/<name>` metadata changes in both status and Task Files without neighbor churn rescanning it.
-    - Subscription re-read shares the existing native watch; native churn across multiple worktrees leaves `read_once` responsive.
-    - Missing-directory root fails `MacOsFsEvents::watch_root` cleanly; `RootChanged` / out-of-root rescan flag clamping stays local to the affected stream.
-- Add `"observe/fs/macos.rs"` to `test_filesystem_observation_runs_the_native_fixtures` in `python/tests/test_macos_inputs.py`.
-- Verify with `cargo fmt --check`, `observe::` unit tests, `task_diff_tests`, `uv run pytest python/tests/test_macos_inputs.py`, `uv run python scripts/check_architecture.py`, and `uv run python scripts/check_repo_rules.py`.
+Pass 3 complete in 04ddf1f431. 36 observe tests, 3 task_diff_tests, 38 macOS input tests, formatting, repo rules and architecture passed. Use `uv run /opt/homebrew/bin/python3 scripts/check_architecture.py` for SQLite 3.54.1 because the project Python's SQLite 3.50.4 cannot replay nullable_issue_identifier.sql.
+
+## Implementation measurements
+
+- Git Trace2 for neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits counted three status invocations in A (read, first install, edit) across two rounds of eight linked-worktree opens and closes. No extra refreshes or Task Files rescans from neighbors.
+- A standalone probe compiled against observe/fs/macos.rs started 16/64/128/256/512 roots in 4/14/26/54/111 ms on this run. Start 513 failed, freeing one slot allowed immediate retry, and an edit in root 1 arrived with no rescan. These are measurements, not thresholds.
+- A temporary native saturation fixture in the selected-workspace integration test held all 512 streams and confirmed that TaskFilesWatch::reading surfaced FSEventStreamStart failure. The regular tests simulate the failure without depending on a platform-specific limit.
+- Linux native inotify verification is left to CI.
 
 ## Deferred findings
 

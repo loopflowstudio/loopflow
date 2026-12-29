@@ -1,0 +1,17 @@
+<h1>QA: machine errors via <code>machine:</code></h1>
+<p>Screenshots re-rendered on the final commit (65924317a7) after the compress pass.</p>
+<h2>Works</h2>
+<ul>
+<li>Review revert scene: "PR summary unavailable" in failure ink, verbatim "Offline" in mono, Retry kept.</li>
+<li>Design Catalog (Terracotta): failed connection shows sentence plus mono "Stream closed."; clean feed EOF is a single neutral line.</li>
+</ul>
+<img src="screenshots/desktop-work-review-revert-wide-loopflow-dark.png" width="900">
+<img src="screenshots/catalog/controls-terracotta-comfortable.png" width="500">
+<h2>Not reached</h2>
+<ul>
+<li>Live session-stream failure in a running Desktop; covered by WorkDesktopTests (callout fields), not driven by hand.</li>
+<li>LoopflowiOS shares LandedDetail; not rendered here (CI covers iOS).</li>
+<li>Light and Dark catalog variants were rendered; only Dark revert and Terracotta catalog inspected by eye.</li>
+</ul>
+<h2>Still broken</h2>
+<p>Nothing found in scope. Deferred items remain in plan.md (no Retry for session streams, sibling StateView drift).</p>

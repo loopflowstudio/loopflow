@@ -1,7 +1,7 @@
 <header>
   <h1>Concept review — <code>InlineCallout</code> error anatomy (3ff70f)</h1>
   <p><strong>Area &amp; setup:</strong> <code>InlineCallout</code> error anatomy across Loopflow Desktop (<code>LoopflowMac</code>) and shared Swift UI (<code>Loopflow</code>, rendered on Desktop and Mobile), serving one person on a Mac (plus iPhone Review) connected to a local Machine and an always-on remote Machine (e.g. Studio Mac) where session streams, <code>gh</code> PR lookups, follow-up Work creation, and shell closures fail or drop mid-session.</p>
-  <p><strong>Review stage:</strong> Plan review (no production diff yet; <code>## Review targets</code> is not present in <code>.lf/scratch/plan.md</code>). Three conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code>; wider sibling drift is recorded under <code>## Deferred findings</code>.</p>
+  <p><strong>Review stage:</strong> Built review against <code>65924317a7</code> (two commits over <code>dccc76ca1d</code>: implementation in <code>1454708e43</code> and feed consolidation in <code>65924317a7</code>). <code>## Review targets</code> is not present in <code>.lf/scratch/plan.md</code> because plan review applied its three conceptual fixes directly to the plan; all three landed cleanly and no blocking mismatches remain. Verdict: <strong>advance</strong>.</p>
 </header>
 
 <section>
@@ -39,118 +39,74 @@
     </tbody>
   </table>
 
-  <h3>Alignment across the four sites</h3>
+  <h3>Alignment across the four target surfaces at <code>65924317a7</code></h3>
   <table>
     <thead>
       <tr>
         <th>Site</th>
-        <th>Current code</th>
+        <th>Built code at <code>HEAD</code></th>
         <th>Alignment verdict</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><code>LandedDetail.swift:115</code></td>
-        <td><code>InlineCallout("PR summary unavailable", detail: failure, tone: .failure)</code></td>
-        <td><strong>Matches after 1:1 swap.</strong> <code>failure</code> carries <code>PrBody.unavailable(reason)</code> (<code>gh</code> / REST failure) or <code>readError</code>. Switching <code>detail:</code> → <code>machine:</code> aligns Desktop and Mobile together.</td>
+        <td><code>InlineCallout("PR summary unavailable", machine: failure, tone: .failure)</code> with <strong>Retry</strong></td>
+        <td><strong>Matches.</strong> <code>failure</code> holds <code>PrBody.unavailable(reason)</code> or <code>readError</code>; shared by Desktop and Mobile.</td>
       </tr>
       <tr>
         <td><code>LandedDetail.swift:214</code></td>
-        <td><code>InlineCallout("Could not confirm creation", detail: failure, tone: .failure)</code></td>
-        <td><strong>Matches after 1:1 swap.</strong> <code>failure</code> is <code>error.localizedDescription</code> from <code>workCreate</code>. Switch <code>detail:</code> → <code>machine:</code>.</td>
+        <td><code>InlineCallout("Could not confirm creation", machine: failure, tone: .failure)</code></td>
+        <td><strong>Matches.</strong> <code>failure</code> is <code>error.localizedDescription</code> from <code>workCreate</code>; submit button retries the same <code>creationID</code>.</td>
       </tr>
       <tr>
         <td><code>WorkShellDock.swift:178</code></td>
-        <td><code>InlineCallout("Could not confirm shell closure", detail: error, tone: .failure)</code></td>
-        <td><strong>Matches after 1:1 swap.</strong> <code>Close.failed(String)</code> holds <code>error.localizedDescription</code> from <code>closeShell</code>. Switch <code>detail:</code> → <code>machine:</code>.</td>
+        <td><code>InlineCallout("Could not confirm shell closure", machine: error, tone: .failure)</code> with <strong>Retry</strong></td>
+        <td><strong>Matches.</strong> <code>Close.failed(String)</code> holds <code>error.localizedDescription</code> from <code>closeShell</code>.</td>
       </tr>
       <tr>
-        <td><code>WorkSessionDeckView.swift:172,381,473</code> &amp; <code>WorkDetailView.swift:152</code></td>
-        <td><code>errors: [Address: String]</code> → <code>"Session \(address.id) unavailable · \(error)"</code> rendered with <code>tone: .neutral</code></td>
-        <td><strong>Biggest mismatch.</strong> Conflates clean EOF with thrown errors, embeds raw <code>LfSessionId</code> and machine error bytes into human prose, and keeps thrown stream failures in <code>.neutral</code> ink.</td>
+        <td><code>WorkSessionDeckView.swift:145-165,198-202,399-412,498-501</code> &amp; <code>WorkDetailView.swift:151-153</code></td>
+        <td><code>WorkPage.feeds: [Address: Feed]</code> → derived <code>SessionNotice: Identifiable</code> → single computed <code>notice.callout</code></td>
+        <td><strong>Matches.</strong> Separates clean EOF (<code>.neutral</code>, <code>machine: nil</code>) from thrown errors (<code>.failure</code>, <code>machine: error</code>), names sessions by live <code>SessionStatus.title</code>, and shares one switch across both renderers.</td>
       </tr>
     </tbody>
   </table>
 
-  <lf-file path="swift/LoopflowDesign/Signals/InlineCallout.swift" lines="1-49"></lf-file>
+  <lf-file path="swift/LoopflowDesign/Signals/InlineCallout.swift" lines="1-55"></lf-file>
 </section>
 
 <section>
-  <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>Kickoff’s plan fixed the middot concatenation in <code>WorkSessionDeckView.swift</code>, but left three conceptual cracks in <code>SessionNotice</code>:</p>
+  <h2>Biggest mismatch (resolved on <code>HEAD</code>)</h2>
+  <p>On <code>dccc76ca1d</code>, <code>WorkSessionDeckView.swift</code> kept parallel <code>readings</code> and <code>errors</code> maps, conflated clean stream EOF with thrown errors inside one untyped string, interpolated raw 40-char <code>LfSessionId</code> values and machine error bytes into Atkinson prose, and painted thrown errors in <code>.neutral</code> ink. All three conceptual fixes from plan review are committed in <code>1454708e43</code> and tightened further in <code>65924317a7</code>:</p>
   <ol>
-    <li><strong>Observation state mixed with view prose:</strong> <code>read(_:)</code> eagerly built <code>SessionNotice(sentence:machine:)</code> strings into <code>@State</code>, and <code>ForEach(sessionNotices, id: \.self)</code> relied on <code>address.id</code> inside the prose string for row uniqueness.</li>
-    <li><strong>Raw session ID in Atkinson prose:</strong> <code>"Session \(address.id) unavailable"</code> prints a 40-char <code>LfSessionId</code> (e.g. <code data-no-check>session_2348265fee984e76925882425ec88dca</code>) in body prose, violating <code>DESIGN.md</code>’s rule that IDs are machine bytes and disagreeing with <code>sessionLabel</code> / <code>sessionLine</code>, which read <code>SessionStatus.title</code>.</li>
-    <li><strong>Tone split hidden by the old single-string shape:</strong> PR #2411 (<code data-no-check>dccc76ca1d</code>) mechanically mapped <code>.available</code> → <code>.neutral</code> while EOF and thrown errors still shared one <code>String</code>. Once separated, clean EOF is a <code>.neutral</code> fact, while a thrown stream error is a <code>.failure</code> operation (every other <code>machine:</code> error callout in the repo uses <code>.failure</code>). Keeping <code>.neutral</code> even forced the plan to propose a contradictory <code>.neutral</code> <code>"Stream closed."</code> example directly under the existing <code>.failure</code> <code>"Stream closed."</code> example in <code>DesignCatalogView.swift</code>.</li>
+    <li><strong>Single feed entry per address:</strong> <code>WorkPage.Feed</code> holds <code>reading: Session?</code> alongside <code>interruption: SessionNotice.Reason?</code>, so yielding a fresh reading clears any interruption atomically while EOF/errors retain the last reading, and candidate pruning drops both together.</li>
+    <li><strong>Live title lookup without redundant reads:</strong> <code>WorkTreeProjection.wakeableSession(at:)</code> replaces <code>hasWakeableSession(_:)</code> (matching <code>liveSession(at:)</code>), so <code>WorkPage.body</code> derives <code>SessionNotice</code> with fresh <code>SessionStatus.title</code> and <code>SessionAddress</code> identity in one lookup.</li>
+    <li><strong>One callout switch across both renderers:</strong> <code>SessionNotice.callout</code> keeps sentence, <code>machine:</code>, and <code>tone</code> in a single <code>switch reason</code> consumed by both <code>WorkSessionPane</code> and <code>WorkDetailView</code>.</li>
   </ol>
 
   <lf-component name="before-after">
     <div slot="before">
-      <h4>Before — current code in <code>WorkSessionDeckView.swift</code></h4>
-      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="149-176"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="373-387"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="471-476"></lf-file>
+      <h4>Before — <code>WorkSessionDeckView.swift</code> at <code>dccc76ca1d</code></h4>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="145-176" rev="base"></lf-file>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="373-387" rev="base"></lf-file>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="471-476" rev="base"></lf-file>
     </div>
     <div slot="after">
-      <h4>After — proposed <code>SessionNotice</code> derived from observed feed state</h4>
-      <pre><code>struct SessionNotice: Identifiable, Hashable, Sendable {
-    enum Reason: Hashable, Sendable {
-        case closed
-        case failed(String)
-    }
-
-    let id: WorkTreeProjection.SessionAddress
-    let title: String
-    let reason: Reason
-
-    private var subject: String {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Session" : "Session “\(name)”"
-    }
-
-    var sentence: String {
-        switch reason {
-        case .closed: "\(subject) feed closed"
-        case .failed: "\(subject) unavailable"
-        }
-    }
-
-    var machine: String? {
-        switch reason {
-        case .closed: nil
-        case .failed(let error): error
-        }
-    }
-
-    var tone: CalloutTone {
-        switch reason {
-        case .closed: .neutral
-        case .failed: .failure
-        }
-    }
-}
-
-// WorkPage state: observation only, zero prose baked in read(_:)
-@State private var feedInterruptions: [Address: SessionNotice.Reason] = [:]
-
-// WorkPage.body: derived against live projection (fresh titles, Address identity)
-let sessionNotices = candidates.compactMap { address -&gt; SessionNotice? in
-    guard let reason = feedInterruptions[address],
-          window.store.projection.hasWakeableSession(address) else { return nil }
-    let title = window.store.projection.sessionStatus(at: address)?.value.title ?? ""
-    return SessionNotice(id: address, title: title, reason: reason)
-}
-
-// WorkSessionPane &amp; WorkDetailView: Identifiable ForEach, no hardcoded tone
-ForEach(sessionNotices) { notice in
-    InlineCallout(notice.sentence, machine: notice.machine, tone: notice.tone)
-}</code></pre>
+      <h4>After — <code>WorkSessionDeckView.swift</code> at <code>65924317a7</code></h4>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"></lf-diff>
     </div>
   </lf-component>
 
-  <h3>Existing Design Catalog contradiction avoided</h3>
-  <p><code>DesignCatalogView.swift:292</code> already renders the <code>.failure</code> + mono <code>machine:</code> anatomy. Adding a <code>.neutral</code> single-sentence fact (<code>InlineCallout("Session feed closed", tone: .neutral)</code>) right below it covers both halves of <code>SessionNotice</code> without placing two identical <code>"Stream closed."</code> errors in opposite tones.</p>
-  <lf-file path="swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift" lines="290-296"></lf-file>
+  <h3>Other target diffs &amp; rendered proof</h3>
+  <lf-diff path="swift/Loopflow/Views/LandedDetail.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowMac/Work/WorkShellDock.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift"></lf-diff>
+
+  <p>Rendered on <code>65924317a7</code>: <code>work-review-revert</code> shows <code>"PR summary unavailable"</code> in failure ink with selectable mono <code>"Offline"</code> above the real proof-of-work receipt, and the Design Catalog shows both <code>.failure</code> + mono <code>machine:</code> and clean <code>.neutral</code> EOF.</p>
+  <img src="screenshots/desktop-work-review-revert-wide-loopflow-dark.png" alt="Desktop Review revert scene in Loopflow Dark showing PR summary unavailable in failure ink and Offline in Spline Sans Mono">
+  <img src="screenshots/catalog/controls-terracotta-comfortable.png" alt="Design Catalog controls in Terracotta showing Connection unavailable with mono Stream closed and neutral Session feed closed">
 </section>
 
 <section>
@@ -167,27 +123,32 @@ ForEach(sessionNotices) { notice in
       <tr>
         <td><code>InlineCallout</code></td>
         <td><strong>Survives</strong></td>
-        <td>Canonical 4-slot signal primitive in <code>LoopflowDesign</code>; <code>detail:</code> remains valid for Loopflow-authored guidance.</td>
+        <td>Canonical 4-slot signal primitive in <code>LoopflowDesign</code>; <code>detail:</code> continues to serve Loopflow-authored guidance (e.g. <code>ThemeEditor</code> contrast errors).</td>
       </tr>
       <tr>
-        <td><code>SessionNotice</code> + nested <code>Reason</code></td>
-        <td><strong>Reshaped (survives)</strong></td>
-        <td>One <code>Identifiable</code> type keyed by <code>SessionAddress</code> with <code>Reason</code> (<code>.closed</code> / <code>.failed(String)</code>) and computed <code>sentence</code>, <code>machine</code>, <code>tone</code>. Decouples SwiftUI identity from prose and removes raw <code>address.id</code> interpolation.</td>
+        <td><code>SessionNotice</code> + nested <code>Reason</code> + <code>callout</code></td>
+        <td><strong>Survives (new)</strong></td>
+        <td>One <code>Identifiable</code> type keyed by <code>SessionAddress</code> with <code>Reason</code> (<code>.closed</code> / <code>.failed(String)</code>) and one computed <code>callout</code> shared by <code>WorkSessionPane</code> and <code>WorkDetailView</code>.</td>
       </tr>
       <tr>
-        <td><code>WorkPage.feedInterruptions</code></td>
-        <td><strong>Replaces <code>notices</code> / <code>errors</code></strong></td>
-        <td><code>[Address: SessionNotice.Reason]</code> stores only what <code>read(_:)</code> observed; <code>WorkPage.body</code> projects notices against live session titles.</td>
+        <td><code>WorkPage.feeds: [Address: Feed]</code></td>
+        <td><strong>Survives (replaces <code>readings</code> + <code>errors</code>)</strong></td>
+        <td>Keeps last observed <code>Session</code> and <code>interruption</code> in one entry so recovery clears interruption and candidate pruning drops both together.</td>
       </tr>
       <tr>
-        <td><code>WorkPage.errors</code> &amp; <code>"Session feed closed."</code> string</td>
+        <td><code>WorkTreeProjection.wakeableSession(at:)</code></td>
+        <td><strong>Survives (replaces <code>hasWakeableSession(_:)</code>)</strong></td>
+        <td>Returns <code>SessionStatus?</code> directly (matching <code>liveSession(at:)</code>), avoiding a redundant lookup for session titles.</td>
+      </tr>
+      <tr>
+        <td><code>WorkPage.errors</code>, raw <code>address.id</code> interpolation, stored <code>"Session feed closed."</code></td>
         <td><strong>Deleted</strong></td>
-        <td>Conflated clean EOF and thrown stream errors into one untyped string map.</td>
+        <td>Conflated clean EOF with thrown errors and mixed opaque IDs and machine error bytes into human prose.</td>
       </tr>
       <tr>
         <td><code>LandedDetail.failure</code>, <code>FollowUpForm.failure</code>, <code>Close.failed(String)</code></td>
         <td><strong>Survive</strong></td>
-        <td>Existing data flows are already clean; only the callout parameter label moves from <code>detail:</code> to <code>machine:</code>.</td>
+        <td>Data flows already carried raw machine errors; call sites moved cleanly from <code>detail:</code> to <code>machine:</code>.</td>
       </tr>
     </tbody>
   </table>
@@ -195,38 +156,26 @@ ForEach(sessionNotices) { notice in
 
 <section>
   <h2>Findings &amp; open questions</h2>
+  <p>Zero blocking findings remain in scope. The items below stay deferred to separate outcomes for <code>ship-review</code> disposition.</p>
 
-  <lf-component name="decision" id="f1" title="Separate feed observation state from SessionNotice prose and identify by SessionAddress" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> — applied directly to <code>.lf/scratch/plan.md</code>. Reversible internal Swift UI shape.</p>
-    <p>Store <code>@State private var feedInterruptions: [Address: SessionNotice.Reason]</code> in <code>WorkPage</code> and derive <code>SessionNotice: Identifiable</code> in <code>body</code> instead of formatting strings inside <code>read(_:)</code> and keying <code>ForEach</code> on <code>\.self</code>. Renaming a session now refreshes any open notice automatically, and row identity no longer depends on embedding an ID inside display copy.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f2" title="Name sessions by SessionStatus.title instead of raw address.id in SessionNotice.sentence" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> — applied directly to <code>.lf/scratch/plan.md</code>. Reversible UI copy.</p>
-    <p><code>WorkPage</code> already filters notices through <code>hasWakeableSession(address)</code>, which guarantees <code>projection.sessionStatus(at: address)</code> is present. Using <code>Session “\(title)” unavailable</code> / <code>Session “\(title)” feed closed</code> (with empty-title fallback to <code>Session unavailable</code> / <code>Session feed closed</code>) keeps opaque <code>LfSessionId</code> bytes out of Atkinson prose and matches <code>WorkSessionPane.sessionLabel</code> and <code>WorkDetailView.sessionLine</code>.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f3" title="Use .failure for thrown session stream errors and .neutral for clean EOF" recommendation="Fix here">
-    <p><strong>Scope:</strong> <em>This work</em> — applied directly to <code>.lf/scratch/plan.md</code> (replaces kickoff’s headless assumption in <code>questions.md</code>). Reversible 1-line computed property.</p>
-    <p>Aligns with <code>DESIGN.md</code> (<code>.failure</code> for failed operations, <code>.neutral</code> for facts) and every other <code>machine:</code> error callout in the codebase, while keeping clean EOF muted in <code>.neutral</code> and avoiding a contradictory <code>.neutral</code> <code>"Stream closed."</code> example in <code>DesignCatalogView.swift</code>.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f4" title="Session notice recovery action, callout padding, and WorkSessionPane.message error strip" recommendation="File Task">
+  <lf-component name="decision" id="f1" title="Session notice recovery action, callout padding, and WorkSessionPane.message error strip" recommendation="File Task">
     <p><strong>Scope:</strong> <em>Separate outcome</em> (small, ~1 focused Desktop PR). Adding recovery behavior is scope, not error-anatomy cleanup.</p>
-    <p>Failed session stream notices currently offer no <strong>Retry</strong> button (unlike <code>LandedDetail</code>, <code>WorkShellDock</code>, <code>WorkFilesView</code>, and <code>ReadingView</code>), because <code>read(_:)</code> only restarts on <code>window.store.observationGeneration</code>. Nearby, <code>WorkSessionPane.swift:476</code> renders viewer/note-insertion errors as bare <code>Text(message).font(Typography.meta)</code>, and <code>WorkShellDock.swift:178</code> renders its callout flush inside <code>VStack(spacing: 0)</code> with zero inset.</p>
+    <p>Failed session stream notices currently offer no <strong>Retry</strong> button (unlike <code>LandedDetail</code>, <code>WorkShellDock</code>, <code>WorkFilesView</code>, and <code>ReadingView</code>), because <code>read(_:)</code> only restarts on <code>window.store.observationGeneration</code>. Nearby, <code>WorkSessionDeckView.swift:502</code> renders viewer/note-insertion errors as bare <code>Text(message).font(Typography.meta)</code>, and <code>WorkShellDock.swift:178</code> renders its callout flush inside <code>VStack(spacing: 0)</code> with zero inset.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="498-506"></lf-file>
     <lf-file path="swift/LoopflowMac/Work/WorkShellDock.swift" lines="175-185"></lf-file>
   </lf-component>
 
-  <lf-component name="decision" id="f5" title="Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift" recommendation="File Task">
+  <lf-component name="decision" id="f2" title="Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift" recommendation="File Task">
     <p><strong>Scope:</strong> <em>Separate outcome</em> (medium, ~1 cross-platform PR across <code>Loopflow</code>, <code>LoopflowMac</code>, and <code>LoopflowiOS</code>).</p>
-    <p><code>StateView</code> exposes the exact same <code>sentence:</code> vs <code>machine:</code> split as <code>InlineCallout</code>, yet <code>ReadingView.swift:35</code>, <code>WorkShellDock.swift:183</code>, <code>WorkWorkflowView.swift:52</code>, <code>SessionChatView.swift:340</code>, and iOS error views pass raw failure strings into <code>sentence:</code> instead of <code>machine:</code>. <code>WorkRoutingMatrixView.swift:43-44</code> also renders <code>Text("Routing unavailable · \(routingError)")</code> / <code>Text("Spend unavailable · \(usageError)")</code> without <code>InlineCallout</code>.</p>
+    <p><code>StateView</code> exposes the same <code>sentence:</code> vs <code>machine:</code> split as <code>InlineCallout</code>, yet <code>ReadingView.swift:35</code>, <code>WorkShellDock.swift:183</code>, <code>WorkWorkflowView.swift:52</code>, <code>SessionChatView.swift:340</code>, and iOS error views pass raw failure strings into <code>sentence:</code> instead of <code>machine:</code>. <code>WorkRoutingMatrixView.swift:43-44</code> also renders <code>Text("Routing unavailable · \(routingError)")</code> / <code>Text("Spend unavailable · \(usageError)")</code> without <code>InlineCallout</code>.</p>
     <lf-file path="swift/Loopflow/Views/ReadingView.swift" lines="27-39"></lf-file>
     <lf-file path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift" lines="41-46"></lf-file>
   </lf-component>
 
   <h3>Notes (speculative / low-priority, not blocking)</h3>
   <ul>
-    <li><strong><code>MachineConnections.swift:53</code>:</strong> <code>MachineConnectionHealth.error(String)</code> feeds <code>InlineCallout("Connection error", machine: detail, tone: .failure)</code> for both raw unreachable reasons and two Loopflow-authored sentences (<code>"Not answering; last read …"</code>, <code>"Machine \(id) is no longer registered"</code>). Minor mixed-slot drift; not worth expanding this Task.</li>
+    <li><strong><code>WorkSessionDeckView.swift:198-202</code> (<code>.workspace</code> selection):</strong> when a Machine has multiple workspaces, <code>panes</code> filters out sessions whose observed <code>reading?.workspaceId != id</code>, whereas <code>sessionNotices</code> iterates all <code>candidates</code> (pre-existing behavior; only surfaces if a sibling workspace’s feed closes after yielding a reading).</li>
+    <li><strong><code>MachineConnections.swift:53</code>:</strong> <code>MachineConnectionHealth.error(String)</code> feeds <code>InlineCallout("Connection error", machine: detail, tone: .failure)</code> for both raw unreachable reasons and two Loopflow-authored sentences.</li>
     <li><strong><code>RepositoriesWindowView.swift:243</code>:</strong> <code>InlineCallout(repo.path, machine: repo.error, tone: .failure)</code> places a filesystem path in the sans <code>sentence</code> slot rather than a human headline.</li>
     <li><strong><code>MachineThemeNoticeView.swift:19</code> (iOS):</strong> passes <code>machineConnectionMessage(error)</code> into <code>InlineCallout(failure, tone: .failure)</code>; mostly Loopflow guidance prose, though <code>ServerError</code> and <code>RegistryQueryError</code> pass through raw text.</li>
   </ul>

@@ -1154,7 +1154,7 @@ button.lf-mark-number {
 <header>
   <h1>Concept review — <code>InlineCallout</code> error anatomy (3ff70f)</h1>
   <p><strong>Area &amp; setup:</strong> <code>InlineCallout</code> error anatomy across Loopflow Desktop (<code>LoopflowMac</code>) and shared Swift UI (<code>Loopflow</code>, rendered on Desktop and Mobile), serving one person on a Mac (plus iPhone Review) connected to a local Machine and an always-on remote Machine (e.g. Studio Mac) where session streams, <code>gh</code> PR lookups, follow-up Work creation, and shell closures fail or drop mid-session.</p>
-  <p><strong>Review stage:</strong> Plan review (no production diff yet; <code>## Review targets</code> is not present in <code>.lf/scratch/plan.md</code>). Three conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code>; wider sibling drift is recorded under <code>## Deferred findings</code>.</p>
+  <p><strong>Review stage:</strong> Built review against <code>65924317a7</code> (two commits over <code>dccc76ca1d</code>: implementation in <code>1454708e43</code> and feed consolidation in <code>65924317a7</code>). <code>## Review targets</code> is not present in <code>.lf/scratch/plan.md</code> because plan review applied its three conceptual fixes directly to the plan; all three landed cleanly and no blocking mismatches remain. Verdict: <strong>advance</strong>.</p>
 </header>
 
 <section>
@@ -1192,40 +1192,40 @@ button.lf-mark-number {
     </tbody>
   </table>
 
-  <h3>Alignment across the four sites</h3>
+  <h3>Alignment across the four target surfaces at <code>65924317a7</code></h3>
   <table>
     <thead>
       <tr>
         <th>Site</th>
-        <th>Current code</th>
+        <th>Built code at <code>HEAD</code></th>
         <th>Alignment verdict</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><code>LandedDetail.swift:115</code></td>
-        <td><code>InlineCallout("PR summary unavailable", detail: failure, tone: .failure)</code></td>
-        <td><strong>Matches after 1:1 swap.</strong> <code>failure</code> carries <code>PrBody.unavailable(reason)</code> (<code>gh</code> / REST failure) or <code>readError</code>. Switching <code>detail:</code> → <code>machine:</code> aligns Desktop and Mobile together.</td>
+        <td><code>InlineCallout("PR summary unavailable", machine: failure, tone: .failure)</code> with <strong>Retry</strong></td>
+        <td><strong>Matches.</strong> <code>failure</code> holds <code>PrBody.unavailable(reason)</code> or <code>readError</code>; shared by Desktop and Mobile.</td>
       </tr>
       <tr>
         <td><code>LandedDetail.swift:214</code></td>
-        <td><code>InlineCallout("Could not confirm creation", detail: failure, tone: .failure)</code></td>
-        <td><strong>Matches after 1:1 swap.</strong> <code>failure</code> is <code>error.localizedDescription</code> from <code>workCreate</code>. Switch <code>detail:</code> → <code>machine:</code>.</td>
+        <td><code>InlineCallout("Could not confirm creation", machine: failure, tone: .failure)</code></td>
+        <td><strong>Matches.</strong> <code>failure</code> is <code>error.localizedDescription</code> from <code>workCreate</code>; submit button retries the same <code>creationID</code>.</td>
       </tr>
       <tr>
         <td><code>WorkShellDock.swift:178</code></td>
-        <td><code>InlineCallout("Could not confirm shell closure", detail: error, tone: .failure)</code></td>
-        <td><strong>Matches after 1:1 swap.</strong> <code>Close.failed(String)</code> holds <code>error.localizedDescription</code> from <code>closeShell</code>. Switch <code>detail:</code> → <code>machine:</code>.</td>
+        <td><code>InlineCallout("Could not confirm shell closure", machine: error, tone: .failure)</code> with <strong>Retry</strong></td>
+        <td><strong>Matches.</strong> <code>Close.failed(String)</code> holds <code>error.localizedDescription</code> from <code>closeShell</code>.</td>
       </tr>
       <tr>
-        <td><code>WorkSessionDeckView.swift:172,381,473</code> &amp; <code>WorkDetailView.swift:152</code></td>
-        <td><code>errors: [Address: String]</code> → <code>"Session \(address.id) unavailable · \(error)"</code> rendered with <code>tone: .neutral</code></td>
-        <td><strong>Biggest mismatch.</strong> Conflates clean EOF with thrown errors, embeds raw <code>LfSessionId</code> and machine error bytes into human prose, and keeps thrown stream failures in <code>.neutral</code> ink.</td>
+        <td><code>WorkSessionDeckView.swift:145-165,198-202,399-412,498-501</code> &amp; <code>WorkDetailView.swift:151-153</code></td>
+        <td><code>WorkPage.feeds: [Address: Feed]</code> → derived <code>SessionNotice: Identifiable</code> → single computed <code>notice.callout</code></td>
+        <td><strong>Matches.</strong> Separates clean EOF (<code>.neutral</code>, <code>machine: nil</code>) from thrown errors (<code>.failure</code>, <code>machine: error</code>), names sessions by live <code>SessionStatus.title</code>, and shares one switch across both renderers.</td>
       </tr>
     </tbody>
   </table>
 
-  <div class="lf-codeblock" data-path="swift/LoopflowDesign/Signals/InlineCallout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Signals/InlineCallout.swift</span><span class="lf-codeblock-range">:1-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+  <div class="lf-codeblock" data-path="swift/LoopflowDesign/Signals/InlineCallout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Signals/InlineCallout.swift</span><span class="lf-codeblock-range">:1-55</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>import SwiftUI</td></tr>
 <tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td></td></tr>
 <tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>public enum CalloutTone: Sendable {</td></tr>
@@ -1275,152 +1275,314 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            actions.buttonStyle(LoopflowButtonStyle())</td></tr>
 <tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        }</td></tr>
 <tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        .fixedSize(horizontal: false, vertical: true)</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        .padding(Spacing.sm)</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        .ground(.surface, in: shape)</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        .overlay { shape.strokeBorder(palette.border, lineWidth: Mark.hairline).allowsHitTesting(false) }</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>}</td></tr>
 </tbody></table></div></div>
 </section>
 
 <section>
-  <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>Kickoff’s plan fixed the middot concatenation in <code>WorkSessionDeckView.swift</code>, but left three conceptual cracks in <code>SessionNotice</code>:</p>
+  <h2>Biggest mismatch (resolved on <code>HEAD</code>)</h2>
+  <p>On <code>dccc76ca1d</code>, <code>WorkSessionDeckView.swift</code> kept parallel <code>readings</code> and <code>errors</code> maps, conflated clean stream EOF with thrown errors inside one untyped string, interpolated raw 40-char <code>LfSessionId</code> values and machine error bytes into Atkinson prose, and painted thrown errors in <code>.neutral</code> ink. All three conceptual fixes from plan review are committed in <code>1454708e43</code> and tightened further in <code>65924317a7</code>:</p>
   <ol>
-    <li><strong>Observation state mixed with view prose:</strong> <code>read(_:)</code> eagerly built <code>SessionNotice(sentence:machine:)</code> strings into <code>@State</code>, and <code>ForEach(sessionNotices, id: \.self)</code> relied on <code>address.id</code> inside the prose string for row uniqueness.</li>
-    <li><strong>Raw session ID in Atkinson prose:</strong> <code>"Session \(address.id) unavailable"</code> prints a 40-char <code>LfSessionId</code> (e.g. <code data-no-check>session_2348265fee984e76925882425ec88dca</code>) in body prose, violating <code>DESIGN.md</code>’s rule that IDs are machine bytes and disagreeing with <code>sessionLabel</code> / <code>sessionLine</code>, which read <code>SessionStatus.title</code>.</li>
-    <li><strong>Tone split hidden by the old single-string shape:</strong> PR #2411 (<code data-no-check>dccc76ca1d</code>) mechanically mapped <code>.available</code> → <code>.neutral</code> while EOF and thrown errors still shared one <code>String</code>. Once separated, clean EOF is a <code>.neutral</code> fact, while a thrown stream error is a <code>.failure</code> operation (every other <code>machine:</code> error callout in the repo uses <code>.failure</code>). Keeping <code>.neutral</code> even forced the plan to propose a contradictory <code>.neutral</code> <code>"Stream closed."</code> example directly under the existing <code>.failure</code> <code>"Stream closed."</code> example in <code>DesignCatalogView.swift</code>.</li>
+    <li><strong>Single feed entry per address:</strong> <code>WorkPage.Feed</code> holds <code>reading: Session?</code> alongside <code>interruption: SessionNotice.Reason?</code>, so yielding a fresh reading clears any interruption atomically while EOF/errors retain the last reading, and candidate pruning drops both together.</li>
+    <li><strong>Live title lookup without redundant reads:</strong> <code>WorkTreeProjection.wakeableSession(at:)</code> replaces <code>hasWakeableSession(_:)</code> (matching <code>liveSession(at:)</code>), so <code>WorkPage.body</code> derives <code>SessionNotice</code> with fresh <code>SessionStatus.title</code> and <code>SessionAddress</code> identity in one lookup.</li>
+    <li><strong>One callout switch across both renderers:</strong> <code>SessionNotice.callout</code> keeps sentence, <code>machine:</code>, and <code>tone</code> in a single <code>switch reason</code> consumed by both <code>WorkSessionPane</code> and <code>WorkDetailView</code>.</li>
   </ol>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Before — current code in <code>WorkSessionDeckView.swift</code></h4>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:149-176</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td></td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    @State private var readings: [Address: Session] = [:]</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    @State private var errors: [Address: String] = [:]</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    @Environment(\.interfaceDensity) private var density</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    @State private var pendingTerminalFocus: Address?</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    @State private var checkpointFocus: Int?</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td></td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    private var workspace: WorkPanes? { deck.existingPanes(for: selection) }</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td></td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        let candidates = window.store.projection.chatSessions(for: selection)</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        let panes = candidates.compactMap { address -&gt; WorkSessionPresentation? in</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            let reading = readings[address]</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>            return deck.presentation(for: address, reading: reading, in: window.store.projection)</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        let sessions = panes.map(\.address)</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        let mounted = sessions.isEmpty ? [] : workspace?.open ?? Array(sessions.prefix(1))</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        let terminals = Set(panes.filter { $0.showsTerminal &amp;&amp; mounted.contains($0.address) }.map(\.address))</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        let composer = window.composer(for: selection)</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        let work = window.store.projection.workID(for: selection)</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        let pendingPane = panes.first { $0.address == pendingTerminalFocus }</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>        let sessionNotices = candidates.compactMap { address -&gt; String? in</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>            guard let error = errors[address], window.store.projection.hasWakeableSession(address) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>            return &quot;Session \(address.id) unavailable · \(error)&quot;</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>        let emptySession = sessions.isEmpty &amp;&amp; (checkpoint != nil ||</td></tr>
+      <h4>Before — <code>WorkSessionDeckView.swift</code> at <code>dccc76ca1d</code></h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:145-176 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-single">145</td><td>struct WorkPage: View {</td></tr>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>    let window: WorkWindow</td></tr>
+<tr class="lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-single">147</td><td>    let selection: ViewAddress.Place</td></tr>
+<tr class="lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-single">148</td><td>    private var deck: WorkSessionDeckStore { window.deck }</td></tr>
+<tr class="lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-single">149</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-single">150</td><td>    @State private var readings: [Address: Session] = [:]</td></tr>
+<tr class="lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-single">151</td><td>    @State private var errors: [Address: String] = [:]</td></tr>
+<tr class="lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-single">152</td><td>    @Environment(\.interfaceDensity) private var density</td></tr>
+<tr class="lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-single">153</td><td>    @State private var pendingTerminalFocus: Address?</td></tr>
+<tr class="lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-single">154</td><td>    @State private var checkpointFocus: Int?</td></tr>
+<tr class="lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-single">155</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-single">156</td><td>    private var workspace: WorkPanes? { deck.existingPanes(for: selection) }</td></tr>
+<tr class="lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-single">157</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="158"><td class="lf-ln lf-ln-single">158</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-single">159</td><td>        let candidates = window.store.projection.chatSessions(for: selection)</td></tr>
+<tr class="lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-single">160</td><td>        let panes = candidates.compactMap { address -&gt; WorkSessionPresentation? in</td></tr>
+<tr class="lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-single">161</td><td>            let reading = readings[address]</td></tr>
+<tr class="lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-single">162</td><td>            if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-single">163</td><td>            return deck.presentation(for: address, reading: reading, in: window.store.projection)</td></tr>
+<tr class="lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-single">164</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-single">165</td><td>        let sessions = panes.map(\.address)</td></tr>
+<tr class="lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-single">166</td><td>        let mounted = sessions.isEmpty ? [] : workspace?.open ?? Array(sessions.prefix(1))</td></tr>
+<tr class="lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-single">167</td><td>        let terminals = Set(panes.filter { $0.showsTerminal &amp;&amp; mounted.contains($0.address) }.map(\.address))</td></tr>
+<tr class="lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-single">168</td><td>        let composer = window.composer(for: selection)</td></tr>
+<tr class="lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-single">169</td><td>        let work = window.store.projection.workID(for: selection)</td></tr>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>        let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>        let pendingPane = panes.first { $0.address == pendingTerminalFocus }</td></tr>
+<tr class="lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-single">172</td><td>        let sessionNotices = candidates.compactMap { address -&gt; String? in</td></tr>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>            guard let error = errors[address], window.store.projection.hasWakeableSession(address) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>            return &quot;Session \(address.id) unavailable · \(error)&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>        let emptySession = sessions.isEmpty &amp;&amp; (checkpoint != nil ||</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:373-387</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    private func read(_ address: Address) async {</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>            for try await session in await window.store.observeSession(address) {</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>                try Task.checkCancellation()</td></tr>
-<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>                readings[address] = session</td></tr>
-<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>                errors.removeValue(forKey: address)</td></tr>
-<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            guard !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>            errors[address] = &quot;Session feed closed.&quot;</td></tr>
-<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>        } catch {</td></tr>
-<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            guard !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>            errors[address] = error.localizedDescription</td></tr>
-<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>}</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:373-387 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="373"><td class="lf-ln lf-ln-single">373</td><td>    private func read(_ address: Address) async {</td></tr>
+<tr class="lf-code-row" data-old-line="374"><td class="lf-ln lf-ln-single">374</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-old-line="375"><td class="lf-ln lf-ln-single">375</td><td>            for try await session in await window.store.observeSession(address) {</td></tr>
+<tr class="lf-code-row" data-old-line="376"><td class="lf-ln lf-ln-single">376</td><td>                try Task.checkCancellation()</td></tr>
+<tr class="lf-code-row" data-old-line="377"><td class="lf-ln lf-ln-single">377</td><td>                readings[address] = session</td></tr>
+<tr class="lf-code-row" data-old-line="378"><td class="lf-ln lf-ln-single">378</td><td>                errors.removeValue(forKey: address)</td></tr>
+<tr class="lf-code-row" data-old-line="379"><td class="lf-ln lf-ln-single">379</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="380"><td class="lf-ln lf-ln-single">380</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="381"><td class="lf-ln lf-ln-single">381</td><td>            errors[address] = &quot;Session feed closed.&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="382"><td class="lf-ln lf-ln-single">382</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-old-line="383"><td class="lf-ln lf-ln-single">383</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="384"><td class="lf-ln lf-ln-single">384</td><td>            errors[address] = error.localizedDescription</td></tr>
+<tr class="lf-code-row" data-old-line="385"><td class="lf-ln lf-ln-single">385</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="386"><td class="lf-ln lf-ln-single">386</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-single">387</td><td>}</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:471-476</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="471"><td class="lf-ln lf-ln-single">471</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="472"><td class="lf-ln lf-ln-single">472</td><td>                ForEach(sessionNotices, id: \.self) { sentence in</td></tr>
-<tr class="lf-code-row" data-line="473"><td class="lf-ln lf-ln-single">473</td><td>                    InlineCallout(sentence, tone: .neutral)</td></tr>
-<tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>                        .padding(.horizontal, Spacing.paneInset)</td></tr>
-<tr class="lf-code-row" data-line="475"><td class="lf-ln lf-ln-single">475</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="476"><td class="lf-ln lf-ln-single">476</td><td>                if let message {</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:471-476 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="471"><td class="lf-ln lf-ln-single">471</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="472"><td class="lf-ln lf-ln-single">472</td><td>                ForEach(sessionNotices, id: \.self) { sentence in</td></tr>
+<tr class="lf-code-row" data-old-line="473"><td class="lf-ln lf-ln-single">473</td><td>                    InlineCallout(sentence, tone: .neutral)</td></tr>
+<tr class="lf-code-row" data-old-line="474"><td class="lf-ln lf-ln-single">474</td><td>                        .padding(.horizontal, Spacing.paneInset)</td></tr>
+<tr class="lf-code-row" data-old-line="475"><td class="lf-ln lf-ln-single">475</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="476"><td class="lf-ln lf-ln-single">476</td><td>                if let message {</td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>After — proposed <code>SessionNotice</code> derived from observed feed state</h4>
-      <pre><code>struct SessionNotice: Identifiable, Hashable, Sendable {
-    enum Reason: Hashable, Sendable {
-        case closed
-        case failed(String)
-    }
-
-    let id: WorkTreeProjection.SessionAddress
-    let title: String
-    let reason: Reason
-
-    private var subject: String {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Session" : "Session “\(name)”"
-    }
-
-    var sentence: String {
-        switch reason {
-        case .closed: "\(subject) feed closed"
-        case .failed: "\(subject) unavailable"
-        }
-    }
-
-    var machine: String? {
-        switch reason {
-        case .closed: nil
-        case .failed(let error): error
-        }
-    }
-
-    var tone: CalloutTone {
-        switch reason {
-        case .closed: .neutral
-        case .failed: .failure
-        }
-    }
-}
-
-// WorkPage state: observation only, zero prose baked in read(_:)
-@State private var feedInterruptions: [Address: SessionNotice.Reason] = [:]
-
-// WorkPage.body: derived against live projection (fresh titles, Address identity)
-let sessionNotices = candidates.compactMap { address -&gt; SessionNotice? in
-    guard let reason = feedInterruptions[address],
-          window.store.projection.hasWakeableSession(address) else { return nil }
-    let title = window.store.projection.sessionStatus(at: address)?.value.title ?? ""
-    return SessionNotice(id: address, title: title, reason: reason)
-}
-
-// WorkSessionPane &amp; WorkDetailView: Identifiable ForEach, no hardcoded tone
-ForEach(sessionNotices) { notice in
-    InlineCallout(notice.sentence, machine: notice.machine, tone: notice.tone)
-}</code></pre>
+      <h4>After — <code>WorkSessionDeckView.swift</code> at <code>65924317a7</code></h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -142,13 +142,39 @@ struct WorkSessionPresentation {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign"> </td><td>    var ownsChatComposer: Bool { !showsTerminal &amp;&amp; !isEndedHeadless }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>struct SessionNotice: Identifiable {</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    enum Reason {</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>        case closed</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        case failed(String)</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>    let id: WorkTreeProjection.SessionAddress</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>    let title: String</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>    let reason: Reason</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>    @MainActor var callout: InlineCallout&lt;EmptyView&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        let subject = name.isEmpty ? &quot;Session&quot; : &quot;Session “\(name)”&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>        switch reason {</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>        case .closed:</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>            return InlineCallout(&quot;\(subject) feed closed&quot;, tone: .neutral)</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>        case .failed(let error):</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>            return InlineCallout(&quot;\(subject) unavailable&quot;, machine: error, tone: .failure)</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="167"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>struct WorkPage: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="168"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign"> </td><td>    let window: WorkWindow</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="169"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign"> </td><td>    let selection: ViewAddress.Place</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="170"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign"> </td><td>    private var deck: WorkSessionDeckStore { window.deck }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="171"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @State private var readings: [Address: Session] = [:]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @State private var errors: [Address: String] = [:]</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>    private struct Feed {</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>        var reading: Session?</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>        var interruption: SessionNotice.Reason?</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>    @State private var feeds: [Address: Feed] = [:]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="178"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>    @Environment(\.interfaceDensity) private var density</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="179"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>    @State private var pendingTerminalFocus: Address?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="180"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>    @State private var checkpointFocus: Int?</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -158,7 +184,7 @@ struct WorkPage: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="184"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>    var body: some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="185"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td>        let candidates = window.store.projection.chatSessions(for: selection)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="186"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>        let panes = candidates.compactMap { address -&gt; WorkSessionPresentation? in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let reading = readings[address]</td></tr>
+<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>            let reading = feeds[address]?.reading</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="188"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>            if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="189"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>            return deck.presentation(for: address, reading: reading, in: window.store.projection)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="190"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -169,9 +195,10 @@ struct WorkPage: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="195"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>        let work = window.store.projection.workID(for: selection)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="196"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>        let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="197"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>        let pendingPane = panes.first { $0.address == pendingTerminalFocus }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let sessionNotices = candidates.compactMap { address -&gt; String? in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard let error = errors[address], window.store.projection.hasWakeableSession(address) else { return nil }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return &quot;Session \(address.id) unavailable · \(error)&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td>        let sessionNotices = candidates.compactMap { address -&gt; SessionNotice? in</td></tr>
+<tr class="lf-add lf-code-row" data-line="199"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign">+</td><td>            guard let reason = feeds[address]?.interruption,</td></tr>
+<tr class="lf-add lf-code-row" data-line="200"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign">+</td><td>                  let session = window.store.projection.wakeableSession(at: address) else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>            return SessionNotice(id: address, title: session.title, reason: reason)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="202"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="203"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign"> </td><td>        let emptySession = sessions.isEmpty &amp;&amp; (checkpoint != nil ||</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="204"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign"> </td><td>            (composer.hasDraft &amp;&amp; work.map { window.store.projection.children(of: $0).isEmpty } == true))</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -187,8 +214,7 @@ struct WorkPage: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="187" data-line="214"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="188" data-line="215"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign"> </td><td>        .onChange(of: candidates) { _, current in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="216"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>            let current = Set(current)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            readings = readings.filter { current.contains($0.key) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            errors = errors.filter { current.contains($0.key) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="217"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign">+</td><td>            feeds = feeds.filter { current.contains($0.key) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="218"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="219"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign"> </td><td>        .onChange(of: sessions, initial: true) { _, current in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="220"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>            _ = deck.panes(for: selection, sessions: current)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -215,7 +241,7 @@ struct WorkPage: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="215" data-line="241"><td class="lf-ln lf-ln-old">215</td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="216" data-line="242"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="217" data-line="243"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign"> </td><td>    private func canvas(size: CGSize, panes: [WorkSessionPresentation], emptySession: Bool,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        checkpoint: WaitingStop?, sessionNotices: [String]) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="244"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">244</td><td class="lf-sign">+</td><td>                        checkpoint: WaitingStop?, sessionNotices: [SessionNotice]) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="245"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">245</td><td class="lf-sign"> </td><td>        let composer = window.composer(for: selection)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="246"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">246</td><td class="lf-sign"> </td><td>        let workspace = panes.isEmpty ? nil : self.workspace</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="221" data-line="247"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new">247</td><td class="lf-sign"> </td><td>        let conversations = (workspace?.visible ?? []).map(WorkCanvasPane.session) + (emptySession ? [.empty] : [])</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -371,18 +397,18 @@ struct WorkPage: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="371" data-line="397"><td class="lf-ln lf-ln-old">371</td><td class="lf-ln lf-ln-new">397</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="372" data-line="398"><td class="lf-ln lf-ln-old">372</td><td class="lf-ln lf-ln-new">398</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="373" data-line="399"><td class="lf-ln lf-ln-old">373</td><td class="lf-ln lf-ln-new">399</td><td class="lf-sign"> </td><td>    private func read(_ address: Address) async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">400</td><td class="lf-sign">+</td><td>        let interruption: SessionNotice.Reason</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="374" data-line="401"><td class="lf-ln lf-ln-old">374</td><td class="lf-ln lf-ln-new">401</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="375" data-line="402"><td class="lf-ln lf-ln-old">375</td><td class="lf-ln lf-ln-new">402</td><td class="lf-sign"> </td><td>            for try await session in await window.store.observeSession(address) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="376"><td class="lf-ln lf-ln-old">376</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                try Task.checkCancellation()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="377"><td class="lf-ln lf-ln-old">377</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                readings[address] = session</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="378"><td class="lf-ln lf-ln-old">378</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                errors.removeValue(forKey: address)</td></tr>
+<tr class="lf-add lf-code-row" data-line="403"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">403</td><td class="lf-sign">+</td><td>                guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="404"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">404</td><td class="lf-sign">+</td><td>                feeds[address] = Feed(reading: session)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="379" data-line="405"><td class="lf-ln lf-ln-old">379</td><td class="lf-ln lf-ln-new">405</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="380"><td class="lf-ln lf-ln-old">380</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="381"><td class="lf-ln lf-ln-old">381</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            errors[address] = &quot;Session feed closed.&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="406"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign">+</td><td>            interruption = .closed</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="382" data-line="407"><td class="lf-ln lf-ln-old">382</td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign"> </td><td>        } catch {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="383"><td class="lf-ln lf-ln-old">383</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="384"><td class="lf-ln lf-ln-old">384</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            errors[address] = error.localizedDescription</td></tr>
+<tr class="lf-add lf-code-row" data-line="408"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">408</td><td class="lf-sign">+</td><td>            interruption = .failed(error.localizedDescription)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="385" data-line="409"><td class="lf-ln lf-ln-old">385</td><td class="lf-ln lf-ln-new">409</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="410"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">410</td><td class="lf-sign">+</td><td>        guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="411"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">411</td><td class="lf-sign">+</td><td>        feeds[address, default: Feed()].interruption = interruption</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="386" data-line="412"><td class="lf-ln lf-ln-old">386</td><td class="lf-ln lf-ln-new">412</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="387" data-line="413"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new">413</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="388" data-line="414"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new">414</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -415,7 +441,7 @@ private struct WorkSessionPane: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="415" data-line="441"><td class="lf-ln lf-ln-old">415</td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign"> </td><td>    let checkpointFocus: Int?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="416" data-line="442"><td class="lf-ln lf-ln-old">416</td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign"> </td><td>    let sessionChoices: [WorkSessionPresentation]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="417" data-line="443"><td class="lf-ln lf-ln-old">417</td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign"> </td><td>    let switchSession: (WorkSessionPresentation, Bool) -&gt; Void</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="418"><td class="lf-ln lf-ln-old">418</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let sessionNotices: [String]</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>    let sessionNotices: [SessionNotice]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="419" data-line="445"><td class="lf-ln lf-ln-old">419</td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign"> </td><td>    let focus: (Bool) -&gt; Void</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="420" data-line="446"><td class="lf-ln lf-ln-old">420</td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign"> </td><td>    @Environment(\.paneWindowVisible) private var windowVisible</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="421" data-line="447"><td class="lf-ln lf-ln-old">421</td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign"> </td><td>    @State private var chatHost = UUID()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -469,8 +495,8 @@ private struct WorkSessionPane: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="469" data-line="495"><td class="lf-ln lf-ln-old">469</td><td class="lf-ln lf-ln-new">495</td><td class="lf-sign"> </td><td>                        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="470" data-line="496"><td class="lf-ln lf-ln-old">470</td><td class="lf-ln lf-ln-new">496</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="471" data-line="497"><td class="lf-ln lf-ln-old">471</td><td class="lf-ln lf-ln-new">497</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="472"><td class="lf-ln lf-ln-old">472</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ForEach(sessionNotices, id: \.self) { sentence in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="473"><td class="lf-ln lf-ln-old">473</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    InlineCallout(sentence, tone: .neutral)</td></tr>
+<tr class="lf-add lf-code-row" data-line="498"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">498</td><td class="lf-sign">+</td><td>                ForEach(sessionNotices) { notice in</td></tr>
+<tr class="lf-add lf-code-row" data-line="499"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">499</td><td class="lf-sign">+</td><td>                    notice.callout</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="474" data-line="500"><td class="lf-ln lf-ln-old">474</td><td class="lf-ln lf-ln-new">500</td><td class="lf-sign"> </td><td>                        .padding(.horizontal, Spacing.paneInset)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="475" data-line="501"><td class="lf-ln lf-ln-old">475</td><td class="lf-ln lf-ln-new">501</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="476" data-line="502"><td class="lf-ln lf-ln-old">476</td><td class="lf-ln lf-ln-new">502</td><td class="lf-sign"> </td><td>                if let message {</td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
 
-  <h3>Existing Design Catalog contradiction avoided</h3>
-  <p><code>DesignCatalogView.swift:292</code> already renders the <code>.failure</code> + mono <code>machine:</code> anatomy. Adding a <code>.neutral</code> single-sentence fact (<code>InlineCallout("Session feed closed", tone: .neutral)</code>) right below it covers both halves of <code>SessionNotice</code> without placing two identical <code>"Stream closed."</code> errors in opposite tones.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift</span><span class="lf-codeblock-range">:290-296</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>            .frame(width: 400)</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>            CheckpointCard(title: &quot;Release notes&quot;, question: &quot;Publish the release notes?&quot;, detail: &quot;Review · Desktop&quot;) {}</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>            InlineCallout(&quot;Connection unavailable&quot;, machine: &quot;Stream closed.&quot;, tone: .failure) {</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>                Button(&quot;Retry&quot;) {}</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>            StateView(&quot;No matching Work&quot;, compact: true)</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        }</td></tr>
+  <h3>Other target diffs &amp; rendered proof</h3>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Views/LandedDetail.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/LandedDetail.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -112,7 +112,7 @@ public struct LandedDetail: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="112"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign"> </td><td>            VStack(alignment: .leading, spacing: Spacing.md) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>                header</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>                if let failure {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    InlineCallout(&quot;PR summary unavailable&quot;, detail: failure, tone: .failure) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>                    InlineCallout(&quot;PR summary unavailable&quot;, machine: failure, tone: .failure) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="116"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign"> </td><td>                        Button(&quot;Retry&quot;) { attempt += 1 }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -211,7 +211,7 @@ struct FollowUpForm: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="211" data-line="211"><td class="lf-ln lf-ln-old">211</td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign"> </td><td>            InputField(reverting ? &quot;Reason (optional)&quot; : &quot;What needs following up?&quot;, text: $note, focus: $focused)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="212" data-line="212"><td class="lf-ln lf-ln-old">212</td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign"> </td><td>                .prose()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="213" data-line="213"><td class="lf-ln lf-ln-old">213</td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign"> </td><td>            if let failure {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-old">214</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                InlineCallout(&quot;Could not confirm creation&quot;, detail: failure, tone: .failure)</td></tr>
+<tr class="lf-add lf-code-row" data-line="214"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign">+</td><td>                InlineCallout(&quot;Could not confirm creation&quot;, machine: failure, tone: .failure)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="215" data-line="215"><td class="lf-ln lf-ln-old">215</td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="216" data-line="216"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>            HStack(spacing: Spacing.sm) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="217" data-line="217"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign"> </td><td>                Button(reverting ? &quot;Open revert PR&quot; : &quot;File Work&quot;) {</td></tr>
 </tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkShellDock.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkShellDock.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -175,7 +175,7 @@ struct WorkShellDockView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="175"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="176"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="177"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>                if case .failed(let error) = close {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    InlineCallout(&quot;Could not confirm shell closure&quot;, detail: error, tone: .failure) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>                    InlineCallout(&quot;Could not confirm shell closure&quot;, machine: error, tone: .failure) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="179"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>                        Button(&quot;Retry&quot;) { Task { await dock.close(id) } }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="180"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="181"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>                }</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -9,7 +9,7 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>    var toggleZoom: (() -&gt; Void)?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>    var focused = true</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>    var destinationSwitcher: AnyView?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    var sessionNotices: [String] = []</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>    var sessionNotices: [SessionNotice] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>    /// Keyboard focus landed in Companion, so the Stage follows it here.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>    var didFocus: () -&gt; Void = {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="15"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>    private var query: RegistryQuery { window.deck.query }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -148,8 +148,8 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>    private var brief: some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>        ScrollView {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>            LazyVStack(alignment: .leading, spacing: Spacing.xl) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ForEach(sessionNotices, id: \.self) { sentence in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    InlineCallout(sentence, tone: .neutral)</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>                ForEach(sessionNotices) { notice in</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>                    notice.callout</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="153"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>                if let work {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="155"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>                    workFacets(work)</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -993,9 +993,9 @@ struct WorkTreeProjection: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="993" data-line="993"><td class="lf-ln lf-ln-old">993</td><td class="lf-ln lf-ln-new">993</td><td class="lf-sign"> </td><td>        liveSession(at: address) != nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="994" data-line="994"><td class="lf-ln lf-ln-old">994</td><td class="lf-ln lf-ln-new">994</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="995" data-line="995"><td class="lf-ln lf-ln-old">995</td><td class="lf-ln lf-ln-new">995</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="996"><td class="lf-ln lf-ln-old">996</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func hasWakeableSession(_ address: SessionAddress) -&gt; Bool {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="997"><td class="lf-ln lf-ln-old">997</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard let report = sessionStatuses[address] else { return false }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="998"><td class="lf-ln lf-ln-old">998</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return report.cachedAt == nil &amp;&amp; Self.isWakeable(report.value)</td></tr>
+<tr class="lf-add lf-code-row" data-line="996"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">996</td><td class="lf-sign">+</td><td>    func wakeableSession(at address: SessionAddress) -&gt; SessionStatus? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="997"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">997</td><td class="lf-sign">+</td><td>        guard let report = sessionStatuses[address], report.cachedAt == nil, Self.isWakeable(report.value) else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="998"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">998</td><td class="lf-sign">+</td><td>        return report.value</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="999" data-line="999"><td class="lf-ln lf-ln-old">999</td><td class="lf-ln lf-ln-new">999</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1000" data-line="1000"><td class="lf-ln lf-ln-old">1000</td><td class="lf-ln lf-ln-new">1000</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1001" data-line="1001"><td class="lf-ln lf-ln-old">1001</td><td class="lf-ln lf-ln-new">1001</td><td class="lf-sign"> </td><td>    func machineName(_ id: String) -&gt; String {</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -292,6 +292,7 @@ struct DesignCatalogView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="292" data-line="292"><td class="lf-ln lf-ln-old">292</td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign"> </td><td>            InlineCallout(&quot;Connection unavailable&quot;, machine: &quot;Stream closed.&quot;, tone: .failure) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="293" data-line="293"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign"> </td><td>                Button(&quot;Retry&quot;) {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="294" data-line="294"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>            InlineCallout(&quot;Session feed closed&quot;, tone: .neutral)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="295" data-line="296"><td class="lf-ln lf-ln-old">295</td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign"> </td><td>            StateView(&quot;No matching Work&quot;, compact: true)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="296" data-line="297"><td class="lf-ln lf-ln-old">296</td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="297" data-line="298"><td class="lf-ln lf-ln-old">297</td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
+
+  <p>Rendered on <code>65924317a7</code>: <code>work-review-revert</code> shows <code>"PR summary unavailable"</code> in failure ink with selectable mono <code>"Offline"</code> above the real proof-of-work receipt, and the Design Catalog shows both <code>.failure</code> + mono <code>machine:</code> and clean <code>.neutral</code> EOF.</p>
+  <img width="2880" height="1800" data-lf-src="screenshots/desktop-work-review-revert-wide-loopflow-dark.png"  alt="Desktop Review revert scene in Loopflow Dark showing PR summary unavailable in failure ink and Offline in Spline Sans Mono">
+  <img width="1440" height="2480" data-lf-src="screenshots/catalog/controls-terracotta-comfortable.png"  alt="Design Catalog controls in Terracotta showing Connection unavailable with mono Stream closed and neutral Session feed closed">
 </section>
 
 <section>
@@ -1437,27 +1599,32 @@ ForEach(sessionNotices) { notice in
       <tr>
         <td><code>InlineCallout</code></td>
         <td><strong>Survives</strong></td>
-        <td>Canonical 4-slot signal primitive in <code>LoopflowDesign</code>; <code>detail:</code> remains valid for Loopflow-authored guidance.</td>
+        <td>Canonical 4-slot signal primitive in <code>LoopflowDesign</code>; <code>detail:</code> continues to serve Loopflow-authored guidance (e.g. <code>ThemeEditor</code> contrast errors).</td>
       </tr>
       <tr>
-        <td><code>SessionNotice</code> + nested <code>Reason</code></td>
-        <td><strong>Reshaped (survives)</strong></td>
-        <td>One <code>Identifiable</code> type keyed by <code>SessionAddress</code> with <code>Reason</code> (<code>.closed</code> / <code>.failed(String)</code>) and computed <code>sentence</code>, <code>machine</code>, <code>tone</code>. Decouples SwiftUI identity from prose and removes raw <code>address.id</code> interpolation.</td>
+        <td><code>SessionNotice</code> + nested <code>Reason</code> + <code>callout</code></td>
+        <td><strong>Survives (new)</strong></td>
+        <td>One <code>Identifiable</code> type keyed by <code>SessionAddress</code> with <code>Reason</code> (<code>.closed</code> / <code>.failed(String)</code>) and one computed <code>callout</code> shared by <code>WorkSessionPane</code> and <code>WorkDetailView</code>.</td>
       </tr>
       <tr>
-        <td><code>WorkPage.feedInterruptions</code></td>
-        <td><strong>Replaces <code>notices</code> / <code>errors</code></strong></td>
-        <td><code>[Address: SessionNotice.Reason]</code> stores only what <code>read(_:)</code> observed; <code>WorkPage.body</code> projects notices against live session titles.</td>
+        <td><code>WorkPage.feeds: [Address: Feed]</code></td>
+        <td><strong>Survives (replaces <code>readings</code> + <code>errors</code>)</strong></td>
+        <td>Keeps last observed <code>Session</code> and <code>interruption</code> in one entry so recovery clears interruption and candidate pruning drops both together.</td>
       </tr>
       <tr>
-        <td><code>WorkPage.errors</code> &amp; <code>"Session feed closed."</code> string</td>
+        <td><code>WorkTreeProjection.wakeableSession(at:)</code></td>
+        <td><strong>Survives (replaces <code>hasWakeableSession(_:)</code>)</strong></td>
+        <td>Returns <code>SessionStatus?</code> directly (matching <code>liveSession(at:)</code>), avoiding a redundant lookup for session titles.</td>
+      </tr>
+      <tr>
+        <td><code>WorkPage.errors</code>, raw <code>address.id</code> interpolation, stored <code>"Session feed closed."</code></td>
         <td><strong>Deleted</strong></td>
-        <td>Conflated clean EOF and thrown stream errors into one untyped string map.</td>
+        <td>Conflated clean EOF with thrown errors and mixed opaque IDs and machine error bytes into human prose.</td>
       </tr>
       <tr>
         <td><code>LandedDetail.failure</code>, <code>FollowUpForm.failure</code>, <code>Close.failed(String)</code></td>
         <td><strong>Survive</strong></td>
-        <td>Existing data flows are already clean; only the callout parameter label moves from <code>detail:</code> to <code>machine:</code>.</td>
+        <td>Data flows already carried raw machine errors; call sites moved cleanly from <code>detail:</code> to <code>machine:</code>.</td>
       </tr>
     </tbody>
   </table>
@@ -1465,71 +1632,32 @@ ForEach(sessionNotices) { notice in
 
 <section>
   <h2>Findings &amp; open questions</h2>
+  <p>Zero blocking findings remain in scope. The items below stay deferred to separate outcomes for <code>ship-review</code> disposition.</p>
 
   <div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Separate feed observation state from SessionNotice prose and identify by SessionAddress</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> — applied directly to <code>.lf/scratch/plan.md</code>. Reversible internal Swift UI shape.</p>
-    <p>Store <code>@State private var feedInterruptions: [Address: SessionNotice.Reason]</code> in <code>WorkPage</code> and derive <code>SessionNotice: Identifiable</code> in <code>body</code> instead of formatting strings inside <code>read(_:)</code> and keying <code>ForEach</code> on <code>\.self</code>. Renaming a session now refreshes any open notice automatically, and row identity no longer depends on embedding an ID inside display copy.</p>
-  </div>
-  <div data-choice="f1" data-label="Separate feed observation state from SessionNotice prose and identify by SessionAddress">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Name sessions by SessionStatus.title instead of raw address.id in SessionNotice.sentence</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> — applied directly to <code>.lf/scratch/plan.md</code>. Reversible UI copy.</p>
-    <p><code>WorkPage</code> already filters notices through <code>hasWakeableSession(address)</code>, which guarantees <code>projection.sessionStatus(at: address)</code> is present. Using <code>Session “\(title)” unavailable</code> / <code>Session “\(title)” feed closed</code> (with empty-title fallback to <code>Session unavailable</code> / <code>Session feed closed</code>) keeps opaque <code>LfSessionId</code> bytes out of Atkinson prose and matches <code>WorkSessionPane.sessionLabel</code> and <code>WorkDetailView.sessionLine</code>.</p>
-  </div>
-  <div data-choice="f2" data-label="Name sessions by SessionStatus.title instead of raw address.id in SessionNotice.sentence">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Use .failure for thrown session stream errors and .neutral for clean EOF</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> — applied directly to <code>.lf/scratch/plan.md</code> (replaces kickoff’s headless assumption in <code>questions.md</code>). Reversible 1-line computed property.</p>
-    <p>Aligns with <code>DESIGN.md</code> (<code>.failure</code> for failed operations, <code>.neutral</code> for facts) and every other <code>machine:</code> error callout in the codebase, while keeping clean EOF muted in <code>.neutral</code> and avoiding a contradictory <code>.neutral</code> <code>"Stream closed."</code> example in <code>DesignCatalogView.swift</code>.</p>
-  </div>
-  <div data-choice="f3" data-label="Use .failure for thrown session stream errors and .neutral for clean EOF">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Session notice recovery action, callout padding, and WorkSessionPane.message error strip</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p><strong>Scope:</strong> <em>Separate outcome</em> (small, ~1 focused Desktop PR). Adding recovery behavior is scope, not error-anatomy cleanup.</p>
-    <p>Failed session stream notices currently offer no <strong>Retry</strong> button (unlike <code>LandedDetail</code>, <code>WorkShellDock</code>, <code>WorkFilesView</code>, and <code>ReadingView</code>), because <code>read(_:)</code> only restarts on <code>window.store.observationGeneration</code>. Nearby, <code>WorkSessionPane.swift:476</code> renders viewer/note-insertion errors as bare <code>Text(message).font(Typography.meta)</code>, and <code>WorkShellDock.swift:178</code> renders its callout flush inside <code>VStack(spacing: 0)</code> with zero inset.</p>
+    <p>Failed session stream notices currently offer no <strong>Retry</strong> button (unlike <code>LandedDetail</code>, <code>WorkShellDock</code>, <code>WorkFilesView</code>, and <code>ReadingView</code>), because <code>read(_:)</code> only restarts on <code>window.store.observationGeneration</code>. Nearby, <code>WorkSessionDeckView.swift:502</code> renders viewer/note-insertion errors as bare <code>Text(message).font(Typography.meta)</code>, and <code>WorkShellDock.swift:178</code> renders its callout flush inside <code>VStack(spacing: 0)</code> with zero inset.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:498-506</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="498"><td class="lf-ln lf-ln-single">498</td><td>                ForEach(sessionNotices) { notice in</td></tr>
+<tr class="lf-code-row" data-line="499"><td class="lf-ln lf-ln-single">499</td><td>                    notice.callout</td></tr>
+<tr class="lf-code-row" data-line="500"><td class="lf-ln lf-ln-single">500</td><td>                        .padding(.horizontal, Spacing.paneInset)</td></tr>
+<tr class="lf-code-row" data-line="501"><td class="lf-ln lf-ln-single">501</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="502"><td class="lf-ln lf-ln-single">502</td><td>                if let message {</td></tr>
+<tr class="lf-code-row" data-line="503"><td class="lf-ln lf-ln-single">503</td><td>                    Text(message).font(Typography.meta).padding(Spacing.xs)</td></tr>
+<tr class="lf-code-row" data-line="504"><td class="lf-ln lf-ln-single">504</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="505"><td class="lf-ln lf-ln-single">505</td><td>                if showsTerminal {</td></tr>
+<tr class="lf-code-row" data-line="506"><td class="lf-ln lf-ln-single">506</td><td>                    if let model = transcript?.model {</td></tr>
+</tbody></table></div></div>
     <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkShellDock.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkShellDock.swift</span><span class="lf-codeblock-range">:175-185</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>                    }</td></tr>
 <tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>                }</td></tr>
 <tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>                if case .failed(let error) = close {</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>                    InlineCallout(&quot;Could not confirm shell closure&quot;, detail: error, tone: .failure) {</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>                    InlineCallout(&quot;Could not confirm shell closure&quot;, machine: error, tone: .failure) {</td></tr>
 <tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>                        Button(&quot;Retry&quot;) { Task { await dock.close(id) } }</td></tr>
 <tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>                    }</td></tr>
 <tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>                }</td></tr>
@@ -1539,7 +1667,7 @@ ForEach(sessionNotices) { notice in
 <tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>                        Button(&quot;New shell&quot;) { dock.add(in: window) }</td></tr>
 </tbody></table></div></div>
   </div>
-  <div data-choice="f4" data-label="Session notice recovery action, callout padding, and WorkSessionPane.message error strip">
+  <div data-choice="f1" data-label="Session notice recovery action, callout padding, and WorkSessionPane.message error strip">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1547,14 +1675,14 @@ ForEach(sessionNotices) { notice in
 </div>
 
 
-  <div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p><strong>Scope:</strong> <em>Separate outcome</em> (medium, ~1 cross-platform PR across <code>Loopflow</code>, <code>LoopflowMac</code>, and <code>LoopflowiOS</code>).</p>
-    <p><code>StateView</code> exposes the exact same <code>sentence:</code> vs <code>machine:</code> split as <code>InlineCallout</code>, yet <code>ReadingView.swift:35</code>, <code>WorkShellDock.swift:183</code>, <code>WorkWorkflowView.swift:52</code>, <code>SessionChatView.swift:340</code>, and iOS error views pass raw failure strings into <code>sentence:</code> instead of <code>machine:</code>. <code>WorkRoutingMatrixView.swift:43-44</code> also renders <code>Text("Routing unavailable · \(routingError)")</code> / <code>Text("Spend unavailable · \(usageError)")</code> without <code>InlineCallout</code>.</p>
+    <p><code>StateView</code> exposes the same <code>sentence:</code> vs <code>machine:</code> split as <code>InlineCallout</code>, yet <code>ReadingView.swift:35</code>, <code>WorkShellDock.swift:183</code>, <code>WorkWorkflowView.swift:52</code>, <code>SessionChatView.swift:340</code>, and iOS error views pass raw failure strings into <code>sentence:</code> instead of <code>machine:</code>. <code>WorkRoutingMatrixView.swift:43-44</code> also renders <code>Text("Routing unavailable · \(routingError)")</code> / <code>Text("Spend unavailable · \(usageError)")</code> without <code>InlineCallout</code>.</p>
     <div class="lf-codeblock" data-path="swift/Loopflow/Views/ReadingView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReadingView.swift</span><span class="lf-codeblock-range">:27-39</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        if let value = reading.value {</td></tr>
 <tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            // A parent retry also reloads its nested previews.</td></tr>
@@ -1579,7 +1707,7 @@ ForEach(sessionNotices) { notice in
 <tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        .task {</td></tr>
 </tbody></table></div></div>
   </div>
-  <div data-choice="f5" data-label="Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift">
+  <div data-choice="f2" data-label="Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1589,13 +1717,14 @@ ForEach(sessionNotices) { notice in
 
   <h3>Notes (speculative / low-priority, not blocking)</h3>
   <ul>
-    <li><strong><code>MachineConnections.swift:53</code>:</strong> <code>MachineConnectionHealth.error(String)</code> feeds <code>InlineCallout("Connection error", machine: detail, tone: .failure)</code> for both raw unreachable reasons and two Loopflow-authored sentences (<code>"Not answering; last read …"</code>, <code>"Machine \(id) is no longer registered"</code>). Minor mixed-slot drift; not worth expanding this Task.</li>
+    <li><strong><code>WorkSessionDeckView.swift:198-202</code> (<code>.workspace</code> selection):</strong> when a Machine has multiple workspaces, <code>panes</code> filters out sessions whose observed <code>reading?.workspaceId != id</code>, whereas <code>sessionNotices</code> iterates all <code>candidates</code> (pre-existing behavior; only surfaces if a sibling workspace’s feed closes after yielding a reading).</li>
+    <li><strong><code>MachineConnections.swift:53</code>:</strong> <code>MachineConnectionHealth.error(String)</code> feeds <code>InlineCallout("Connection error", machine: detail, tone: .failure)</code> for both raw unreachable reasons and two Loopflow-authored sentences.</li>
     <li><strong><code>RepositoriesWindowView.swift:243</code>:</strong> <code>InlineCallout(repo.path, machine: repo.error, tone: .failure)</code> places a filesystem path in the sans <code>sentence</code> slot rather than a human headline.</li>
     <li><strong><code>MachineThemeNoticeView.swift:19</code> (iOS):</strong> passes <code>machineConnectionMessage(error)</code> into <code>InlineCallout(failure, tone: .failure)</code>; mostly Loopflow guidance prose, though <code>ServerError</code> and <code>RegistryQueryError</code> pass through raw text.</li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"3ff70f"},"steer":{"kind":"work","work_id":"3ff70f9e-d442-8865-b99f-a72f6c667700"},"operations":[],"images":[],"base":"dccc76ca1d09ba2aaf2ac98829bf87476c00116d","head":"dccc76ca1d","path":".lf/scratch/concept-review.html","build_id":"df2eb695cbcc70ff","controls":[{"kind":"choice","id":"f1","label":"Separate feed observation state from SessionNotice prose and identify by SessionAddress","reference":"`.lf/scratch/concept-review.html` § Separate feed observation state from SessionNotice prose and identify by SessionAddress: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Name sessions by SessionStatus.title instead of raw address.id in SessionNotice.sentence","reference":"`.lf/scratch/concept-review.html` § Name sessions by SessionStatus.title instead of raw address.id in SessionNotice.sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Use .failure for thrown session stream errors and .neutral for clean EOF","reference":"`.lf/scratch/concept-review.html` § Use .failure for thrown session stream errors and .neutral for clean EOF: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Session notice recovery action, callout padding, and WorkSessionPane.message error strip","reference":"`.lf/scratch/concept-review.html` § Session notice recovery action, callout padding, and WorkSessionPane.message error strip: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift","reference":"`.lf/scratch/concept-review.html` § Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"3ff70f"},"steer":{"kind":"work","work_id":"3ff70f9e-d442-8865-b99f-a72f6c667700"},"operations":[],"images":[{"src":"screenshots/catalog/controls-terracotta-comfortable.png","path":".lf/scratch/screenshots/catalog/controls-terracotta-comfortable.png","sha256":"92c0a6465298cb95caacae0b153c1b76fd68400fd621f6e4cb3de893086bbc62","width":1440,"height":2480,"mime":"image/png"},{"src":"screenshots/desktop-work-review-revert-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-work-review-revert-wide-loopflow-dark.png","sha256":"493f15a2914780d474c07cb26a4dd8dc5ecc7a18440ca09982e40376c906501b","width":2880,"height":1800,"mime":"image/png"}],"base":"dccc76ca1d09ba2aaf2ac98829bf87476c00116d","head":"65924317a7","path":".lf/scratch/concept-review.html","build_id":"66c2f68015da781d","controls":[{"kind":"choice","id":"f1","label":"Session notice recovery action, callout padding, and WorkSessionPane.message error strip","reference":"`.lf/scratch/concept-review.html` § Session notice recovery action, callout padding, and WorkSessionPane.message error strip: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift","reference":"`.lf/scratch/concept-review.html` § Sibling StateView and WorkRoutingMatrixView machine-error anatomy drift: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
 <script>
 (function () {
   "use strict";

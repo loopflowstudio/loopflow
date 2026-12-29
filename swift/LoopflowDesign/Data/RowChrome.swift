@@ -51,7 +51,7 @@ public struct RowChrome<Leading: View, Label: View, Actions: View>: View {
             if selected || highlighted { palette.selectionFill }
             else { HoverRevealed(flag: hover) { palette.hoverFill } }
         }
-        .ground(raised ? \.stageUnfocused : nil)
+        .ground(raised ? .stageUnfocused : nil)
         .clipShape(shape)
         .contentShape(shape)
         .onTapGesture(perform: select)

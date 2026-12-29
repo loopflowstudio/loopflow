@@ -385,10 +385,10 @@ struct AppAppearance: ViewModifier {
                     .buttonStyle(LoopflowButtonStyle())
                     .padding(Spacing.sm)
                     .frame(maxWidth: .infinity)
-                    .ground(\.surface)
+                    .ground(.surface)
                 }
             }
-            .ground(\.background)
+            .ground(.background)
             .preferredColorScheme(theme.colorScheme)
             .environment(\.colorScheme, theme.colorScheme)
             .environment(\.palette, theme.palette)

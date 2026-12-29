@@ -1192,7 +1192,7 @@ struct SessionChatViewTests {
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([request, reply])])))
         let window = host(SessionChatView(model: model, actions: actions())
             .environment(\.interfaceDensity, density)
-            .ground(\.stage)
+            .ground(.stage)
             .environment(\.palette, .light), width: width)
         defer { window.contentView = nil }
 

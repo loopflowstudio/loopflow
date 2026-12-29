@@ -1,5 +1,25 @@
 import SwiftUI
 
+/// A palette surface a view can paint. The environment carries its resolved
+/// color so that code wells can blend over it.
+public enum Ground: Hashable, CaseIterable, Sendable {
+    case desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement
+}
+
+public extension PaletteDefinition {
+    subscript(_ ground: Ground) -> ThemeRGB {
+        switch ground {
+        case .desk: desk
+        case .stage: stage
+        case .stageUnfocused: stageUnfocused
+        case .background: background
+        case .surface: surface
+        case .surfaceMuted: surfaceMuted
+        case .surfaceElement: surfaceElement
+        }
+    }
+}
+
 extension EnvironmentValues {
     @Entry fileprivate var paintedGround: ThemeRGB?
 
@@ -12,16 +32,16 @@ extension EnvironmentValues {
 
 public extension View {
     /// A nil token leaves the surface clear and inherits the enclosing ground.
-    func ground(_ token: KeyPath<PaletteDefinition, ThemeRGB>?) -> some View {
+    func ground(_ token: Ground?) -> some View {
         modifier(SurfaceGround<Rectangle>(token: token, shape: nil))
     }
 
-    func ground(_ token: KeyPath<PaletteDefinition, ThemeRGB>?, in shape: some Shape) -> some View {
+    func ground(_ token: Ground?, in shape: some Shape) -> some View {
         modifier(SurfaceGround(token: token, shape: shape))
     }
 
     /// Paint the list's ground across the row, optionally overriding it for the row and its content.
-    func listRowGround(_ token: KeyPath<PaletteDefinition, ThemeRGB>? = nil) -> some View {
+    func listRowGround(_ token: Ground? = nil) -> some View {
         modifier(ListRowGround(token: token))
     }
 
@@ -38,12 +58,12 @@ public extension View {
 }
 
 private struct SurfaceGround<S: Shape>: ViewModifier {
-    let token: KeyPath<PaletteDefinition, ThemeRGB>?
+    let token: Ground?
     let shape: S?
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {
-        let ground = token.map { palette.definition[keyPath: $0] }
+        let ground = token.map { palette.definition[$0] }
         let fill = ground?.color ?? .clear
         let surface = content.publishingGround(ground)
         if let shape {
@@ -56,12 +76,12 @@ private struct SurfaceGround<S: Shape>: ViewModifier {
 }
 
 private struct ListRowGround: ViewModifier {
-    let token: KeyPath<PaletteDefinition, ThemeRGB>?
+    let token: Ground?
     @Environment(\.palette) private var palette
     @Environment(\.ground) private var ground
 
     func body(content: Content) -> some View {
-        let row = token.map { palette.definition[keyPath: $0] }
+        let row = token.map { palette.definition[$0] }
         content.publishingGround(row)
             .listRowBackground((row ?? ground).color)
     }

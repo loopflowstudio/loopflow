@@ -56,7 +56,7 @@ struct MobileReadyView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .ground(\.stage)
+            .ground(.stage)
             .overlay {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
@@ -77,7 +77,7 @@ struct MobileReadyView: View {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                     .padding(Spacing.md)
-                    .ground(\.surfaceMuted)
+                    .ground(.surfaceMuted)
                 }
             }
             .refreshable { retry() }
@@ -162,7 +162,7 @@ private struct MobileReadyDetail: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .ground(\.stage)
+        .ground(.stage)
         .onAppear { ready.checkPending() }
         .navigationTitle(entry.title)
         .navigationBarTitleDisplayMode(.inline)

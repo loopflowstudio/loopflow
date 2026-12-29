@@ -227,7 +227,7 @@ extension PaletteDefinition {
     }
 
     public var readabilityErrors: [String] {
-        let surfaces = [desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement]
+        let surfaces = Ground.allCases.map { self[$0] }
         let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {

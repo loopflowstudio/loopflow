@@ -67,7 +67,7 @@ final class MachineThemeTests: XCTestCase {
         let landing = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil,
                                     retainedPages: [], followUps: [])
         let form = FollowUpForm(item: landing, kind: .followUp, file: { _ in }, close: {})
-            .padding().ground(\.stage)
+            .padding().ground(.stage)
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(form, theme), name: "selection-follow-up-\(theme.name)") { window in
                 let field = try XCTUnwrap(window.firstView(UITextField.self))
@@ -133,12 +133,12 @@ final class MachineThemeTests: XCTestCase {
                 try checkSelection(image, theme: theme, bare: bare)
             }
             let field = InputField("Instructions", text: text)
-            try await check(field.padding().ground(\.stage), "well")
-            try await check(field.padding().ground(theme.isDark ? \.surface : \.background), "off-stage")
+            try await check(field.padding().ground(.stage), "well")
+            try await check(field.padding().ground(theme.isDark ? .surface : .background), "off-stage")
             try await check(InputField("Reply", text: text, lines: .growing(1...6), style: .bare)
-                .padding().ground(\.stage), "growing", bare: true)
+                .padding().ground(.stage), "growing", bare: true)
             try await check(InputField("Work instructions", text: text, lines: .editor, style: .bare)
-                .frame(height: 170).padding().modifier(BorderedSurface()).padding().ground(\.background),
+                .frame(height: 170).padding().modifier(BorderedSurface()).padding().ground(.background),
                 "editor", bare: true)
         }
     }
@@ -176,11 +176,11 @@ final class MachineThemeTests: XCTestCase {
                 let ground = raised ? colors.surface : colors.background
                 let list = List {
                     InputField("Instructions", text: .constant("Review the changes"), style: .bare)
-                        .listRowGround(raised ? \.surface : nil)
+                        .listRowGround(raised ? .surface : nil)
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .ground(\.background)
+                .ground(.background)
 
                 var frame = CGRect.zero
                 let name = raised ? "surface" : "inherited"
@@ -201,7 +201,7 @@ final class MachineThemeTests: XCTestCase {
         let theme = try builtin("Terracotta Light")
         let list = theme.palette.text.ignoresSafeArea()
             .modifier(MobileListSearch(prompt: "Repository name or path", text: .constant("Loopflow")))
-            .ground(\.background)
+            .ground(.background)
         var strip = CGRect.zero
         let image = try await capturePixels(themed(list, theme), name: "selection-repository-\(theme.name)") { window in
             let search = try XCTUnwrap(window.firstView(UITextField.self))
@@ -328,7 +328,7 @@ final class MachineThemeTests: XCTestCase {
         comments.select(path: file.path, side: .new, revision: "head", line: 1, extend: false)
         comments.draft = "Check the version number"
         let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
-            .padding().codeWell().padding().ground(\.stage)
+            .padding().codeWell().padding().ground(.stage)
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(diff, theme), name: "selection-note-\(theme.name)") { window in
                 try await self.selectAll(in: window)
@@ -346,7 +346,7 @@ final class MachineThemeTests: XCTestCase {
             loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
         let composer = ChatComposerControls(model: model, actions: actions, canSend: true, modelSwitcher: nil)
         func chat(_ theme: ThemeDefinition) -> some View {
-            themed(composer.padding().ground(\.surface).tint(theme.palette.text), theme)
+            themed(composer.padding().ground(.surface).tint(theme.palette.text), theme)
         }
         let range = NSRange(location: 7, length: 11)
         for theme in try captureThemes() {

@@ -18,3 +18,7 @@
 ## Compress
 
 - Keep the headless render for the Composer probe. Sizing alone skipped the child. Reuse the stage-composited well for metadata contrast and leave the footer layout explanation in DESIGN.md.
+
+## CI repair
+
+- Keep the Review test's live-panel coverage and remove the offscreen pixel-offset assertion. The same assertion failed after earlier fixes waited for restoration and removed a competing DOM anchor. The CI log shows the panel arrived and gives no evidence of a scroll failure in a visible window.

@@ -31,6 +31,11 @@ public struct PageReader<Content: View>: View {
     @State private var failure: Failure?
     @Binding var attempt: Int
 
+    private struct Read: Equatable {
+        let attempt: Int
+        let live: Bool
+    }
+
     // An offline failure has no diagnostic to show while the first live read is pending.
     enum Failure {
         case interrupted
@@ -97,7 +102,7 @@ public struct PageReader<Content: View>: View {
         display(html, failure: failure)
             // Losing the subscription leaves the last read on screen.
             .task { try? await watch?() }
-            .task(id: attempt) {
+            .task(id: Read(attempt: attempt, live: away == nil)) {
                 do {
                     let value = try await load()
                     try Task.checkCancellation()

@@ -460,6 +460,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     func workReviewPage(_ work: WorkId, path: String, on machine: String) throws -> RetainedReviewPage {
         reviewReads.append(.workReviewPage(work: work, path: path, machine: machine))
+        guard isAvailable(machine) else { throw FixtureError.offline }
         return try Self.decode(loadFixture("contract_work_review_page.json"))
     }
 

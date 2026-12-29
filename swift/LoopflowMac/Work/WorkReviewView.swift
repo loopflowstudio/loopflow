@@ -21,30 +21,38 @@ struct WorkReviewView: View {
         let groups = ReviewGroups(review.landed, ended: store.ended, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
-        VStack(alignment: .leading, spacing: 0) {
-            if !review.unavailableMachines.isEmpty {
-                let names = review.unavailableMachines.map(store.machineName).formatted()
-                InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
-                    Button("Retry") {
-                        store.retryFleet()
-                        reload()
-                    }
-                }
-                .padding(Spacing.sm)
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let wide = width >= 720
+            let selected = review.hasAnswer ? review.selection(target, wide: wide) : nil
+            let readingPage = switch selected {
+            case .page, .retainedPage: true
+            default: false
             }
-            if !review.hasAnswer {
-                if loading { StateView("Loading Review…") }
-                else if review.unavailableMachines.isEmpty {
-                    StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
+            VStack(alignment: .leading, spacing: 0) {
+                if wide || !readingPage, !review.unavailableMachines.isEmpty {
+                    let names = review.unavailableMachines.map(store.machineName).formatted()
+                    InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
+                        Button("Retry") {
+                            store.retryFleet()
+                            reload()
+                        }
+                    }
+                    .padding(Spacing.sm)
                 }
-            } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
-                if review.unavailableMachines.isEmpty {
-                    let name = store.projection.title(for: .work(work))
-                    StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
-                }
-            } else {
-                GeometryReader { geometry in
-                    columns(groups, waiting: checkpoints.waiting, width: geometry.size.width)
+                if !review.hasAnswer {
+                    if loading { StateView("Loading Review…") }
+                    else if review.unavailableMachines.isEmpty {
+                        StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
+                    }
+                } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
+                    if review.unavailableMachines.isEmpty {
+                        let name = store.projection.title(for: .work(work))
+                        StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
+                    }
+                } else {
+                    columns(groups, waiting: checkpoints.waiting, selected: selected,
+                            listWidth: wide ? min(340, max(260, width / 3)) : nil)
                 }
             }
         }
@@ -61,16 +69,16 @@ struct WorkReviewView: View {
         }
     }
 
-    @ViewBuilder private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>, width: CGFloat) -> some View {
+    private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>,
+                         selected: ViewAddress.Target?, listWidth: CGFloat?) -> some View {
         let count = review.pages.count + groups.openMerged.count + groups.landed.count
-        let wide = width >= 720
-        let selected = review.selection(target, wide: wide)
-        HStack(spacing: 0) {
+        let wide = listWidth != nil
+        return HStack(spacing: 0) {
             if wide || selected == nil {
                 ReviewList(pages: review.pages, waiting: waiting, queues: window.deck.transcripts.reviewQueues,
                            groups: groups, selected: selected, machineName: store.machineName, select: select, complete: complete,
                            earlier: showEarlier, loading: loading)
-                    .frame(width: wide ? min(340, max(260, width / 3)) : nil)
+                    .frame(width: listWidth)
             }
             if wide { Divider() }
             if let selected {
@@ -119,9 +127,14 @@ struct WorkReviewView: View {
         window.navigate(to: .init(place: .work(id)))
     }
 
+    private func pageAway(_ machine: String) -> PageAway? {
+        if store.isLive(machine) { return nil }
+        return .machine(store.machines[machine]?.label ?? "Another Machine")
+    }
+
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
         if case .retainedPage(let machine, let owner, let path) = selected {
-            PageReader(path: path, attempt: $pageAttempt, load: {
+            PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
                 TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
@@ -183,7 +196,8 @@ struct WorkReviewView: View {
                         fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
         let comments = window.deck.transcripts.reviewQueues[owner]
-        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
+        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,
+                          away: pageAway(files.machine)) { path, html in
             let base = workspace.flatMap {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }

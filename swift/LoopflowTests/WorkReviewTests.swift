@@ -589,8 +589,7 @@ struct WorkReviewTests {
         let target = try await web.evaluateJavaScript("document.querySelector(':target')?.id")
         #expect(target as? String == "end")
         view.fragment = "start"
-        let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
-        hosting.rootView = view
+        host.rootView = view
         try await eventually("same page, new fragment", timeout: .seconds(5)) { web.title == "#start" }
         let updated = try await web.evaluateJavaScript("document.querySelector(':target')?.id")
         #expect(updated as? String == "start")
@@ -610,14 +609,13 @@ struct WorkReviewTests {
         }
         let (window, host) = CompanionFixture.mount(page(html))
         defer { window.contentView = nil }
-        let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
         let web = try await host.waitForReviewPage(title: "First")
         let offset = try await web.evaluateJavaScript("scrollTo(0, 400); scrollY")
         #expect(offset as? Int == 400)
         let second = html.replacingOccurrences(of: "First", with: "Second")
         _ = try await web.evaluateJavaScript("history.replaceState(null, '', '#end')")
         try await eventually("live selection", timeout: .seconds(3)) { reports == ["end"] }
-        hosting.rootView = page(second, fragment: "end")
+        host.rootView = page(second, fragment: "end")
         let rewritten = try await host.waitForReviewPage(title: "Second #end")
         #expect(web.title == "First")
         // The title changes on hash arrival. Scroll restoration follows in a separate WebKit call.

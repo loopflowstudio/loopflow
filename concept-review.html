@@ -1155,56 +1155,71 @@ button.lf-mark-number {
   <h1>LOO-1095 Concept Review: Held-Terminal Exit Observation &amp; Recovery Ownership</h1>
   <p>
     <strong>Area &amp; setup:</strong> Held-terminal provider exit observation, attachment ownership, and Machine server recovery
-    (<code>harness::{exit, native_session, agent_process}</code>, <code>transport::{lifetime, registry, hosted, relay}</code>,
-    <code>ops::recovery</code>, <code>server::recovery</code>) serving one laptop running <code>lf session resume</code> against a local
-    Machine server and holder daemon (plus optional multi-Machine takeover).
+    (<code>harness::{exit, native_session, agent_process}</code>, <code>transport::{self, lifetime, hosted, registry, relay}</code>,
+    <code>ops::recovery</code>, <code>server::recovery</code>, <code>loopflow-storage::process</code>) serving one laptop running
+    <code>lf session resume</code> against a local Machine server and holder daemon (plus optional multi-Machine takeover and Desktop panes).
   </p>
   <p>
-    <strong>Review stage:</strong> Pre-code plan review against <code>HEAD</code> (no branch diff yet; clear conceptual fixes applied directly to <code>.lf/scratch/plan.md</code>).
+    <strong>Review stage:</strong> Post-implementation (built) review against <code>HEAD</code> (<code>67db1b4c8</code> vs. <code>origin/main</code>).
+    All pre-code conceptual fixes landed; zero blocking findings remain.
   </p>
 </header>
 
 <section>
   <h2>Domain vs. code concepts</h2>
   <p>
-    A provider launch ends for exactly one of four domain reasons: <strong>clean exit</strong> (status 0),
+    A provider launch ends for one of four domain reasons: <strong>clean exit</strong> (status 0),
     <strong>caller interrupt</strong> (local terminal signal or armed wake), <strong>recorded takeover</strong>
     (another terminal, switch, or Machine wrote <code>Departure</code> for this attachment token), or
-    <strong>provider failure</strong> (non-zero status, not interrupted, not moved). Every live takeover already writes
-    <code>agent_sessions.departed_attachment = expected.token</code> and <code>departure</code> atomically before rotating
-    <code>attachment_token</code>.
+    <strong>provider failure</strong> (non-zero status, not interrupted, not moved). Across <code>67db1b4c8</code>,
+    code concepts now match the domain model across all four seams.
   </p>
   <table>
     <thead>
       <tr>
         <th>Domain concept</th>
-        <th>Where code matches</th>
-        <th>Exact mismatch on HEAD</th>
+        <th>Where code matches on <code>HEAD</code></th>
+        <th>Remaining mismatch</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>Takeover proof</strong></td>
-        <td><code>stop_session_agent</code> &rarr; <code>SessionTransfer::finish</code> writes <code>departed_attachment</code> + <code>departure</code> in one transaction; <code>store.attachment_departure</code> queries it by token.</td>
-        <td><code>exit::observe_exit</code>, <code>lifetime::Client::check</code>, and Chat's <code>run_provider</code> poll treat <em>any</em> attachment change (<code>attachment_lost</code>) as a takeover/interrupt even when <code>departure</code> is <code>None</code>.</td>
+        <td><code>exit::attachment_lost</code> is deleted. <code>observe_exit</code>, <code>lifetime::Client::check</code>, and Chat <code>run_provider</code> read <code>attachment_departure</code> directly; <code>NativeOutcome::capture_outcome</code> collapses to <code>if self.failed()</code>; <code>run_client</code> stops on <code>status.interrupted || status.moved.is_some()</code>.</td>
+        <td>None.</td>
+      </tr>
+      <tr>
+        <td><strong>Single provider/departure settlement</strong></td>
+        <td><code>Settled::provider</code> and <code>Settled::departure</code> build the same code and diagnostic line across <code>settle_exit</code>, <code>lifetime::Client::check</code>, and <code>Settling::spawn</code>&rsquo;s 800&nbsp;ms fallback; <code>Settling.delivered</code> collapsed into <code>fallback: Option&lt;Settled&gt;</code>.</td>
+        <td>None for live or slow-settled exits. Pre-existing note: <code>Unsettled::record</code> ignores <code>settle_exit</code>&rsquo;s code on server-down takeovers (deferred).</td>
       </tr>
       <tr>
         <td><strong>Held-terminal owner</strong></td>
-        <td><code>server/recovery.rs</code> already asks <code>terminals.held_terminal(session).is_some()</code> inside <code>recover_conversations</code> so auto-restart waits for <code>Registry</code>.</td>
-        <td>18 lines above it, <code>ops::recovery::settle()</code> runs <code>reap_in</code> without that predicate. Because held terminals store <code>child.pid</code> in <code>attached_pid</code>, <code>holder_dead</code> flips <code>true</code> the instant the child exits and <code>reap_in</code> strips the attachment before <code>settle_exit</code> runs.</td>
-      </tr>
-      <tr>
-        <td><strong>Launch-to-live handoff</strong></td>
-        <td><code>Registry::open</code> adopts and settles dead startup exits before recovery runs.</td>
-        <td><code>Registry::launch_terminal</code> writes <code>attached_pid = child.pid</code> in <code>record_opened</code> <em>before</em> inserting <code>(terminal, session)</code> into <code>self.live</code>, leaving a race window for fast-exiting children.</td>
+        <td><code>AgentProcessState.session_id</code> decodes as <code>LfSessionId</code>, so <code>server/recovery.rs</code> passes one <code>held</code> closure (<code>terminals.held_terminal(session).is_some()</code>) to both <code>ops::recovery::settle</code> and <code>recover_conversations</code>. <code>Registry::launch_terminal</code> registers <code>self.live</code> before <code>record_opened</code> publishes <code>attached_pid = child.pid</code> (with rollback on error).</td>
+        <td><code>attached_pid</code> remains overloaded on disk (deferred; separate outcome not needed now).</td>
       </tr>
       <tr>
         <td><strong>Ended / settling terminal attach</strong></td>
-        <td><code>relay::view</code>'s reconnect path handles <code>ended_exit</code>, and its main loop sets <code>stdin_open = false</code> on stdin EOF without detaching.</td>
-        <td><code>attach_with_terminal</code> rejects both <code>ended_exit</code> and <code>Answered::Waiting</code>. Routing <code>Waiting</code> into <code>reconnect_held</code> as proposed in kickoff hits a second mismatch: <code>reconnect_held</code> returns <code>Ok(None)</code> (exit 0, empty stderr) on stdin EOF (<code>/dev/null</code> in tests and scripts).</td>
+        <td><code>registry::connect</code> returns internal <code>registry::Waiting</code> on <code>Answered::Waiting</code>; <code>attach_with_terminal</code> retries via <code>reconnect_held</code> and shares <code>finish_local_view</code> with <code>view</code>; <code>reconnect_held</code> clears <code>stdin_open</code> on EOF and requires <code>io::stdin().is_terminal()</code> for <code>Ctrl+]</code> detach.</td>
+        <td>None.</td>
       </tr>
     </tbody>
   </table>
+</section>
+
+<section>
+  <h2>Review targets</h2>
+  <p>
+    <code>.lf/scratch/plan.md</code> carries no open <code>## Review targets</code> from earlier passes.
+    The LOO-1095 outcome and every pre-code review fix hold on <code>67db1b4c8</code>:
+  </p>
+  <ul>
+    <li><strong>Met &mdash; Failed Codex resume reports exit 24 and diagnostic:</strong> restored <code>["close-terminal", "fail-terminal"]</code> cases in <code>context_launch_tests::codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay</code> pass with exit code 24 and <code>codex exited with 24.</code>.</li>
+    <li><strong>Met &mdash; Reaped attachment never masks failure:</strong> <code>harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so</code> forces <code>reap_in</code> before <code>settle_exit</code> for both Codex and Claude exit 24 and verifies exit code 24, diagnostic line, <code>agent_exit_code == 24</code>, step outcome <code>failed</code>, and capture outcome <code>failed</code>.</li>
+    <li><strong>Met &mdash; Slow settlement keeps failure line:</strong> <code>transport::tests::slow_exit_recording_keeps_the_failure_line_or_observed_move</code> verifies both <code>Settled::departure</code> and <code>Settled::provider</code> survive an expired <code>SETTLE_WAIT</code> deadline.</li>
+    <li><strong>Met &mdash; Recovery skips live held terminals:</strong> <code>harness::agent_process::tests::observed_agent_death_settles_only_a_provably_dead_attachment</code> verifies <code>reap_in</code> leaves a dead child untouched while <code>held</code> is true and reaps it once false.</li>
+    <li><strong>Met &mdash; Non-TTY initial attach waits through <code>Waiting</code>:</strong> <code>transport::registry::tests::initial_attach_waits_for_settlement_even_with_closed_stdin</code> verifies two <code>Answered::Waiting</code> replies followed by <code>Answered::Ended</code> return <code>CommandExit(24)</code> with closed stdin.</li>
+  </ul>
 </section>
 
 <section>
@@ -1218,9 +1233,9 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Exit judgment</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="departure" data-show="node:departure" data-lf-diff="changed">
-<span class="lf-kicker">Layer 1 · Exit &amp; Client</span>
-<strong class="lf-map-title">Departure vs attachment_lost</strong>
-<span class="lf-map-detail">Collapse all takeover checks onto <code>attachment_departure</code> and delete <code>exit::attachment_lost</code>.</span>
+<span class="lf-kicker">Layer 1 · Committed</span>
+<strong class="lf-map-title">Departure &amp; Settled</strong>
+<span class="lf-map-detail">Deleted <code>attachment_lost</code>; unified <code>Settled::provider</code> / <code>Settled::departure</code> across exit, client watcher, and 800&nbsp;ms fallback.</span>
 </button>
 </div>
 </div>
@@ -1228,14 +1243,14 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Ownership</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="reaper" data-show="node:reaper" data-lf-diff="changed">
-<span class="lf-kicker">Layer 2 · Server</span>
+<span class="lf-kicker">Layer 2 · Committed</span>
 <strong class="lf-map-title">Recovery &amp; reap_in</strong>
-<span class="lf-map-detail">Share one <code>held(&amp;LfSessionId)</code> predicate across <code>settle</code> and <code>recover_conversations</code>.</span>
+<span class="lf-map-detail">Typed <code>AgentProcessState.session_id</code> as <code>LfSessionId</code>; shared <code>held</code> predicate across <code>settle</code> and <code>recover_conversations</code>.</span>
 </button>
 <button type="button" class="lf-map-node" data-lf-node="registry" data-show="node:registry" data-lf-diff="changed">
-<span class="lf-kicker">Layer 2 · Registry</span>
+<span class="lf-kicker">Layer 2 · Committed</span>
 <strong class="lf-map-title">Registry::launch_terminal</strong>
-<span class="lf-map-detail">Register <code>self.live</code> before <code>record_opened</code> writes <code>attached_pid</code>.</span>
+<span class="lf-map-detail">Registered <code>self.live</code> before <code>record_opened</code> writes <code>attached_pid</code>; returned <code>registry::Waiting</code> on <code>Answered::Waiting</code>.</span>
 </button>
 </div>
 </div>
@@ -1243,9 +1258,9 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Terminal attach</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="relay" data-show="node:relay" data-lf-diff="changed">
-<span class="lf-kicker">Layer 3 · Viewer</span>
+<span class="lf-kicker">Layer 3 · Committed</span>
 <strong class="lf-map-title">Relay attach &amp; reconnect_held</strong>
-<span class="lf-map-detail">Share <code>ended_exit</code> handling and stop treating non-TTY stdin EOF as detach.</span>
+<span class="lf-map-detail">Unified <code>finish_local_view</code> across initial attach and reconnect; stopped treating stdin EOF as detach.</span>
 </button>
 </div>
 </div>
@@ -1256,308 +1271,428 @@ button.lf-mark-number {
 
     <div>
       <section data-panel="node:departure">
-        <h3>1. Collapse takeover checks onto <code>Departure</code> &amp; delete <code>attachment_lost</code></h3>
+        <h3>1. Takeover proof &amp; unified <code>Settled</code> construction</h3>
         <p>
-          On <code>HEAD</code>, three separate call sites conflate &ldquo;the attachment row changed&rdquo; with &ldquo;a mover took over&rdquo;:
-          <code>observe_exit</code> (<code>exit.rs:166</code>), <code>lifetime::Client::check</code> (<code>lifetime.rs:78</code>), and Chat-mode
-          <code>run_provider</code> (<code>native_session.rs:917</code> — missed in the kickoff plan).
+          <code>exit::attachment_lost</code> is gone. <code>observe_exit</code>, <code>lifetime::Client::check</code>, and Chat&rsquo;s
+          <code>run_provider</code> read <code>departure</code> directly, and <code>Settling::spawn</code> now builds the exact same
+          <code>Settled::provider</code> fallback that <code>settle_exit</code> builds (catching the empty-<code>lines</code> fallback bug
+          surfaced when the restored Codex test exceeded <code>SETTLE_WAIT</code>).
         </p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:154-177</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>/// Judge a waited exit under the attachment before either launch path releases it.</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>pub(crate) fn observe_exit(</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    owner: Option&lt;&amp;Recording&gt;,</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    client: bool,</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    status: ExitStatus,</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    interrupted: bool,</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>) -&gt; crate::harness::native_session::NativeOutcome {</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>    if let (Some(owner), false) = (owner, client) {</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        if let Err(error) = record_exit(owner) {</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot record the provider&#39;s exit&quot;);</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    let lost = owner.is_some_and(|owner| {</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        attachment_lost(owner).unwrap_or_else(|error| {</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot read this launch&#39;s Session attachment&quot;);</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            false</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>    });</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    crate::harness::native_session::NativeOutcome {</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>        status,</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>        interrupted: interrupted || lost,</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        moved: lost.then(|| owner.and_then(departure)).flatten(),</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>}</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:35-100</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -35,6 +35,29 @@ pub struct Settled {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>    pub lines: Vec&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="37"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>impl Settled {</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>    pub(crate) fn provider(provider: &amp;str, status: ExitStatus) -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>        let code = crate::transport::provider_exit_code(status);</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>        Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>            code,</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>            moved: false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>            lines: if code == 0 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>                Vec::new()</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>                vec![exit_line(provider, code)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>            },</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>    pub(crate) fn departure(notice: String) -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>        Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>            code: 0,</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>            moved: true,</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>            lines: vec![notice],</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="61"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>/// What a view prints for a provider that failed, however it learns of the exit.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="39" data-line="62"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>pub(crate) fn exit_line(provider: &amp;str, code: u8) -&gt; String {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="63"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>    format!(&quot;{provider} exited with {code}.&quot;)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -63,22 +86,10 @@ pub fn settle_exit(exit: &amp;ExitSettlement, status: ExitStatus) -&gt; Settled {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="86"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign"> </td><td>    if let Some(key) = &amp;exit.capture_key {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="87"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign"> </td><td>        finish_capture(key, outcome);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="65" data-line="88"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // A failure carries the provider&#39;s own code, so the person and the store</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // read it.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let failed = command.failed();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let code = if failed {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        crate::transport::provider_exit_code(status)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        0</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut settled = Settled {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        code,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        moved: command.moved.is_some(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        lines: command.moved.into_iter().collect(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>    let settled = match command.moved {</td></tr>
+<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>        Some(notice) =&gt; Settled::departure(notice),</td></tr>
+<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>        None =&gt; Settled::provider(&amp;exit.provider, status),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="92"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if failed {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        settled.lines.push(exit_line(&amp;exit.provider, code));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="93"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>    if let Some(Recording {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="94"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>        store, attachment, ..</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="84" data-line="95"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>    }) = &amp;owner</td></tr>
 </tbody></table></div></div>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs</span><span class="lf-codeblock-range">:901-922</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>    let status = crate::os_process::wait_for_exit(&amp;mut child, None, || {</td></tr>
-<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>        if let Some(foreground) = &amp;foreground {</td></tr>
-<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>            foreground.follow_stop(pid);</td></tr>
-<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>        if let Some(title) = &amp;mut client.title {</td></tr>
-<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>            title.refresh();</td></tr>
-<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>        if let Some((wake, adapter)) = &amp;mut wake {</td></tr>
-<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>            if let Err(error) = wake.poll(attachment, adapter, &amp;cwd, pid) {</td></tr>
-<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>                tracing::warn!(%error, &quot;Antigravity chat wake could not start&quot;);</td></tr>
-<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>        let Some(pid) = client_pid.filter(|_| checked.elapsed() &gt;= CLIENT_ATTACHMENT_CHECK) else {</td></tr>
-<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>            return;</td></tr>
-<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="916"><td class="lf-ln lf-ln-single">916</td><td>        checked = std::time::Instant::now();</td></tr>
-<tr class="lf-code-row" data-line="917"><td class="lf-ln lf-ln-single">917</td><td>        if attachment_lost(attachment).unwrap_or(false) {</td></tr>
-<tr class="lf-code-row" data-line="918"><td class="lf-ln lf-ln-single">918</td><td>            // SAFETY: kill reads no memory; `pid` is this process&#39;s unreaped child.</td></tr>
-<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td>            unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };</td></tr>
-<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>    .map(|result| result.0);</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:170-240</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -163,16 +174,12 @@ pub(crate) fn observe_exit(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="174"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign"> </td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot record the provider&#39;s exit&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="175"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="176"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        })</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    });</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>    // Recovery may have released a dead child before its exit arrived.</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>    // Only a recorded departure means this launch yielded to another.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="179"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>    crate::harness::native_session::NativeOutcome {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="180"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>        status,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        interrupted: interrupted || lost,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        moved: lost.then(|| owner.and_then(departure)).flatten(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>        interrupted,</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>        moved: owner.and_then(departure),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="183"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="184"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="178" data-line="185"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -224,17 +231,6 @@ pub(crate) fn record_exit(owner: &amp;Recording) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="224" data-line="231"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="225" data-line="232"><td class="lf-ln lf-ln-old">225</td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="226" data-line="233"><td class="lf-ln lf-ln-old">226</td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="227"><td class="lf-ln lf-ln-old">227</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Whether a mover ended this launch&#39;s attachment.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="228"><td class="lf-ln lf-ln-old">228</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub(crate) fn attachment_lost(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="229"><td class="lf-ln lf-ln-old">229</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Recording {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="230"><td class="lf-ln lf-ln-old">230</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        store,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="231"><td class="lf-ln lf-ln-old">231</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        session,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="232"><td class="lf-ln lf-ln-old">232</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        attachment: expected,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="233"><td class="lf-ln lf-ln-old">233</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }: &amp;Recording,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="234"><td class="lf-ln lf-ln-old">234</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; crate::store::StoreResult&lt;bool&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="235"><td class="lf-ln lf-ln-old">235</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(store.session_attachment(session)?.as_ref() != Some(expected))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="236"><td class="lf-ln lf-ln-old">236</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="237"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="238" data-line="234"><td class="lf-ln lf-ln-old">238</td><td class="lf-ln lf-ln-new">234</td><td class="lf-sign"> </td><td>/// Where this launch&#39;s conversation went, when a mover ended its attachment.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="239" data-line="235"><td class="lf-ln lf-ln-old">239</td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign"> </td><td>pub fn departure(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="240" data-line="236"><td class="lf-ln lf-ln-old">240</td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign"> </td><td>    Recording {</td></tr>
 </tbody></table></div></div>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/lifetime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/lifetime.rs</span><span class="lf-codeblock-range">:70-100</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        let attached = self</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            .0</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            .lock()</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>            .expect(&quot;client attachment lock poisoned&quot;)</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            .attached</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            .clone();</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        let Some((session, expected)) = &amp;attached else {</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        if store.session_attachment(session)?.as_ref() == Some(expected) {</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        let notice = store</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>            .attachment_departure(session, expected)?</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            .map(|departure| {</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>                crate::harness::native_session::departure_notice(store, session, departure)</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>            })</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            .transpose()?;</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        let mut state = self.0.lock().expect(&quot;client attachment lock poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        if state.attached != attached {</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>            return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        state.attached = None;</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        // Keep the known move even if recording the exit later takes too long.</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        state.departure = Some(Settled {</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            code: 0,</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>            moved: notice.is_some(),</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            lines: notice.into_iter().collect(),</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        });</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        Ok(true)</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>    }</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs</span><span class="lf-codeblock-range">:78-140</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -78,10 +78,8 @@ pub(crate) fn provider_exit_code(status: std::process::ExitStatus) -&gt; u8 {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>struct Settling {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td>    settled: mpsc::Receiver&lt;Settled&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="80"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign"> </td><td>    since: Instant,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fallback: Settled,</td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>    fallback: Option&lt;Settled&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="82"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>    process: String,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// The terminal has its exit; only the records are still being written.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    delivered: bool,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="85" data-line="83"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="86" data-line="84"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="87" data-line="85"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td>impl Settling {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -99,6 +97,7 @@ impl Settling {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="97"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>                .as_str()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="98"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>                .replace(&#39;-&#39;, &quot;&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="99"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>        let fallback = departure.unwrap_or_else(|| Settled::provider(&amp;record.provider, status));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="101"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td>        let (sender, settled) = mpsc::channel();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="102"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>        std::thread::spawn(move || {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="103"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>            let _ = sender.send(crate::harness::exit::settle_exit(&amp;record, status));</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -107,39 +106,31 @@ impl Settling {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="107" data-line="106"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>        Self {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="107"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>            settled,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="108"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>            since: Instant::now(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="110"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            fallback: departure.unwrap_or_else(|| Settled {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="111"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                code: provider_exit_code(status),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="112"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                moved: false,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                lines: Vec::new(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td>            fallback: Some(fallback),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="110"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign"> </td><td>            process,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="116"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            delivered: false,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="111"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="112"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="113"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="114"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>    /// When the terminal stops waiting for records, while it still waits.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="115"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>    fn deadline(&amp;self) -&gt; Option&lt;Instant&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (!self.delivered).then(|| self.since + SETTLE_WAIT)</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>        self.fallback.as_ref().map(|_| self.since + SETTLE_WAIT)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="117"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="118"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="119"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>    /// The settlement once its records are written, or the provider&#39;s own exit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="120"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>    /// once the terminal has waited long enough for them. Delivered once.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="121"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>    fn poll(&amp;mut self) -&gt; Option&lt;Settled&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="122"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>        let deadline = self.deadline()?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let settled = match self.settled.try_recv() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="130"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Ok(settled) =&gt; settled,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Err(mpsc::TryRecvError::Empty) if Instant::now() &lt; deadline =&gt; return None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>        match self.settled.try_recv() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>            Ok(settled) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>                self.fallback = None;</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>                Some(settled)</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>            Err(mpsc::TryRecvError::Empty) if Instant::now() &lt; deadline =&gt; None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="132" data-line="129"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>            Err(_) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="130"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>                tracing::warn!(process = self.process, &quot;exit records are still being written; returning the terminal with its known outcome&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Settled {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    code: self.fallback.code,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    moved: self.fallback.moved,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    lines: std::mem::take(&amp;mut self.fallback.lines),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>                self.fallback.take()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="132"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="134"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="135"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="136"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>    /// Give records still being written time to land before the host lets go.</td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:reaper">
-        <h3>2. Share one <code>held(&amp;LfSessionId)</code> predicate across the recovery pass</h3>
+        <h3>2. Shared <code>held(&amp;LfSessionId)</code> ownership in recovery</h3>
         <p>
-          In <code>server/recovery.rs</code>, <code>recover_conversations</code> already asks <code>terminals.held_terminal(session).is_some()</code>,
-          but <code>ops::recovery::settle()</code> 18 lines above runs <code>reap_in</code> blind to live held terminals. Using
-          <code>&amp;LfSessionId</code> (the existing domain newtype on <code>AgentProcessState.session_id</code> and <code>Registry::held_terminal</code>)
-          lets both halves share the exact same closure.
+          Decoding <code>AgentProcessState.session_id</code> as <code>LfSessionId</code> lets <code>server/recovery.rs</code> pass one
+          <code>held</code> closure into both <code>ops::recovery::settle</code> and <code>recover_conversations</code> without string wrappers.
         </p>
-        <div class="lf-codeblock" data-path="rust/loopflow/src/server/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/recovery.rs</span><span class="lf-codeblock-range">:176-200</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>        if self.settles(now) {</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>            self.settled = Some(now);</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>            self.runs_due = loopflow_execution::ops::recovery::settle().map(time_at);</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>            if let Err(error) =</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>                loopflow_execution::rental::recovery::check(super::plan_sync::drain_rental)</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>            {</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>                tracing::warn!(&quot;Rentals: {error:#}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>        } else if self.seen.is_some_and(|(seen, _)| {</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            (seen.planning, seen.processes) != (revisions.planning, revisions.processes)</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        }) {</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            // A move can bring a Task with auto on while settlement is throttled.</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            // Revisit that change even if nothing else writes to the store.</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            self.runs_due = self</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                .runs_due</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                .into_iter()</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                .chain(self.settled.map(|at| at + SETTLE_EVERY))</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                .min();</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        self.seen = Some((revisions, now));</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        let held = |session: &amp;LfSessionId| terminals.held_terminal(session).is_some();</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        let start = |conversation: &amp;TaskConversation, request: String| {</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            super::session_runtime::start(</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                terminals,</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                super::session_runtime::Start::new(conversation.session.clone(), request),</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow/src/server/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/recovery.rs</span><span class="lf-codeblock-range">:170-202</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -173,9 +173,10 @@ impl Watcher {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="173"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>        if let Err(error) = self.retire_idle(store, terminals) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="174"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign"> </td><td>            tracing::warn!(%error, &quot;idle Task conversations unread&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="175"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>        let held = |session: &amp;LfSessionId| terminals.held_terminal(session).is_some();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="177"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>        if self.settles(now) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="178"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>            self.settled = Some(now);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.runs_due = loopflow_execution::ops::recovery::settle().map(time_at);</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>            self.runs_due = loopflow_execution::ops::recovery::settle(held).map(time_at);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="180"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>            if let Err(error) =</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="181"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>                loopflow_execution::rental::recovery::check(super::plan_sync::drain_rental)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="182"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td>            {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -193,7 +194,6 @@ impl Watcher {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="194"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>                .min();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="195"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="196"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>        self.seen = Some((revisions, now));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let held = |session: &amp;LfSessionId| terminals.held_terminal(session).is_some();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="197"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>        let start = |conversation: &amp;TaskConversation, request: String| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="198" data-line="198"><td class="lf-ln lf-ln-old">198</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>            super::session_runtime::start(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="199" data-line="199"><td class="lf-ln lf-ln-old">199</td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign"> </td><td>                terminals,</td></tr>
 </tbody></table></div></div>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/agent_process.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/agent_process.rs</span><span class="lf-codeblock-range">:549-592</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="549"><td class="lf-ln lf-ln-single">549</td><td>fn holder_dead(agent: &amp;crate::process::AgentProcessState) -&gt; bool {</td></tr>
-<tr class="lf-code-row" data-line="550"><td class="lf-ln lf-ln-single">550</td><td>    agent.holder.as_ref().is_none_or(|holder| {</td></tr>
-<tr class="lf-code-row" data-line="551"><td class="lf-ln lf-ln-single">551</td><td>        RecordedProcess::from(holder).evidence() == ProcessIdentityEvidence::Dead</td></tr>
-<tr class="lf-code-row" data-line="552"><td class="lf-ln lf-ln-single">552</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="553"><td class="lf-ln lf-ln-single">553</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="554"><td class="lf-ln lf-ln-single">554</td><td></td></tr>
-<tr class="lf-code-row" data-line="555"><td class="lf-ln lf-ln-single">555</td><td>fn reap_in(store: &amp;SqliteStore) -&gt; StoreResult&lt;AgentProcessReapReport&gt; {</td></tr>
-<tr class="lf-code-row" data-line="556"><td class="lf-ln lf-ln-single">556</td><td>    let agents = store.agent_processes()?;</td></tr>
-<tr class="lf-code-row" data-line="557"><td class="lf-ln lf-ln-single">557</td><td>    let mut counts = HashMap::new();</td></tr>
-<tr class="lf-code-row" data-line="558"><td class="lf-ln lf-ln-single">558</td><td>    for agent in &amp;agents {</td></tr>
-<tr class="lf-code-row" data-line="559"><td class="lf-ln lf-ln-single">559</td><td>        if let Some(identity) = agent.pid.zip(agent.os_started_at) {</td></tr>
-<tr class="lf-code-row" data-line="560"><td class="lf-ln lf-ln-single">560</td><td>            *counts.entry(identity).or_insert(0usize) += 1;</td></tr>
-<tr class="lf-code-row" data-line="561"><td class="lf-ln lf-ln-single">561</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="562"><td class="lf-ln lf-ln-single">562</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>    let mut report = AgentProcessReapReport::default();</td></tr>
-<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>    for agent in &amp;agents {</td></tr>
-<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>        let Some((pid, start)) = agent.pid.zip(agent.os_started_at) else {</td></tr>
-<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>            // A reservation never requested a launch. Serialize with launch/takeover,</td></tr>
-<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>            // and require the holder to be dead before retiring it.</td></tr>
-<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td>            if agent.spawn_reserved &amp;&amp; holder_dead(agent) {</td></tr>
-<tr class="lf-code-row" data-line="569"><td class="lf-ln lf-ln-single">569</td><td>                match attachment::settle_agent_process(store, agent, || {</td></tr>
-<tr class="lf-code-row" data-line="570"><td class="lf-ln lf-ln-single">570</td><td>                    if !holder_dead(agent) {</td></tr>
-<tr class="lf-code-row" data-line="571"><td class="lf-ln lf-ln-single">571</td><td>                        return Err(StoreError::InvalidAuthority(</td></tr>
-<tr class="lf-code-row" data-line="572"><td class="lf-ln lf-ln-single">572</td><td>                            &quot;reservation owner death changed&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="573"><td class="lf-ln lf-ln-single">573</td><td>                        ));</td></tr>
-<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>                    Ok(())</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>                }) {</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>                    Ok(true) =&gt; report.settled += 1,</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>                    Ok(false) =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>                    Err(error) =&gt; report</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>                        .errors</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>                        .push(format!(&quot;AgentProcess {}: {error}&quot;, agent.id)),</td></tr>
-<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>        // A headless launcher settles its own turn, even after its child exits.</td></tr>
-<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>        // Recovery must leave its exit evidence and Session open until then.</td></tr>
-<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>        if !agent.interactive &amp;&amp; !holder_dead(agent) {</td></tr>
-<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="591"><td class="lf-ln lf-ln-single">591</td><td>        // PID absence is not exit evidence when the OS cannot be read.</td></tr>
-<tr class="lf-code-row" data-line="592"><td class="lf-ln lf-ln-single">592</td><td>        let observed = match OsProcess::read(pid) {</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/agent_process.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/agent_process.rs</span><span class="lf-codeblock-range">:538-580</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -539,9 +540,12 @@ pub struct AgentProcessReapReport {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="539" data-line="540"><td class="lf-ln lf-ln-old">539</td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="540" data-line="541"><td class="lf-ln lf-ln-old">540</td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="541" data-line="542"><td class="lf-ln lf-ln-old">541</td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign"> </td><td>/// Settle dead agents and stop headless providers no live lf holds.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="542"><td class="lf-ln lf-ln-old">542</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn reap_agent_processes(database: &amp;std::path::Path) -&gt; Result&lt;AgentProcessReapReport&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="543"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign">+</td><td>pub fn reap_agent_processes(</td></tr>
+<tr class="lf-add lf-code-row" data-line="544"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign">+</td><td>    database: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="545"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign">+</td><td>    held: impl Fn(&amp;LfSessionId) -&gt; bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="546"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">546</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;AgentProcessReapReport&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="543" data-line="547"><td class="lf-ln lf-ln-old">543</td><td class="lf-ln lf-ln-new">547</td><td class="lf-sign"> </td><td>    let store = crate::store::open_sqlite(database)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="544"><td class="lf-ln lf-ln-old">544</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(reap_in(&amp;store)?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="548"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">548</td><td class="lf-sign">+</td><td>    Ok(reap_in(&amp;store, held)?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="545" data-line="549"><td class="lf-ln lf-ln-old">545</td><td class="lf-ln lf-ln-new">549</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="546" data-line="550"><td class="lf-ln lf-ln-old">546</td><td class="lf-ln lf-ln-new">550</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="547" data-line="551"><td class="lf-ln lf-ln-old">547</td><td class="lf-ln lf-ln-new">551</td><td class="lf-sign"> </td><td>/// An agent&#39;s holder is dead when its attachment has been released or the OS</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -552,7 +556,10 @@ fn holder_dead(agent: &amp;crate::process::AgentProcessState) -&gt; bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="552" data-line="556"><td class="lf-ln lf-ln-old">552</td><td class="lf-ln lf-ln-new">556</td><td class="lf-sign"> </td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="553" data-line="557"><td class="lf-ln lf-ln-old">553</td><td class="lf-ln lf-ln-new">557</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="554" data-line="558"><td class="lf-ln lf-ln-old">554</td><td class="lf-ln lf-ln-new">558</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="555"><td class="lf-ln lf-ln-old">555</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn reap_in(store: &amp;SqliteStore) -&gt; StoreResult&lt;AgentProcessReapReport&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="559"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">559</td><td class="lf-sign">+</td><td>pub(super) fn reap_in(</td></tr>
+<tr class="lf-add lf-code-row" data-line="560"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">560</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="561"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">561</td><td class="lf-sign">+</td><td>    held: impl Fn(&amp;LfSessionId) -&gt; bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="562"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">562</td><td class="lf-sign">+</td><td>) -&gt; StoreResult&lt;AgentProcessReapReport&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="556" data-line="563"><td class="lf-ln lf-ln-old">556</td><td class="lf-ln lf-ln-new">563</td><td class="lf-sign"> </td><td>    let agents = store.agent_processes()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="557" data-line="564"><td class="lf-ln lf-ln-old">557</td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign"> </td><td>    let mut counts = HashMap::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="558" data-line="565"><td class="lf-ln lf-ln-old">558</td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign"> </td><td>    for agent in &amp;agents {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -562,6 +569,10 @@ fn reap_in(store: &amp;SqliteStore) -&gt; StoreResult&lt;AgentProcessReapReport&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="562" data-line="569"><td class="lf-ln lf-ln-old">562</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="563" data-line="570"><td class="lf-ln lf-ln-old">563</td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign"> </td><td>    let mut report = AgentProcessReapReport::default();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="564" data-line="571"><td class="lf-ln lf-ln-old">564</td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign"> </td><td>    for agent in &amp;agents {</td></tr>
+<tr class="lf-add lf-code-row" data-line="572"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">572</td><td class="lf-sign">+</td><td>        // A held terminal owns settlement even after its child has died.</td></tr>
+<tr class="lf-add lf-code-row" data-line="573"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">573</td><td class="lf-sign">+</td><td>        if held(&amp;agent.session_id) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="574"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">574</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="575"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">575</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="565" data-line="576"><td class="lf-ln lf-ln-old">565</td><td class="lf-ln lf-ln-new">576</td><td class="lf-sign"> </td><td>        let Some((pid, start)) = agent.pid.zip(agent.os_started_at) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="566" data-line="577"><td class="lf-ln lf-ln-old">566</td><td class="lf-ln lf-ln-new">577</td><td class="lf-sign"> </td><td>            // A reservation never requested a launch. Serialize with launch/takeover,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="567" data-line="578"><td class="lf-ln lf-ln-old">567</td><td class="lf-ln lf-ln-new">578</td><td class="lf-sign"> </td><td>            // and require the holder to be dead before retiring it.</td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:registry">
-        <h3>3. Register <code>Registry::live</code> before <code>record_opened</code></h3>
+        <h3>3. Launch-to-live ordering &amp; typed <code>Waiting</code></h3>
         <p>
-          <code>record_opened</code> calls <code>record_attachment_holder</code>, replacing the live server PID in <code>attached_pid</code>
-          with <code>child.pid</code> and bumping <code>store_revisions</code> (waking <code>recovery-wake</code>). Inserting
-          <code>(terminal, meta.session)</code> into <code>self.live</code> beforehand (and removing it if <code>Entry::new</code> or <code>send</code> fails)
-          closes the launch-to-live window.
+          <code>Registry::launch_terminal</code> inserts <code>(terminal, meta.session)</code> into <code>self.live</code> before
+          <code>record_opened</code> publishes <code>child.pid</code> (rolling back on error), and <code>registry::connect</code>
+          marks <code>Answered::Waiting</code> with internal <code>registry::Waiting</code>.
         </p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:989-1007</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>        meta: &amp;Meta,</td></tr>
-<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>        request: wire::Start,</td></tr>
-<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>        provider: Option&lt;&amp;HeldProvider&gt;,</td></tr>
-<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>    ) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="993"><td class="lf-ln lf-ln-single">993</td><td>        let mut client = Client::ensure(&amp;self.place, &amp;self.build)?;</td></tr>
-<tr class="lf-code-row" data-line="994"><td class="lf-ln lf-ln-single">994</td><td>        let holder = client.hello()?;</td></tr>
-<tr class="lf-code-row" data-line="995"><td class="lf-ln lf-ln-single">995</td><td>        let child = start_child(&amp;self.place, &amp;mut client, request)?;</td></tr>
-<tr class="lf-code-row" data-line="996"><td class="lf-ln lf-ln-single">996</td><td>        if let Some(provider) = provider {</td></tr>
-<tr class="lf-code-row" data-line="997"><td class="lf-ln lf-ln-single">997</td><td>            record_opened(provider, terminal, child);</td></tr>
-<tr class="lf-code-row" data-line="998"><td class="lf-ln lf-ln-single">998</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="999"><td class="lf-ln lf-ln-single">999</td><td>        let host = || {</td></tr>
-<tr class="lf-code-row" data-line="1000"><td class="lf-ln lf-ln-single">1000</td><td>            let entry = Entry::new(self, &amp;self.place, terminal, child.pid, 0, holder.revision)?;</td></tr>
-<tr class="lf-code-row" data-line="1001"><td class="lf-ln lf-ln-single">1001</td><td>            self.live</td></tr>
-<tr class="lf-code-row" data-line="1002"><td class="lf-ln lf-ln-single">1002</td><td>                .lock()</td></tr>
-<tr class="lf-code-row" data-line="1003"><td class="lf-ln lf-ln-single">1003</td><td>                .expect(&quot;registry lock poisoned&quot;)</td></tr>
-<tr class="lf-code-row" data-line="1004"><td class="lf-ln lf-ln-single">1004</td><td>                .insert(terminal.clone(), meta.session.clone());</td></tr>
-<tr class="lf-code-row" data-line="1005"><td class="lf-ln lf-ln-single">1005</td><td>            self.send(Command::Add(terminal.clone(), Box::new(entry)))</td></tr>
-<tr class="lf-code-row" data-line="1006"><td class="lf-ln lf-ln-single">1006</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="1007"><td class="lf-ln lf-ln-single">1007</td><td>        host().map_err(|error| crate::engine::Error::outcome_unknown(&amp;error).into())</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:158-226</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -162,7 +162,7 @@ pub fn connect(terminal: &amp;TerminalId) -&gt; Result&lt;UnixStream&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="162"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>    match answer.answer {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="163"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>        Answered::Hosted =&gt; {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="164"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>        // Not an engine error: the relay keeps trying, as for a lost server.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Answered::Waiting =&gt; anyhow::bail!(waiting(terminal).message),</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        Answered::Waiting =&gt; return Err(Waiting(waiting(terminal).message).into()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="166"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>        Answered::Ended =&gt; return Err(ended(terminal).into()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="168"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign"> </td><td>    socket.set_read_timeout(None)?;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -215,6 +215,11 @@ pub fn ended(terminal: &amp;TerminalId) -&gt; crate::engine::Error {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="215" data-line="215"><td class="lf-ln lf-ln-old">215</td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign"> </td><td>    )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="216" data-line="216"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="217" data-line="217"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="218"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign">+</td><td>/// A live server asked the viewer to retry, even on first attach.</td></tr>
+<tr class="lf-add lf-code-row" data-line="219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign">+</td><td>#[derive(Debug, thiserror::Error)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="220"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign">+</td><td>#[error(&quot;{0}&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>pub(crate) struct Waiting(String);</td></tr>
+<tr class="lf-add lf-code-row" data-line="222"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="218" data-line="223"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign"> </td><td>/// A server of another build answered the entrance: what follows its answer</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="224"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign"> </td><td>/// is not this build&#39;s to read.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="225"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign"> </td><td>#[derive(Debug, thiserror::Error)]</td></tr>
+</tbody></table></div></div>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:994-1020</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -993,18 +998,23 @@ impl Registry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="993" data-line="998"><td class="lf-ln lf-ln-old">993</td><td class="lf-ln lf-ln-new">998</td><td class="lf-sign"> </td><td>        let mut client = Client::ensure(&amp;self.place, &amp;self.build)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="994" data-line="999"><td class="lf-ln lf-ln-old">994</td><td class="lf-ln lf-ln-new">999</td><td class="lf-sign"> </td><td>        let holder = client.hello()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="995" data-line="1000"><td class="lf-ln lf-ln-old">995</td><td class="lf-ln lf-ln-new">1000</td><td class="lf-sign"> </td><td>        let child = start_child(&amp;self.place, &amp;mut client, request)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1001"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1001</td><td class="lf-sign">+</td><td>        // Claim settlement before publishing a child PID that may already be dead.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1002"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1002</td><td class="lf-sign">+</td><td>        self.live</td></tr>
+<tr class="lf-add lf-code-row" data-line="1003"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1003</td><td class="lf-sign">+</td><td>            .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1004"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1004</td><td class="lf-sign">+</td><td>            .expect(&quot;registry lock poisoned&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1005"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1005</td><td class="lf-sign">+</td><td>            .insert(terminal.clone(), meta.session.clone());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="996" data-line="1006"><td class="lf-ln lf-ln-old">996</td><td class="lf-ln lf-ln-new">1006</td><td class="lf-sign"> </td><td>        if let Some(provider) = provider {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="997" data-line="1007"><td class="lf-ln lf-ln-old">997</td><td class="lf-ln lf-ln-new">1007</td><td class="lf-sign"> </td><td>            record_opened(provider, terminal, child);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="998" data-line="1008"><td class="lf-ln lf-ln-old">998</td><td class="lf-ln lf-ln-new">1008</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="999"><td class="lf-ln lf-ln-old">999</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let host = || {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1000"><td class="lf-ln lf-ln-old">1000</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let entry = Entry::new(self, &amp;self.place, terminal, child.pid, 0, holder.revision)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1001"><td class="lf-ln lf-ln-old">1001</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.live</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1002"><td class="lf-ln lf-ln-old">1002</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .lock()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1003"><td class="lf-ln lf-ln-old">1003</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .expect(&quot;registry lock poisoned&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1004"><td class="lf-ln lf-ln-old">1004</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .insert(terminal.clone(), meta.session.clone());</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1005"><td class="lf-ln lf-ln-old">1005</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.send(Command::Add(terminal.clone(), Box::new(entry)))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1006"><td class="lf-ln lf-ln-old">1006</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1007"><td class="lf-ln lf-ln-old">1007</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        host().map_err(|error| crate::engine::Error::outcome_unknown(&amp;error).into())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1009"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1009</td><td class="lf-sign">+</td><td>        Entry::new(self, &amp;self.place, terminal, child.pid, 0, holder.revision)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1010"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1010</td><td class="lf-sign">+</td><td>            .and_then(|entry| self.send(Command::Add(terminal.clone(), Box::new(entry))))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1011"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1011</td><td class="lf-sign">+</td><td>            .map_err(|error| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1012"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1012</td><td class="lf-sign">+</td><td>                self.live</td></tr>
+<tr class="lf-add lf-code-row" data-line="1013"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1013</td><td class="lf-sign">+</td><td>                    .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1014"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1014</td><td class="lf-sign">+</td><td>                    .expect(&quot;registry lock poisoned&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1015"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1015</td><td class="lf-sign">+</td><td>                    .remove(terminal);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1016"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1016</td><td class="lf-sign">+</td><td>                crate::engine::Error::outcome_unknown(&amp;error).into()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1017"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1017</td><td class="lf-sign">+</td><td>            })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1008" data-line="1018"><td class="lf-ln lf-ln-old">1008</td><td class="lf-ln lf-ln-new">1018</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1009" data-line="1019"><td class="lf-ln lf-ln-old">1009</td><td class="lf-ln lf-ln-new">1019</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1010" data-line="1020"><td class="lf-ln lf-ln-old">1010</td><td class="lf-ln lf-ln-new">1020</td><td class="lf-sign"> </td><td>    fn send(&amp;self, command: Command) -&gt; Result&lt;()&gt; {</td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:relay">
-        <h3>4. Initial attach &amp; the hidden stdin-EOF bug in <code>reconnect_held</code></h3>
+        <h3>4. Unified <code>finish_local_view</code> &amp; non-TTY <code>reconnect_held</code></h3>
         <p>
-          Routing <code>Answered::Waiting</code> on initial attach into <code>reconnect_held</code> without fixing line 914 would
-          <strong>re-introduce exit 0 with empty stderr</strong> whenever stdin is <code>/dev/null</code> or a closed pipe
-          (as in <code>Command::output()</code> and CI tests): <code>poll(fd 0)</code> fires immediately, <code>read()</code> returns
-          <code>Ok(0)</code>, and <code>reconnect_held</code> exits <code>Ok(None)</code> before settlement completes.
+          <code>attach_with_terminal</code> and <code>view</code> now converge on <code>finish_local_view</code> for both
+          <code>OtherRevision</code> and stored <code>exit_code</code> exits, and <code>reconnect_held</code> waits out settlement
+          when stdin hits EOF instead of returning <code>Ok(None)</code> (exit 0).
         </p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:250-285</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>            session</td></tr>
-<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>                .context(&quot;A server-bridged terminal relay names its Session (`--session`)&quot;)?</td></tr>
-<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>                .clone(),</td></tr>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>        let Some((socket, recovering)) = status.connect(&amp;connector, true, input)? else {</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>            return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>        route = Some(RelayRoute {</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>            status,</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>            connector,</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>            recovering,</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        });</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>        socket</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>        match registry::connect(id) {</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>            Ok(socket) =&gt; socket,</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>                return replace_view(</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>                    id,</td></tr>
-<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>                    session,</td></tr>
-<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>                    input.focused,</td></tr>
-<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>                    &amp;error.downcast::&lt;registry::OtherRevision&gt;()?,</td></tr>
-<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>                )</td></tr>
-<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>    view(</td></tr>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>        stream::Stream::socket(socket)?,</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        Some((id, session)),</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>        route,</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        terminal,</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>        ATTACH_TIMEOUT,</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        input,</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>        None,</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>}</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:260-280</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -261,15 +261,16 @@ pub(super) fn attach_with_terminal(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="261" data-line="261"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign"> </td><td>        });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="262"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign"> </td><td>        socket</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="263" data-line="263"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign"> </td><td>    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="264"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        match registry::connect(id) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="265"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Ok(socket) =&gt; socket,</td></tr>
+<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>        let first = match registry::connect(id) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign">+</td><td>            Err(error) if error.is::&lt;registry::Waiting&gt;() =&gt; reconnect_held(id, input),</td></tr>
+<tr class="lf-add lf-code-row" data-line="266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign">+</td><td>            result =&gt; result.map(Some),</td></tr>
+<tr class="lf-add lf-code-row" data-line="267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign">+</td><td>        match first {</td></tr>
+<tr class="lf-add lf-code-row" data-line="269"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign">+</td><td>            Ok(Some(socket)) =&gt; socket,</td></tr>
+<tr class="lf-add lf-code-row" data-line="270"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign">+</td><td>            Ok(None) =&gt; return Ok(()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="271"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign"> </td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="267"><td class="lf-ln lf-ln-old">267</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                return replace_view(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="268"><td class="lf-ln lf-ln-old">268</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    id,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="269"><td class="lf-ln lf-ln-old">269</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    session,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="270"><td class="lf-ln lf-ln-old">270</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    input.focused,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="271"><td class="lf-ln lf-ln-old">271</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    &amp;error.downcast::&lt;registry::OtherRevision&gt;()?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="272"><td class="lf-ln lf-ln-old">272</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                )</td></tr>
+<tr class="lf-add lf-code-row" data-line="272"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">272</td><td class="lf-sign">+</td><td>                drop(terminal);</td></tr>
+<tr class="lf-add lf-code-row" data-line="273"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">273</td><td class="lf-sign">+</td><td>                return finish_local_view(id, session, input.focused, error);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="273" data-line="274"><td class="lf-ln lf-ln-old">273</td><td class="lf-ln lf-ln-new">274</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="274" data-line="275"><td class="lf-ln lf-ln-old">274</td><td class="lf-ln lf-ln-new">275</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="275" data-line="276"><td class="lf-ln lf-ln-old">275</td><td class="lf-ln lf-ln-new">276</td><td class="lf-sign"> </td><td>    };</td></tr>
 </tbody></table></div></div>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:876-925</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="876"><td class="lf-ln lf-ln-single">876</td><td>fn reconnect_held(terminal: &amp;TerminalId, input: &amp;mut RelayInput) -&gt; Result&lt;Option&lt;UnixStream&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="877"><td class="lf-ln lf-ln-single">877</td><td>    let mut wait = Duration::from_millis(100);</td></tr>
-<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>    loop {</td></tr>
-<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>        match registry::connect(terminal) {</td></tr>
-<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>            Ok(socket) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>                discard_reconnect_input(input)?;</td></tr>
-<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>                return Ok(Some(socket));</td></tr>
-<tr class="lf-code-row" data-line="883"><td class="lf-ln lf-ln-single">883</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>            // A server answered: the terminal has ended, or another build hosts it.</td></tr>
-<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>            Err(error)</td></tr>
-<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>                if error.is::&lt;crate::engine::Error&gt;() || error.is::&lt;registry::OtherRevision&gt;() =&gt;</td></tr>
-<tr class="lf-code-row" data-line="887"><td class="lf-ln lf-ln-single">887</td><td>            {</td></tr>
-<tr class="lf-code-row" data-line="888"><td class="lf-ln lf-ln-single">888</td><td>                return Err(error)</td></tr>
-<tr class="lf-code-row" data-line="889"><td class="lf-ln lf-ln-single">889</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="890"><td class="lf-ln lf-ln-single">890</td><td>            Err(_) =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="891"><td class="lf-ln lf-ln-single">891</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="892"><td class="lf-ln lf-ln-single">892</td><td>        let until = Instant::now() + wait;</td></tr>
-<tr class="lf-code-row" data-line="893"><td class="lf-ln lf-ln-single">893</td><td>        while let Some(left) = until.checked_duration_since(Instant::now()) {</td></tr>
-<tr class="lf-code-row" data-line="894"><td class="lf-ln lf-ln-single">894</td><td>            let mut fd = libc::pollfd {</td></tr>
-<tr class="lf-code-row" data-line="895"><td class="lf-ln lf-ln-single">895</td><td>                fd: 0,</td></tr>
-<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>                events: libc::POLLIN,</td></tr>
-<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>                revents: 0,</td></tr>
-<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>            wait_for_activity(std::slice::from_mut(&amp;mut fd), Some(left));</td></tr>
-<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>            if fd.revents == 0 {</td></tr>
-<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>            let mut bytes = [0; 8192];</td></tr>
-<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>            match io::stdin().read(&amp;mut bytes) {</td></tr>
-<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>                Ok(0) =&gt; return Ok(None),</td></tr>
-<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>                Ok(n) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>                    if input.paste.detaches(&amp;bytes[..n]) {</td></tr>
-<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>                        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>                    input.discard(&amp;bytes[..n]);</td></tr>
-<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>                Err(e) if e.kind() == io::ErrorKind::Interrupted =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>                Err(e) =&gt; return Err(e.into()),</td></tr>
-<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="916"><td class="lf-ln lf-ln-single">916</td><td>        wait = (wait * 2).min(Duration::from_secs(2));</td></tr>
-<tr class="lf-code-row" data-line="917"><td class="lf-ln lf-ln-single">917</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="918"><td class="lf-ln lf-ln-single">918</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td></td></tr>
-<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>/// Set on a view that replaced one of another build, so that meeting another</td></tr>
-<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>/// revision again ends it instead of starting a third.</td></tr>
-<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>const REPLACED_ENV: &amp;str = &quot;LF_VIEW_REPLACED&quot;;</td></tr>
-<tr class="lf-code-row" data-line="923"><td class="lf-ln lf-ln-single">923</td><td></td></tr>
-<tr class="lf-code-row" data-line="924"><td class="lf-ln lf-ln-single">924</td><td>/// A server of another build hosts `host`: become the installed lf as a fresh</td></tr>
-<tr class="lf-code-row" data-line="925"><td class="lf-ln lf-ln-single">925</td><td>/// view of the same terminal. A fresh view repaints from that server&#39;s screen,</td></tr>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:858-970</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -874,6 +859,7 @@ fn wait_for_view(socket: &amp;stream::Stream, read_keys: bool) -&gt; io::Result&lt;[libc::</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="874" data-line="859"><td class="lf-ln lf-ln-old">874</td><td class="lf-ln lf-ln-new">859</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="875" data-line="860"><td class="lf-ln lf-ln-old">875</td><td class="lf-ln lf-ln-new">860</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="876" data-line="861"><td class="lf-ln lf-ln-old">876</td><td class="lf-ln lf-ln-new">861</td><td class="lf-sign"> </td><td>fn reconnect_held(terminal: &amp;TerminalId, input: &amp;mut RelayInput) -&gt; Result&lt;Option&lt;UnixStream&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="862"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">862</td><td class="lf-sign">+</td><td>    let mut stdin_open = true;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="877" data-line="863"><td class="lf-ln lf-ln-old">877</td><td class="lf-ln lf-ln-new">863</td><td class="lf-sign"> </td><td>    let mut wait = Duration::from_millis(100);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="878" data-line="864"><td class="lf-ln lf-ln-old">878</td><td class="lf-ln lf-ln-new">864</td><td class="lf-sign"> </td><td>    loop {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="879" data-line="865"><td class="lf-ln lf-ln-old">879</td><td class="lf-ln lf-ln-new">865</td><td class="lf-sign"> </td><td>        match registry::connect(terminal) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -891,6 +877,10 @@ fn reconnect_held(terminal: &amp;TerminalId, input: &amp;mut RelayInput) -&gt; Result&lt;Optio</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="891" data-line="877"><td class="lf-ln lf-ln-old">891</td><td class="lf-ln lf-ln-new">877</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="892" data-line="878"><td class="lf-ln lf-ln-old">892</td><td class="lf-ln lf-ln-new">878</td><td class="lf-sign"> </td><td>        let until = Instant::now() + wait;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="893" data-line="879"><td class="lf-ln lf-ln-old">893</td><td class="lf-ln lf-ln-new">879</td><td class="lf-sign"> </td><td>        while let Some(left) = until.checked_duration_since(Instant::now()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="880"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">880</td><td class="lf-sign">+</td><td>            if !stdin_open {</td></tr>
+<tr class="lf-add lf-code-row" data-line="881"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">881</td><td class="lf-sign">+</td><td>                std::thread::sleep(left);</td></tr>
+<tr class="lf-add lf-code-row" data-line="882"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">882</td><td class="lf-sign">+</td><td>                break;</td></tr>
+<tr class="lf-add lf-code-row" data-line="883"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">883</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="894" data-line="884"><td class="lf-ln lf-ln-old">894</td><td class="lf-ln lf-ln-new">884</td><td class="lf-sign"> </td><td>            let mut fd = libc::pollfd {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="895" data-line="885"><td class="lf-ln lf-ln-old">895</td><td class="lf-ln lf-ln-new">885</td><td class="lf-sign"> </td><td>                fd: 0,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="896" data-line="886"><td class="lf-ln lf-ln-old">896</td><td class="lf-ln lf-ln-new">886</td><td class="lf-sign"> </td><td>                events: libc::POLLIN,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -902,9 +892,9 @@ fn reconnect_held(terminal: &amp;TerminalId, input: &amp;mut RelayInput) -&gt; Result&lt;Optio</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="902" data-line="892"><td class="lf-ln lf-ln-old">902</td><td class="lf-ln lf-ln-new">892</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="903" data-line="893"><td class="lf-ln lf-ln-old">903</td><td class="lf-ln lf-ln-new">893</td><td class="lf-sign"> </td><td>            let mut bytes = [0; 8192];</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="904" data-line="894"><td class="lf-ln lf-ln-old">904</td><td class="lf-ln lf-ln-new">894</td><td class="lf-sign"> </td><td>            match io::stdin().read(&amp;mut bytes) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="905"><td class="lf-ln lf-ln-old">905</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Ok(0) =&gt; return Ok(None),</td></tr>
+<tr class="lf-add lf-code-row" data-line="895"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">895</td><td class="lf-sign">+</td><td>                Ok(0) =&gt; stdin_open = false,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="906" data-line="896"><td class="lf-ln lf-ln-old">906</td><td class="lf-ln lf-ln-new">896</td><td class="lf-sign"> </td><td>                Ok(n) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="907"><td class="lf-ln lf-ln-old">907</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if input.paste.detaches(&amp;bytes[..n]) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="897"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">897</td><td class="lf-sign">+</td><td>                    if io::stdin().is_terminal() &amp;&amp; input.paste.detaches(&amp;bytes[..n]) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="908" data-line="898"><td class="lf-ln lf-ln-old">908</td><td class="lf-ln lf-ln-new">898</td><td class="lf-sign"> </td><td>                        return Ok(None);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="909" data-line="899"><td class="lf-ln lf-ln-old">909</td><td class="lf-ln lf-ln-new">899</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="910" data-line="900"><td class="lf-ln lf-ln-old">910</td><td class="lf-ln lf-ln-new">900</td><td class="lf-sign"> </td><td>                    input.discard(&amp;bytes[..n]);</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -948,15 +938,35 @@ fn replace_view(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="948" data-line="938"><td class="lf-ln lf-ln-old">948</td><td class="lf-ln lf-ln-new">938</td><td class="lf-sign"> </td><td>    bail!(&quot;{skew} and {failure}; the agent keeps running. Run lf install, then lf session resume --terminal {terminal}&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="949" data-line="939"><td class="lf-ln lf-ln-old">949</td><td class="lf-ln lf-ln-new">939</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="950" data-line="940"><td class="lf-ln lf-ln-old">950</td><td class="lf-ln lf-ln-new">940</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="951"><td class="lf-ln lf-ln-old">951</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// The code and Session provider of a held terminal&#39;s agent, when `error` is a</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="952"><td class="lf-ln lf-ln-old">952</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// server&#39;s answer that the terminal ended and the store recorded its exit.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="953"><td class="lf-ln lf-ln-old">953</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn ended_exit(error: &amp;anyhow::Error) -&gt; Option&lt;(u8, Option&lt;String&gt;)&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="954"><td class="lf-ln lf-ln-old">954</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let data = error</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="955"><td class="lf-ln lf-ln-old">955</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .downcast_ref::&lt;crate::engine::Error&gt;()?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="956"><td class="lf-ln lf-ln-old">956</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .data</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="957"><td class="lf-ln lf-ln-old">957</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .as_ref()?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="958"><td class="lf-ln lf-ln-old">958</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let code = u8::try_from(data[&quot;exit_code&quot;].as_u64()?).ok()?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="959"><td class="lf-ln lf-ln-old">959</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Some((code, data[&quot;provider&quot;].as_str().map(str::to_owned)))</td></tr>
+<tr class="lf-add lf-code-row" data-line="941"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">941</td><td class="lf-sign">+</td><td>/// An exit can reach the store before the first viewer or between connections.</td></tr>
+<tr class="lf-add lf-code-row" data-line="942"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">942</td><td class="lf-sign">+</td><td>fn finish_local_view(</td></tr>
+<tr class="lf-add lf-code-row" data-line="943"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">943</td><td class="lf-sign">+</td><td>    terminal: &amp;TerminalId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="944"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">944</td><td class="lf-sign">+</td><td>    session: Option&lt;&amp;LfSessionId&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="945"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">945</td><td class="lf-sign">+</td><td>    focused: bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="946"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">946</td><td class="lf-sign">+</td><td>    error: anyhow::Error,</td></tr>
+<tr class="lf-add lf-code-row" data-line="947"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">947</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="948"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">948</td><td class="lf-sign">+</td><td>    if let Some(skew) = error.downcast_ref::&lt;registry::OtherRevision&gt;() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="949"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">949</td><td class="lf-sign">+</td><td>        return replace_view(terminal, session, focused, skew);</td></tr>
+<tr class="lf-add lf-code-row" data-line="950"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">950</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="951"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">951</td><td class="lf-sign">+</td><td>    let Some(data) = error</td></tr>
+<tr class="lf-add lf-code-row" data-line="952"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">952</td><td class="lf-sign">+</td><td>        .downcast_ref::&lt;crate::engine::Error&gt;()</td></tr>
+<tr class="lf-add lf-code-row" data-line="953"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">953</td><td class="lf-sign">+</td><td>        .and_then(|error| error.data.as_ref())</td></tr>
+<tr class="lf-add lf-code-row" data-line="954"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">954</td><td class="lf-sign">+</td><td>    else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="955"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">955</td><td class="lf-sign">+</td><td>        return Err(error);</td></tr>
+<tr class="lf-add lf-code-row" data-line="956"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">956</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="957"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">957</td><td class="lf-sign">+</td><td>    let Some(code) = data[&quot;exit_code&quot;]</td></tr>
+<tr class="lf-add lf-code-row" data-line="958"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">958</td><td class="lf-sign">+</td><td>        .as_u64()</td></tr>
+<tr class="lf-add lf-code-row" data-line="959"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">959</td><td class="lf-sign">+</td><td>        .and_then(|code| u8::try_from(code).ok())</td></tr>
+<tr class="lf-add lf-code-row" data-line="960"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">960</td><td class="lf-sign">+</td><td>    else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="961"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">961</td><td class="lf-sign">+</td><td>        return Err(error);</td></tr>
+<tr class="lf-add lf-code-row" data-line="962"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">962</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="963"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">963</td><td class="lf-sign">+</td><td>    if code == 0 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="964"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">964</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="965"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">965</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="966"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">966</td><td class="lf-sign">+</td><td>    if let Some(provider) = data[&quot;provider&quot;].as_str() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="967"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">967</td><td class="lf-sign">+</td><td>        eprintln!(&quot;\n{}&quot;, crate::harness::exit::exit_line(provider, code));</td></tr>
+<tr class="lf-add lf-code-row" data-line="968"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">968</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="969"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">969</td><td class="lf-sign">+</td><td>    Err(crate::process::CommandExit(code).into())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="960" data-line="970"><td class="lf-ln lf-ln-old">960</td><td class="lf-ln lf-ln-new">970</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="961" data-line="971"><td class="lf-ln lf-ln-old">961</td><td class="lf-ln lf-ln-new">971</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="962" data-line="972"><td class="lf-ln lf-ln-old">962</td><td class="lf-ln lf-ln-new">972</td><td class="lf-sign"> </td><td>pub(super) fn discard_reconnect_input(input: &amp;mut RelayInput) -&gt; io::Result&lt;()&gt; {</td></tr>
 </tbody></table></div></div>
       </section>
     </div>
@@ -1565,170 +1700,127 @@ button.lf-mark-number {
 </section>
 
 <section>
-  <h2>Biggest mismatch &amp; recommendation</h2>
+  <h2>Biggest resolved mismatch &amp; verification</h2>
   <p>
-    <strong>Mismatch:</strong> <code>attachment_lost</code> (a boolean meaning &ldquo;the SQLite row changed for any reason&rdquo;) masquerades as
-    <code>Departure</code> (a recorded takeover) in exit judgment and remote-client polling. When <code>reap_in</code> sweeps a dead
-    held child before <code>settle_exit</code> runs, <code>attachment_lost</code> becomes <code>true</code> with <code>departure == None</code>,
-    poisoning <code>NativeOutcome.interrupted</code> and silently turning exit 24 into exit 0 with empty stderr.
-  </p>
-  <p>
-    <strong>Recommendation:</strong> Delete <code>exit::attachment_lost</code> completely. Make <code>attachment_departure</code> the single source
-    of truth for moves across <code>observe_exit</code>, <code>lifetime::Client::check</code>, and Chat <code>run_provider</code>; collapse
-    <code>NativeOutcome::capture_outcome()</code> to <code>!self.failed()</code>; and pair that with sharing <code>terminals.held_terminal</code>
-    into <code>reap_in</code> and fixing <code>reconnect_held</code>'s stdin-EOF detach.
+    <strong>Resolved mismatch:</strong> <code>attachment_lost</code> treated any attachment row change as a takeover/interrupt even when
+    <code>departure</code> was <code>None</code>, and <code>Settling::spawn</code> built a second, line-less <code>Settled</code> struct for
+    slow settlements. Deleting <code>attachment_lost</code> and funneling both normal and fallback settlement through
+    <code>Settled::provider</code> / <code>Settled::departure</code> closed both halves of the failure-masking path.
   </p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Existing code on HEAD (<code>exit.rs</code> + <code>native_session.rs</code>)</h4>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:155-177</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>pub(crate) fn observe_exit(</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    owner: Option&lt;&amp;Recording&gt;,</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    client: bool,</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    status: ExitStatus,</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    interrupted: bool,</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>) -&gt; crate::harness::native_session::NativeOutcome {</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>    if let (Some(owner), false) = (owner, client) {</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        if let Err(error) = record_exit(owner) {</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot record the provider&#39;s exit&quot;);</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    let lost = owner.is_some_and(|owner| {</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        attachment_lost(owner).unwrap_or_else(|error| {</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot read this launch&#39;s Session attachment&quot;);</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            false</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>    });</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    crate::harness::native_session::NativeOutcome {</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>        status,</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>        interrupted: interrupted || lost,</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        moved: lost.then(|| owner.and_then(departure)).flatten(),</td></tr>
+      <h4>Before (<code>origin/main</code>: <code>exit.rs</code> + <code>transport.rs</code>)</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:160-182 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-single">160</td><td>) -&gt; crate::harness::native_session::NativeOutcome {</td></tr>
+<tr class="lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-single">161</td><td>    if let (Some(owner), false) = (owner, client) {</td></tr>
+<tr class="lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-single">162</td><td>        if let Err(error) = record_exit(owner) {</td></tr>
+<tr class="lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-single">163</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot record the provider&#39;s exit&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-single">164</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-single">165</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-single">166</td><td>    let lost = owner.is_some_and(|owner| {</td></tr>
+<tr class="lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-single">167</td><td>        attachment_lost(owner).unwrap_or_else(|error| {</td></tr>
+<tr class="lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-single">168</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot read this launch&#39;s Session attachment&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-single">169</td><td>            false</td></tr>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>        })</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>    });</td></tr>
+<tr class="lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-single">172</td><td>    crate::harness::native_session::NativeOutcome {</td></tr>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>        status,</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>        interrupted: interrupted || lost,</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>        moved: lost.then(|| owner.and_then(departure)).flatten(),</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-single">177</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-single">178</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="179"><td class="lf-ln lf-ln-single">179</td><td>pub(crate) fn finish_attachment(</td></tr>
+<tr class="lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-single">180</td><td>    Recording {</td></tr>
+<tr class="lf-code-row" data-old-line="181"><td class="lf-ln lf-ln-single">181</td><td>        store,</td></tr>
+<tr class="lf-code-row" data-old-line="182"><td class="lf-ln lf-ln-single">182</td><td>        session,</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs</span><span class="lf-codeblock-range">:104-120 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="104"><td class="lf-ln lf-ln-single">104</td><td>            let _ = sender.send(crate::harness::exit::settle_exit(&amp;record, status));</td></tr>
+<tr class="lf-code-row" data-old-line="105"><td class="lf-ln lf-ln-single">105</td><td>            let _ = (&amp;waker).write_all(&amp;[1]);</td></tr>
+<tr class="lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-single">106</td><td>        });</td></tr>
+<tr class="lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-single">107</td><td>        Self {</td></tr>
+<tr class="lf-code-row" data-old-line="108"><td class="lf-ln lf-ln-single">108</td><td>            settled,</td></tr>
+<tr class="lf-code-row" data-old-line="109"><td class="lf-ln lf-ln-single">109</td><td>            since: Instant::now(),</td></tr>
+<tr class="lf-code-row" data-old-line="110"><td class="lf-ln lf-ln-single">110</td><td>            fallback: departure.unwrap_or_else(|| Settled {</td></tr>
+<tr class="lf-code-row" data-old-line="111"><td class="lf-ln lf-ln-single">111</td><td>                code: provider_exit_code(status),</td></tr>
+<tr class="lf-code-row" data-old-line="112"><td class="lf-ln lf-ln-single">112</td><td>                moved: false,</td></tr>
+<tr class="lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-single">113</td><td>                lines: Vec::new(),</td></tr>
+<tr class="lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-single">114</td><td>            }),</td></tr>
+<tr class="lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-single">115</td><td>            process,</td></tr>
+<tr class="lf-code-row" data-old-line="116"><td class="lf-ln lf-ln-single">116</td><td>            delivered: false,</td></tr>
+<tr class="lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-single">117</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-single">118</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="119"><td class="lf-ln lf-ln-single">119</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="120"><td class="lf-ln lf-ln-single">120</td><td>    /// When the terminal stops waiting for records, while it still waits.</td></tr>
+</tbody></table></div></div>
+    
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+      <h4>After (<code>67db1b4c8</code>: single <code>Departure</code> proof &amp; <code>Settled::provider</code>)</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:166-186</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>pub(crate) fn observe_exit(</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    owner: Option&lt;&amp;Recording&gt;,</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>    client: bool,</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>    status: ExitStatus,</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>    interrupted: bool,</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>) -&gt; crate::harness::native_session::NativeOutcome {</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    if let (Some(owner), false) = (owner, client) {</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>        if let Err(error) = record_exit(owner) {</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot record the provider&#39;s exit&quot;);</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        }</td></tr>
 <tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>}</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    let lost = owner.is_some_and(|owner| {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        attachment_lost(owner).unwrap_or_else(|error| {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            tracing::warn!(%error, session = %owner.session, &quot;cannot read this launch&#39;s Session attachment&quot;);</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            false</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        })</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    });</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>    // Recovery may have released a dead child before its exit arrived.</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>    // Only a recorded departure means this launch yielded to another.</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>    crate::harness::native_session::NativeOutcome {</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>        status,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        interrupted: interrupted || lost,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        moved: lost.then(|| owner.and_then(departure)).flatten(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>        interrupted,</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        moved: owner.and_then(departure),</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td></td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>pub(crate) fn finish_attachment(</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs</span><span class="lf-codeblock-range">:401-413</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>impl NativeOutcome {</td></tr>
-<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    pub fn capture_outcome(&amp;self) -&gt; &amp;&#39;static str {</td></tr>
-<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>        if self.status.success() || self.interrupted {</td></tr>
-<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>            &quot;completed&quot;</td></tr>
-<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>            &quot;failed&quot;</td></tr>
-<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td></td></tr>
-<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>    /// Whether the launch failed: an interrupt or a mover ends it as a success.</td></tr>
-<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    pub fn failed(&amp;self) -&gt; bool {</td></tr>
-<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>        self.moved.is_none() &amp;&amp; !self.interrupted &amp;&amp; !self.status.success()</td></tr>
-<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>    }</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs</span><span class="lf-codeblock-range">:97-115</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                .as_str()</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>                .replace(&#39;-&#39;, &quot;&quot;)</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        let fallback = departure.unwrap_or_else(|| Settled::provider(&amp;record.provider, status));</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        let (sender, settled) = mpsc::channel();</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        std::thread::spawn(move || {</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>            let _ = sender.send(crate::harness::exit::settle_exit(&amp;record, status));</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            let _ = (&amp;waker).write_all(&amp;[1]);</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        });</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        Self {</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>            settled,</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            since: Instant::now(),</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            fallback: departure.unwrap_or_else(|| Settled {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                code: provider_exit_code(status),</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                moved: false,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                lines: Vec::new(),</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            fallback: Some(fallback),</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            process,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            delivered: false,</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td></td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    /// When the terminal stops waiting for records, while it still waits.</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    fn deadline(&amp;self) -&gt; Option&lt;Instant&gt; {</td></tr>
 </tbody></table></div></div>
-    
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-      <h4>Proposed shape (no <code>attachment_lost</code>; single takeover source)</h4>
-      <pre><code>// Proposed — exit.rs (attachment_lost deleted; 1 SQLite lookup instead of 2)
-pub(crate) fn observe_exit(
-    owner: Option&lt;&amp;Recording&gt;,
-    client: bool,
-    status: ExitStatus,
-    interrupted: bool,
-) -&gt; crate::harness::native_session::NativeOutcome {
-    if let (Some(owner), false) = (owner, client) {
-        if let Err(error) = record_exit(owner) {
-            tracing::warn!(%error, session = %owner.session, "cannot record the provider's exit");
-        }
-    }
-    crate::harness::native_session::NativeOutcome {
-        status,
-        interrupted,
-        moved: owner.and_then(departure),
-    }
-}
-
-// Proposed — native_session.rs
-impl NativeOutcome {
-    pub fn capture_outcome(&amp;self) -&gt; &amp;'static str {
-        if self.failed() { "failed" } else { "completed" }
-    }
-}
-// Proposed — native_session.rs:917 (Chat Codex --remote poll)
-if exit::departure(attachment).is_some() {
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
-}</code></pre>
-    
-  </div>
-</div>
-
-
-  <div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-      <h4>Existing <code>reconnect_held</code> on HEAD (<code>relay.rs</code>)</h4>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/relay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/relay.rs</span><span class="lf-codeblock-range">:900-923</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>            if fd.revents == 0 {</td></tr>
-<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>            let mut bytes = [0; 8192];</td></tr>
-<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>            match io::stdin().read(&amp;mut bytes) {</td></tr>
-<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>                Ok(0) =&gt; return Ok(None),</td></tr>
-<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>                Ok(n) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>                    if input.paste.detaches(&amp;bytes[..n]) {</td></tr>
-<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>                        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>                    input.discard(&amp;bytes[..n]);</td></tr>
-<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>                Err(e) if e.kind() == io::ErrorKind::Interrupted =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>                Err(e) =&gt; return Err(e.into()),</td></tr>
-<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="916"><td class="lf-ln lf-ln-single">916</td><td>        wait = (wait * 2).min(Duration::from_secs(2));</td></tr>
-<tr class="lf-code-row" data-line="917"><td class="lf-ln lf-ln-single">917</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="918"><td class="lf-ln lf-ln-single">918</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td></td></tr>
-<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>/// Set on a view that replaced one of another build, so that meeting another</td></tr>
-<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>/// revision again ends it instead of starting a third.</td></tr>
-<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>const REPLACED_ENV: &amp;str = &quot;LF_VIEW_REPLACED&quot;;</td></tr>
-<tr class="lf-code-row" data-line="923"><td class="lf-ln lf-ln-single">923</td><td></td></tr>
-</tbody></table></div></div>
-    
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-      <h4>Proposed <code>reconnect_held</code> (stdin EOF does not detach non-TTY callers)</h4>
-      <pre><code>// Proposed — relay.rs
-// Only poll fd 0 while stdin is an open TTY (so interactive Ctrl+] still cancels).
-// When stdin is /dev/null or already at EOF, sleep `left` and wait for the server's
-// Answered::Hosted or Answered::Ended (with recorded exit_code).
-let mut watch_stdin = stdin_open &amp;&amp; io::stdin().is_terminal();
-while let Some(left) = until.checked_duration_since(Instant::now()) {
-    if !watch_stdin {
-        std::thread::sleep(left);
-        break;
-    }
-    let mut fd = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
-    wait_for_activity(std::slice::from_mut(&amp;mut fd), Some(left));
-    if fd.revents == 0 {
-        continue;
-    }
-    let mut bytes = [0; 8192];
-    match io::stdin().read(&amp;mut bytes) {
-        Ok(0) =&gt; watch_stdin = false,
-        Ok(n) =&gt; {
-            if input.paste.detaches(&amp;bytes[..n]) {
-                return Ok(None);
-            }
-            input.discard(&amp;bytes[..n]);
-        }
-        Err(e) if e.kind() == io::ErrorKind::Interrupted =&gt; {}
-        Err(e) =&gt; return Err(e.into()),
-    }
-}</code></pre>
     
   </div>
 </div>
@@ -1736,7 +1828,7 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
 </section>
 
 <section>
-  <h2>Noun inventory verdict</h2>
+  <h2>Noun inventory verdict (built)</h2>
   <table>
     <thead>
       <tr>
@@ -1748,38 +1840,38 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
     <tbody>
       <tr>
         <td><code>exit::attachment_lost</code></td>
-        <td><strong>Delete</strong></td>
-        <td>False proxy for <code>Departure</code> with zero callers left once <code>observe_exit</code> and Chat's <code>run_provider</code> poll read <code>departure(owner)</code> directly.</td>
+        <td><strong>Deleted</strong></td>
+        <td>False proxy for <code>Departure</code>; zero references remain anywhere in the tree.</td>
+      </tr>
+      <tr>
+        <td><code>Settling.delivered</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Redundant boolean collapsed into <code>fallback: Option&lt;Settled&gt;</code>.</td>
+      </tr>
+      <tr>
+        <td><code>Settled::provider</code> / <code>Settled::departure</code></td>
+        <td><strong>Added (unifying constructors)</strong></td>
+        <td>Single construction of provider failure lines and departure notices across <code>settle_exit</code>, <code>lifetime::Client</code>, and <code>Settling</code>&rsquo;s fallback.</td>
       </tr>
       <tr>
         <td><code>NativeOutcome</code></td>
         <td><strong>Survives</strong> (tightened)</td>
-        <td>Distinctly represents exit status, local caller interrupt (<code>interrupted</code>), and recorded takeover (<code>moved</code>); <code>capture_outcome()</code> collapses to <code>!self.failed()</code>.</td>
+        <td><code>interrupted</code> is strictly caller/signal interrupt; <code>moved</code> is recorded <code>Departure</code>; <code>capture_outcome()</code> collapses to <code>if self.failed()</code>.</td>
       </tr>
       <tr>
-        <td><code>Departure</code></td>
-        <td><strong>Survives</strong></td>
-        <td>Single canonical, token-fenced proof of takeover across all move paths (<code>Terminal</code> and <code>Machine</code>).</td>
-      </tr>
-      <tr>
-        <td><code>lifetime::Client</code></td>
-        <td><strong>Survives</strong> (tightened)</td>
-        <td>Off-loop watcher for Codex <code>--remote</code> takeovers; stops polling on non-departure detachment without manufacturing a synthetic <code>Settled</code> or sending <code>SIGTERM</code>.</td>
-      </tr>
-      <tr>
-        <td><code>reap_in</code> / <code>ops::recovery::settle</code></td>
-        <td><strong>Survives</strong> (reshaped)</td>
-        <td>Accepts <code>held: impl Fn(&amp;LfSessionId) -&gt; bool</code> directly (matching <code>Registry::held_terminal</code> and <code>recover_conversations</code>) — no wrapper functions or string conversions.</td>
+        <td><code>AgentProcessState.session_id</code></td>
+        <td><strong>Typed as <code>LfSessionId</code></strong></td>
+        <td>Decoded directly at SQLite row read, removing string conversions between <code>reap_in</code> and <code>Registry::held_terminal</code>.</td>
       </tr>
       <tr>
         <td><code>registry::Waiting</code></td>
-        <td><strong>Survives</strong> (new internal error)</td>
-        <td>Separates server-answered <code>Answered::Waiting</code> from &ldquo;server not running&rdquo; while staying a non-<code>engine::Error</code> for existing <code>registry_tests</code>.</td>
+        <td><strong>Survives</strong> (internal error)</td>
+        <td>Separates server-answered <code>Answered::Waiting</code> from &ldquo;server not running&rdquo; while remaining a non-<code>engine::Error</code>.</td>
       </tr>
       <tr>
-        <td><code>relay::finish_ended_exit</code> &amp; <code>reconnect_held</code></td>
-        <td><strong>Collapsed / tightened</strong></td>
-        <td>Unifies initial attach and reconnect ended-exit handling; fixes non-TTY stdin EOF in <code>reconnect_held</code> to match <code>view()</code>.</td>
+        <td><code>relay::finish_local_view</code></td>
+        <td><strong>Collapsed</strong> (replaced <code>ended_exit</code>)</td>
+        <td>Single exit/skew finisher shared by initial <code>attach_with_terminal</code> and <code>view</code> reconnect.</td>
       </tr>
     </tbody>
   </table>
@@ -1787,22 +1879,25 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
 
 <section>
   <h2>Findings &amp; open questions</h2>
-  <p>No irreversible choices (no SQLite migrations, no wire DTO changes, no CLI flag changes). All plan-level conceptual fixes are applied directly to <code>.lf/scratch/plan.md</code>.</p>
+  <p>
+    No blocking findings, no irreversible choices (no SQLite migrations, no wire DTO changes, no CLI flag changes).
+    All items below are deferred notes for <code>ship-review</code>.
+  </p>
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">This work · Delete exit::attachment_lost and align Chat Codex polling (native_session.rs:917)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Separate outcome (Note) · Overloaded attached_pid column on held terminals</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Cost:</strong> Small (net negative lines in <code>exit.rs</code> and <code>native_session.rs</code>).</p>
+    <p><strong>Cost:</strong> High (touches 6 queries + staged SQLite migration).</p>
     <p>
-      Kickoff left <code>attachment_lost</code> alive and missed its second caller in <code>native_session.rs:917</code>.
-      Replacing both callers with <code>departure(owner)</code> removes the split concept completely so neither held terminals nor Chat sessions
-      can confuse non-departure attachment loss with a move. Applied to <code>plan.md</code>.
+      <code>attached_pid</code> holds <code>lf_pid</code> for direct launches and <code>child.pid</code> for held terminals.
+      Passing <code>Registry::held_terminal</code> into <code>reap_in</code> separates live server ownership from crashed-server orphans
+      without a schema migration.
     </p>
   </div>
-  <div data-choice="f1" data-label="This work · Delete exit::attachment_lost and align Chat Codex polling (native_session.rs:917)">
+  <div data-choice="f1" data-label="Separate outcome (Note) · Overloaded attached_pid column on held terminals">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1812,19 +1907,19 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">This work · Fix stdin-EOF detach in relay::reconnect_held before routing Waiting into it</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Separate outcome (Note) · Unsettled::record discards Settled::code on server-down takeovers</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Cost:</strong> Small (~10 lines in <code>relay.rs</code> + 1 unit test).</p>
+    <p><strong>Cost:</strong> Trivial (1 line in <code>registry.rs</code> + unit test), pre-existing outside LOO-1095.</p>
     <p>
-      Kickoff proposed routing initial <code>registry::Waiting</code> into <code>reconnect_held</code>, but <code>reconnect_held</code> treats
-      <code>stdin.read() == Ok(0)</code> as user detach (<code>Ok(None)</code> &rarr; exit 0, empty stderr). Under piped/<code>/dev/null</code> stdin
-      (including <code>context_launch_tests</code>), hitting <code>Waiting</code> would immediately re-trigger LOO-1095.
-      Aligning <code>reconnect_held</code> with <code>view()</code>'s <code>stdin_open</code> handling eliminates the trap. Applied to <code>plan.md</code>.
+      When a held terminal exited while no server was running <em>and</em> a mover wrote <code>Departure</code> (e.g., SIGTERM 143),
+      <code>Unsettled::record</code> calls <code>settle_exit</code> (returning <code>code: 0, moved: true</code>) but passes the raw holder
+      <code>code</code> (<code>Some(143)</code>) to <code>store.end_terminal</code>. Only affects a late viewer reconnecting to the old
+      terminal ID after a server-down takeover.
     </p>
   </div>
-  <div data-choice="f2" data-label="This work · Fix stdin-EOF detach in relay::reconnect_held before routing Waiting into it">
+  <div data-choice="f2" data-label="Separate outcome (Note) · Unsettled::record discards Settled::code on server-down takeovers">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1834,18 +1929,19 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">This work · Type the held predicate as Fn(&amp;LfSessionId) -&gt; bool</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Speculative note · Pass::Ended (&gt;800 ms SETTLE_WAIT) and Command::Resolved settlement window</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Cost:</strong> Trivial (cleaner signature, zero extra conversions).</p>
+    <p><strong>Cost:</strong> Medium (touches <code>Registry::live</code> semantics used by <code>session.open</code> and <code>session_terminal_for</code>).</p>
     <p>
-      <code>AgentProcessState.session_id</code>, <code>Registry::held_terminal</code>, and <code>recover_conversations</code> all take
-      <code>&amp;LfSessionId</code>. Using <code>&amp;LfSessionId</code> instead of <code>&amp;str</code> lets <code>server/recovery.rs</code> define
-      one <code>held</code> closure and pass it to both <code>ops::recovery::settle</code> and <code>recover_conversations</code>. Applied to <code>plan.md</code>.
+      When SQLite contention pushes <code>settle_exit</code> past <code>SETTLE_WAIT</code> (800&nbsp;ms) so <code>Pass::Ended</code> removes the
+      terminal from <code>live</code> while <code>settling.linger()</code> finishes, Layer 1 (<code>Departure</code>-only takeover) and
+      <code>Settled::provider</code> guarantee the real exit code, diagnostic line, and <code>agent_exit_code</code> still win; only a rare
+      unbound interactive session could get premature <code>completed_at</code>.
     </p>
   </div>
-  <div data-choice="f3" data-label="This work · Type the held predicate as Fn(&amp;LfSessionId) -&gt; bool">
+  <div data-choice="f3" data-label="Speculative note · Pass::Ended (&gt;800 ms SETTLE_WAIT) and Command::Resolved settlement window">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1855,41 +1951,17 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
 
   <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Separate outcome (Note) · Overloaded attached_pid column on held terminals</span>
+    <span class="lf-decision-title">Minor note · registry::Waiting vs. broader ConnectError enum</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Cost:</strong> High (touches 6 queries across <code>session_recovery</code>, <code>session_idle</code>, <code>steers</code>, <code>processes</code>, <code>attachment</code>, plus a staged migration).</p>
+    <p><strong>Cost:</strong> Low (mechanical refactor across <code>registry::connect</code> callers).</p>
     <p>
-      <code>attached_pid</code> holds <code>lf_pid</code> for direct launches and <code>child.pid</code> for held terminals. That overload is why
-      <code>holder_dead</code> misread held terminals as abandoned. Threading <code>Registry::held_terminal</code> into <code>reap_in</code> cleanly
-      separates live server ownership from crashed-server orphans without a schema migration; no separate Task needed now. Recorded under <code>## Deferred findings</code>.
+      Keeping internal <code>registry::Waiting</code> beside <code>registry::OtherRevision</code> preserves <code>registry_tests</code>&rsquo;s
+      <code>!err.is::&lt;engine::Error&gt;()</code> contract cleanly without churning unrelated callers.
     </p>
   </div>
-  <div data-choice="f4" data-label="Separate outcome (Note) · Overloaded attached_pid column on held terminals">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Speculative note · Pass::Ended (&gt;800 ms SETTLE_WAIT) and Command::Resolved settlement window</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Cost:</strong> Medium (risks complicating <code>Registry::live</code> semantics used by <code>session.open</code> and <code>session_terminal_for</code>).</p>
-    <p>
-      If SQLite stays locked past <code>SETTLE_WAIT</code> (800 ms) so <code>Pass::Ended</code> removes the terminal from <code>live</code> while
-      <code>settling.linger()</code> still runs, or when a slow pending holder resolves via <code>Command::Resolved</code> before <code>StoreWork::Settle</code>
-      finishes, <code>held_terminal</code> is briefly <code>None</code>. Layer 1 (<code>Departure</code>-only takeover) already guarantees the real exit code
-      and <code>agent_exit_code</code> survive even if <code>reap_in</code> runs in that window; only a rare unbound interactive session could get premature
-      <code>completed_at</code>. Kept as a deferred note, not a fix here.
-    </p>
-  </div>
-  <div data-choice="f5" data-label="Speculative note · Pass::Ended (&gt;800 ms SETTLE_WAIT) and Command::Resolved settlement window">
+  <div data-choice="f4" data-label="Minor note · registry::Waiting vs. broader ConnectError enum">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1898,7 +1970,7 @@ while let Some(left) = until.checked_duration_since(Instant::now()) {
 
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1095"},"steer":{"kind":"work","work_id":"task_93bb067382124347ba24be10bc5b6f1f"},"operations":[],"images":[],"base":"54f87a9af9b3e3c9ac3983c3c24fdd3926e029fb","head":"54f87a9af","path":".lf/scratch/concept-review.html","build_id":"cb4c60e2e4c9c966","controls":[{"kind":"choice","id":"f1","label":"This work · Delete exit::attachment_lost and align Chat Codex polling (native_session.rs:917)","reference":"`.lf/scratch/concept-review.html` § This work · Delete exit::attachment_lost and align Chat Codex polling (native_session.rs:917): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"This work · Fix stdin-EOF detach in relay::reconnect_held before routing Waiting into it","reference":"`.lf/scratch/concept-review.html` § This work · Fix stdin-EOF detach in relay::reconnect_held before routing Waiting into it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"This work · Type the held predicate as Fn(&LfSessionId) -> bool","reference":"`.lf/scratch/concept-review.html` § This work · Type the held predicate as Fn(&LfSessionId) -> bool: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Separate outcome (Note) · Overloaded attached_pid column on held terminals","reference":"`.lf/scratch/concept-review.html` § Separate outcome (Note) · Overloaded attached_pid column on held terminals: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Speculative note · Pass::Ended (>800 ms SETTLE_WAIT) and Command::Resolved settlement window","reference":"`.lf/scratch/concept-review.html` § Speculative note · Pass::Ended (>800 ms SETTLE_WAIT) and Command::Resolved settlement window: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1095"},"steer":{"kind":"work","work_id":"task_93bb067382124347ba24be10bc5b6f1f"},"operations":[],"images":[],"base":"076643abed37d6c37e5bf2d5886145f398c8829b","head":"67db1b4c8","path":".lf/scratch/concept-review.html","build_id":"e3671c2517a9e15a","controls":[{"kind":"choice","id":"f1","label":"Separate outcome (Note) · Overloaded attached_pid column on held terminals","reference":"`.lf/scratch/concept-review.html` § Separate outcome (Note) · Overloaded attached_pid column on held terminals: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Separate outcome (Note) · Unsettled::record discards Settled::code on server-down takeovers","reference":"`.lf/scratch/concept-review.html` § Separate outcome (Note) · Unsettled::record discards Settled::code on server-down takeovers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Speculative note · Pass::Ended (>800 ms SETTLE_WAIT) and Command::Resolved settlement window","reference":"`.lf/scratch/concept-review.html` § Speculative note · Pass::Ended (>800 ms SETTLE_WAIT) and Command::Resolved settlement window: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Minor note · registry::Waiting vs. broader ConnectError enum","reference":"`.lf/scratch/concept-review.html` § Minor note · registry::Waiting vs. broader ConnectError enum: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
 <script>
 (function () {
   "use strict";

@@ -675,20 +675,81 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func workPageRetryReopensAFailedSessionFeed() async throws {
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+            let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+            let work = try #require(workWindow.store.projection.work(for: address))
+            let local = await fixture.localMachine()
+            let session = try #require(await fixture.snapshot().machines[local]?.state?.unboundSessions.first)
+            let other = WorkTreeProjection.SessionAddress(machine: local, id: session.id)
+            try await fixture.bindSession(other.id, on: local, to: work)
+            let selection = ViewAddress.Place.work(work)
+            try await awaitWorkChange { workWindow.store.projection.chatSessions(for: selection).contains(other) }
+            workWindow.navigate(to: .init(place: selection))
+            let panes = try #require(workWindow.deck.panes(for: selection, sessions: [address, other]))
+            panes.openBeside(other, from: address)
+            let generation = workWindow.store.observationGeneration
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1440)
+            defer { window.contentView = nil }
+            try await eventually("both session feeds open") {
+                window.layoutIfNeeded()
+                return await fixture.sessionFeedOpens == [address: 1, other: 1]
+            }
+            let sentence = "Session “Fixture Work 4” unavailable"
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError("transport: stream reset"))
+            try await host.waitForAX(sentence)
+            try await host.pressAX("Retry")
+            try await eventually("Retry reopens the feed and clears the failure") {
+                window.layoutIfNeeded()
+                host.displayIfNeeded()
+                guard host.axElement(sentence) == nil else { return false }
+                return await fixture.hasSessionFeed(address.id, on: studio)
+            }
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: RegistryQueryError("transport: disconnected"))
+            try await host.waitForAX("transport: disconnected")
+            #expect(await fixture.sessionFeedOpens == [address: 2, other: 1])
+            #expect(workWindow.store.observationGeneration == generation)
+        }
+    }
+
     @Test func briefKeepsCleanAndFailedFeedsDistinctEvenWithMatchingTitles() async throws {
         try await withFixture { window, _ in
+            var retries = 0
             let notices = [
-                SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed),
-                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")),
+                SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed) { retries += 1 },
+                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")) { retries += 1 },
             ]
             let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
-            let callouts = try brief.inspect().findAll(InlineCallout<EmptyView>.self).map { try $0.actualView() }
-            #expect(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
+            let callouts = try brief.inspect().findAll(InlineCallout<Button<Text>?>.self).map { try $0.actualView() }
+            try #require(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
             #expect(callouts.map(\.tone) == [.neutral, .failure])
             #expect(callouts.map(\.machine) == [nil, "rpc: EOF"])
             #expect(callouts.allSatisfy { $0.detail == nil })
-            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed)
+            #expect(callouts[0].actions == nil)
+            try callouts[1].inspect().find(button: "Retry").tap()
+            #expect(retries == 1)
+            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed) { retries += 1 }
             #expect(blank.callout.sentence == "Session feed closed")
+        }
+    }
+
+    @Test func paneNoticesCarryToneAndMachineText() {
+        let error = "transport: access denied\n  (exit 1)"
+        let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
+            (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
+            (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
+            (.startTerminalFailed(error), "Terminal failed to start", nil, error, .failure),
+            (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
+            (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
+            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),
+        ]
+        for (notice, sentence, detail, machine, tone) in cases {
+            let callout = notice.callout
+            #expect(callout.sentence == sentence)
+            #expect(callout.detail == detail)
+            #expect(callout.machine == machine)
+            #expect(callout.tone == tone)
         }
     }
 

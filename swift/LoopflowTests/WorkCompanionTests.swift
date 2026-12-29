@@ -363,8 +363,19 @@ struct WorkCompanionTests {
             let view = WorkDetailView(window: peer.window, selection: peer.window.canvas)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let web = try await host.waitForReviewPage()
-            _ = try await web.evaluateJavaScript("document.body.style.height = '3000px'; scrollTo(0, 400)")
+            let web = try await host.waitForReviewPage(title: "Reconnect review")
+            _ = try await web.evaluateJavaScript("document.body.style.minHeight = 'calc(100vh + 800px)'")
+            // SwiftUI can lay out the native view before WebKit receives its viewport.
+            try await eventually("Review has a laid-out, scrollable viewport", timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                let viewport = try await web.evaluateJavaScript("""
+                    [innerHeight, document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight]
+                    """)
+                guard let dimensions = viewport as? [Int], dimensions.count == 2 else { return false }
+                return dimensions[0] == Int(web.bounds.height) && dimensions[1] >= 400
+            }
+            let initial = try await web.evaluateJavaScript("scrollTo({top: 400, behavior: 'instant'}); scrollY")
+            try #require(initial as? Int == 400)
             try await peer.disconnect()
             try await host.waitForAX(peer.notice)
             #expect(host.axElement("Page unavailable") == nil)

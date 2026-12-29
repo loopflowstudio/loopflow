@@ -145,7 +145,7 @@ public struct MarkdownBlocks: View, Equatable {
             var result = text
             for run in text.runs {
                 if run.inlinePresentationIntent?.contains(.code) == true {
-                    if run.backgroundColor == nil { result[run.range].backgroundColor = palette.codeWell }
+                    if run.backgroundColor == nil { result[run.range].backgroundColor = palette.inlineCodeFill }
                     result[run.range].foregroundColor = palette.text
                     #if os(macOS)
                     result[run.range].font = scale.code
@@ -254,11 +254,9 @@ private struct MarkdownCodeWell: View {
             .padding(.vertical, Spacing.sm)
             .padding(.trailing, copyText == nil ? Spacing.sm : HitTarget.control)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: CornerRadius.row)
-                    .fill(palette.codeWell)
-                    .padding(.leading, -Spacing.xs)
-            }
+            .padding(.leading, Spacing.xs)
+            .codeWell()
+            .padding(.leading, -Spacing.xs)
             .overlay(alignment: .topTrailing) {
                 if let copyText {
                     Button { copyText(String(text.characters)) } label: {

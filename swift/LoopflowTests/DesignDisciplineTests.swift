@@ -107,35 +107,6 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    private static let groundPaint = #"\.background\s*\(.*\bpalette\.(?:desk|background|surface|surfaceMuted|surfaceElement|stage|stageUnfocused|codeWell)\b"#
-
-    @Test("Backgrounds reveal ground tokens in either branch and inside shape fills", arguments: [
-        (".background(palette.desk)", true),
-        (".background(theme.palette.background)", true),
-        (".background(palette.surface)", true),
-        (".background(focused ? palette.stage : Color.clear)", true),
-        (".background(raised ? .clear : palette.stageUnfocused)", true),
-        (".background(hovered ? theme.palette.surfaceMuted : .clear, in: shape)", true),
-        (".background(RoundedRectangle(cornerRadius: 2).fill(palette.surfaceElement))", true),
-        (".background(palette.codeWell)", true),
-        (".background(palette.selectionFill)", false),
-        (".background(palette.stageEdge)", false),
-        (".background(ground.color)", false),
-        (".foregroundStyle(palette.stage)", false),
-    ])
-    func detectsGroundPaint(line: String, expected: Bool) {
-        let matches = line.range(of: Self.groundPaint, options: .regularExpression) != nil
-        #expect(matches == expected)
-    }
-
-    @Test("Surfaces publish the ground behind their content")
-    func surfacesPublishTheirGround() throws {
-        let violations = try Self.violations(in: Self.inputTargets, [
-            (Self.groundPaint, "use .ground or .codeWell() to publish the background", false),
-        ])
-        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
-    }
-
     @Test("InputField owns SwiftUI text input with one external Mobile selection tint caller")
     func everyTextInputIsAnInputField() throws {
         let calls = try Self.violations(in: Self.inputTargets, [

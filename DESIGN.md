@@ -60,13 +60,17 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 
 | Role | Token | Direction & Usage |
 |---|---|---|
-| **Desk** | `palette.desk` | Recedes behind everything: window ground, sidebar ground, `6 pt` gutters, and the Work window running head. |
-| **Stage (focused)** | `palette.stage` | Active sheet: focused `Pane` with a `1 pt` border in `palette.paneFocusedBorder` (`stageEdge` normally; `borderActive` when `stage == desk`, as in `Contrast` dark, so focused framing never drops dimmer than unfocused `border`). Also iPhone list ground. |
-| **Stage (unfocused)** | `palette.stageUnfocused` | 50% mix of `stage` toward `desk`, still framed with a `1 pt` `palette.border`. Every pane always has a frame; never draw bare text on `desk`. |
-| **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
-| **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
+| **Desk** | `\.desk` | Recedes behind everything: window ground, sidebar ground, `6 pt` gutters, and the Work window running head. |
+| **Stage (focused)** | `\.stage` | Active sheet: focused `Pane` with a `1 pt` border in `palette.paneFocusedBorder` (`stageEdge` normally; `borderActive` when `stage == desk`, as in `Contrast` dark, so focused framing never drops dimmer than unfocused `border`). Also iPhone list ground. |
+| **Stage (unfocused)** | `\.stageUnfocused` | 50% mix of `stage` toward `desk`, still framed with a `1 pt` `palette.border`. Every pane always has a frame; never draw bare text on `desk`. |
+| **Well** | `\.surfaceMuted` (quiet), `\.surfaceElement` (hover/pressed), `.codeWell()` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
+| **Float** | `\.surface` (dark) / `\.stage` (light); `\.background` for sheets | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **Publish the ground when painting a surface.** Use `.ground(_:)` or `.ground(_:in:)` for `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, and `stageUnfocused`. Use `.codeWell()` for a rounded row or `.codeWell(in:)` for another shape. Both publish the resulting color as `@Environment(\.ground)`, which defaults to the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own.
+- **Publish the ground when painting a surface.** App targets use modifiers to paint the tokens above and set `@Environment(\.ground)`. The default is the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own.
+
+  - Use `.ground(_:)` or `.ground(_:in:)` for a surface. With `.ground(raised ? \.stageUnfocused : nil)`, `nil` leaves the view clear and inherits the enclosing ground. Toggling keeps state and focus.
+  - Use `.codeWell()` for rounded rows or `.codeWell(in: .rect)` for full-bleed rows. Each layer mixes 5% text ink over the current ground.
+  - Use `.listRowGround()` to paint a `List` row with the list’s ground. `.listRowGround(\.surface)` overrides the fill for that row and publishes it to descendants. See [MobileRepositoryPicker](swift/LoopflowiOS/MobileRepositoryPicker.swift).
 
   ```swift
   InputField("Note for your next message", text: $draft, lines: .growing(1...6))
@@ -78,9 +82,7 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 
   Here the field’s own well sits inside a second well. Mobile accounts for both layers of ink over the stage when tinting selected text.
 
-  For conditional fills, use `.ground(raised ? \.stageUnfocused : nil)`. Passing `nil` leaves the row clear and inherits the enclosing ground. The row keeps its state and focus when `raised` changes.
-
-  `DesignDisciplineTests.surfacesPublishTheirGround` flags `palette` references to these grounds or `codeWell` after `.background(` on the same line, including ternaries and shape fills. Check `.listRowBackground`, `.background { }`, multiline arguments, and color helpers by hand.
+  Use `palette.inlineCodeFill` for inline code in `AttributedString` runs. Native hosts can read `palette.definition.surface.nsColor` on macOS or `palette.definition.surface.uiColor` on iOS.
 
 - **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
@@ -147,9 +149,9 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 - `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle—and, when scoped, the quiet parent-scope back link—clear the traffic lights while `ScopeHeader` stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
 - `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first, and omitting the window's scope and ancestors above it while the sidebar is visible), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
-- `Pane` draws the sheet and publishes its ground (`stage` or `stageUnfocused`) and frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
+- `Pane` draws the sheet and publishes its ground (`stage` or `stageUnfocused`) and frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `\.desk` sidebar beside a framed `Pane` on `\.stage`.
 - `CanvasLayout` computes pane frames for the identity-preserving flat `ZStack` Work canvas: measure-capped wide split (`min(62%, 720 + 2 * columnInset)` with `[measureCap, 0.5]` snap targets), optional horizontal Session split (`"Open beside"`), `< 840 pt` single-pane deck, `⇧⌘↩` zoom, and optional full-width bottom `Shell` dock (`⌘J`). `SplitSizing` keeps the draggable `SplitDivider` seams inside the `6 pt` gutters.
-- `BorderedSurface(selected:)` paints and publishes `palette.surface` with a `1 pt` `palette.border` hairline and `CornerRadius.pane`. Selection adds `palette.selectionFill` over the surface. Keep the border even where `stage` and `surface` match. `SheetSurface` paints and publishes `palette.background` for sheets.
+- `BorderedSurface(selected:)` paints and publishes `\.surface` with a `1 pt` `palette.border` hairline and `CornerRadius.pane`. Selection adds `palette.selectionFill` over the surface. Keep the border even where `stage` and `surface` match. `SheetSurface` paints and publishes `\.background` for sheets.
 
 ### Signals (`swift/LoopflowDesign/Signals/`)
 

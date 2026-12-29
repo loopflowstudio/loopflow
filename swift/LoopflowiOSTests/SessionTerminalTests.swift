@@ -96,7 +96,7 @@ final class SessionTerminalTests: XCTestCase {
             let text = "background=\(hex)\nforeground=4c4f69"
             let theme = try ThemeFile.parse(Data(text.utf8), name: "Catppuccin Latte").theme
             controller.apply(theme)
-            XCTAssertEqual(controller.view.backgroundColor, UIColor(theme.terminal.background.color))
+            XCTAssertEqual(controller.view.backgroundColor, theme.terminal.background.uiColor)
         }
     }
 

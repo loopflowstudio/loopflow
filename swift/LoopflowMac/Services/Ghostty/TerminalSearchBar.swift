@@ -71,7 +71,7 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
         appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
         layer?.backgroundColor = theme.terminal.background.nsColor.cgColor
         field.textColor = NSColor(theme.palette.text)
-        field.backgroundColor = NSColor(theme.palette.surface)
+        field.backgroundColor = theme.palette.definition.surface.nsColor
         count.textColor = NSColor(theme.palette.textSecondary)
         field.placeholderAttributedString = NSAttributedString(string: "Find in terminal", attributes: [
             .foregroundColor: NSColor(palette.textTertiary),

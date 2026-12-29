@@ -687,10 +687,10 @@ struct TaskChangesView: View {
                         try await client.query.workProof(work: task.id)
                     }
                     .id(task.id)
-                    .listRowBackground(theme.palette.stage)
+                    .listRowGround()
                     if changes.files.isEmpty {
                         Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
-                            .listRowBackground(theme.palette.stage)
+                            .listRowGround()
                     }
                     ForEach(changes.files) { file in
                         Button {
@@ -706,7 +706,7 @@ struct TaskChangesView: View {
                                     .lineLimit(2)
                             }
                         }
-                        .listRowBackground(theme.palette.stage)
+                        .listRowGround()
                     }
                 }
                 .listStyle(.plain)
@@ -872,12 +872,17 @@ struct TaskDiffView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(diff.rows.indices, id: \.self) { index in
                             let row = diff.rows[index]
-                            Text(verbatim: row.text.isEmpty ? " " : String(row.text))
+                            let line = Text(verbatim: row.text.isEmpty ? " " : String(row.text))
                                 .font(Typography.mono)
                                 .foregroundStyle(theme.palette.text)
                                 .padding(.horizontal, Spacing.md)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(tint(row.kind))
+                            switch row.kind {
+                            case .hunk: line.codeWell(in: .rect)
+                            case .added: line.background(theme.palette.diffAdded.line)
+                            case .removed: line.background(theme.palette.diffRemoved.line)
+                            case .header, .context: line
+                            }
                         }
                         if diff.truncated {
                             Text("The rest of this diff is too long to show.")
@@ -907,15 +912,6 @@ struct TaskDiffView: View {
             diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))
         } catch {
             diff = .failed(machineConnectionMessage(error))
-        }
-    }
-
-    private func tint(_ kind: PatchLine.Kind) -> Color {
-        switch kind {
-        case .added: theme.palette.diffAdded.line
-        case .removed: theme.palette.diffRemoved.line
-        case .hunk: theme.palette.surface
-        case .header, .context: .clear
         }
     }
 }

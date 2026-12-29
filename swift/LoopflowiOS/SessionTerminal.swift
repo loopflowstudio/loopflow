@@ -188,9 +188,9 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
         let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: Typography.terminalSize, compatibleWith: traitCollection)
         GhosttyRuntime.shared.apply(theme, fontSize: Double(size))
         guard isViewLoaded else { return }
-        view.backgroundColor = UIColor(theme.terminal.background.color)
+        view.backgroundColor = theme.terminal.background.uiColor
         scroller.indicatorStyle = theme.isDark ? .white : .black
-        latest.configuration?.baseBackgroundColor = UIColor(theme.palette.surface)
+        latest.configuration?.baseBackgroundColor = theme.palette.definition.surface.uiColor
         latest.configuration?.baseForegroundColor = UIColor(theme.palette.accentInk)
     }
 

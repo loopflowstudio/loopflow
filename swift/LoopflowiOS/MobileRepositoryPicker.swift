@@ -24,7 +24,7 @@ struct MobileRepositoryPicker: View {
         List {
             if let error = model.error {
                 Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
-                    .listRowBackground(theme.palette.surface)
+                    .listRowGround(\.surface)
             }
             ForEach(matches) { repository in
                 Group {
@@ -42,7 +42,7 @@ struct MobileRepositoryPicker: View {
                         label
                     }
                 }
-                .listRowBackground(theme.palette.background)
+                .listRowGround()
             }
         }
         .listStyle(.plain)

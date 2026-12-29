@@ -95,17 +95,26 @@ fn tick(settled: &mut HashMap<TaskPrId, Revision>) -> Result<()> {
     if !path.exists() {
         return Ok(());
     }
-    let db = store::open_sqlite(&path)?;
+    let db = store::opening::open_read_only_validated(&path)?;
+    let mut candidates = Vec::new();
     let rows = db.live_workspace_facts()?;
-    let previous = std::mem::take(settled);
-    let mut origins = HashMap::new();
-    for row in rows {
+    for row in &rows {
         let Some(pr) = &row.pr else { continue };
-        let Some(github) = pr.github() else { continue };
+        let Some(number) = pr.github().map(|github| github.number) else {
+            continue;
+        };
         let ws = &row.workspace;
-        if !unarmed(&row, pr) || !ws.path.is_dir() || !db.task_claimed_here(&pr.task_id)? {
+        if !unarmed(row, pr) || !ws.path.is_dir() || !db.task_claimed_here(&pr.task_id)? {
             continue;
         }
+        let parent = recorded_parent(&db, pr, ws.stack_parent_branch.as_deref());
+        candidates.push((ws, pr, number, parent));
+    }
+    drop(db);
+
+    let previous = std::mem::take(settled);
+    let mut origins = HashMap::new();
+    for (ws, pr, number, parent) in candidates {
         // One bounded ls-remote for all target branches in this repository,
         // including when the remote is down.
         let heads = origins.entry(ws.repo_id.clone()).or_insert_with(|| {
@@ -119,11 +128,10 @@ fn tick(settled: &mut HashMap<TaskPrId, Revision>) -> Result<()> {
         });
         let Some(heads) = heads else { continue };
         let check = || -> Result<Option<Revision>> {
-            let parent = recorded_parent(&db, pr, ws.stack_parent_branch.as_deref())?;
-            let revision = Revision::read(&ws.path, github.number, parent, heads)?;
+            let revision = Revision::read(&ws.path, number, parent?, heads)?;
             revision.check(previous.get(&pr.id), || {
                 let command = Command::new(os_process::resolve_lf_binary()?);
-                run_command(command, &ws.path, &pr.task_id, github.number)
+                run_command(command, &ws.path, &pr.task_id, number)
             })
         };
         match check() {

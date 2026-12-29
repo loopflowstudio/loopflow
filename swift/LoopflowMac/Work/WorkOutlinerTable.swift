@@ -60,7 +60,7 @@ extension WorkTreeProjection.PortfolioRow {
             }
         }
         for (id, at) in rollup.staleMachines.sorted(by: { $0.key < $1.key }) {
-            parts.append("\(tree.machines[id]?.label ?? id) · \(MachineReport.asOf(at))")
+            parts.append("\(tree.machines[id]?.displayName ?? MachineReport.unnamed) · \(MachineReport.asOf(at))")
         }
         return MetaLine.plainText(parts)
     }

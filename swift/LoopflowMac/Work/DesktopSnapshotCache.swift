@@ -43,7 +43,7 @@ actor DesktopSnapshotCache {
     func saveMachines(_ machines: [String: MachineReport], setAside: SetAside) throws {
         try update { snapshot in
             snapshot.setAside = setAside
-            snapshot.machines = machines.mapValues { MachineReport(label: $0.label, state: $0.state) }
+            snapshot.machines = machines.mapValues { MachineReport(name: $0.name, state: $0.state) }
         }
     }
 

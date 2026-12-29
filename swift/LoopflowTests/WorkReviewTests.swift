@@ -114,8 +114,8 @@ struct WorkReviewTests {
     @Test func reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() async throws {
         let sample = try WorkFixtureTransport.reviewWindow()
         let empty = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
-        var studio = MachineReport(label: "Studio", state: nil)
-        var mini = MachineReport(label: "Mini", state: nil)
+        var studio = MachineReport(name: "Studio", state: nil)
+        var mini = MachineReport(name: "Mini", state: nil)
         studio.stateReach = .live
         mini.stateReach = .live
         let both = ["studio": studio, "mini": mini]
@@ -158,9 +158,18 @@ struct WorkReviewTests {
         #expect(review.unavailable.isEmpty)
     }
 
+    @Test func unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() {
+        let away = PageAway.machine(nil)
+        #expect(away.heldNotice == "The Machine is away; showing what was last read")
+        #expect(PageAway.link.heldNotice == nil)
+        #expect(away.empty == "This page opens when the Machine reconnects.")
+        #expect(away.refusal == "Open this link after the Machine reconnects.")
+    }
+
     @Test func reviewDoesNotShowTheServerFallbackIDForAnUnnamedMachine() async {
         let id = "home_123456789abcdef"
-        let review = await ReviewContents.load(machines: [id: MachineReport(label: id, state: nil)],
+        let row = MachineReading<MachineState>(machine: id, label: id, reading: .unreachable(lastSeenAt: nil, reason: "offline"))
+        let review = await ReviewContents.load(machines: MachineReport.merge([row], holding: [:]),
                                                local: nil, checkpoints: [], parentName: { _ in nil }) { _ in
             throw RegistryQueryError("Offline")
         }

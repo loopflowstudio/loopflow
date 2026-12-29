@@ -3,19 +3,25 @@ import SwiftUI
 
 public enum PageAway: Sendable {
     case link
-    case machine(String)
+    case machine(String?)
+
+    // The connection line already covers a dropped phone link.
+    var heldNotice: String? {
+        guard case .machine(let name) = self else { return nil }
+        return "\(name ?? "The Machine") is away; showing what was last read"
+    }
 
     public var empty: String {
         switch self {
-        case .link: "This page opens when the Machine reconnects."
-        case .machine(let name): "\(name) is away. This page opens when it reconnects."
+        case .link, .machine(nil): "This page opens when the Machine reconnects."
+        case .machine(let name?): "\(name) is away. This page opens when it reconnects."
         }
     }
 
     public var refusal: String {
         switch self {
-        case .link: "Open this link after the Machine reconnects."
-        case .machine(let name): "\(name) is away. Open this link after it reconnects."
+        case .link, .machine(nil): "Open this link after the Machine reconnects."
+        case .machine(let name?): "\(name) is away. Open this link after it reconnects."
         }
     }
 }
@@ -85,9 +91,8 @@ public struct PageReader<Content: View>: View {
         let page = Reading(value: html, readAt: nil, failure: reason)
         // Keep the browser mounted in the same slot as the notice changes.
         return VStack(alignment: .leading, spacing: Spacing.sm) {
-            // The connection line already covers a dropped link.
-            if html != nil, failure != nil, case .machine(let name) = away {
-                InlineCallout("\(name) is away; showing what was last read", tone: .stopped) {
+            if html != nil, failure != nil, let notice = away?.heldNotice {
+                InlineCallout(notice, tone: .stopped) {
                     Button("Retry") { attempt += 1 }
                 }
             }

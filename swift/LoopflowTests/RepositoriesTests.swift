@@ -477,7 +477,7 @@ extension PortfolioFixture {
             fields["repositories"] = records
             fields["works"] = []
             let body = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
-            var report = MachineReport(label: name, state: body)
+            var report = MachineReport(name: name, state: body)
             report.stateReach = .live
             return report
         }

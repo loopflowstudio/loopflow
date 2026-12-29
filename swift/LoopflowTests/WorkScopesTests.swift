@@ -121,7 +121,7 @@ private extension PortfolioFixture {
     func mobileTree() throws -> MobileWorkTree {
         let readings = try machines.map { id, report in
             let state = try #require(report.state)
-            return MachineReading<MachineState>(machine: id, label: report.label,
+            return MachineReading<MachineState>(machine: id, label: report.name ?? id,
                 reading: report.stateReach.isLive ? .live(value: state) : .cached(at: state.observedAt, value: state))
         }
         return MobileWorkTree(works: list.works, fleet: FleetState(machines: readings, setAside: setAside))
@@ -138,6 +138,17 @@ struct MobileWorkTreeTests {
         return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
     }
 
+    @Test func unnamedDestinationIsThePairedMachine() throws {
+        let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing)
+        let state = try #require(sample.machines["away"]?.state)
+        let fleet = FleetState(machines: [.init(machine: "away", label: "away", reading: .live(value: state))],
+                               setAside: try #require(sample.setAside))
+        let tree = MobileWorkTree(works: try #require(sample.work).works, fleet: fleet)
+        let destination = try #require(tree.destinations(on: "away"))
+        #expect(destination.name == nil)
+        #expect(destination.machineName == "the paired Machine")
+    }
+
     @Test func restoredCheckoutMatchesStayVisibleButCannotAuthorizeReconnect() throws {
         let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: ["/work/moved"])
         let state = try #require(sample.machines["away"]?.state)
@@ -147,7 +158,7 @@ struct MobileWorkTreeTests {
         let live = MobileWorkTree(works: try #require(sample.work).works, fleet: fleet)
         let restored = live.cached
         #expect(restored.destinations(on: "away")?.live == false)
-        #expect(restored.machineLabels == ["away": "Away"])
+        #expect(restored.destinations(on: "away")?.machineName == "Away")
         #expect(restored.machines["away"]?.stateReach == .cached)
         #expect(restored.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
 

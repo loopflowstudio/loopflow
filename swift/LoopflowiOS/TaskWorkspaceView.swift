@@ -437,9 +437,8 @@ struct TaskWorkspaceView: View {
     private var workspace: WorkspaceIdentity? { row?.location ?? task.workspace }
 
     private var remoteMachine: String? {
-        guard let id = workspace?.machineId,
-              id != StructuredIdentity.prefixed(client.savedMachine.machineID, "home_") else { return nil }
-        return feed.machineLabels[id] ?? id
+        guard let id = workspace?.machineId, !feed.isPairedMachine(id) else { return nil }
+        return feed.machineName(id)
     }
 
     private func replyTitle(_ address: TerminalAddress) -> MetaText {

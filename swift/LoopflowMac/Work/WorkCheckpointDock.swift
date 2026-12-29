@@ -6,7 +6,8 @@ extension WorkStore {
     func checkoutCallout(for work: WorkId, notices: NoticeCenter,
                          openRepositories: (() -> Void)? = nil) -> MissingCheckoutCallout? {
         MissingCheckoutCallout(for: work, refusals: refusals, report: { self.machines[$0] },
-                               localMac: localMachineId, openRepositories: openRepositories) { repository, path, machine in
+                               machineName: { $0 == self.localMachineId ? "this Mac" : self.machineName($0) },
+                               openRepositories: openRepositories) { repository, path, machine in
             let move = RepositoryChange.relocate(repository: repository, path: path)
             _ = try await self.transport.changeRepositories(move, on: machine)
             notices.post(Notice("Reconnected \(self.projection.title(for: .work(repository)))"))

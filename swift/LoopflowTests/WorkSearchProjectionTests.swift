@@ -186,7 +186,7 @@ struct WorkSearchProjectionTests {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
-        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
+        let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
 
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
         #expect(!first.hasSearchIndex)

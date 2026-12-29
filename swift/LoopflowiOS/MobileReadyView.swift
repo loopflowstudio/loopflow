@@ -35,7 +35,7 @@ struct MobileReadyView: View {
                         let staleness = report.staleness
                         if !works.isEmpty || staleness != nil {
                             Section {
-                                MobileListHeading(title: report.label, detail: staleness)
+                                MobileListHeading(title: feed.machineName(machine), detail: staleness)
                                 ForEach(works, id: \.workId) { work in
                                     let entry = Entry(machine: machine, title: feed.workTitle(work.workId) ?? "Work", work: work)
                                     Button { selected = entry } label: {

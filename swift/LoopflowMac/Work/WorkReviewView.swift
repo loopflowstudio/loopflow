@@ -125,7 +125,7 @@ struct WorkReviewView: View {
 
     private func pageAway(_ machine: String) -> PageAway? {
         if store.isLive(machine) { return nil }
-        return .machine(store.machines[machine]?.label ?? "Another Machine")
+        return .machine(store.machines[machine]?.name)
     }
 
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {

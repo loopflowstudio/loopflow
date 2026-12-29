@@ -14,11 +14,11 @@ public extension MobileTaskRow {
         return execution.agent?.label
     }
 
-    func agentMachineLabel(pairedMachine: String, labels: [String: String]) -> String? {
+    func agentMachineLabel(pairedMachine: String, machines: [String: MachineReport]) -> String? {
         guard let id = primaryRun?.machine ?? location?.machineId ?? owner,
               StructuredIdentity.prefixed(id, "home_") != StructuredIdentity.prefixed(pairedMachine, "home_")
         else { return nil }
-        return labels[id] ?? id
+        return machines[id]?.displayName ?? MachineReport.unnamed
     }
 }
 

@@ -167,7 +167,6 @@ public struct MobileWorkTree: Equatable, Sendable {
     public private(set) var rows: [WorkId: MobileTaskRow]
     public let repositories: [WorkId]
     public private(set) var machines: [String: MachineReport]
-    public var machineLabels: [String: String] { machines.mapValues(\.label) }
     private var summary: WorkScopes.Summary<WorkExecution>
 
     init(works: [Work], fleet: FleetState) {
@@ -232,7 +231,7 @@ public struct MobileWorkTree: Equatable, Sendable {
             guard let work = scopes.works[registration.repositoryId], work.isRepository, work.ended == nil else { return nil }
             return MobileRepository(name: work.displayName, registration: registration)
         }
-        return MobileDestinations(machineName: report.label, repositories: repositories, live: report.stateReach.isLive)
+        return MobileDestinations(name: report.name, repositories: repositories, live: report.stateReach.isLive)
     }
 
     public func rows(in scope: WorkId?) -> [MobileTaskRow] {

@@ -33,7 +33,7 @@ struct AgentsGrid: View {
             HStack(alignment: .top, spacing: Spacing.sm) {
                 ForEach(pair) { row in
                     let machine = row.agentMachineLabel(pairedMachine: feed.client.savedMachine.machineID,
-                                                        labels: feed.machineLabels)
+                                                        machines: feed.machines)
                     AgentTile(row: row, machine: machine, active: row.id.rawValue == active, chats: feed.sessionChats) {
                         open(MobileTask(row))
                     }

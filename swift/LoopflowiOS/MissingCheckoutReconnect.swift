@@ -27,7 +27,8 @@ struct MissingCheckoutReconnect: View {
 
 extension TaskFeed {
     func checkoutCallout(for work: WorkId) -> MissingCheckoutCallout? {
-        MissingCheckoutCallout(for: work, refusals: ready.refusals, report: { self.machines[$0] }) { repository, path, machine in
+        MissingCheckoutCallout(for: work, refusals: ready.refusals,
+                               report: { self.machines[$0] }, machineName: machineName) { repository, path, machine in
             try await self.client.reconnect(repository, at: path, on: machine)
             let name = self.tree?.scopes.works[repository]?.displayName ?? repository.rawValue
             self.notices.post(Notice("Reconnected \(name)"))

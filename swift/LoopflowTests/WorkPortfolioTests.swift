@@ -505,7 +505,7 @@ struct PortfolioFixture {
             state["works"] = executions
             state["repositories"] = registrations
             let reading = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
-            var report = MachineReport(label: name, state: reading)
+            var report = MachineReport(name: name, state: reading)
             report.stateReach = .live
             return report
         }

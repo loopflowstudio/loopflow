@@ -543,7 +543,7 @@ final class WorkStore {
     }
 
     func machineName(_ id: String) -> String {
-        machines[id]?.label ?? id
+        machines[id]?.displayName ?? MachineReport.unnamed
     }
 
     func machineFreshness(_ id: String) -> String {

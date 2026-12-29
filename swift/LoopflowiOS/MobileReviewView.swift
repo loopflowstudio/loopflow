@@ -76,7 +76,7 @@ struct MobileReviewView: View {
             let after = request.earlier ? groups.resumeAfter : nil
             let root = work
             let window = await ReviewContents.load(
-                machines: machines, local: feed.client.machineID,
+                machines: machines, local: feed.client.machineID, machineName: feed.machineName,
                 checkpoints: checkpoints.pages, parentName: { tree?.rows[$0]?.displayName }
             ) { machine in
                 try await query.workReview(root, after: after, on: machine)
@@ -125,9 +125,8 @@ struct MobileReviewView: View {
 
     private func pageAway(_ machine: String) -> PageAway? {
         if feed.currentReadingLink == nil { return .link }
-        let report = feed.machines[machine]
-        if report?.stateReach.isLive == true { return nil }
-        return .machine(report?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
+        if feed.machines[machine]?.stateReach.isLive == true { return nil }
+        return .machine(feed.report(machine)?.name)
     }
 
     @ViewBuilder func detail(_ selected: ViewAddress.Target) -> some View {

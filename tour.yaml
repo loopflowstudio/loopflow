@@ -1,0 +1,15 @@
+at: b57263e6afaaa7c0788ca40451a9fa5eb6a9e0e7
+first:
+  - path: docs/troubleshooting.md
+    why: User-facing footprint check behavior
+  - path: rust/loopflow-execution/src/disk/footprint.rs
+    why: Bounded metadata scan
+  - path: rust/loopflow-execution/src/disk/report.rs
+    why: Report integration
+  - path: rust/loopflow/tests/doctor_tests.rs
+    why: Doctor behavior tests
+hide:
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: Regenerated protocol fixtures
+  - path: tests/fixtures/dto/server_schema.json
+    why: Regenerated schema

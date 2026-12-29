@@ -540,10 +540,15 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                     if !confirm_install(target)? {
                         return Err(error);
                     }
+                    eprintln!(
+                        "Installing lf {} on {target}…",
+                        crate::build_info::BUILD_VERSION
+                    );
                     let ssh = install_ssh(target)?;
                     let name = label.clone();
                     tokio::task::spawn_blocking(move || super::install::install_bare(ssh, &name))
-                        .await??;
+                        .await?
+                        .with_context(|| format!("could not install lf on {target}"))?;
                     probe(target, false).await?
                 }
                 result => result?,

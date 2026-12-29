@@ -963,6 +963,12 @@ fn broken_existing_lf_and_failed_install_do_not_register_a_machine() {
     let failed = fixture.terminal(&["machine", "add", "mini"], "y\n");
     assert!(!failed.status.success());
     let screen = String::from_utf8_lossy(&failed.stderr);
+    let version = loopflow::build_info::BUILD_VERSION;
+    assert!(
+        screen.contains(&format!("Installing lf {version} on mini…")),
+        "{screen}"
+    );
+    assert!(screen.contains("could not install lf on mini"), "{screen}");
     assert!(
         screen.contains("remote must run macOS or Linux"),
         "{screen}"

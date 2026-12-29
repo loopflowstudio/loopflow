@@ -64,14 +64,7 @@ No new types, flags, config keys, tables, or workflow inputs are introduced.
 
 ## Passes
 
-Single pass — cohesive, small change across workflow, local release script, and their existing tests:
-
-1. **Lock release Cargo builds and pin with tests**
-   - Edit `.github/workflows/package-build.yml`: add `--locked` to `cargo build --release` in `native-packages` and `cargo test` in `acceptance`.
-   - Edit `scripts/release-loopflow.py`: add `"--locked"` to `cargo_cmd` in `_copy_bundled_tools`.
-   - Edit `python/tests/test_release_automation.py`: assert that every `cargo` step across `package-build.yml` includes `--locked`, and pin `"cargo build --release --locked"` in `native-packages` and `"cargo test --locked"` in `acceptance`.
-   - Edit `python/tests/test_release_loopflow.py`: test that `_copy_bundled_tools` passes `"--locked"` when `LF_RELEASE_BINARY` is unset.
-   - Verify with the demo commands above (plus `uv run ruff check` on touched Python files).
+1. Completed in `de10ab04c1`. Locked Cargo in both package jobs and the local CLI build. All 81 focused tests, repo rules, Ruff, actionlint and locked metadata passed. Cargo rejected missing and stale lockfiles unchanged in a disposable crate. Release builds remain with CI.
 
 ## Deferred findings
 

@@ -58,7 +58,7 @@ pub(super) async fn after_boundary(
     .await?
 }
 
-/// The last store revisions checked by recovery's store-watching thread.
+/// The last store revisions checked by the recovery/wake watcher.
 pub(super) struct Watcher {
     /// Where step files are kept.
     home: PathBuf,

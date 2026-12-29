@@ -1,0 +1,9 @@
+at: e3358c60863be32983394c13245b9d9ac3511904
+first:
+  - path: .github/workflows/package-build.yml
+    why: the two --locked additions
+  - path: scripts/release-loopflow.py
+    why: local build fallback gains --locked
+  - path: python/tests/test_release_automation.py
+    why: pins --locked on every cargo step
+  - path: python/tests/test_release_loopflow.py

@@ -1876,48 +1876,39 @@ fn a_provider_wait_expires_on_the_shared_machine_feed_without_a_write() {
     support::seed_store(&home);
     let repo = TestRepo::new();
     let path = repo.path();
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    // The deadline changes the feed on its own. Seed a settled step so there
+    // is no Run process left to write its exit while we watch the feed.
+    db.execute_batch(
+        "INSERT INTO runs(run_id,is_primary,graph,step,updated_at)
+         VALUES('run_wait',0,'{}','end',unixepoch());
+         INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
+         VALUES('wait_attempt','run_wait','fixture','{}',unixepoch(),unixepoch());
+         INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,ended_at)
+         VALUES('run_wait','wait_attempt','wait_step',0,'[]',unixepoch(),unixepoch());",
+    )
+    .unwrap();
     let _server = Server::start(path, &home);
-    let created = json_cli(path, &home, &["work", "create", "Provider wait", "--json"]);
-    let work = created["task"]["id"].as_str().unwrap();
-    json_cli(
-        path,
-        &home,
-        &[
-            "run",
-            work,
-            "--flow",
-            "- cmd: help work\n- checkpoint: review\n- checkpoint: second\n",
-            "--json",
-        ],
-    );
 
     let mut viewer = Connection::open().unwrap();
     viewer
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    wait_for(|| {
-        let reading = viewer.query(machines_ready()).unwrap().result;
-        (reading["machines"][0]["reading"]["value"]["works"][0]["work_id"] == work).then_some(())
-    });
-    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
-    let step: String = db
-        .query_row(
-            "SELECT s.lf_process_id FROM run_steps s JOIN runs r USING(run_id)
-         WHERE r.task_id=?1 AND s.lf_process_id IS NOT NULL ORDER BY s.seq LIMIT 1",
-            [work],
-            |row| row.get(0),
-        )
-        .unwrap();
-    db.execute(
-        "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,agent,updated_at)
-         VALUES(?1,'claude','test provider wait',unixepoch()+4,NULL,unixepoch())",
-        [step],
-    ).unwrap();
-
     let ready = viewer.subscribe(machines_ready()).unwrap();
     let state = viewer.subscribe(machines_state()).unwrap();
     let limit =
         |frame: &Value| frame["body"]["machines"][0]["reading"]["value"]["provider_limits"].clone();
+    for feed in [&ready, &state] {
+        let initial = viewer.reading(feed).unwrap().unwrap();
+        assert_eq!(limit(&initial), serde_json::json!([]));
+    }
+
+    db.execute(
+        "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,updated_at)
+         VALUES('wait_step','claude','test provider wait',unixepoch()+4,unixepoch())",
+        [],
+    )
+    .unwrap();
     for feed in [&ready, &state] {
         let before = viewer.reading(feed).unwrap().unwrap();
         assert_eq!(limit(&before)[0]["reason"], "test provider wait");

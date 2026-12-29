@@ -1,10 +1,22 @@
 at: 9ccbbf2a14136d8cb586e1536ec4bcfe30e9f663
 first:
+  - path: DESIGN.md
+    why: updated verbatim typing rule for Mobile and native editors
   - path: swift/LoopflowDesign/Controls/VerbatimTyping.swift
-    why: the one shared helper per platform
+    why: shared macOS and iOS keepTypedText helpers and probe
   - path: swift/LoopflowDesign/Controls/Controls.swift
-    why: InputField adopts it
-  - path: swift/Loopflow/Services/Ghostty/TerminalSearchBar.swift
-    why: terminal Find adopts it
+    why: every Mobile InputField now mounts VerbatimTyping
+  - path: swift/Loopflow/Views/Chat/ChatComposerInputMac.swift
+    why: Desktop Chat composer adopts keepTypedText()
+  - path: swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift
+    why: Mobile Chat composer adopts keepTypedText()
+  - path: swift/LoopflowMac/Services/Ghostty/TerminalSearchBar.swift
+    why: terminal Find disables substitutions on editing start
   - path: swift/LoopflowTests/VerbatimTypingTests.swift
-    why: headless tests for all three
+    why: consolidated headless macOS suite for fields, Chat, and Find
+  - path: swift/LoopflowTests/SettingsWorkflowTests.swift
+    why: moved macOS verbatim tests out into VerbatimTypingTests
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: asserts traits across every Mobile InputField mode
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: asserts verbatim traits on Mobile Chat composer

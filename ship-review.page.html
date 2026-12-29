@@ -1,0 +1,116 @@
+<h1>Ship review: unify verbatim typing across Mobile InputFields, Chat composers, and TerminalSearchBar</h1>
+<p>Follow-up to PR #2374 (<code>b8b62c2730</code>), covering items <code>f1 + f2 + q3</code> in PR #2378 at <code>9ccbbf2a14</code>. Every editable text input in Loopflow Desktop and Loopflow Mobile now shares one verbatim-typing definition per platform in <code>LoopflowDesign</code>.</p>
+
+<h2>What changes for the person</h2>
+<ul>
+  <li><strong>Every Mobile <code>InputField</code></strong> (<code>.one</code>, <code>.growing</code>, <code>.editor</code>, <code>.search</code>, <code>.code</code>) keeps straight quotes, double hyphens, and original spacing (<code>smartQuotesType</code>, <code>smartDashesType</code>, <code>smartInsertDeleteType</code> all <code>.no</code>). Prose fields keep phone autocorrection on; <code>InputField.search</code>, <code>InputField.code</code>, and the Machine address field keep their own autocorrection and autocapitalization off.</li>
+  <li><strong>Desktop terminal Find (<code>⌘F</code>)</strong> clears macOS text replacement, automatic spelling correction, smart quotes, and smart dashes when editing starts, so queries like <code>omw</code> or <code>--stack</code> are not rewritten.</li>
+  <li><strong>Desktop and Mobile Chat composers</strong> call <code>keepTypedText()</code> instead of maintaining duplicate flag lists.</li>
+</ul>
+
+<p><strong>Try it interactively</strong> (live OS text expansion and hardware/software keyboard quote curling cannot be driven headlessly):</p>
+<ul>
+  <li><strong>Mobile:</strong> open a terminal Session, tap <em>Reply</em> (<code>.growing</code>), and type <code>lf worktree create "auth probe" --stack</code>. Quotes stay straight and <code>--</code> stays two hyphens while a misspelled prose word still autocorrects.</li>
+  <li><strong>Desktop:</strong> with a macOS text replacement configured for <code>omw</code>, press <code>⌘F</code> in a terminal and type <code>omw </code>. The search box keeps <code>omw</code>.</li>
+</ul>
+<pre><code>scripts/test_desktop.sh --filter 'VerbatimTypingTests|DesignDisciplineTests'
+uv run python scripts/check_swift_multiplatform_boundaries.py
+uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests/testInputsKeepStraightPunctuationAndProseAutocorrection -only-testing:LoopflowiOSTests/SessionChatTests/testComposerKeepsTypedTextVerbatim</code></pre>
+
+<h2>How it works</h2>
+<p><code>DesignDisciplineTests.everyTextInputIsAnInputField</code> guarantees every SwiftUI text control goes through <code>InputField</code>. The three native editors outside <code>InputField</code> (both Chat composers and <code>TerminalSearchBar</code>) call <code>keepTypedText()</code> directly.</p>
+
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Backing control</th><th>Rule applied</th><th>Entry point</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Desktop <code>InputField</code> (all modes)</td><td><code>NSTextField</code> field editor / <code>NSTextView</code></td><td>4 macOS substitution flags off + <code>.autocorrectionDisabled()</code></td><td><code>VerbatimTyping.Probe.layout()</code></td></tr>
+    <tr><td>Desktop Chat composer</td><td><code>ChatComposerInputMac.Editor</code> (<code>NSTextView</code>)</td><td>4 macOS substitution flags off</td><td><code>editor.keepTypedText()</code> in <code>makeNSView</code></td></tr>
+    <tr><td>Desktop terminal Find</td><td><code>NSSearchField</code> field editor (<code>NSTextView</code>)</td><td>4 macOS substitution flags off + palette</td><td><code>editor.keepTypedText()</code> in <code>controlTextDidBeginEditing</code></td></tr>
+    <tr><td>Mobile <code>InputField</code> (all modes)</td><td><code>UITextField</code> / <code>UITextView</code></td><td>3 iOS punctuation/spacing traits <code>.no</code></td><td><code>VerbatimTyping.Probe</code> via <code>NativeInput.applyVerbatimTyping()</code></td></tr>
+    <tr><td>Mobile Chat composer</td><td><code>ChatComposerInputIOS.Editor</code> (<code>UITextView</code>)</td><td>3 iOS punctuation/spacing traits <code>.no</code></td><td><code>view.keepTypedText()</code> in <code>makeUIView</code></td></tr>
+  </tbody>
+</table>
+
+<h3>Single definition per platform</h3>
+<lf-diff path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="1-66">
+  <lf-note line="9">macOS canonical helper on <code>NSTextView</code>. Clears all four flags while leaving <code>isContinuousSpellCheckingEnabled</code> (red underlines) untouched.</lf-note>
+  <lf-note line="33">File-private <code>NativeInput</code> protocol lets <code>VerbatimTyping.Probe</code> configure both <code>UITextField</code> and <code>UITextView</code> without exporting a public protocol or an unused <code>UITextField.keepTypedText()</code>.</lf-note>
+  <lf-note line="43">Early return avoids spurious <code>reloadInputViews()</code> calls during repeated SwiftUI layout/update passes.</lf-note>
+</lf-diff>
+
+<h3>Mobile <code>InputField</code> mount and <code>UITextField</code> matching</h3>
+<lf-diff path="swift/LoopflowDesign/Controls/Controls.swift" lines="303-320">
+  <lf-note line="312">Dropped the <code>if lines == .editor</code> gate so <code>.one</code>, <code>.growing</code>, <code>.search</code>, <code>.code</code>, and <code>.editor</code> all attach the zero-ink background probe.</lf-note>
+</lf-diff>
+<lf-diff path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="80-108">
+  <lf-note line="99">Matches <code>UITextField</code> alongside editable <code>UITextView</code> by checking whether the control covers the probe's center point, so adjacent raw SwiftUI inputs are untouched.</lf-note>
+</lf-diff>
+
+<h3>Native editor callers</h3>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatComposerInputMac.swift"></lf-diff>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Services/Ghostty/TerminalSearchBar.swift" lines="178-193">
+  <lf-note line="185">Fires on the first keystroke before <code>field.stringValue</code> updates (verified via AppKit probe), clearing all four flags alongside the editor palette through one <code>fieldEditor</code> lookup.</lf-note>
+</lf-diff>
+
+<h2>Visual verification (Dark, Light, and Terracotta)</h2>
+<p>Rendered at <code>2bbe444e29</code> and inspected across Loopflow Dark, Loopflow Light, and Terracotta. The only later code commit (<code>adcf356133</code>) kept the exact SwiftUI view hierarchy and modifier order, followed by the <code>main</code> merge (<code>9ccbbf2a14</code>). Verified across all three themes:</p>
+<ul>
+  <li><strong>Desktop Design Catalog controls:</strong> <code>InputField</code> wells (<code>.one</code>, <code>.growing</code>, <code>.search</code>, <code>.code</code>) keep exact heights, 1 pt borders, Atkinson sans / monospace code hierarchy, and clean alignment with zero extra chrome or leaked IDs.</li>
+  <li><strong>Mobile New Work &amp; Follow-up form:</strong> <code>.editor</code> and focused <code>.one</code> wells preserve focus rings, themed selection fills, <code>LoopflowDesign</code> button/surface styling, and vertical rhythm in Dark, Light, and Terracotta (<code>/work/first</code> in New Work is the test fixture's repository path).</li>
+  <li><strong>Mobile input matrix:</strong> all five <code>InputField</code> modes sit beside raw SwiftUI controls with straight quotes and <code>--</code> rendered intact and zero layout shift from the invisible probe.</li>
+</ul>
+
+<h3>Desktop Design Catalog — Dark, Light, Terracotta</h3>
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+  <figure><img src="screenshots/catalog/controls-loopflow-dark-comfortable.png" alt="Desktop Design Catalog controls in Loopflow Dark"><figcaption>Loopflow Dark</figcaption></figure>
+  <figure><img src="screenshots/catalog/controls-loopflow-light-comfortable.png" alt="Desktop Design Catalog controls in Loopflow Light"><figcaption>Loopflow Light</figcaption></figure>
+  <figure><img src="screenshots/catalog/controls-terracotta-comfortable.png" alt="Desktop Design Catalog controls in Terracotta"><figcaption>Terracotta</figcaption></figure>
+</div>
+
+<h3>Mobile New Work — Dark, Light, Terracotta</h3>
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+  <figure><img src="screenshots/new-task-dark.png" alt="Mobile New Work in Loopflow Dark"><figcaption>Loopflow Dark</figcaption></figure>
+  <figure><img src="screenshots/new-task-light.png" alt="Mobile New Work in Loopflow Light"><figcaption>Loopflow Light</figcaption></figure>
+  <figure><img src="screenshots/new-task-terracotta.png" alt="Mobile New Work in Terracotta"><figcaption>Terracotta</figcaption></figure>
+</div>
+
+<h3>Mobile Follow-up input selection &amp; all InputField modes</h3>
+<div class="lf-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+  <figure><img src="screenshots/selection-follow-up-Loopflow-Dark.png" alt="Mobile follow-up InputField selection in Loopflow Dark"><figcaption>Follow-up · Dark</figcaption></figure>
+  <figure><img src="screenshots/selection-follow-up-Loopflow-Light.png" alt="Mobile follow-up InputField selection in Loopflow Light"><figcaption>Follow-up · Light</figcaption></figure>
+  <figure><img src="screenshots/selection-follow-up-Terracotta.png" alt="Mobile follow-up InputField selection in Terracotta"><figcaption>Follow-up · Terracotta</figcaption></figure>
+  <figure><img src="screenshots/input-punctuation.png" alt="Mobile InputField punctuation matrix showing straight quotes and double hyphens"><figcaption>All 5 InputField modes</figcaption></figure>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Zero new public protocols on iOS:</strong> an earlier draft exported <code>public protocol VerbatimInput</code> and <code>UITextField.keepTypedText()</code>. Narrowing to file-private <code>NativeInput</code> and exposing only <code>UITextView.keepTypedText()</code> keeps one public spelling per platform with zero unused API.</li>
+  <li><strong>One macOS four-flag rule everywhere:</strong> <code>VerbatimTyping</code> and <code>TerminalSearchBar</code> now clear <code>isAutomaticSpellingCorrectionEnabled</code> alongside quotes, dashes, and text replacement (matching <code>ChatComposerInputMac</code>). <code>InputField</code> keeps <code>.autocorrectionDisabled()</code> because SwiftUI re-enables spelling correction on focus.</li>
+  <li><strong><code>controlTextDidBeginEditing</code> over an <code>NSSearchFieldCell</code> subclass:</strong> runs before the first character commits to <code>stringValue</code> without adding a custom cell class.</li>
+  <li><strong><code>smartInsertDeleteType = .no</code> on Mobile <code>InputField</code>:</strong> aligns with <code>ChatComposerInputIOS</code> so pasting arguments or flags no longer inserts or removes surrounding spaces.</li>
+  <li><strong>Headless macOS test consolidation:</strong> moving the existing verbatim tests from <code>SettingsWorkflowTests</code> into serialized <code>VerbatimTypingTests</code> alongside Chat and terminal Find avoids cross-suite <code>UserDefaults.argumentDomain</code> races and keeps the Find test running headlessly (outside <code>.requiresDisplay</code>).</li>
+  <li><strong>Security:</strong> touches local OS keyboard traits only—no auth, credential forwarding, network traffic, schema, or wire DTO changes. No <code>lf security-review</code> or <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Fixed the stale <code>TerminalSearchBar.swift</code> path in <code>.lf/scratch/tour.yaml</code> (<code>swift/LoopflowMac/Services/Ghostty/TerminalSearchBar.swift</code>) and ordered all 10 changed files docs-first.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Disable autocorrection on Mobile Terminal Reply?" recommendation="File Task">
+  <p>In <code>swift/LoopflowiOS/TerminalView.swift:138</code>, the terminal session <em>Reply</em> bar uses <code>InputField("Reply", text: draft, lines: .growing(1...6), focus: $replying)</code>. Quotes and <code>--</code> now survive, but because prose <code>InputField</code>s keep phone autocorrection on, iOS can still autocorrect short CLI tokens like <code>lf</code>. If Reply is primarily for commands rather than prose, it wants <code>.autocorrectionDisabled()</code> at that call site.</p>
+  <p><strong>Choices:</strong> <strong>1a</strong> — File a follow-up Task to add <code>.autocorrectionDisabled()</code> on <code>TerminalView</code> Reply (recommended); <strong>1b</strong> — Drop and keep Reply as prose with autocorrection on.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Disable autocorrection on Mobile Terminal Reply field","request":"Add .autocorrectionDisabled() (and check autocapitalization) on InputField(\"Reply\", ...) in swift/LoopflowiOS/TerminalView.swift so short CLI tokens like lf are not autocorrected while typing terminal replies."}'>File Task now</button></p>
+</lf-component>
+
+<h3>Dropped (one-line notes)</h3>
+<ul>
+  <li><strong>Shared macOS field editor has three writers</strong> (<code>VerbatimTyping.Probe</code> at layout, SwiftUI <code>.autocorrectionDisabled()</code> at focus, <code>TerminalSearchBar</code> at first edit) — all three agree; replacing SwiftUI's window-delegate field editor carries unknown cost.</li>
+  <li><strong>Review page <code>&lt;textarea&gt;</code> answers</strong> (<code>TaskHTMLView</code> / <code>MobileReviewPage</code>) — WebKit content outside <code>InputField</code> and unmeasured; out of scope for native inputs.</li>
+  <li><strong><code>applyVerbatimTyping()</code> private name on iOS</strong> — file-private inside a 20-line block so <code>UITextField</code> is reachable without exporting an unused public method.</li>
+</ul>

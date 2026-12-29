@@ -112,7 +112,7 @@ struct WorkFilesView: View {
             if !bound {
                 MetaLine([.init("Opening files and following edits require a bound Work.")])
             } else if let failure = tree.failure {
-                InlineCallout("Live updates unavailable", machine: failure) {
+                InlineCallout("Live updates unavailable", machine: failure, tone: .failure) {
                     Button("Retry") {
                         if window.store.isLive(files.machine) { watchAttempt += 1 }
                         else { window.store.retryFleet() }
@@ -232,7 +232,7 @@ struct WorkSourceView: View {
             ReadingView(reading, loading: "Reading file…", unavailable: "File unavailable",
                         retry: { attempt += 1 }) { snapshot in
                 ForEach(snapshot.recoveries.filter(\.changed)) { recovery in
-                    InlineCallout(recovery.message, machine: recovery.directory)
+                    InlineCallout(recovery.message, machine: recovery.directory, tone: .warning)
                 }
                 if snapshot.state != .text { StateView(snapshot.state.title) }
                 else if let source = snapshot.content, !source.isEmpty {

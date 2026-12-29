@@ -60,7 +60,7 @@ public struct MissingCheckoutCallout: View {
     public var body: some View {
         let paths = row?.foundAt ?? []
         InlineCallout(headline, detail: paths.isEmpty ? nil : row?.sentence,
-                      machine: paths.isEmpty ? refusal.message : nil) {
+                      machine: paths.isEmpty ? refusal.message : nil, tone: .warning) {
             if let staleness = report?.staleness {
                 MetaText(staleness)
             }

@@ -27,7 +27,7 @@ public struct ReadingView<Value, Content: View>: View {
         if let value = reading.value {
             // A parent retry also reloads its nested previews.
             if !showingReadFailure, let failure = reading.failure {
-                InlineCallout(unavailable, machine: failure) { Button("Retry", action: retry) }
+                InlineCallout(unavailable, machine: failure, tone: .failure) { Button("Retry", action: retry) }
             }
             content(value)
                 .environment(\.showingReadFailure, showingReadFailure || reading.failure != nil)

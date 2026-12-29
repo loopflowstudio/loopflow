@@ -62,15 +62,15 @@ struct RepositorySetup: View {
                 }
             }
         } else if let error = settings.agent.failure ?? store.harnesses.failure {
-            InlineCallout("Couldn’t read default agent", machine: error)
+            InlineCallout("Couldn’t read default agent", machine: error, tone: .failure)
         }
         if let setting = settings.machine.current {
             machine(setting, settings)
         } else if let error = settings.machine.failure {
-            InlineCallout("Couldn’t read the Machine for new Runs", machine: error)
+            InlineCallout("Couldn’t read the Machine for new Runs", machine: error, tone: .failure)
         }
         if let error = settings.saveError {
-            InlineCallout("Couldn’t save setting", machine: error)
+            InlineCallout("Couldn’t save setting", machine: error, tone: .failure)
         }
     }
 
@@ -114,13 +114,13 @@ struct RepositorySetup: View {
             } details: {
                 if let hub = status.hub {
                     MetaText(status.provider?.capitalized, hub.line)
-                    if let error = hub.error { InlineCallout("Tracker unavailable", machine: error) }
+                    if let error = hub.error { InlineCallout("Tracker unavailable", machine: error, tone: .failure) }
                 } else {
                     MetaText(status.provider?.capitalized ?? "No tracker configured")
                 }
             }
         } else if let error = reading.failure {
-            InlineCallout("Couldn’t read tracker", machine: error)
+            InlineCallout("Couldn’t read tracker", machine: error, tone: .failure)
         }
     }
 }

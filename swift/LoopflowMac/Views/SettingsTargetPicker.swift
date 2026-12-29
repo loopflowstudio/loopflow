@@ -56,7 +56,7 @@ struct SettingsTargetPicker: View {
                     }
                 }
             }
-            if let error { InlineCallout("Launch targets unavailable", machine: error) }
+            if let error { InlineCallout("Launch targets unavailable", machine: error, tone: .failure) }
         }
         .task(id: expanded ? checkout : nil) {
             guard expanded else { return }

@@ -51,7 +51,7 @@ struct MobileSettings: View {
                 }
                 if let activity = setup.activity { ProgressView(activity).controlSize(.small) }
                 if let error = setup.error ?? setup.status?.error {
-                    InlineCallout("Mobile access needs attention", machine: error)
+                    InlineCallout("Mobile access needs attention", machine: error, tone: .failure)
                 }
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await setup.refresh() } }.disabled(setup.busy)
             }

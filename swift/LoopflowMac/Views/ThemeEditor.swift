@@ -71,7 +71,9 @@ struct ThemeEditor: View {
                 }
                 .accessibilityIdentifier("appearance-delete-theme")
             }
-            ForEach(appearance.draftErrors, id: \.self) { InlineCallout("Theme cannot be applied", detail: $0) }
+            ForEach(appearance.draftErrors, id: \.self) {
+                InlineCallout("Theme cannot be applied", detail: $0, tone: .failure)
+            }
             HStack {
                 Button("Cancel") { appearance.cancel() }.keyboardShortcut(.cancelAction)
                 Button("Apply") { Task { await appearance.apply() } }

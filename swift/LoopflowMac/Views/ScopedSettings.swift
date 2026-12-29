@@ -23,7 +23,7 @@ struct ScopedSettings: View {
     var body: some View {
         Group {
             if let error = model.reading.failure {
-                InlineCallout("Settings unavailable", machine: error) {
+                InlineCallout("Settings unavailable", machine: error, tone: .failure) {
                     Button("Refresh") { model.refresh() }
                 }
             }

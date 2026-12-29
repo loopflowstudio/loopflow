@@ -289,7 +289,7 @@ struct DesignCatalogView: View {
             }
             .frame(width: 400)
             CheckpointCard(title: "Release notes", question: "Publish the release notes?", detail: "Review · Desktop") {}
-            InlineCallout("Connection unavailable", machine: "Stream closed.") {
+            InlineCallout("Connection unavailable", machine: "Stream closed.", tone: .failure) {
                 Button("Retry") {}
             }
             StateView("No matching Work", compact: true)

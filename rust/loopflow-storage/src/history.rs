@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
-use crate::pool::{ValidatedStamp, Validation};
+use crate::pool::ValidatedStamp;
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
@@ -301,12 +301,7 @@ pub(crate) fn reader<'a>(
         });
     }
     let reader = slot.as_mut().expect("history reader just opened");
-    crate::sqlite::validate_read_connection(
-        &reader.conn,
-        &mut reader.validated,
-        Validation::ReaderFloor,
-        crate::migration_runner::check_reader_floor,
-    )?;
+    crate::sqlite::validate_plain_reader(&reader.conn, &mut reader.validated)?;
     Ok(&mut reader.conn)
 }
 

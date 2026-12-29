@@ -1,15 +1,16 @@
 //! Process-wide SQLite connection pool keyed by database identity `(canonical
 //! path, dev, ino)` and access mode (`Write` vs `ReadOnly`).
 //!
-//! Pooled entries carry `(Connection, Arc<HistoryFile>, Option<ValidatedStamp>)`
-//! and never `token_key`, which callers supply per hand-out. `PoolLease::drop`
+//! Readers and writers share a validated frontier for the lifetime of a file’s
+//! handles. The caller supplies `token_key` on every checkout. `PoolLease::drop`
 //! returns a connection only when no extra `Arc<Mutex<Connection>>` clone
 //! escaped, the connection is in autocommit mode, and the underlying file still
 //! has the same `(dev, ino)`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::time::Duration;
 
 use rusqlite::Connection;
 
@@ -18,35 +19,25 @@ use crate::history::HistoryFile;
 /// Prepared statement LRU cache size per pooled connection (rusqlite default is 16).
 pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 256;
 
-const MAX_IDLE_WRITE_PER_KEY: usize = 4;
-const MAX_IDLE_READ_ONLY_PER_KEY: usize = 8;
-const MAX_TOTAL_IDLE: usize = 32;
+// Twelve blocking workers plus the Machine server's background workers.
+const MAX_IDLE_PER_KEY: usize = 16;
+const MAX_TOTAL_IDLE: usize = 48;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PoolMode {
     Write,
     ReadOnly,
 }
 
-impl PoolMode {
-    fn max_idle(self) -> usize {
-        match self {
-            Self::Write => MAX_IDLE_WRITE_PER_KEY,
-            Self::ReadOnly => MAX_IDLE_READ_ONLY_PER_KEY,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct PoolKey {
-    pub(crate) path: PathBuf,
-    pub(crate) dev: u64,
-    pub(crate) ino: u64,
-    pub(crate) mode: PoolMode,
+struct DbId {
+    path: PathBuf,
+    dev: u64,
+    ino: u64,
 }
 
-impl PoolKey {
-    pub(crate) fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
+impl DbId {
+    fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
         let canonical = std::fs::canonicalize(path).ok()?;
         let metadata = std::fs::metadata(&canonical).ok()?;
         #[cfg(unix)]
@@ -56,32 +47,53 @@ impl PoolKey {
         };
         #[cfg(not(unix))]
         let (dev, ino) = (0, 0);
-        #[cfg(unix)]
-        if !is_accessible(&canonical, mode) {
-            // Drop any idle pooled connections for this inode so SQLite flushes
-            // its per-inode `pUnused` fd list instead of reusing an open fd on
-            // the fresh open fallback.
-            evict_inode(&canonical, dev, ino);
-            return None;
-        }
-        Some(Self {
+        let db = Self {
             path: canonical,
             dev,
             ino,
-            mode,
-        })
+        };
+        #[cfg(unix)]
+        if !is_accessible(&db.path, mode) {
+            // Close idle descriptors before SQLite can reuse an inaccessible file.
+            let evicted = POOL.lock().ok()?.evict(&db.path);
+            drop(evicted);
+            return None;
+        }
+        Some(db)
     }
 }
 
-#[cfg(unix)]
-fn evict_inode(path: &Path, dev: u64, ino: u64) {
-    let evicted = {
-        let Ok(mut pool) = POOL.lock() else {
-            return;
-        };
-        pool.evict_inode(path, dev, ino)
-    };
-    drop(evicted);
+type Frontier = Mutex<Option<ValidatedFrontier>>;
+
+#[derive(Debug, Clone)]
+pub(crate) struct PoolKey {
+    db: DbId,
+    mode: PoolMode,
+    pub(crate) frontier: Arc<Frontier>,
+}
+
+impl PoolKey {
+    pub(crate) fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
+        let db = DbId::for_path(path, mode)?;
+        let mut pool = POOL.lock().ok()?;
+        if let Some(frontier) = pool.databases.get(&db).and_then(Weak::upgrade) {
+            return Some(Self { db, mode, frontier });
+        }
+        let evicted = pool.evict(&db.path);
+        let frontier = Arc::new(Mutex::new(None));
+        pool.databases.insert(db.clone(), Arc::downgrade(&frontier));
+        drop(pool);
+        drop(evicted);
+        Some(Self { db, mode, frontier })
+    }
+
+    fn matches(&self, other: &Self) -> bool {
+        self.mode == other.mode && Arc::ptr_eq(&self.frontier, &other.frontier)
+    }
+
+    pub(crate) fn still_current(&self) -> bool {
+        DbId::for_path(&self.db.path, self.mode).as_ref() == Some(&self.db)
+    }
 }
 
 #[cfg(unix)]
@@ -122,10 +134,41 @@ struct ValidatedSchema {
     schema_version: i64,
 }
 
+/// Only the schema cookie and append-only ledger compare across connections.
+/// SQLite's data_version belongs to the connection that read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ValidatedFrontier {
+    schema_version: i64,
+    ledger: (i64, i64),
+    tokens_migrated: bool,
+}
+
+impl ValidatedStamp {
+    pub(crate) fn frontier(&self) -> Option<ValidatedFrontier> {
+        Some(ValidatedFrontier {
+            schema_version: self.schema.as_ref()?.schema_version,
+            ledger: self.ledger,
+            tokens_migrated: self.tokens_migrated,
+        })
+    }
+
+    pub(crate) fn reuse(&mut self, cached: Option<ValidatedFrontier>) -> bool {
+        let Some(cached) = cached else { return false };
+        if self.ledger != cached.ledger
+            || self.schema.as_ref().map(|s| s.schema_version) != Some(cached.schema_version)
+        {
+            return false;
+        }
+        self.tokens_migrated = cached.tokens_migrated;
+        true
+    }
+}
+
 pub(crate) struct PooledConn {
     pub(crate) conn: Connection,
     pub(crate) history: Arc<HistoryFile>,
     pub(crate) validated: Option<ValidatedStamp>,
+    pub(crate) busy: Option<Duration>,
 }
 
 /// Returns a borrowed connection to the process pool when the last handle to a
@@ -136,6 +179,7 @@ pub(crate) struct PoolLease {
     conn: Option<Arc<Mutex<Connection>>>,
     history: Option<Arc<HistoryFile>>,
     validated: Option<ValidatedStamp>,
+    pub(crate) busy: Option<Duration>,
 }
 
 impl PoolLease {
@@ -144,12 +188,14 @@ impl PoolLease {
         conn: Arc<Mutex<Connection>>,
         history: Arc<HistoryFile>,
         validated: Option<ValidatedStamp>,
+        busy: Option<Duration>,
     ) -> Self {
         Self {
             key,
             conn: Some(conn),
             history: Some(history),
             validated,
+            busy,
         }
     }
 }
@@ -173,7 +219,7 @@ impl Drop for PoolLease {
             return;
         }
         // Skip pooling if the database file was removed or replaced on disk.
-        if PoolKey::for_path(&self.key.path, self.key.mode).as_ref() != Some(&self.key) {
+        if !self.key.still_current() {
             return;
         }
         put(
@@ -182,87 +228,49 @@ impl Drop for PoolLease {
                 conn,
                 history,
                 validated: self.validated.take(),
+                busy: self.busy,
             },
         );
     }
 }
 
+#[derive(Default)]
 struct PoolState {
-    buckets: HashMap<PoolKey, Vec<PooledConn>>,
-    order: VecDeque<PoolKey>,
-    total: usize,
+    // The last idle connection or active lease releases the validation result.
+    databases: HashMap<DbId, Weak<Frontier>>,
+    idle: Vec<(PoolKey, PooledConn)>,
 }
 
 impl PoolState {
-    fn new() -> Self {
-        Self {
-            buckets: HashMap::new(),
-            order: VecDeque::new(),
-            total: 0,
-        }
+    fn evict(&mut self, path: &Path) -> Vec<(PoolKey, PooledConn)> {
+        self.databases
+            .retain(|db, weak| db.path != path && weak.strong_count() > 0);
+        self.idle
+            .extract_if(.., |(key, _)| key.db.path == path)
+            .collect()
     }
 
     fn take(&mut self, key: &PoolKey) -> Option<PooledConn> {
-        let bucket = self.buckets.get_mut(key)?;
-        let item = bucket.pop()?;
-        self.total = self.total.saturating_sub(1);
-        if bucket.is_empty() {
-            self.buckets.remove(key);
-        }
-        if let Some(pos) = self.order.iter().rposition(|k| k == key) {
-            self.order.remove(pos);
-        }
-        Some(item)
+        let index = self.idle.iter().rposition(|(k, _)| k.matches(key))?;
+        Some(self.idle.remove(index).1)
     }
 
-    fn put(&mut self, key: PoolKey, item: PooledConn) {
-        let limit = key.mode.max_idle();
-        let bucket = self.buckets.entry(key.clone()).or_default();
-        if bucket.len() >= limit {
-            return;
+    fn put(&mut self, key: PoolKey, item: PooledConn) -> Option<PooledConn> {
+        // A checkout against a replaced or inaccessible file may still be in flight.
+        if !self
+            .databases
+            .get(&key.db)
+            .is_some_and(|weak| weak.as_ptr() == Arc::as_ptr(&key.frontier))
+            || self.idle.iter().filter(|(k, _)| k.matches(&key)).count() >= MAX_IDLE_PER_KEY
+        {
+            return Some(item);
         }
-        bucket.push(item);
-        self.order.push_back(key);
-        self.total += 1;
-        while self.total > MAX_TOTAL_IDLE {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
-            if let Some(bucket) = self.buckets.get_mut(&oldest) {
-                if !bucket.is_empty() {
-                    bucket.remove(0);
-                    self.total = self.total.saturating_sub(1);
-                }
-                if bucket.is_empty() {
-                    self.buckets.remove(&oldest);
-                }
-            }
-        }
-    }
-
-    #[cfg(unix)]
-    fn evict_inode(&mut self, path: &Path, dev: u64, ino: u64) -> Vec<PooledConn> {
-        let keys: Vec<PoolKey> = self
-            .buckets
-            .keys()
-            .filter(|key| key.path == path && key.dev == dev && key.ino == ino)
-            .cloned()
-            .collect();
-        let mut evicted = Vec::new();
-        for key in &keys {
-            if let Some(bucket) = self.buckets.remove(key) {
-                self.total = self.total.saturating_sub(bucket.len());
-                evicted.extend(bucket);
-            }
-        }
-        if !keys.is_empty() {
-            self.order.retain(|key| !keys.contains(key));
-        }
-        evicted
+        self.idle.push((key, item));
+        (self.idle.len() > MAX_TOTAL_IDLE).then(|| self.idle.remove(0).1)
     }
 }
 
-static POOL: LazyLock<Mutex<PoolState>> = LazyLock::new(|| Mutex::new(PoolState::new()));
+static POOL: LazyLock<Mutex<PoolState>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn take(key: &PoolKey) -> Option<PooledConn> {
     let pooled = POOL.lock().ok()?.take(key)?;
@@ -271,20 +279,22 @@ pub(crate) fn take(key: &PoolKey) -> Option<PooledConn> {
 }
 
 fn put(key: PoolKey, item: PooledConn) {
-    if let Ok(mut pool) = POOL.lock() {
-        pool.put(key, item);
-    }
+    // Closing a connection can checkpoint its WAL. Never hold the pool lock there.
+    let Ok(mut pool) = POOL.lock() else { return };
+    let evicted = pool.put(key, item);
+    drop(pool);
+    drop(evicted);
 }
 
 #[cfg(test)]
 fn idle_count(path: &Path, mode: PoolMode) -> usize {
-    let Some(key) = PoolKey::for_path(path, mode) else {
-        return 0;
-    };
+    let db = DbId::for_path(path, mode).unwrap();
     POOL.lock()
-        .ok()
-        .and_then(|pool| pool.buckets.get(&key).map(Vec::len))
-        .unwrap_or(0)
+        .unwrap()
+        .idle
+        .iter()
+        .filter(|(key, _)| key.db == db && key.mode == mode)
+        .count()
 }
 
 pub(crate) fn is_stamp_fresh(
@@ -318,11 +328,7 @@ pub(crate) fn is_stamp_fresh(
 
 /// Capture before validating so a concurrent upgrade cannot stamp a newer
 /// ledger with an older snapshot's successful validation.
-pub(crate) fn stamp_for(
-    conn: &Connection,
-    validation: Validation,
-    tokens_migrated: bool,
-) -> Option<ValidatedStamp> {
+pub(crate) fn stamp_for(conn: &Connection, validation: Validation) -> Option<ValidatedStamp> {
     let schema = match validation {
         Validation::ReaderFloor => None,
         Validation::Current => Some(ValidatedSchema {
@@ -333,7 +339,7 @@ pub(crate) fn stamp_for(
     Some(ValidatedStamp {
         ledger: ledger_fingerprint(conn).ok()?,
         schema,
-        tokens_migrated,
+        tokens_migrated: false,
     })
 }
 
@@ -404,6 +410,134 @@ mod tests {
         // SAFETY: `handle()` is only cast to an integer address for identity
         // comparison in tests; the pointer is never dereferenced.
         unsafe { conn.handle() as usize }
+    }
+
+    #[test]
+    fn concurrent_checkouts_validate_once_per_frontier_and_reuse_every_connection() {
+        use crate::instrumentation::thread_opens;
+        use crate::migration_runner::SCHEMA_VALIDATIONS;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let external = Connection::open(&path).unwrap();
+        external.pragma_update(None, "journal_mode", "WAL").unwrap();
+        drop(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
+
+        let burst = |mode| {
+            let start = std::sync::Barrier::new(12);
+            std::thread::scope(|scope| {
+                let workers: Vec<_> = (0..12)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            let store = match mode {
+                                PoolMode::Write => {
+                                    open_writer(&path, true, false, test_fixture::key)
+                                }
+                                PoolMode::ReadOnly => validated_reader(&path, true, false),
+                            }
+                            .unwrap();
+                            (store, thread_opens(), SCHEMA_VALIDATIONS.get())
+                        })
+                    })
+                    .collect();
+                // Hold all twelve leases until every checkout has completed.
+                let stores: Vec<_> = workers
+                    .into_iter()
+                    .map(|worker| worker.join().unwrap())
+                    .collect();
+                (
+                    stores.iter().map(|s| s.1).sum::<u64>(),
+                    stores.iter().map(|s| s.2).sum::<usize>(),
+                )
+            })
+        };
+        assert_eq!(burst(PoolMode::Write), (12, 1));
+        assert_eq!(burst(PoolMode::ReadOnly), (11, 0));
+        assert_eq!(burst(PoolMode::Write), (0, 0));
+        crate::migration_runner::apply_newer_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &external,
+            "CREATE TABLE extra_burst_check (id INTEGER PRIMARY KEY);",
+        )
+        .unwrap();
+        assert_eq!(burst(PoolMode::ReadOnly), (0, 1));
+        assert_eq!(burst(PoolMode::Write), (0, 0));
+    }
+
+    #[test]
+    fn replacement_revalidates_and_discards_idle_and_outstanding_handles() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        let replacement = dir.path().join("replacement.db");
+        crate::test_database::copy(&path).unwrap();
+        crate::test_database::copy(&replacement).unwrap();
+        let held = validated_reader(&path, true, false).unwrap();
+        drop(validated_reader(&path, true, false).unwrap());
+        let old = super::DbId::for_path(&path, PoolMode::ReadOnly).unwrap();
+        let identity = |store: &SqliteStore| -> String {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT id FROM machines WHERE is_local=1", [], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+        };
+        let original = identity(&held);
+        std::fs::rename(&replacement, &path).unwrap();
+        let before = crate::migration_runner::SCHEMA_VALIDATIONS.get();
+        let new = validated_reader(&path, true, false).unwrap();
+        assert_ne!(identity(&new), original);
+        assert_eq!(
+            crate::migration_runner::SCHEMA_VALIDATIONS.get(),
+            before + 1
+        );
+        drop(held);
+        let pool = super::POOL.lock().unwrap();
+        assert!(!pool.databases.contains_key(&old));
+        assert!(!pool.idle.iter().any(|(key, _)| key.db == old));
+    }
+
+    #[test]
+    fn pooled_writer_restores_its_wait_after_a_credential_deadline() {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        let writer = || open_writer(&path, false, true, test_fixture::key).unwrap();
+        let token = ProviderToken {
+            provider: "linear".into(),
+            access_token: "test".into(),
+            refresh_token: None,
+            oauth_client_id: None,
+            expires_at: None,
+            login: None,
+            updated_at: 1,
+            credential_type: CredentialType::OAuth,
+        };
+        let store = writer();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let deadline = Instant::now() + Duration::from_millis(10);
+        assert!(store
+            .replace_provider_token(&token, &token, deadline)
+            .is_err());
+        drop(store);
+        for round in 0..2 {
+            let store = writer();
+            if round > 0 {
+                other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            }
+            std::thread::scope(|scope| {
+                let write = scope.spawn(|| store.upsert_provider_token(&token));
+                std::thread::sleep(Duration::from_millis(30));
+                other.execute_batch("ROLLBACK").unwrap();
+                write.join().unwrap().unwrap();
+            });
+        }
     }
 
     #[test]

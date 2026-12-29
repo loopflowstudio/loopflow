@@ -310,12 +310,19 @@ pub fn old_reader_recognizes(conn: &rusqlite::Connection) -> bool {
     applied_versions(conn).is_ok_and(|applied| applied.into_iter().eq(prior))
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SCHEMA_VALIDATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Validate the applied schema and report the first pending migration in the
 /// same snapshot. Only the install switch may advance the shared store.
 pub fn validate_sqlite_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
 ) -> StoreResult<Option<&'static Migration>> {
+    #[cfg(test)]
+    SCHEMA_VALIDATIONS.set(SCHEMA_VALIDATIONS.get() + 1);
     _read_snapshot(conn, |conn| {
         validate_set(MIGRATIONS).map_err(StoreError::InvalidData)?;
         if !has_ledger(conn)? {

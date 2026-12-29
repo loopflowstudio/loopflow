@@ -18,8 +18,15 @@ extension NSView {
         }
         try await eventually("embedded review page", timeout: .seconds(5)) {
             self.window?.layoutIfNeeded()
-            guard let web = webView(in: self) else { return false }
-            return web.url != nil && (title == nil || web.title == title) && !web.isLoading && !web.bounds.isEmpty
+            guard let web = webView(in: self), web.url != nil, !web.bounds.isEmpty,
+                  title == nil || web.title == title else { return false }
+            // Offscreen WebKit can omit navigation completion. Check that
+            // the supplied document is parsed and has replaced the empty page.
+            let ready = try? await web.evaluateJavaScript("""
+                document.readyState !== 'loading' &&
+                    (document.head?.hasChildNodes() || document.body?.hasChildNodes() || false)
+                """)
+            return ready as? Bool == true
         }
         return try #require(webView(in: self))
     }

@@ -333,26 +333,31 @@ public struct InputField: View {
         }
     }
 
+    /// Preserve words and capitalization for commands, tokens, and search terms.
+    /// macOS already disables automatic correction for every field.
+    public func asTyped() -> some View {
+        #if os(iOS)
+        textInputAutocapitalization(.never).autocorrectionDisabled()
+        #else
+        self
+        #endif
+    }
+
     public static func search(_ prompt: String, text: Binding<String>,
                               focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
         var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
         field.role = .search
-        #if os(iOS)
-        return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-        #else
-        return field
-        #endif
+        return field.asTyped()
+            #if os(iOS)
+            .submitLabel(.search)
+            #endif
     }
 
     /// A monospaced editor for structured text such as YAML.
     public static func code(_ label: String, text: Binding<String>) -> some View {
         var field = InputField(label, text: text, lines: .editor)
         field.role = .code
-        #if os(iOS)
-        return field.textInputAutocapitalization(.never).autocorrectionDisabled()
-        #else
-        return field
-        #endif
+        return field.asTyped()
     }
 
     public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {

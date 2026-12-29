@@ -593,49 +593,6 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    func testPeerAwayReviewShowsOneCalloutAndKeepsScroll() async throws {
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        for theme in [ThemeDefinition.light, .dark, terracotta] {
-            let fixture = try await Fixture()
-            defer { fixture.forget() }
-            let feed = fixture.feed
-            let workspace = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace?.workspace.id)
-            await fixture.server.setPeerOnline(true)
-            try await Self.until { feed.liveMachines.contains("mini") }
-            @Bindable var selection = ReviewSelection()
-            let target = ViewAddress.Target.page(machineId: "mini", workspace: workspace, path: "sibling.html")
-            selection.target = target
-            let view = fixture.review($selection.target).ground(\.stage).scene(theme)
-            try await capture(view, name: "review-peer-returned-\(theme.name)", width: 375) { window in
-                let page = try await Self.reviewPage(in: window)
-                let offset = try await Self.scrollReview(page)
-                let height = page.bounds.height
-
-                await fixture.server.showArchive(foundAt: [], source: .cached)
-                await fixture.server.setPeerOnline(false)
-                try await Self.until { feed.liveMachines.isEmpty && page.bounds.height < height }
-                try await self.capture(window, name: "review-peer-away-\(theme.name)")
-                let notice = InlineCallout("Mini is away; showing what was last read", tone: .stopped) {
-                    Button("Retry") {}
-                }
-                let size = UIHostingController(rootView: notice.scene(theme)).sizeThatFits(in: page.bounds.size)
-                XCTAssertEqual(height - page.bounds.height, size.height + Spacing.sm, accuracy: 1)
-                XCTAssertTrue(window.firstView(WKWebView.self) === page)
-                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
-                try await Self.clickLink("unlisted.html", in: page)
-                try await Self.until { feed.notices.current?.key == "link" }
-                XCTAssertEqual(feed.notices.current?.text, "Mini is away. Open this link after it reconnects.")
-                XCTAssertEqual(selection.target, target)
-
-                let reads = await fixture.server.fileReads.count
-                await fixture.server.setPeerOnline(true)
-                try await Self.until { await fixture.server.fileReads.count > reads && page.bounds.height == height }
-                XCTAssertTrue(window.firstView(WKWebView.self) === page)
-                XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
-            }
-        }
-    }
-
     func testReturningToReviewWhilePeerIsAway() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {

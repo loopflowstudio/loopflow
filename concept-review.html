@@ -1155,185 +1155,264 @@ button.lf-mark-number {
 
 <p>Area: how Loopflow Desktop and Mobile load, link and run a Review page, for one laptop that
 builds pages in its own Workspaces and also reads pages from an always-on Machine and from an
-iPhone. This is a plan review. No code exists on the branch yet, so every excerpt below is the
-code as it stands on <code>main</code> and every proposal is marked as one.</p>
+iPhone. This is a built review of <code data-no-check>b3195ee136</code>: the code exists, and every
+excerpt below is the branch as it stands.</p>
 
-<p><strong>Verdict.</strong> The plan's central move is right and stays: a native Review page is a
-supplied HTML string with no place on disk, so it gets one address, <code>about:blank</code>, on
-every host. Three small corrections went into <code>plan.md</code>. Nothing here blocks
-implementation, and nothing is irreversible.</p>
+<p><strong>Verdict: advance.</strong> The domain says a native Review page is a supplied HTML
+string with no place on disk. The code now says the same thing once. Nothing found blocks the
+outcome or contradicts recorded direction. Five items wait for <code>ship-review</code>; three of
+them were already waiting.</p>
 
 <h2>Domain and code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>The page you read is the HTML the Machine returned</td>
-      <td>Mismatch. A local Mac page also claims a <code>file:</code> address that WebKit never reads from, and three functions branch on it</td>
-      <td>Aligned. One address on all hosts</td>
-    </tr>
-    <tr>
-      <td>A link in a page means the same thing wherever you read it</td>
-      <td>Mismatch. An absolute <code>file://</code> link to a sibling page opens that page on the local Mac and opens Files elsewhere</td>
-      <td>Aligned, with one behavior change the plan called "unchanged" (finding 2)</td>
+      <td><code>TaskHTMLView</code> calls <code>page.load(html:)</code>; <code>MobileReviewPage</code> calls <code>loadHTMLString(_, baseURL: nil)</code>. No host builds an address.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>The address of the document</td>
-      <td>A mutable property on <code>ReviewPageLinks</code>, reset on each load</td>
-      <td>Plan kept a static on <code>ReviewPageLinks</code> plus a second <code>"about:blank"</code> literal in <code>reviewAnchor</code>. Now one constant (finding 1)</td>
+      <td>One constant, <code>URL.reviewDocument</code>, read by <code>reviewAnchor</code> and <code>ReviewPageLinks</code>. The mutable <code>ReviewPageLinks.document</code> is gone.</td>
+      <td>Yes. The loaders rely on WebKit's default rather than passing the constant (note 1)</td>
+    </tr>
+    <tr>
+      <td>A link in a page means the same thing wherever you read it</td>
+      <td><code>TerminalHyperlink(pageLink:from:)</code> has no host argument. Absolute <code>file://</code> links go to the shared check Chat and Terminal use.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>Whether this page came from this Machine</td>
-      <td>Inferred from "did we manage to build a <code>file:</code> URL"</td>
-      <td>Aligned. Asked directly: <code>files.machine == store.localMachineId</code></td>
-    </tr>
-    <tr>
-      <td>A compiled page (built by <code>lf page build</code>, carries the stamp)</td>
-      <td>Two meanings. <code>isCompiledPath</code> is true for any <code>.html</code> that is not a <code>.page.html</code>; the stamp check decides the bridge</td>
-      <td>Unchanged. Separate outcome (finding 5)</td>
+      <td><code>let local = files.machine == store.localMachineId</code></td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>Where a page's <code>data-lf</code> operation runs</td>
-      <td>Three rules across local Desktop, remote Desktop and Mobile</td>
-      <td>Unchanged. Separate outcome (finding 4)</td>
+      <td>Three rules across local Desktop, remote Desktop and Mobile; <code>localDirectoryOverride</code> survives</td>
+      <td>No. Separate outcome (finding 2)</td>
     </tr>
     <tr>
-      <td>A hand-written page with pictures beside it</td>
-      <td>Listed and opened by Review, pictures never load. 107 of 262 such pages on this Machine</td>
-      <td>Unchanged, and now said in the docs. Separate outcome (finding 3)</td>
+      <td>A hand-written page with files beside it</td>
+      <td>Listed and opened by Review; sibling files do not load. <code>docs/surfaces.md</code> now says so.</td>
+      <td>No. Separate outcome (finding 1)</td>
+    </tr>
+    <tr>
+      <td>A compiled page (carries the stamp)</td>
+      <td><code>isCompiledPath</code> still tests path shape; the local it feeds in link resolution was renamed <code>isPage</code>.</td>
+      <td>Half. Separate outcome (finding 3)</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section, and none is added: before code
-exists the corrections go straight into the plan.</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section and this pass adds none.
+The plan's own acceptance check holds: the <code>isFileURL|baseURL</code> grep over
+<code>ReviewPageRules.swift</code>, <code>TerminalHyperlink.swift</code> and
+<code>WorkReviewView.swift</code> prints nothing, and a mounted local and remote
+<code>TaskHTMLView</code> both report <code>location.href == "about:blank"</code>.</p>
 
-<h2>Biggest mismatch: an address that names a file nobody reads</h2>
-
-<p>The local Mac page is handed to WebKit as a string, exactly like the remote and iPhone page. The
-<code>file:</code> base only changes what the page believes its own URL is. That one belief then
-needs a builder with lexical path normalization, a mutable document on the link policy, and a
-second arm in link resolution.</p>
+<h2>Biggest mismatch, now closed: an address that named a file nobody read</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Today. The address is built per page and threaded through three types.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:186-207</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    static func baseURL(machine: String, local: String?, directory: String, path: String) -&gt; URL? {</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        guard machine == local, directory.hasPrefix(&quot;/&quot;) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        return URL(fileURLWithPath: directory).appending(path: path).standardized</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td></td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                        fragment: String?, owner: WorkId, title: String?) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        let query = window.deck.query</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        let comments = window.deck.transcripts.reviewQueues[owner]</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                          away: pageAway(files.machine)) { path, html in</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            let base = workspace.flatMap {</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            let bridge = html.contains(ReviewPageBridge.stamp)</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                ? TaskHTMLBridge(comments: comments, readImage: {</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                }, localDirectoryOverride: {</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>                    if base != nil { return nil }</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>                    guard let workspace else { throw RegistryQueryError(&quot;Workspace unavailable&quot;) }</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>                    return try await query.repositoryPath(workspace.repository.rawValue)</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>                }) : nil</td></tr>
+    <p>On <code>main</code>. The address is built per page, normalized lexically, and doubles as
+    the answer to "is this Machine local?".</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:186-208 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-single">186</td><td>    static func baseURL(machine: String, local: String?, directory: String, path: String) -&gt; URL? {</td></tr>
+<tr class="lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-single">187</td><td>        guard machine == local, directory.hasPrefix(&quot;/&quot;) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>        return URL(fileURLWithPath: directory).appending(path: path).standardized</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,</td></tr>
+<tr class="lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-single">192</td><td>                        fragment: String?, owner: WorkId, title: String?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-single">193</td><td>        let query = window.deck.query</td></tr>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>        let comments = window.deck.transcripts.reviewQueues[owner]</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-single">196</td><td>                          away: pageAway(files.machine)) { path, html in</td></tr>
+<tr class="lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-single">197</td><td>            let base = workspace.flatMap {</td></tr>
+<tr class="lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-single">198</td><td>                Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)</td></tr>
+<tr class="lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-single">199</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>            let bridge = html.contains(ReviewPageBridge.stamp)</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>                ? TaskHTMLBridge(comments: comments, readImage: {</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>                }, localDirectoryOverride: {</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>                    if base != nil { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>                    guard let workspace else { throw RegistryQueryError(&quot;Workspace unavailable&quot;) }</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>                    return try await query.repositoryPath(workspace.repository.rawValue)</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>                }) : nil</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewPageRules.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewPageRules.swift</span><span class="lf-codeblock-range">:40-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    private var awaitingInitialLoad = true</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    private var fragment: String?</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    public var openLink: @MainActor (TerminalHyperlink) -&gt; Void</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td></td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    public init(path: String, baseURL: URL?, fragment: String? = nil,</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>                openLink: @escaping @MainActor (TerminalHyperlink) -&gt; Void) {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        self.path = path</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        document = baseURL ?? URL(string: &quot;about:blank&quot;)!</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        self.fragment = fragment</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        self.openLink = openLink</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:3-13</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>extension URL {</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    /// WebKit can encode the anchor separator itself on about:blank.</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    func reviewAnchor(in document: URL) -&gt; String? {</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>        let base = document.absoluteString</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>        guard absoluteString.hasPrefix(base) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        let suffix = absoluteString.dropFirst(base.count)</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>        if suffix.hasPrefix(&quot;#&quot;) { return String(suffix.dropFirst()) }</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        if base == &quot;about:blank&quot;, suffix.hasPrefix(&quot;%23&quot;) { return String(suffix.dropFirst(3)) }</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        return nil</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>}</td></tr>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:3-13 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="3"><td class="lf-ln lf-ln-single">3</td><td>extension URL {</td></tr>
+<tr class="lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-single">4</td><td>    /// WebKit can encode the anchor separator itself on about:blank.</td></tr>
+<tr class="lf-code-row" data-old-line="5"><td class="lf-ln lf-ln-single">5</td><td>    func reviewAnchor(in document: URL) -&gt; String? {</td></tr>
+<tr class="lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-single">6</td><td>        let base = document.absoluteString</td></tr>
+<tr class="lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-single">7</td><td>        guard absoluteString.hasPrefix(base) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-single">8</td><td>        let suffix = absoluteString.dropFirst(base.count)</td></tr>
+<tr class="lf-code-row" data-old-line="9"><td class="lf-ln lf-ln-single">9</td><td>        if suffix.hasPrefix(&quot;#&quot;) { return String(suffix.dropFirst()) }</td></tr>
+<tr class="lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-single">10</td><td>        if base == &quot;about:blank&quot;, suffix.hasPrefix(&quot;%23&quot;) { return String(suffix.dropFirst(3)) }</td></tr>
+<tr class="lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-single">11</td><td>        return nil</td></tr>
+<tr class="lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-single">12</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-single">13</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Proposed, not yet written. One constant, and locality asked by name.</p>
-    <pre><code>// TerminalHyperlink.swift
-extension URL {
-    /// Every native Review page loads here.
-    public static let reviewDocument = URL(string: "about:blank")!
-
-    /// WebKit can encode the anchor separator itself on about:blank.
-    var reviewAnchor: String? {
-        let base = Self.reviewDocument.absoluteString
-        guard absoluteString.hasPrefix(base) else { return nil }
-        let suffix = absoluteString.dropFirst(base.count)
-        if suffix.hasPrefix("#") { return String(suffix.dropFirst()) }
-        if suffix.hasPrefix("%23") { return String(suffix.dropFirst(3)) }
-        return nil
-    }
-}
-
-// ReviewPageRules.swift
-public init(path: String, fragment: String? = nil,
-            openLink: @escaping @MainActor (TerminalHyperlink) -> Void)
-public func depart() { page = nil; awaitingInitialLoad = true }
-
-// WorkReviewView.swift
-let local = files.machine == store.localMachineId
-…
-}, localDirectoryOverride: {
-    if local { return nil }
-    guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
-    return try await query.repositoryPath(workspace.repository.rawValue)
-})</code></pre>
+    <p>At HEAD. One constant; locality asked by name.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:3-15</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>extension URL {</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    static let reviewDocument = URL(string: &quot;about:blank&quot;)!</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td></td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    /// WebKit can encode the anchor separator itself on about:blank.</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    var reviewAnchor: String? {</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        let base = Self.reviewDocument.absoluteString</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>        guard absoluteString.hasPrefix(base) else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        let suffix = absoluteString.dropFirst(base.count)</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        if suffix.hasPrefix(&quot;#&quot;) { return String(suffix.dropFirst()) }</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        if suffix.hasPrefix(&quot;%23&quot;) { return String(suffix.dropFirst(3)) }</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        return nil</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>}</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:186-201</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>                        fragment: String?, owner: WorkId, title: String?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        let query = window.deck.query</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        let comments = window.deck.transcripts.reviewQueues[owner]</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                          away: pageAway(files.machine)) { path, html in</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            let local = files.machine == store.localMachineId</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>            let bridge = html.contains(ReviewPageBridge.stamp)</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                ? TaskHTMLBridge(comments: comments, readImage: {</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                }, localDirectoryOverride: {</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>                    if local { return nil }</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                    guard let workspace else { throw RegistryQueryError(&quot;Workspace unavailable&quot;) }</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                    return try await query.repositoryPath(workspace.repository.rawValue)</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                }) : nil</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>What a person sees: nothing, on a compiled page. Captures arrive through the bridge, sibling
-links, anchors and file links land where they did. On a hand-written page the only visible change
-is on the local Mac, where a theme or pick saved in <code>localStorage</code> stops surviving a
-reload, as it already does on the remote Mac and the iPhone.</p>
+<p>Link resolution lost its second arm with it. What is left reads top to bottom as one rule: an
+anchor stays in WebKit, anything with a scheme gets the shared check, a relative path resolves
+beside the page.</p>
+
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:46-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -42,47 +44,45 @@ public enum TerminalHyperlink: Equatable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="46"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>    /// Only a fragment on the current document stays in WebKit.</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>    public init?(pageLink url: URL, from path: String) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="48"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>        let target = url.absoluteString</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="49"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>        guard let decoded = target.removingPercentEncoding, !Self.hasUnsafeCharacters(decoded) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="50"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>            self = .refused(&quot;Invalid link.&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="51"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>            return</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="52"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let blank = document.absoluteString == &quot;about:blank&quot;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if target.hasPrefix(&quot;#&quot;) || url.reviewAnchor(in: document) != nil { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>        if target.hasPrefix(&quot;#&quot;) || url.reviewAnchor != nil { return nil }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="54"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="55"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign"> </td><td>        // WebKit adds about:/ to relative links after a jump on about:blank.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let aboutPath = blank &amp;&amp; target.hasPrefix(&quot;about:/&quot;) &amp;&amp; !target.hasPrefix(&quot;about://&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard aboutPath || url.scheme == nil || url.isFileURL else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>        let aboutPath = target.hasPrefix(&quot;about:/&quot;) &amp;&amp; !target.hasPrefix(&quot;about://&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>        guard aboutPath || url.scheme == nil else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="58"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>            self.init(url: url)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="59"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td>            return</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="60"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="61"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>        let fileTarget = aboutPath ? String(target.dropFirst(&quot;about:/&quot;.count)) : target</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard var parts = URLComponents(string: fileTarget), !parts.path.isEmpty, parts.query == nil,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>              !aboutPath || parts.scheme == nil else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>        guard var parts = URLComponents(string: fileTarget), parts.scheme == nil,</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>              !parts.path.isEmpty, parts.query == nil else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="64"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>            self = .refused(&quot;Invalid file link.&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="65"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>            return</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="65" data-line="66"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="67"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>        let directory = (path as NSString).deletingLastPathComponent</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let base = document.isFileURL &amp;&amp; url.isFileURL ? document.deletingLastPathComponent().path : &quot;&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>        func resolve(_ linkedPath: String) -&gt; String? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard let relative = checkoutRelativePath(linkedPath, in: base) else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>            guard let relative = checkoutRelativePath(linkedPath, in: &quot;&quot;) else { return nil }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>            return directory.isEmpty ? relative : directory + &quot;/&quot; + relative</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="71" data-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // Even #L12 names a view on a compiled page. Validate the file URL</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // without asking the source-line parser to interpret that fragment.</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>        // Even #L12 names a view on a sibling page. Validate the path without</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>        // asking the source-line parser to interpret that fragment.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="75"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>        let fragment = parts.fragment</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="76"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>        let sibling = resolve(parts.path)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let compiled = parts.host?.isEmpty != false &amp;&amp; sibling.map(ReviewPageItem.isCompiledPath) == true</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if compiled || fragment?.hasPrefix(&quot;L&quot;) != true { parts.fragment = nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>        let isPage = sibling.map(ReviewPageItem.isCompiledPath) == true</td></tr>
+<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td>        if isPage || fragment?.hasPrefix(&quot;L&quot;) != true { parts.fragment = nil }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td>        guard let fileURL = parts.url else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="80"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign"> </td><td>            self = .refused(&quot;Invalid link.&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>            return</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="82"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="83"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>        self.init(url: fileURL)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard case .file(let file) = self, file.host == nil else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if compiled, let sibling {</td></tr>
+<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td>        guard case .file(let file) = self else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td>        if isPage, let sibling {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="86" data-line="86"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign"> </td><td>            self = .page(path: sibling, fragment: fragment == &quot;&quot; ? nil : fragment)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="87" data-line="87"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign"> </td><td>        } else if let resolved = resolve(file.path) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="88" data-line="88"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign"> </td><td>            self = Self(path: resolved, line: file.line)</td></tr>
+</tbody></table></div></div>
+
+<p>What a person sees on a compiled page: nothing. Captures arrive through the bridge; sibling
+links, anchors and <code>file.rs#L12</code> links land where they did, on the local Mac exactly as
+on the remote one (<code>repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork</code> now
+runs both).</p>
+
+<h2>One strange result, followed down</h2>
+
+<p>The plan's first probe said a <code>file:</code> base never loaded sibling files. The mounted
+probe disagreed by directory: under this checkout's <code>.lf/scratch</code> neither base loaded a
+sibling PNG, stylesheet or script; under <code>URL.temporaryDirectory</code> the <code>file:</code>
+base loaded all three. The rule the two results share: the <code>file:</code> base granted the page
+nothing, and siblings loaded only where the web content process could already read. Checkouts under
+a home directory are not such a place. The cause is observed, not traced into WebKit.</p>
+
+<p>For real use that means the change removes sibling loading only from a checkout that lives in a
+temporary directory, and the docs now state the single rule that results: embed, or build with
+<code>lf page build</code>. Recorded in <code>questions.md</code> item 4. It strengthens finding 1
+without changing it.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. One literal for the document address</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Review opens hand-written pages it cannot fully show</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em> The plan moved the address to
-  <code>ReviewPageLinks.document</code> and separately anchored <code>reviewAnchor</code> to the
-  string <code>"about:blank"</code>. Those are the same fact written twice, in two files. The plan
-  now puts <code>URL.reviewDocument</code> beside <code>reviewAnchor</code> in
-  <code>TerminalHyperlink.swift</code>; <code>ReviewPageLinks</code> and <code>TaskHTMLView</code> read
-  it, and <code>ReviewPageLinks.document</code> is deleted outright. The inline-frame allowlist
-  (<code>about:blank</code>, <code>about:srcdoc</code>) is a different rule and keeps its own literals.</p>
+  <p><em>Separate outcome. About a day once the choice is made. Carried from plan review.</em>
+  262 of 331 scratch pages on this Machine are hand-written and 107 reference a picture beside
+  them. Those pictures open in a browser from disk and do not open in native Review on any host.
+  This Task documents the limit and does not pick.</p>
+  <div class="lf-codeblock" data-path="docs/surfaces.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/surfaces.md</span><span class="lf-codeblock-range">:176-179</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>Desktop and Mobile load Review pages on `about:blank` without `localStorage`.</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>Hand-written `.lf/scratch/*.html` pages open without a dock. Embed images,</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>styles and scripts directly because sibling files do not load. Compiled pages</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>can also display captures stamped by `lf page build`.</td></tr>
+</tbody></table></div></div>
+  <div data-choice="f1-direction" data-label="1. Hand-written pages with pictures">
+    <button data-value="serve-siblings">1a. Review loads files beside any scratch page through the capture path</button>
+    <button data-value="build-only">1b. Pictures need lf page build; Review says so on the page</button>
+    <button data-value="leave">1c. Leave as documented</button>
+  </div>
 </div>
-  <div data-choice="f1" data-label="1. One literal for the document address">
+  <div data-choice="f1" data-label="1. Review opens hand-written pages it cannot fully show">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1343,50 +1422,17 @@ reload, as it already does on the remote Mac and the iPhone.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The plan changes a link on remote Machines and iPhone, and said it didn&#39;t</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Three rules for where a page operation runs</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em> Dropping the <code>url.isFileURL</code> arm does more
-  than remove the local Mac case. Today, on <code>about:blank</code> hosts, a link such as
-  <code>file:///co/notes.md#summary</code> drops the fragment and opens the file in Files. Sent
-  straight to the shared check it is refused with <code>Use #L followed by a valid line number in a
-  file link.</code>, which is what Chat and Terminal already say. A relative
-  <code>notes.md#summary</code> still opens the file.</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Models/TerminalHyperlink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TerminalHyperlink.swift</span><span class="lf-codeblock-range">:54-78</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        // WebKit adds about:/ to relative links after a jump on about:blank.</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        let aboutPath = blank &amp;&amp; target.hasPrefix(&quot;about:/&quot;) &amp;&amp; !target.hasPrefix(&quot;about://&quot;)</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        guard aboutPath || url.scheme == nil || url.isFileURL else {</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            self.init(url: url)</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        let fileTarget = aboutPath ? String(target.dropFirst(&quot;about:/&quot;.count)) : target</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        guard var parts = URLComponents(string: fileTarget), !parts.path.isEmpty, parts.query == nil,</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>              !aboutPath || parts.scheme == nil else {</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            self = .refused(&quot;Invalid file link.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        let directory = (path as NSString).deletingLastPathComponent</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        let base = document.isFileURL &amp;&amp; url.isFileURL ? document.deletingLastPathComponent().path : &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        func resolve(_ linkedPath: String) -&gt; String? {</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            guard let relative = checkoutRelativePath(linkedPath, in: base) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            return directory.isEmpty ? relative : directory + &quot;/&quot; + relative</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td></td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        // Even #L12 names a view on a compiled page. Validate the file URL</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        // without asking the source-line parser to interpret that fragment.</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        let fragment = parts.fragment</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        let sibling = resolve(parts.path)</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        let compiled = parts.host?.isEmpty != false &amp;&amp; sibling.map(ReviewPageItem.isCompiledPath) == true</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        if compiled || fragment?.hasPrefix(&quot;L&quot;) != true { parts.fragment = nil }</td></tr>
-</tbody></table></div></div>
-  <p>The direction holds: an absolute <code>file://</code> link is an ordinary link and gets the
-  ordinary checks. The plan's host table no longer calls the remote and Mobile rows unchanged, and
-  <code>pageLinksKeepTheSharedChecks</code> gains <code>file:///co/page.html#topic:7</code> and
-  <code>file:///co/notes.md#summary</code> so the new answer is pinned. No page on this Machine was
-  found using the absolute form.</p>
+  <p><em>Separate outcome. Half a day to investigate, unknown to fix. Carried from plan review.</em>
+  Local Desktop sends the stamped builder <code>directory</code> to its own server. Remote Desktop
+  swaps in this Mac's path for the repository. Mobile sends the stamped path untouched to the
+  connected Machine. If the host always named the repository, <code>localDirectoryOverride</code>
+  and the <code>local</code> check above would both disappear. Unverified for <code>memory.*</code>.</p>
 </div>
-  <div data-choice="f2" data-label="2. The plan changes a link on remote Machines and iPhone, and said it didn&#39;t">
+  <div data-choice="f2" data-label="2. Three rules for where a page operation runs">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1396,26 +1442,21 @@ reload, as it already does on the remote Mac and the iPhone.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Review opens hand-written pages it cannot fully show</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. isCompiledPath is true for pages nobody compiled</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome. About a day once the choice is made.</em> Review lists every
-  <code>.html</code> under <code>.lf/scratch</code>. On this Machine 262 of 331 are hand-written and
-  107 of those reference a picture beside them. None of those pictures has ever loaded in native
-  Review on any host. The same files open complete in a browser from disk.</p>
-  <p>Two ways to close it. Either Review reads sibling scratch files for unstamped pages through the
-  path it already uses for stamped captures, so a hand-written page looks the same in Review as in
-  a browser. Or Review says plainly that a page with pictures goes through <code>lf page build</code>,
-  and marks unstamped pages as plain documents. This Task adds one sentence to
-  <code>docs/surfaces.md</code> stating the limit and how to get pictures; it does not pick.</p>
-  <div data-choice="f3-direction" data-label="Hand-written pages with pictures">
-    <button data-value="serve-siblings">Review loads files beside any scratch page</button>
-    <button data-value="build-only">Pictures need lf page build; say so in Review</button>
-    <button data-value="leave">Leave as documented</button>
-  </div>
+  <p><em>Separate outcome. A rename, under an hour. Carried from plan review.</em> The call site in
+  link resolution now names its result <code>isPage</code>, which is the honest word. The function
+  keeps the old one.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewList.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewList.swift</span><span class="lf-codeblock-range">:13-16</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public static func isCompiledPath(_ path: String) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        path.hasSuffix(&quot;.html&quot;) &amp;&amp; !path.hasSuffix(&quot;.page.html&quot;)</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>            &amp;&amp; !path.hasPrefix(&quot;/&quot;) &amp;&amp; !path.split(separator: &quot;/&quot;).contains(&quot;..&quot;)</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="3. Review opens hand-written pages it cannot fully show">
+  <div data-choice="f3" data-label="3. isCompiledPath is true for pages nobody compiled">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1425,73 +1466,36 @@ reload, as it already does on the remote Mac and the iPhone.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Three rules for where a page operation runs</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome. Half a day to investigate, unknown to fix.</em>
-  <code>lf page build</code> stamps the builder's checkout root as <code>directory</code>. Local
-  Desktop sends that path to its own server. Remote Desktop swaps in this Mac's path for the same
-  repository and runs the operation here. Mobile sends the stamped path, untouched, to whichever
-  Machine the phone is connected to.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TaskHTMLView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TaskHTMLView.swift</span><span class="lf-codeblock-range">:43-47</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>            do {</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                if fields[&quot;directory&quot;] != nil, let directory = try await localDirectoryOverride() {</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>                    fields[&quot;directory&quot;] = .string(directory)</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>                let operation = JSONValue.object(fields)</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewPage.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewPage.swift</span><span class="lf-codeblock-range">:60-76</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    private func runOperation(_ payload: [String: Any]) async -&gt; [String: Any] {</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        guard let operation = payload[&quot;operation&quot;], JSONSerialization.isValidJSONObject(operation),</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>              let data = try? JSONSerialization.data(withJSONObject: operation, options: [.prettyPrinted, .sortedKeys]),</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>              let value = try? JSONDecoder().decode(JSONValue.self, from: data),</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>              case .string(let kind) = value[&quot;kind&quot;] else { return [&quot;error&quot;: &quot;Invalid operation payload&quot;] }</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        guard confirmation == nil else { return [&quot;cancelled&quot;: true] }</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        let accepted = await withCheckedContinuation { response in</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            confirmation = Confirmation(kind: kind, details: String(decoding: data, as: UTF8.self), response: response)</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        guard accepted else { return [&quot;cancelled&quot;: true] }</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            let raw = try await client.runPageOperation(value, requestID: payload[&quot;idempotency_key&quot;] as? String)</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            let result = try JSONSerialization.jsonObject(with: raw.bytes, options: .fragmentsAllowed)</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>            return [&quot;result&quot;: result]</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        } catch {</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            return [&quot;error&quot;: error.localizedDescription]</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        }</td></tr>
-</tbody></table></div></div>
-  <p>If the host always named the repository itself, <code>localDirectoryOverride</code> and the
-  local check would both disappear. That is not verified for every operation kind
-  (<code>memory.*</code> may care which checkout it gets), so the plan keeps the override and only
-  makes the locality question explicit.</p>
-</div>
-  <div data-choice="f4" data-label="4. Three rules for where a page operation runs">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. isCompiledPath is true for pages nobody compiled</span>
+    <span class="lf-decision-title">4. The subframe anchor guard lost its reason</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome. A rename, under an hour.</em> The function tests the shape of a path. The
-  stamp decides whether a page is compiled.</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewList.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewList.swift</span><span class="lf-codeblock-range">:13-16</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public static func isCompiledPath(_ path: String) -&gt; Bool {</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        path.hasSuffix(&quot;.html&quot;) &amp;&amp; !path.hasSuffix(&quot;.page.html&quot;)</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>            &amp;&amp; !path.hasPrefix(&quot;/&quot;) &amp;&amp; !path.split(separator: &quot;/&quot;).contains(&quot;..&quot;)</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    }</td></tr>
+  <p><em>This area, not this outcome. Minutes either way.</em> The guard cancelled a main-document
+  anchor aimed at a subframe because it could load the main file from disk. There is no file now;
+  the compress pass removed the comment and kept the line and its test rows. Without the guard an
+  inline frame would navigate to <code>about:blank#end</code> and go blank, so the line still
+  buys something small. Leave it; if the area is touched again, either restore a one-line reason or
+  delete the guard with its rows.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewPageRules.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewPageRules.swift</span><span class="lf-codeblock-range">:112-127</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    func decide(_ type: WKNavigationType, _ url: URL?, mainFrame: Bool?) -&gt; WKNavigationActionPolicy {</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>        if type == .linkActivated {</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            let policy = activate(url)</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            return mainFrame == true ? policy : .cancel</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>        guard type == .other, let url, let mainFrame else { return .cancel }</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        guard mainFrame else {</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>            return [&quot;about:blank&quot;, &quot;about:srcdoc&quot;].contains(url.absoluteString) ? .allow : .cancel</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        // A script can navigate back to the same URL before arrive(in:) runs.</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        if awaitingInitialLoad, url == .reviewDocument {</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            awaitingInitialLoad = false</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            return .allow</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>        return url.reviewAnchor != nil ? .allow : .cancel</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <p>It survives this Task under its current name because it does real work: it keeps sources,
-  absolute paths and <code>..</code> out of sibling page routing. Renaming it here would widen a
-  deletion Task for no behavior.</p>
 </div>
-  <div data-choice="f5" data-label="5. isCompiledPath is true for pages nobody compiled">
+  <div data-choice="f4" data-label="4. The subframe anchor guard lost its reason">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1501,22 +1505,23 @@ reload, as it already does on the remote Mac and the iPhone.</p>
 
 <h2>Notes</h2>
 
-<ul>
-  <li><strong>Subframe anchors.</strong> <code>decide</code> cancels a main-document anchor aimed at
-  a subframe because it "could load the main file from disk". On <code>about:blank</code> there is
-  no file; the worst case is an inline frame going blank. The guard is one line and a test, and the
-  plan keeps it with an honest comment.</li>
-  <li><strong><code>&lt;base href&gt;</code> in a hand-written page.</strong> A <code>#end</code>
-  click resolves against the page's own base and is handed off as a web link instead of scrolling.
-  True today on every host. Speculative; no page found doing it.</li>
-  <li><strong><code>localStorage</code>.</strong> The plan accepts the loss on the local Mac with no
-  shim. A page whose script reads <code>localStorage</code> outside a <code>try</code> at load time
-  stops running at that line, which is already the case on the remote Mac and iPhone. A second,
-  independent scan of this Machine found 65 hand-written pages that touch it and one access outside
-  a <code>try</code>, inside a click handler. No page stops at load.</li>
-</ul>
+<ol>
+  <li><strong>The loaders trust WebKit's default.</strong> <code>URL.reviewDocument</code> is what
+  the policy expects; neither loader passes it. Desktop is pinned by the mounted
+  <code>location.href</code> assertion. Mobile is pinned by nothing beyond the documented meaning of
+  <code>baseURL: nil</code>. If either default moved, <code>decide</code> would cancel the first
+  load and the page would stay empty, which is loud. Recorded direction (<code>questions.md</code>
+  item 5) keeps the constant internal; no change recommended.</li>
+  <li><strong><code>&lt;base href&gt;</code> in a hand-written page</strong> turns a
+  <code>#end</code> click into a web-link handoff on every host. Speculative; no page found.</li>
+  <li><strong><code>localStorage</code>.</strong> Accepted loss on the local Mac, no shim. One page
+  on this Machine writes it outside a <code>try</code>, in a click handler; no page stops at load.</li>
+  <li><strong>Not exercised here.</strong> No interactive Dev launch against a real remote Machine,
+  and no hand-driven iPhone. Mounted tests and screenshot fixtures stood in; <code>demo</code> or
+  review owns the rest.</li>
+</ol>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank","work":{"kind":"task","issue":"9ba34b"},"steer":{"kind":"work","work_id":"9ba34b8d-f249-8225-bb39-d0216c667700"},"operations":[],"images":[],"base":"ac1d4668dfe4d6626f2fa8762c871b7968d79ce3","head":"ac1d4668df","path":".lf/scratch/concept-review.html","build_id":"988ad16c9c3f437f","controls":[{"kind":"choice","id":"f1","label":"1. One literal for the document address","reference":"`.lf/scratch/concept-review.html` § 1. One literal for the document address: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The plan changes a link on remote Machines and iPhone, and said it didn't","reference":"`.lf/scratch/concept-review.html` § 2. The plan changes a link on remote Machines and iPhone, and said it didn't: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3-direction","label":"Hand-written pages with pictures","reference":"`.lf/scratch/concept-review.html` § Hand-written pages with pictures: ","options":[{"value":"serve-siblings","label":"Review loads files beside any scratch page","reply":"serve-siblings"},{"value":"build-only","label":"Pictures need lf page build; say so in Review","reply":"build-only"},{"value":"leave","label":"Leave as documented","reply":"leave"}]},{"kind":"choice","id":"f3","label":"3. Review opens hand-written pages it cannot fully show","reference":"`.lf/scratch/concept-review.html` § 3. Review opens hand-written pages it cannot fully show: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Three rules for where a page operation runs","reference":"`.lf/scratch/concept-review.html` § 4. Three rules for where a page operation runs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. isCompiledPath is true for pages nobody compiled","reference":"`.lf/scratch/concept-review.html` § 5. isCompiledPath is true for pages nobody compiled: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":53,"min_revision":53}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank","work":{"kind":"task","issue":"9ba34b"},"steer":{"kind":"work","work_id":"9ba34b8d-f249-8225-bb39-d0216c667700"},"operations":[],"images":[],"base":"ac1d4668dfe4d6626f2fa8762c871b7968d79ce3","head":"b3195ee136","path":".lf/scratch/concept-review.html","build_id":"3cf1d531af3211ee","controls":[{"kind":"choice","id":"f1-direction","label":"1. Hand-written pages with pictures","reference":"`.lf/scratch/concept-review.html` § 1. Hand-written pages with pictures: ","options":[{"value":"serve-siblings","label":"1a. Review loads files beside any scratch page through the capture path","reply":"serve-siblings"},{"value":"build-only","label":"1b. Pictures need lf page build; Review says so on the page","reply":"build-only"},{"value":"leave","label":"1c. Leave as documented","reply":"leave"}]},{"kind":"choice","id":"f1","label":"1. Review opens hand-written pages it cannot fully show","reference":"`.lf/scratch/concept-review.html` § 1. Review opens hand-written pages it cannot fully show: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Three rules for where a page operation runs","reference":"`.lf/scratch/concept-review.html` § 2. Three rules for where a page operation runs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. isCompiledPath is true for pages nobody compiled","reference":"`.lf/scratch/concept-review.html` § 3. isCompiledPath is true for pages nobody compiled: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The subframe anchor guard lost its reason","reference":"`.lf/scratch/concept-review.html` § 4. The subframe anchor guard lost its reason: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":53,"min_revision":53}}</script>
 <script>
 (function () {
   "use strict";

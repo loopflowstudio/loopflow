@@ -184,7 +184,22 @@ From concept-review (plan review, 2026-12-28). None blocks this Task; `ship-revi
 - **`isCompiledPath` names path shape, not the stamp.** Rename (for example `isPagePath`), under an
   hour, no behavior. Recommendation: drop unless the area is touched again.
 - **Subframe anchor guard.** `mainFrame == true ? policy : .cancel` in `decide` existed to stop a
-  disk load. On `about:blank` the worst case is an inline frame going blank. Kept with a reworded
-  comment; deleting it and its test rows is an option.
+  disk load. On `about:blank` the worst case is an inline frame going blank. Kept; the compress
+  pass removed its comment, so the line now carries no reason. Restore one line of why, or delete
+  the guard with its test rows. Recommendation: drop unless the area is touched again.
 - **`<base href>` in a hand-written page** turns a `#end` click into a web-link handoff on every
   host. Speculative; no page found doing it.
+
+From concept-review (built review of b3195ee136, 2026-12-28). Verdict: advance; no Review targets.
+
+- **The loaders trust WebKit's default address.** `URL.reviewDocument` is what the policy expects;
+  `page.load(html:)` and `loadHTMLString(_, baseURL: nil)` do not pass it. Desktop is pinned by the
+  mounted `location.href` assertion, Mobile by nothing. A moved default would leave the page empty
+  (the first load is cancelled), which is loud. Recorded direction keeps the constant internal.
+  Recommendation: drop.
+- **Why sibling files loaded only from a temporary directory.** The `file:` base granted nothing;
+  siblings loaded only where the web content process could already read. Observed in the mounted
+  probe, not traced into WebKit. Only a checkout in a temporary directory loses anything. Folds into
+  the hand-written pages finding above.
+- **Not exercised:** an interactive Dev launch against a real remote Machine, and a hand-driven
+  iPhone.

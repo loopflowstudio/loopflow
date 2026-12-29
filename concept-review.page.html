@@ -2,195 +2,160 @@
 
 <p>Area: how Loopflow Desktop and Mobile load, link and run a Review page, for one laptop that
 builds pages in its own Workspaces and also reads pages from an always-on Machine and from an
-iPhone. This is a plan review. No code exists on the branch yet, so every excerpt below is the
-code as it stands on <code>main</code> and every proposal is marked as one.</p>
+iPhone. This is a built review of <code data-no-check>b3195ee136</code>: the code exists, and every
+excerpt below is the branch as it stands.</p>
 
-<p><strong>Verdict.</strong> The plan's central move is right and stays: a native Review page is a
-supplied HTML string with no place on disk, so it gets one address, <code>about:blank</code>, on
-every host. Three small corrections went into <code>plan.md</code>. Nothing here blocks
-implementation, and nothing is irreversible.</p>
+<p><strong>Verdict: advance.</strong> The domain says a native Review page is a supplied HTML
+string with no place on disk. The code now says the same thing once. Nothing found blocks the
+outcome or contradicts recorded direction. Five items wait for <code>ship-review</code>; three of
+them were already waiting.</p>
 
 <h2>Domain and code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>The page you read is the HTML the Machine returned</td>
-      <td>Mismatch. A local Mac page also claims a <code>file:</code> address that WebKit never reads from, and three functions branch on it</td>
-      <td>Aligned. One address on all hosts</td>
-    </tr>
-    <tr>
-      <td>A link in a page means the same thing wherever you read it</td>
-      <td>Mismatch. An absolute <code>file://</code> link to a sibling page opens that page on the local Mac and opens Files elsewhere</td>
-      <td>Aligned, with one behavior change the plan called "unchanged" (finding 2)</td>
+      <td><code>TaskHTMLView</code> calls <code>page.load(html:)</code>; <code>MobileReviewPage</code> calls <code>loadHTMLString(_, baseURL: nil)</code>. No host builds an address.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>The address of the document</td>
-      <td>A mutable property on <code>ReviewPageLinks</code>, reset on each load</td>
-      <td>Plan kept a static on <code>ReviewPageLinks</code> plus a second <code>"about:blank"</code> literal in <code>reviewAnchor</code>. Now one constant (finding 1)</td>
+      <td>One constant, <code>URL.reviewDocument</code>, read by <code>reviewAnchor</code> and <code>ReviewPageLinks</code>. The mutable <code>ReviewPageLinks.document</code> is gone.</td>
+      <td>Yes. The loaders rely on WebKit's default rather than passing the constant (note 1)</td>
+    </tr>
+    <tr>
+      <td>A link in a page means the same thing wherever you read it</td>
+      <td><code>TerminalHyperlink(pageLink:from:)</code> has no host argument. Absolute <code>file://</code> links go to the shared check Chat and Terminal use.</td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>Whether this page came from this Machine</td>
-      <td>Inferred from "did we manage to build a <code>file:</code> URL"</td>
-      <td>Aligned. Asked directly: <code>files.machine == store.localMachineId</code></td>
-    </tr>
-    <tr>
-      <td>A compiled page (built by <code>lf page build</code>, carries the stamp)</td>
-      <td>Two meanings. <code>isCompiledPath</code> is true for any <code>.html</code> that is not a <code>.page.html</code>; the stamp check decides the bridge</td>
-      <td>Unchanged. Separate outcome (finding 5)</td>
+      <td><code>let local = files.machine == store.localMachineId</code></td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>Where a page's <code>data-lf</code> operation runs</td>
-      <td>Three rules across local Desktop, remote Desktop and Mobile</td>
-      <td>Unchanged. Separate outcome (finding 4)</td>
+      <td>Three rules across local Desktop, remote Desktop and Mobile; <code>localDirectoryOverride</code> survives</td>
+      <td>No. Separate outcome (finding 2)</td>
     </tr>
     <tr>
-      <td>A hand-written page with pictures beside it</td>
-      <td>Listed and opened by Review, pictures never load. 107 of 262 such pages on this Machine</td>
-      <td>Unchanged, and now said in the docs. Separate outcome (finding 3)</td>
+      <td>A hand-written page with files beside it</td>
+      <td>Listed and opened by Review; sibling files do not load. <code>docs/surfaces.md</code> now says so.</td>
+      <td>No. Separate outcome (finding 1)</td>
+    </tr>
+    <tr>
+      <td>A compiled page (carries the stamp)</td>
+      <td><code>isCompiledPath</code> still tests path shape; the local it feeds in link resolution was renamed <code>isPage</code>.</td>
+      <td>Half. Separate outcome (finding 3)</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section, and none is added: before code
-exists the corrections go straight into the plan.</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section and this pass adds none.
+The plan's own acceptance check holds: the <code>isFileURL|baseURL</code> grep over
+<code>ReviewPageRules.swift</code>, <code>TerminalHyperlink.swift</code> and
+<code>WorkReviewView.swift</code> prints nothing, and a mounted local and remote
+<code>TaskHTMLView</code> both report <code>location.href == "about:blank"</code>.</p>
 
-<h2>Biggest mismatch: an address that names a file nobody reads</h2>
-
-<p>The local Mac page is handed to WebKit as a string, exactly like the remote and iPhone page. The
-<code>file:</code> base only changes what the page believes its own URL is. That one belief then
-needs a builder with lexical path normalization, a mutable document on the link policy, and a
-second arm in link resolution.</p>
+<h2>Biggest mismatch, now closed: an address that named a file nobody read</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>Today. The address is built per page and threaded through three types.</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="186-207"></lf-file>
-    <lf-file path="swift/Loopflow/Views/ReviewPageRules.swift" lines="40-49"></lf-file>
-    <lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="3-13"></lf-file>
+    <p>On <code>main</code>. The address is built per page, normalized lexically, and doubles as
+    the answer to "is this Machine local?".</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="186-208" rev="base"></lf-file>
+    <lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="3-13" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p>Proposed, not yet written. One constant, and locality asked by name.</p>
-    <pre><code>// TerminalHyperlink.swift
-extension URL {
-    /// Every native Review page loads here.
-    public static let reviewDocument = URL(string: "about:blank")!
-
-    /// WebKit can encode the anchor separator itself on about:blank.
-    var reviewAnchor: String? {
-        let base = Self.reviewDocument.absoluteString
-        guard absoluteString.hasPrefix(base) else { return nil }
-        let suffix = absoluteString.dropFirst(base.count)
-        if suffix.hasPrefix("#") { return String(suffix.dropFirst()) }
-        if suffix.hasPrefix("%23") { return String(suffix.dropFirst(3)) }
-        return nil
-    }
-}
-
-// ReviewPageRules.swift
-public init(path: String, fragment: String? = nil,
-            openLink: @escaping @MainActor (TerminalHyperlink) -> Void)
-public func depart() { page = nil; awaitingInitialLoad = true }
-
-// WorkReviewView.swift
-let local = files.machine == store.localMachineId
-…
-}, localDirectoryOverride: {
-    if local { return nil }
-    guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
-    return try await query.repositoryPath(workspace.repository.rawValue)
-})</code></pre>
+    <p>At HEAD. One constant; locality asked by name.</p>
+    <lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="3-15"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="186-201"></lf-file>
   </div>
 </lf-component>
 
-<p>What a person sees: nothing, on a compiled page. Captures arrive through the bridge, sibling
-links, anchors and file links land where they did. On a hand-written page the only visible change
-is on the local Mac, where a theme or pick saved in <code>localStorage</code> stops surviving a
-reload, as it already does on the remote Mac and the iPhone.</p>
+<p>Link resolution lost its second arm with it. What is left reads top to bottom as one rule: an
+anchor stays in WebKit, anything with a scheme gets the shared check, a relative path resolves
+beside the page.</p>
+
+<lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="46-90"></lf-diff>
+
+<p>What a person sees on a compiled page: nothing. Captures arrive through the bridge; sibling
+links, anchors and <code>file.rs#L12</code> links land where they did, on the local Mac exactly as
+on the remote one (<code>repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork</code> now
+runs both).</p>
+
+<h2>One strange result, followed down</h2>
+
+<p>The plan's first probe said a <code>file:</code> base never loaded sibling files. The mounted
+probe disagreed by directory: under this checkout's <code>.lf/scratch</code> neither base loaded a
+sibling PNG, stylesheet or script; under <code>URL.temporaryDirectory</code> the <code>file:</code>
+base loaded all three. The rule the two results share: the <code>file:</code> base granted the page
+nothing, and siblings loaded only where the web content process could already read. Checkouts under
+a home directory are not such a place. The cause is observed, not traced into WebKit.</p>
+
+<p>For real use that means the change removes sibling loading only from a checkout that lives in a
+temporary directory, and the docs now state the single rule that results: embed, or build with
+<code>lf page build</code>. Recorded in <code>questions.md</code> item 4. It strengthens finding 1
+without changing it.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. One literal for the document address" recommendation="Fix here">
-  <p><em>This work. Applied to the plan.</em> The plan moved the address to
-  <code>ReviewPageLinks.document</code> and separately anchored <code>reviewAnchor</code> to the
-  string <code>"about:blank"</code>. Those are the same fact written twice, in two files. The plan
-  now puts <code>URL.reviewDocument</code> beside <code>reviewAnchor</code> in
-  <code>TerminalHyperlink.swift</code>; <code>ReviewPageLinks</code> and <code>TaskHTMLView</code> read
-  it, and <code>ReviewPageLinks.document</code> is deleted outright. The inline-frame allowlist
-  (<code>about:blank</code>, <code>about:srcdoc</code>) is a different rule and keeps its own literals.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. The plan changes a link on remote Machines and iPhone, and said it didn't" recommendation="Fix here">
-  <p><em>This work. Applied to the plan.</em> Dropping the <code>url.isFileURL</code> arm does more
-  than remove the local Mac case. Today, on <code>about:blank</code> hosts, a link such as
-  <code>file:///co/notes.md#summary</code> drops the fragment and opens the file in Files. Sent
-  straight to the shared check it is refused with <code>Use #L followed by a valid line number in a
-  file link.</code>, which is what Chat and Terminal already say. A relative
-  <code>notes.md#summary</code> still opens the file.</p>
-  <lf-file path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="54-78"></lf-file>
-  <p>The direction holds: an absolute <code>file://</code> link is an ordinary link and gets the
-  ordinary checks. The plan's host table no longer calls the remote and Mobile rows unchanged, and
-  <code>pageLinksKeepTheSharedChecks</code> gains <code>file:///co/page.html#topic:7</code> and
-  <code>file:///co/notes.md#summary</code> so the new answer is pinned. No page on this Machine was
-  found using the absolute form.</p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. Review opens hand-written pages it cannot fully show" recommendation="File Task">
-  <p><em>Separate outcome. About a day once the choice is made.</em> Review lists every
-  <code>.html</code> under <code>.lf/scratch</code>. On this Machine 262 of 331 are hand-written and
-  107 of those reference a picture beside them. None of those pictures has ever loaded in native
-  Review on any host. The same files open complete in a browser from disk.</p>
-  <p>Two ways to close it. Either Review reads sibling scratch files for unstamped pages through the
-  path it already uses for stamped captures, so a hand-written page looks the same in Review as in
-  a browser. Or Review says plainly that a page with pictures goes through <code>lf page build</code>,
-  and marks unstamped pages as plain documents. This Task adds one sentence to
-  <code>docs/surfaces.md</code> stating the limit and how to get pictures; it does not pick.</p>
-  <div data-choice="f3-direction" data-label="Hand-written pages with pictures">
-    <button data-value="serve-siblings">Review loads files beside any scratch page</button>
-    <button data-value="build-only">Pictures need lf page build; say so in Review</button>
-    <button data-value="leave">Leave as documented</button>
+<lf-component name="decision" id="f1" title="1. Review opens hand-written pages it cannot fully show" recommendation="File Task">
+  <p><em>Separate outcome. About a day once the choice is made. Carried from plan review.</em>
+  262 of 331 scratch pages on this Machine are hand-written and 107 reference a picture beside
+  them. Those pictures open in a browser from disk and do not open in native Review on any host.
+  This Task documents the limit and does not pick.</p>
+  <lf-file path="docs/surfaces.md" lines="176-179"></lf-file>
+  <div data-choice="f1-direction" data-label="1. Hand-written pages with pictures">
+    <button data-value="serve-siblings">1a. Review loads files beside any scratch page through the capture path</button>
+    <button data-value="build-only">1b. Pictures need lf page build; Review says so on the page</button>
+    <button data-value="leave">1c. Leave as documented</button>
   </div>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Three rules for where a page operation runs" recommendation="File Task">
-  <p><em>Separate outcome. Half a day to investigate, unknown to fix.</em>
-  <code>lf page build</code> stamps the builder's checkout root as <code>directory</code>. Local
-  Desktop sends that path to its own server. Remote Desktop swaps in this Mac's path for the same
-  repository and runs the operation here. Mobile sends the stamped path, untouched, to whichever
-  Machine the phone is connected to.</p>
-  <lf-file path="swift/LoopflowMac/Views/TaskHTMLView.swift" lines="43-47"></lf-file>
-  <lf-file path="swift/LoopflowiOS/MobileReviewPage.swift" lines="60-76"></lf-file>
-  <p>If the host always named the repository itself, <code>localDirectoryOverride</code> and the
-  local check would both disappear. That is not verified for every operation kind
-  (<code>memory.*</code> may care which checkout it gets), so the plan keeps the override and only
-  makes the locality question explicit.</p>
+<lf-component name="decision" id="f2" title="2. Three rules for where a page operation runs" recommendation="File Task">
+  <p><em>Separate outcome. Half a day to investigate, unknown to fix. Carried from plan review.</em>
+  Local Desktop sends the stamped builder <code>directory</code> to its own server. Remote Desktop
+  swaps in this Mac's path for the repository. Mobile sends the stamped path untouched to the
+  connected Machine. If the host always named the repository, <code>localDirectoryOverride</code>
+  and the <code>local</code> check above would both disappear. Unverified for <code>memory.*</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. isCompiledPath is true for pages nobody compiled" recommendation="Drop">
-  <p><em>Separate outcome. A rename, under an hour.</em> The function tests the shape of a path. The
-  stamp decides whether a page is compiled.</p>
+<lf-component name="decision" id="f3" title="3. isCompiledPath is true for pages nobody compiled" recommendation="Drop">
+  <p><em>Separate outcome. A rename, under an hour. Carried from plan review.</em> The call site in
+  link resolution now names its result <code>isPage</code>, which is the honest word. The function
+  keeps the old one.</p>
   <lf-file path="swift/Loopflow/Views/ReviewList.swift" lines="13-16"></lf-file>
-  <p>It survives this Task under its current name because it does real work: it keeps sources,
-  absolute paths and <code>..</code> out of sibling page routing. Renaming it here would widen a
-  deletion Task for no behavior.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The subframe anchor guard lost its reason" recommendation="Drop">
+  <p><em>This area, not this outcome. Minutes either way.</em> The guard cancelled a main-document
+  anchor aimed at a subframe because it could load the main file from disk. There is no file now;
+  the compress pass removed the comment and kept the line and its test rows. Without the guard an
+  inline frame would navigate to <code>about:blank#end</code> and go blank, so the line still
+  buys something small. Leave it; if the area is touched again, either restore a one-line reason or
+  delete the guard with its rows.</p>
+  <lf-file path="swift/Loopflow/Views/ReviewPageRules.swift" lines="112-127"></lf-file>
 </lf-component>
 
 <h2>Notes</h2>
 
-<ul>
-  <li><strong>Subframe anchors.</strong> <code>decide</code> cancels a main-document anchor aimed at
-  a subframe because it "could load the main file from disk". On <code>about:blank</code> there is
-  no file; the worst case is an inline frame going blank. The guard is one line and a test, and the
-  plan keeps it with an honest comment.</li>
-  <li><strong><code>&lt;base href&gt;</code> in a hand-written page.</strong> A <code>#end</code>
-  click resolves against the page's own base and is handed off as a web link instead of scrolling.
-  True today on every host. Speculative; no page found doing it.</li>
-  <li><strong><code>localStorage</code>.</strong> The plan accepts the loss on the local Mac with no
-  shim. A page whose script reads <code>localStorage</code> outside a <code>try</code> at load time
-  stops running at that line, which is already the case on the remote Mac and iPhone. A second,
-  independent scan of this Machine found 65 hand-written pages that touch it and one access outside
-  a <code>try</code>, inside a click handler. No page stops at load.</li>
-</ul>
+<ol>
+  <li><strong>The loaders trust WebKit's default.</strong> <code>URL.reviewDocument</code> is what
+  the policy expects; neither loader passes it. Desktop is pinned by the mounted
+  <code>location.href</code> assertion. Mobile is pinned by nothing beyond the documented meaning of
+  <code>baseURL: nil</code>. If either default moved, <code>decide</code> would cancel the first
+  load and the page would stay empty, which is loud. Recorded direction (<code>questions.md</code>
+  item 5) keeps the constant internal; no change recommended.</li>
+  <li><strong><code>&lt;base href&gt;</code> in a hand-written page</strong> turns a
+  <code>#end</code> click into a web-link handoff on every host. Speculative; no page found.</li>
+  <li><strong><code>localStorage</code>.</strong> Accepted loss on the local Mac, no shim. One page
+  on this Machine writes it outside a <code>try</code>, in a click handler; no page stops at load.</li>
+  <li><strong>Not exercised here.</strong> No interactive Dev launch against a real remote Machine,
+  and no hand-driven iPhone. Mounted tests and screenshot fixtures stood in; <code>demo</code> or
+  review owns the rest.</li>
+</ol>

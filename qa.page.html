@@ -1,0 +1,32 @@
+<h1>QA: Review pages on about:blank</h1>
+<p>Task 9ba34b. Desktop (local and remote), retained and Mobile pages all load on <code>about:blank</code>; no <code>baseURL</code> path remains in the Mac Review code.</p>
+
+<h2>What I ran</h2>
+<ul>
+<li><code>scripts/test_desktop.sh --filter 'TerminalHyperlinkTests|WorkReviewTests|WorkCompanionTests|DesignDisciplineTests|DesignRatchetTests'</code>: 106 tests, 5 suites, passed (desktop-final.log).</li>
+<li>Two iOS tests passed (mobile.log).</li>
+<li>Mounted <code>TaskHTMLView</code> probe with a real compiled page: stamped captures render, <code>location.href</code> is <code>about:blank</code> (probe.log, origins.log).</li>
+<li><code>grep isFileURL|baseURL</code> over the Review rules, <code>TaskHTMLView</code> and <code>WorkReviewView</code>: no hits. The one remaining <code>baseURL: nil</code> is the WebKit argument in <code>MobileReviewPage.loadHTMLString</code>.</li>
+<li>Rendered screenshots inspected for Review (wide, held, Studio Mac remote banner) in Dark, Light and Terracotta.</li>
+</ul>
+
+<h2>Screenshots</h2>
+<p>Review pane, wide, remote Machine away: page body renders, list, banners and Retry controls aligned, no raw paths or IDs.</p>
+<img src="screenshots/desktop-work-review-held-wide-loopflow-dark.png" width="640">
+<img src="screenshots/desktop-work-review-held-wide-loopflow-light.png" width="640">
+<img src="screenshots/desktop-work-review-held-wide-terracotta.png" width="640">
+
+<h2>Fixes made during QA</h2>
+<p>None needed. Nothing broke on the paths reached.</p>
+
+<h2>Not reached</h2>
+<ul>
+<li>No interactive launch of the Dev app on a real remote Machine; the mounted tests and screenshot fixtures stood in.</li>
+<li>iPhone device and Simulator were not driven by hand; two iOS tests only.</li>
+</ul>
+
+<h2>Still rough (worst first)</h2>
+<ol>
+<li>Hand-written scratch pages lose sibling images and CSS, and <code>localStorage</code> throws. One page (<code>redesign-studio/index.html</code>) writes it unguarded in a click handler. See questions.md items 1, 2 and 4.</li>
+<li>Absolute <code>file://</code> links to a sibling page with a non-line fragment are now refused, on remote Machines and iPhone as well as local (questions.md item 3). Pinned by tests.</li>
+</ol>

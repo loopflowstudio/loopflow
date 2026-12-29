@@ -1163,8 +1163,9 @@ impl SqliteStore {
         &self,
         task: &TaskId,
     ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        graphs_of_task(&conn, task)
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        graphs_of_task(&snapshot, task)
     }
 }
 

@@ -523,22 +523,26 @@ pending until delivery is recorded.
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
   reaches a breakpoint, fails, merges or closes. A
   steer for a child stays with the child.
-- **Flow steps** show in a Task's open work sessions as the run moves, and
-  none of them takes a turn or a token. Leave a Pi conversation open over an
-  overnight loop and its transcript reads:
+- **Flow steps** appear in open Task work sessions without entering model
+  context or starting a turn. If recovery retries an interrupted run, Pi
+  shows its ending before the retry, even across a server restart.
 
   ```
   LOO-1145 · build (lfp_3f…) · implement · pass 4 started
   LOO-1145 · build (lfp_3f…) · implement · pass 4 succeeded · 18m
   LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 started
+  LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 unknown · 2m
+  LOO-1145 · build (lfp_3f…) · unknown at loop-or-next · pass 4 · 20m
+  LOO-1145 · build (lfp_9a…) · loop-or-next · pass 4 started
   ```
 
-  A Pi conversation reopened mid-run shows the current run's lines from the
-  start, once each. A recorded run end limits those lines to conversations
-  that were open during the run. Claude shows the newest line in its status bar,
-  under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf run show <run-id>` only. The run settling
-  does not wake an idle conversation; it shows at the next prompt.
+  Pi shows each line once, including earlier steps of a run you join midway.
+  Open a conversation after a run ends and you skip that run. Claude shows
+  only the newest line in its status bar, under your own `statusLine` if you
+  have one. The previous ending stays there until the retry starts a step.
+  Codex, OpenCode and Antigravity show steps only in Desktop and
+  `lf run show <run-id>`. When a run settles, idle conversations stay idle
+  and receive the update at the next prompt.
 - **A Task's first open.** `lf run` prepares the conversation without starting
   its provider. Selecting a never-started or dormant Task opens **Chat** with
   its saved transcript or an empty composer. A board prepares a missing Session

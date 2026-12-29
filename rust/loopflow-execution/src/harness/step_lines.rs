@@ -1,18 +1,18 @@
-//! Step lines: each step the Task's current Graph run started or ended, and
-//! the run's own end, as one plain line its open work sessions show without a
-//! model turn. A line's key names its run, step and phase, so a receiver drops
-//! the lines it holds and nobody stores what was sent.
+//! Open work sessions show step and run events without a model turn.
+//! Stable keys let a log discard lines it already holds after a replay.
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::store::StoreResult;
+use crate::process::os_process;
+use crate::store::{ProcessIdentityEvidence, StoreResult};
 use loopflow_model::durable::TaskId;
+use loopflow_storage::graph_process::{Execution, GraphExecution};
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepLine {
-    /// `<run>/<step process>/<started|ended>`.
+    /// `<run>/<step process>/<started|ended>` or `<run>/ended`.
     pub key: String,
     pub text: String,
 }
@@ -28,27 +28,65 @@ pub fn file(home: &Path, process: &loopflow_model::id::AgentProcessId) -> PathBu
     directory(home).join(process.as_str())
 }
 
-/// The Task's latest Graph run as its open work sessions show it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// One Graph run as its open work sessions show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunLines {
     /// Each step's start, then its end once it ended, then the run's end,
     /// worded as the settle update words it; oldest first.
     pub lines: Vec<StepLine>,
     /// When the run wrote its end. A run whose process died without writing
     /// it has none, so every open conversation shows its ending.
-    pub ended_at: Option<i64>,
+    ended_at: Option<i64>,
 }
 
-/// The lines of the Task's latest Graph run.
-pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<RunLines> {
+impl RunLines {
+    pub fn visible_to(&self, started_at: i64) -> bool {
+        self.ended_at.is_none_or(|ended| ended >= started_at)
+    }
+}
+
+/// Launch order keeps a recovered run's ending ahead of its retry.
+pub fn task_runs(store: &SqliteStore, task: &TaskId) -> StoreResult<Vec<RunLines>> {
     let Some(row) = store.task(task)? else {
-        return Ok(RunLines::default());
+        return Ok(Vec::new());
     };
-    let Some(graph) = store.latest_task_graph(task)? else {
-        return Ok(RunLines::default());
+    store
+        .task_graphs(task)?
+        .iter()
+        .map(|graph| run_lines(store, &row.identifier, graph))
+        .collect()
+}
+
+fn run_lines(
+    store: &SqliteStore,
+    identifier: &str,
+    graph: &GraphExecution,
+) -> StoreResult<RunLines> {
+    let observed = os_process::observed_result(&graph.run).outcome();
+    // A live Graph may still reap its steps and record their real exits.
+    let mut dead_steps = Vec::new();
+    if observed.is_some() {
+        for step in &graph.steps {
+            if step.run.ended_at.is_none()
+                && os_process::step_evidence(&step.run, &graph.run) == ProcessIdentityEvidence::Dead
+            {
+                dead_steps.push(&step.run.id);
+            }
+        }
+    }
+    // Pi keeps the first ending for each key. Pick up exits written between
+    // the Task snapshot and the OS checks before publishing any unknowns.
+    let died = observed.is_some() && graph.run.ended_at.is_none();
+    let refreshed = if died || !dead_steps.is_empty() {
+        store
+            .graph_process(graph.id().as_str(), Execution::result)?
+            .map(|(current, _)| current)
+    } else {
+        None
     };
+    let graph = refreshed.as_ref().unwrap_or(graph);
     let run = graph.id();
-    let prefix = format!("{} · {} ({run})", row.identifier, graph.name);
+    let prefix = format!("{identifier} · {} ({run})", graph.name);
     let mut lines = Vec::new();
     for step in &graph.steps {
         let detail = step.detail(&graph.compiled);
@@ -58,46 +96,37 @@ pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<RunLines> 
             key: format!("{run}/{id}/started"),
             text: format!("{prefix} · {position} started"),
         });
-        let (Some(ended), Some(outcome)) = (detail.completed_at, detail.outcome.as_deref()) else {
-            continue;
+        let outcome = match detail.outcome.as_deref() {
+            Some(outcome) => outcome,
+            None if dead_steps.contains(&id) => "unknown",
+            None => continue,
         };
         lines.push(StepLine {
             key: format!("{run}/{id}/ended"),
-            text: format!(
-                "{prefix} · {position} {outcome} · {}",
-                took(detail.started_at, ended)
-            ),
+            text: format!("{prefix} · {position} {outcome}{}", elapsed(&step.run)),
         });
     }
-    let result = crate::process::os_process::observed_result(&graph.run);
-    let Some(outcome) = result.outcome() else {
-        return Ok(RunLines {
-            lines,
-            ended_at: None,
+    if let Some(outcome) = graph.run.result().outcome().or(observed) {
+        let step = graph.latest().map(|step| step.detail(&graph.compiled));
+        let ending = super::task_updates::run_end(outcome, step.as_ref());
+        lines.push(StepLine {
+            key: format!("{run}/ended"),
+            text: format!("{prefix} · {ending}{}", elapsed(&graph.run)),
         });
-    };
-    let step = graph.latest().map(|step| step.detail(&graph.compiled));
-    let ending = super::task_updates::run_end(outcome, step.as_ref());
-    // A run that died without writing its end has no span to show.
-    let text = match graph.run.ended_at {
-        Some(ended) => format!(
-            "{prefix} · {ending} · {}",
-            took(graph.run.started_at, ended)
-        ),
-        None => format!("{prefix} · {ending}"),
-    };
-    lines.push(StepLine {
-        key: format!("{run}/ended"),
-        text,
-    });
+    }
     Ok(RunLines {
         lines,
         ended_at: graph.run.ended_at,
     })
 }
 
-fn took(started: i64, ended: i64) -> String {
-    crate::desktop_exits::duration(chrono::TimeDelta::seconds((ended - started).max(0)))
+// An observed death has no duration until recovery records the end.
+fn elapsed(run: &Execution) -> String {
+    let Some(ended) = run.ended_at else {
+        return String::new();
+    };
+    let span = chrono::TimeDelta::seconds((ended - run.started_at).max(0));
+    format!(" · {}", crate::desktop_exits::duration(span))
 }
 
 #[cfg(test)]
@@ -137,7 +166,7 @@ mod tests {
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
         );
-        let lines = super::current_run(&store, &task).unwrap().lines;
+        let lines = super::task_runs(&store, &task).unwrap().remove(0).lines;
         let texts = lines
             .iter()
             .map(|line| line.text.as_str())
@@ -159,18 +188,78 @@ mod tests {
         store
             .finish_run(RunOwner::GraphRun, &run, 20, Some(1), Some("lint failed"))
             .unwrap();
-        let ended = super::current_run(&store, &task).unwrap();
+        let ended = super::task_runs(&store, &task).unwrap().remove(0);
         let end = ended.lines.last().unwrap();
         assert_eq!(end.key, format!("{run}/ended"));
         assert_eq!(end.text, format!("{prefix} · failed at gate · 0s"));
         assert_eq!(ended.ended_at, Some(20));
 
-        // A later run replaces the earlier run's lines.
-        let next = store.test_graph("build", "/steps", &[("implement", None)], None);
-        let lines = super::current_run(&store, &task).unwrap().lines;
-        assert_eq!(lines.len(), 1);
-        assert!(lines[0]
-            .text
-            .contains(&format!("({next}) · implement started")));
+        assert!(ended.visible_to(20));
+        assert!(!ended.visible_to(21));
+    }
+
+    #[test]
+    fn an_observed_death_picks_up_exits_written_since_the_snapshot() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
+        let run = store.test_graph_started("build", "/steps", &[("gate", None)], None, 10);
+        let mut graph = store
+            .graphs_at(std::path::Path::new("/steps"))
+            .unwrap()
+            .remove(0);
+        for process in [&mut graph.run, &mut graph.steps[0].run] {
+            process.pid = Some(std::process::id());
+            process.os_started_at = Some(1);
+        }
+        store
+            .finish_run(
+                RunOwner::GraphStep,
+                &graph.steps[0].run.id,
+                12,
+                Some(0),
+                None,
+            )
+            .unwrap();
+        store
+            .finish_run(RunOwner::GraphRun, &run, 13, Some(130), None)
+            .unwrap();
+
+        let ended = super::run_lines(&store, "TASK", &graph).unwrap();
+        assert_eq!(ended.ended_at, Some(13));
+        assert!(ended.lines[1].text.ends_with("gate succeeded · 2s"));
+        assert!(ended.lines[2].text.ends_with("interrupted at gate · 3s"));
+
+        // A stale step alone also needs the re-read.
+        graph.run.ended_at = Some(13);
+        graph.run.exit_code = Some(130);
+        assert_eq!(super::run_lines(&store, "TASK", &graph).unwrap(), ended);
+    }
+
+    #[test]
+    fn a_dead_step_waits_for_its_graph_to_record_the_exit() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
+        store.test_graph("build", "/steps", &[("gate", None)], None);
+        let mut graph = store
+            .graphs_at(std::path::Path::new("/steps"))
+            .unwrap()
+            .remove(0);
+        graph.run.pid = Some(std::process::id());
+        graph.run.os_started_at =
+            super::os_process::process_started_at(std::process::id()).unwrap();
+        graph.steps[0].run.pid = Some(std::process::id());
+        graph.steps[0].run.os_started_at = Some(1);
+        assert_eq!(
+            super::run_lines(&store, "TASK", &graph)
+                .unwrap()
+                .lines
+                .len(),
+            1
+        );
+        graph.run.os_started_at = Some(1);
+        let lines = super::run_lines(&store, "TASK", &graph).unwrap().lines;
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].text.ends_with("gate unknown"));
+        assert!(lines[2].text.ends_with("unknown at gate"));
     }
 }

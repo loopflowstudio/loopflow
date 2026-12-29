@@ -1,0 +1,15 @@
+<h1>QA: Mobile TaskDiffView on DiffSurface (0415fa)</h1>
+<h2>Ran</h2>
+<p>iOS Simulator tests: transcript file links open a diff, terminal link notice and file sheet, task diff across themes. All passed (exit 0). Rendered PNGs inspected in Light, Dark, Terracotta.</p>
+<h2>Works</h2>
+<ul>
+<li>Aligned old/new line numbers, +/− markers, word-level fills, muted hunk header on codeWell, in all three themes.</li>
+<li>Terminal diff opens with line 42 highlighted and vertically centered.</li>
+<li>Gutters line up with the sheet header's left edge; row fills run full-bleed; long lines scroll horizontally.</li>
+<li>Truncation notice shows above the diff in secondary ink, not failure red.</li>
+</ul>
+<h2>Not reached</h2>
+<p>Physical iPhone text selection and copy by long-press (Simulator tests do not drive it); Desktop test suites not re-run here.</p>
+<h2>Still broken</h2><p>Nothing found.</p>
+<img src="screenshots/task-diff-Loopflow-Dark.png" width="260"><img src="screenshots/task-diff-Loopflow-Light.png" width="260"><img src="screenshots/task-diff-Terracotta.png" width="260">
+<img src="screenshots/terminal-diff-Loopflow-Light.png" width="260"><img src="screenshots/terminal-diff-Loopflow-Dark.png" width="260"><img src="screenshots/terminal-diff-Terracotta.png" width="260">

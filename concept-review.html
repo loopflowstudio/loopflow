@@ -1153,7 +1153,18 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: Mobile unified diff reading</h1>
 
-<p><strong>Area &amp; setup:</strong> Unified-diff reading across Loopflow clients — one laptop or always-on Machine serving a Task checkout over <code>work.diff</code> / <code>work.changes</code>, viewed on iPhone in <strong>Loopflow Mobile</strong> (<code>TaskDiffView</code> inside <code>MobileSheetContainerView</code>) alongside <strong>Loopflow Desktop</strong> (<code>WorkChangesView</code>) and inline Chat turn diffs (<code>ChatTurnDiffCard</code>). Pre-code plan review (no <code>## Review targets</code> yet; zero production edits on <code>HEAD</code>).</p>
+<p><strong>Area &amp; setup:</strong> Unified-diff reading across Loopflow clients — one laptop or always-on Machine serving a Task checkout over <code>work.diff</code> / <code>work.changes</code>, viewed on iPhone in <strong>Loopflow Mobile</strong> (<code>TaskDiffView</code> inside <code>MobileSheetContainerView</code>) alongside <strong>Loopflow Desktop</strong> (<code>WorkChangesView</code>) and inline Chat turn diffs (<code>ChatTurnDiffCard</code>). Built review against <code>HEAD</code> (<code>a18b4b33f9</code>) after implementation, Simulator QA, and compression.</p>
+
+<h2>Review targets &amp; outcome check</h2>
+
+<p>No unmet <code>## Review targets</code> were recorded in <code>plan.md</code>. All outcome criteria and pre-code plan fixes hold at <code>HEAD</code>:</p>
+
+<ul>
+  <li><strong>Single diff parser &amp; paint model (met):</strong> Every diff consumer in <code>swift/</code> (<code>WorkChangesView</code>, <code>TaskDiffView</code>, <code>ChatTurnDiffCard</code>) parses through <code>ReviewDiff.parse</code> → <code>ReviewFile.rows</code> and paints through <code>LoopflowPalette.diffLine</code>. <code>PatchLine</code> and <code>TaskDiffView</code>’s manual row <code>switch</code> and <code>@Environment(\.theme)</code> are deleted (<code>design_ratchet_baseline.json</code> lowered <code>LoopflowiOS.paletteReference</code> from 45 to 41).</li>
+  <li><strong>Read-only <code>DiffSurface</code> + full-bleed row inset (met):</strong> <code>DiffSurface</code> defaults <code>cursor</code>, <code>selected</code>, <code>inset</code>, and optional <code>select</code>; when <code>select == nil</code> it omits <code>.onTapGesture</code> so long-press text selection works without jumping the cursor. Row-level <code>.padding(.horizontal, inset)</code> keeps horizontal scroll and row fills full-bleed while aligning gutters with <code>MobileSheetContainerView</code>’s header.</li>
+  <li><strong>CRLF handling &amp; off-main-actor parsing (met):</strong> <code>ReviewDiff.parse</code> splits on both <code>\n</code> and <code>\r\n</code> (Swift treats CRLF as one grapheme cluster), pinned in <code>SessionLinksTests</code>. <code>TaskDiffView.Patch</code> parses in a <code>@concurrent init</code> off <code>@MainActor</code>, checks cancellation before writing state, and falls back to <code>.file</code> when a linked line is outside the patch.</li>
+  <li><strong>Visual verification across themes (met):</strong> Simulator captures in Light, Dark, Terracotta, and Terracotta Light show aligned dual gutters, <code>+</code>/<code>−</code> markers, word-level fills, muted <code>textSecondary</code> hunk headers on <code>codeWell</code>, secondary-ink truncation notice, and line-42 target centering with <code>selectionFill</code>.</li>
+</ul>
 
 <h2>Domain vs. code concepts</h2>
 
@@ -1161,40 +1172,40 @@ button.lf-mark-number {
   <thead>
     <tr>
       <th>Domain concept</th>
-      <th>Current code</th>
+      <th>Code at <code>HEAD</code></th>
       <th>Alignment &amp; verdict</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td><strong>Unified patch → structured rows</strong></td>
-      <td><code>ReviewDiff.parse</code> + <code>ReviewFile.rows</code> (Desktop &amp; Chat) vs. <code>PatchLine.parse</code> (Mobile only)</td>
-      <td><strong>Split concept.</strong> Mobile parses git patches twice differently: raw headers leak as rows, word spans are absent, and <code>\ No newline</code> becomes a context row. Plan deletes <code>PatchLine</code> and converges on <code>ReviewDiff</code>.</td>
+      <td><code>ReviewDiff.parse</code> + <code>ReviewFile.rows</code> shared by Desktop, Mobile, and Chat; <code>PatchLine</code> deleted</td>
+      <td><strong>Aligned.</strong> One parser owns git headers, hunk spans, CRLF splitting, word-level spans, and binary detection across all clients.</td>
     </tr>
     <tr>
       <td><strong>Diff row paint &amp; selection</strong></td>
-      <td><code>LoopflowPalette.diffLine</code> inside <code>DiffSurface</code> (Desktop) vs. manual <code>switch</code> on <code>@Environment(\.theme)</code> in <code>TaskDiffView</code></td>
-      <td><strong>Split concept.</strong> Mobile omits <code>.textSelection(.enabled)</code>, paints hunk headers in <code>palette.text</code> instead of <code>palette.textSecondary</code>, and drops line numbers and cursor highlight. Plan moves <code>TaskDiffView</code> onto <code>DiffSurface</code>.</td>
+      <td><code>LoopflowPalette.diffLine</code> inside <code>DiffSurface</code> (Desktop &amp; Mobile) and <code>ChatTurnDiffFile</code> (inline wrapped)</td>
+      <td><strong>Aligned.</strong> Contrast-verified fills (<code>diffAdded</code>, <code>diffRemoved</code>, <code>codeWell</code>, <code>selectionFill</code>) and <code>.textSelection(.enabled)</code> live once in <code>LoopflowDesign</code>.</td>
     </tr>
     <tr>
       <td><strong>Read-only vs. interactive diff surface</strong></td>
-      <td><code>DiffSurface</code> mandates non-optional <code>selected: Set&lt;Int&gt;</code> and <code>select: (Int) -&gt; Void</code>, attaching <code>.onTapGesture</code> to every row</td>
-      <td><strong>Minor mismatch (fixed in plan).</strong> On iPhone, a row tap would jump <code>cursor</code> to <code>y: 0.5</code> under the finger and fight long-press text copy. Making <code>select: ((Int) -&gt; Void)? = nil</code> (omitting <code>.onTapGesture</code> when <code>nil</code>) and defaulting <code>selected: Set&lt;Int&gt; = []</code> keeps read-only callers honest.</td>
-    </tr>
-    <tr>
-      <td><strong>Scroll viewport vs. row inset</strong></td>
-      <td>Plan proposed <code>DiffSurface(...).padding(.horizontal, Spacing.md)</code> outside <code>DiffSurface</code></td>
-      <td><strong>Biggest mismatch (fixed in plan).</strong> Outer horizontal padding shrinks <code>DiffSurface</code>’s <code>ScrollView</code> viewport by 32 pt, clipping long code lines mid-screen and breaking full-bleed row fills. Moved inside <code>DiffSurface</code> as row-level <code>inset: CGFloat = 0</code>.</td>
+      <td><code>DiffSurface</code> takes optional <code>select: ((Int) -&gt; Void)? = nil</code> and row-level <code>inset: CGFloat = 0</code></td>
+      <td><strong>Aligned.</strong> Desktop passes <code>select:</code> for cursor/Shift-click notes at <code>inset: 0</code>; Mobile omits <code>select:</code> and passes <code>inset: Spacing.md</code> for full-bleed rows aligned to the sheet header.</td>
     </tr>
     <tr>
       <td><strong>Truncation notice tone</strong></td>
-      <td>Desktop <code>WorkChangesView</code> uses default <code>InlineCallout</code> (<code>.failure</code> red); Chat uses <code>palette.warning</code>; Mobile plan uses <code>.stopped</code></td>
-      <td><strong>Inconsistent across clients (deferred).</strong> Mobile follows <code>DESIGN.md</code> (never failure ink on diffs). Desktop’s default <code>.failure</code> tone and Chat’s <code>.warning</code> tone belong in a separate Desktop/shared cleanup so this <code>mobile</code>-flow Task stays scoped.</td>
+      <td>Mobile uses <code>InlineCallout(..., tone: .stopped)</code>; Desktop <code>WorkChangesView</code> defaults to <code>.failure</code> red; Chat uses <code>palette.warning</code></td>
+      <td><strong>Inconsistent outside this diff (separate outcome).</strong> Mobile honors <code>DESIGN.md</code> (never failure ink on diffs). Desktop and Chat alignment is deferred to a small Desktop/shared cleanup.</td>
     </tr>
     <tr>
       <td><strong>Whole-file companion surface</strong></td>
       <td>Desktop uses <code>CodeSurface</code>; Mobile <code>TaskFileView</code> still uses private <code>CodeScroll</code> + raw <code>Text</code> + <code>@Environment(\.theme)</code></td>
-      <td><strong>Split concept outside this Task (separate outcome).</strong> Unifying <code>TaskFileView</code> onto <code>CodeSurface</code> in a follow-up retires <code>CodeScroll</code> completely and adds line numbers, syntax coloring, and centered <code>selectionFill</code>.</td>
+      <td><strong>Split concept outside this Task (separate outcome).</strong> Moving <code>TaskFileView</code> onto <code>CodeSurface</code> in a follow-up deletes <code>CodeScroll</code> completely.</td>
+    </tr>
+    <tr>
+      <td><strong>Skipped-line expansion (<code>ReviewGap</code>)</strong></td>
+      <td><code>ReviewGap.lines(in:)</code> in <code>DiffPatch.swift</code> still splits with <code>separator: "\n"</code> and has zero callers</td>
+      <td><strong>Minor latent mismatch outside this diff (separate outcome).</strong> Fails on CRLF files just like <code>ReviewDiff.parse</code> did; currently unused across <code>swift/</code>.</td>
     </tr>
   </tbody>
 </table>
@@ -1206,155 +1217,141 @@ button.lf-mark-number {
     <tr>
       <th>Noun</th>
       <th>Verdict</th>
-      <th>Justification</th>
+      <th>Evidence at <code>HEAD</code></th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td><code>PatchLine</code> (<code>TaskWorkspace.swift</code>)</td>
-      <td><strong>Delete</strong></td>
-      <td>Single caller (<code>TaskDiffView</code>) + one unit test. Fully superseded by <code>ReviewDiff.parse</code> + <code>ReviewFile.rows</code>.</td>
+      <td><strong>Deleted</strong></td>
+      <td>Removed completely; zero references remain in <code>swift/</code>.</td>
     </tr>
     <tr>
       <td><code>TaskDiffView</code> manual row <code>switch</code> &amp; <code>@Environment(\.theme)</code></td>
-      <td><strong>Delete</strong></td>
-      <td>Replaced by <code>DiffSurface</code> + <code>InlineCallout</code> reading <code>@Environment(\.palette)</code>; drops <code>LoopflowiOS.paletteReference</code> from 45 to 41.</td>
+      <td><strong>Deleted</strong></td>
+      <td>Replaced by <code>DiffSurface</code> + <code>InlineCallout(..., tone: .stopped)</code>; <code>LoopflowiOS.paletteReference</code> ratcheted down from 45 to 41.</td>
     </tr>
     <tr>
       <td><code>DiffSurface</code> &amp; <code>LoopflowPalette.diffLine</code></td>
       <td><strong>Survive (updated)</strong></td>
-      <td>Single shared two-axis diff renderer and paint model across Desktop and Mobile. Gains optional <code>select</code>, default <code>selected</code>/<code>cursor</code>, and row-level <code>inset: CGFloat = 0</code>.</td>
+      <td>Single shared two-axis diff surface across Desktop and Mobile; gains default <code>cursor</code>/<code>selected</code>, optional <code>select</code>, and row-level <code>inset</code>.</td>
     </tr>
     <tr>
       <td><code>TaskDiffView.Patch</code></td>
       <td><strong>Survive (reshaped)</strong></td>
-      <td>6-line private <code>Sendable</code> value parsed inside <code>Task.detached</code>; no wrapper shared with <code>CompanionPatch</code> needed (only 3 lines in common).</td>
+      <td>Private <code>Sendable</code> value with <code>@concurrent init(_:line:) async</code> computing <code>rows</code>, <code>maximum</code>, <code>target</code>, <code>binary</code>, and <code>truncated</code> off <code>@MainActor</code>.</td>
     </tr>
     <tr>
       <td><code>CompanionPatch</code> (<code>WorkChangesView.swift</code>)</td>
       <td><strong>Survive</strong></td>
-      <td>Distinct Desktop-only responsibilities: <code>n</code>/<code>p</code> hunk stepping, whole-file revision jumps (<code>source(at:)</code>), and <code>ReviewComments</code> note anchoring.</td>
+      <td>Distinct Desktop behavior: <code>n</code>/<code>p</code> hunk stepping, whole-file revision lookup (<code>source(at:)</code>), and <code>ReviewComments</code> note anchoring.</td>
     </tr>
     <tr>
       <td><code>ChatTurnDiffCard</code> / <code>ChatTurnDiffFile</code></td>
       <td><strong>Survive</strong></td>
-      <td>Distinct inline behavior: wrapped lines inside Chat (no nested two-axis scroll), 1,000-UTF-16-unit line cap, inline note editors. Already shares <code>ReviewDiff</code> and <code>palette.diffLine</code>.</td>
+      <td>Distinct inline behavior: wrapped lines inside Chat (no nested two-axis scroll), 1,000-UTF-16-unit line cap, inline note editors.</td>
     </tr>
     <tr>
       <td><code>CodeScroll</code> (<code>TaskWorkspaceView.swift</code>)</td>
       <td><strong>Survive (for now)</strong></td>
-      <td>Dropped from <code>TaskDiffView</code>; still used by <code>TaskFileView</code> until a separate follow-up moves <code>TaskFileView</code> onto <code>CodeSurface</code>.</td>
+      <td>Dropped from <code>TaskDiffView</code>; sole remaining caller is <code>TaskFileView</code> (candidate for deletion when <code>TaskFileView</code> moves to <code>CodeSurface</code>).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch &amp; recommendation</h2>
+<h2>Biggest mismatch resolved &amp; committed result</h2>
 
-<p>Because <code>DiffSurface</code> owns its own two-axis <code>ScrollView</code> (<code>GeometryReader { ScrollView([.vertical, .horizontal]) { ... } }</code>), wrapping <code>DiffSurface</code> in outer <code>.padding(.horizontal, Spacing.md)</code> shrinks the scroll viewport itself by 32 pt on a 375 pt iPhone screen. Almost every code line with dual line-number gutters overflows 343 pt, so horizontal scroll clips against an invisible vertical wall 16 pt from both screen edges and row backgrounds (<code>codeWell</code>, <code>diffAdded</code>, <code>diffRemoved</code>, <code>selectionFill</code>) stop short of the sheet edges instead of running full-bleed under <code>MobileSheetContainerView</code>’s full-bleed divider.</p>
-
-<p><strong>Fix applied to <code>plan.md</code>:</strong> Add row-level <code>inset: CGFloat = 0</code> to <code>DiffSurface</code>, applied inside <code>line(at:metrics:width:)</code> after <code>.fixedSize()</code> and before <code>LineWidth</code> measurement, <code>.frame(minWidth: width, alignment: .leading)</code>, and <code>.background(paint.fill)</code>. Desktop keeps default <code>inset: 0</code> (zero change inside Desktop’s already-padded <code>WorkChangesView</code> pane); Mobile passes <code>inset: Spacing.md</code> for full-bleed scroll and row fills with gutters aligned to the sheet title and trailing scroll margin on long lines.</p>
+<p>Before this branch, Mobile’s <code>TaskDiffView</code> maintained a parallel unified-diff parser (<code>PatchLine</code>) and manual row styling that leaked git headers, omitted line numbers, word highlights, and <code>.textSelection(.enabled)</code>, and painted hunk headers in primary <code>palette.text</code>. Moving <code>TaskDiffView</code> onto <code>DiffSurface</code> — with row-level <code>inset: Spacing.md</code> and <code>select: nil</code> — resolves both the split concept and the full-bleed horizontal scroll alignment on iPhone without altering Desktop.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Original plan: outer viewport padding clips horizontal scroll and row fills 16 pt inside the sheet edges, and requires a ceremonial <code>selected: []</code>.</p>
-    <pre><code>// Proposed in original plan.md
-DiffSurface(rows: diff.rows, maximum: diff.maximum,
-            cursor: diff.target, selected: [])
-    .padding(.horizontal, Spacing.md)</code></pre>
-    <p>Current <code>DiffSurface</code> in <code>swift/LoopflowDesign/Data/DiffSurface.swift</code>:</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range">:48-105</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    public init(rows: [Row], maximum: Int, cursor: Int?, selected: Set&lt;Int&gt;, select: @escaping (Int) -&gt; Void) {</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        self.rows = rows</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        self.maximum = maximum</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        self.cursor = cursor</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        self.selected = selected</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        self.select = select</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td></td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    public var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        let metrics = CodeMetrics(maximum: maximum)</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        GeometryReader { viewport in</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            let width = max(viewport.size.width, contentWidth)</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            ScrollViewReader { proxy in</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                ScrollView([.vertical, .horizontal]) {</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                    LazyVStack(alignment: .leading, spacing: 0) {</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                        ForEach(rows.indices, id: \.self) { index in</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>                            line(at: index, metrics: metrics, width: width)</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                                .contentShape(Rectangle())</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>                                .onTapGesture { select(index) }</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                    .font(Typography.mono)</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>                    .onPreferenceChange(LineWidth.self) { contentWidth = $0 }</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>                .defaultScrollAnchor(.topLeading, for: .alignment)</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>                .onChange(of: cursor, initial: true) { _, index in</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>                    if let index, rows.indices.contains(index) { proxy.scrollTo(index, anchor: UnitPoint(x: 0, y: 0.5)) }</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td></td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    private func line(at index: Int, metrics: CodeMetrics, width: CGFloat) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>        let row = rows[index]</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        let paint = palette.diffLine(row, selected: selected.contains(index), cursor: cursor == index)</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>        return HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            if !row.isHunk {</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>                metrics.number(row.old)</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                metrics.number(row.new)</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                Text(verbatim: paint.marker + &quot; &quot;)</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            HighlightedText(paint.code)</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>                .textSelection(.enabled)</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>                .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        .foregroundStyle(paint.gutter)</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        .fixedSize()</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>        .overlay {</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>            GeometryReader { proxy in</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                Color.clear.preference(key: LineWidth.self, value: proxy.size.width)</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>            .allowsHitTesting(false)</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        .frame(minWidth: width, alignment: .leading)</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        .padding(.vertical, Spacing.xxs)</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        .background(paint.fill)</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>}</td></tr>
+    <p>At base (<code>cab4df6a2c</code>): hand-styled <code>PatchLine</code> rows inside <code>CodeScroll</code> reading <code>@Environment(\.theme)</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:843-917 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="843"><td class="lf-ln lf-ln-single">843</td><td>struct TaskDiffView: View {</td></tr>
+<tr class="lf-code-row" data-old-line="844"><td class="lf-ln lf-ln-single">844</td><td>    let client: RemoteMobileClient</td></tr>
+<tr class="lf-code-row" data-old-line="845"><td class="lf-ln lf-ln-single">845</td><td>    let task: MobileTask</td></tr>
+<tr class="lf-code-row" data-old-line="846"><td class="lf-ln lf-ln-single">846</td><td>    let path: String</td></tr>
+<tr class="lf-code-row" data-old-line="847"><td class="lf-ln lf-ln-single">847</td><td>    let line: Int?</td></tr>
+<tr class="lf-code-row" data-old-line="848"><td class="lf-ln lf-ln-single">848</td><td>    let sheet: MobileSheetStack</td></tr>
+<tr class="lf-code-row" data-old-line="849"><td class="lf-ln lf-ln-single">849</td><td>    let machine: String?</td></tr>
+<tr class="lf-code-row" data-old-line="850"><td class="lf-ln lf-ln-single">850</td><td>    @Environment(\.theme) private var theme</td></tr>
+<tr class="lf-code-row" data-old-line="851"><td class="lf-ln lf-ln-single">851</td><td>    @State private var diff = Loaded&lt;Patch&gt;.loading</td></tr>
+<tr class="lf-code-row" data-old-line="852"><td class="lf-ln lf-ln-single">852</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="853"><td class="lf-ln lf-ln-single">853</td><td>    private struct Patch {</td></tr>
+<tr class="lf-code-row" data-old-line="854"><td class="lf-ln lf-ln-single">854</td><td>        let rows: [PatchLine]</td></tr>
+<tr class="lf-code-row" data-old-line="855"><td class="lf-ln lf-ln-single">855</td><td>        let target: Int?</td></tr>
+<tr class="lf-code-row" data-old-line="856"><td class="lf-ln lf-ln-single">856</td><td>        let binary: Bool</td></tr>
+<tr class="lf-code-row" data-old-line="857"><td class="lf-ln lf-ln-single">857</td><td>        let truncated: Bool</td></tr>
+<tr class="lf-code-row" data-old-line="858"><td class="lf-ln lf-ln-single">858</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="859"><td class="lf-ln lf-ln-single">859</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="860"><td class="lf-ln lf-ln-single">860</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-old-line="861"><td class="lf-ln lf-ln-single">861</td><td>        Group {</td></tr>
+<tr class="lf-code-row" data-old-line="862"><td class="lf-ln lf-ln-single">862</td><td>            switch diff {</td></tr>
+<tr class="lf-code-row" data-old-line="863"><td class="lf-ln lf-ln-single">863</td><td>            case .loading: ProgressView()</td></tr>
+<tr class="lf-code-row" data-old-line="864"><td class="lf-ln lf-ln-single">864</td><td>            case .failed(let message):</td></tr>
+<tr class="lf-code-row" data-old-line="865"><td class="lf-ln lf-ln-single">865</td><td>                StateView(&quot;Couldn’t load&quot;, sentence: message) {</td></tr>
+<tr class="lf-code-row" data-old-line="866"><td class="lf-ln lf-ln-single">866</td><td>                    Button(&quot;Try again&quot;) { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))</td></tr>
+<tr class="lf-code-row" data-old-line="867"><td class="lf-ln lf-ln-single">867</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="868"><td class="lf-ln lf-ln-single">868</td><td>            case .value(let diff) where diff.binary:</td></tr>
+<tr class="lf-code-row" data-old-line="869"><td class="lf-ln lf-ln-single">869</td><td>                StateView(&quot;Binary file&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="870"><td class="lf-ln lf-ln-single">870</td><td>            case .value(let diff):</td></tr>
+<tr class="lf-code-row" data-old-line="871"><td class="lf-ln lf-ln-single">871</td><td>                CodeScroll(target: diff.target) {</td></tr>
+<tr class="lf-code-row" data-old-line="872"><td class="lf-ln lf-ln-single">872</td><td>                    LazyVStack(alignment: .leading, spacing: 0) {</td></tr>
+<tr class="lf-code-row" data-old-line="873"><td class="lf-ln lf-ln-single">873</td><td>                        ForEach(diff.rows.indices, id: \.self) { index in</td></tr>
+<tr class="lf-code-row" data-old-line="874"><td class="lf-ln lf-ln-single">874</td><td>                            let row = diff.rows[index]</td></tr>
+<tr class="lf-code-row" data-old-line="875"><td class="lf-ln lf-ln-single">875</td><td>                            let line = Text(verbatim: row.text.isEmpty ? &quot; &quot; : String(row.text))</td></tr>
+<tr class="lf-code-row" data-old-line="876"><td class="lf-ln lf-ln-single">876</td><td>                                .font(Typography.mono)</td></tr>
+<tr class="lf-code-row" data-old-line="877"><td class="lf-ln lf-ln-single">877</td><td>                                .foregroundStyle(theme.palette.text)</td></tr>
+<tr class="lf-code-row" data-old-line="878"><td class="lf-ln lf-ln-single">878</td><td>                                .padding(.horizontal, Spacing.md)</td></tr>
+<tr class="lf-code-row" data-old-line="879"><td class="lf-ln lf-ln-single">879</td><td>                                .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+<tr class="lf-code-row" data-old-line="880"><td class="lf-ln lf-ln-single">880</td><td>                            switch row.kind {</td></tr>
+<tr class="lf-code-row" data-old-line="881"><td class="lf-ln lf-ln-single">881</td><td>                            case .hunk: line.codeWell(in: .rect)</td></tr>
+<tr class="lf-code-row" data-old-line="882"><td class="lf-ln lf-ln-single">882</td><td>                            case .added: line.background(theme.palette.diffAdded.line)</td></tr>
+<tr class="lf-code-row" data-old-line="883"><td class="lf-ln lf-ln-single">883</td><td>                            case .removed: line.background(theme.palette.diffRemoved.line)</td></tr>
+<tr class="lf-code-row" data-old-line="884"><td class="lf-ln lf-ln-single">884</td><td>                            case .header, .context: line</td></tr>
+<tr class="lf-code-row" data-old-line="885"><td class="lf-ln lf-ln-single">885</td><td>                            }</td></tr>
+<tr class="lf-code-row" data-old-line="886"><td class="lf-ln lf-ln-single">886</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="887"><td class="lf-ln lf-ln-single">887</td><td>                        if diff.truncated {</td></tr>
+<tr class="lf-code-row" data-old-line="888"><td class="lf-ln lf-ln-single">888</td><td>                            Text(&quot;The rest of this diff is too long to show.&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="889"><td class="lf-ln lf-ln-single">889</td><td>                                .font(Typography.meta)</td></tr>
+<tr class="lf-code-row" data-old-line="890"><td class="lf-ln lf-ln-single">890</td><td>                                .foregroundStyle(theme.palette.textSecondary)</td></tr>
+<tr class="lf-code-row" data-old-line="891"><td class="lf-ln lf-ln-single">891</td><td>                                .padding(Spacing.md)</td></tr>
+<tr class="lf-code-row" data-old-line="892"><td class="lf-ln lf-ln-single">892</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="893"><td class="lf-ln lf-ln-single">893</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-old-line="894"><td class="lf-ln lf-ln-single">894</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="895"><td class="lf-ln lf-ln-single">895</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="896"><td class="lf-ln lf-ln-single">896</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="897"><td class="lf-ln lf-ln-single">897</td><td>        .frame(maxWidth: .infinity, maxHeight: .infinity)</td></tr>
+<tr class="lf-code-row" data-old-line="898"><td class="lf-ln lf-ln-single">898</td><td>        .ground(\.stage)</td></tr>
+<tr class="lf-code-row" data-old-line="899"><td class="lf-ln lf-ln-single">899</td><td>        .task { await load() }</td></tr>
+<tr class="lf-code-row" data-old-line="900"><td class="lf-ln lf-ln-single">900</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="901"><td class="lf-ln lf-ln-single">901</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="902"><td class="lf-ln lf-ln-single">902</td><td>    private func load() async {</td></tr>
+<tr class="lf-code-row" data-old-line="903"><td class="lf-ln lf-ln-single">903</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-old-line="904"><td class="lf-ln lf-ln-single">904</td><td>            let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)</td></tr>
+<tr class="lf-code-row" data-old-line="905"><td class="lf-ln lf-ln-single">905</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="906"><td class="lf-ln lf-ln-single">906</td><td>            let rows = snapshot.binary ? [] : PatchLine.parse(snapshot.patch)</td></tr>
+<tr class="lf-code-row" data-old-line="907"><td class="lf-ln lf-ln-single">907</td><td>            let target = line.flatMap { number in rows.firstIndex { $0.newLine == number } }</td></tr>
+<tr class="lf-code-row" data-old-line="908"><td class="lf-ln lf-ln-single">908</td><td>            if let line, target == nil {</td></tr>
+<tr class="lf-code-row" data-old-line="909"><td class="lf-ln lf-ln-single">909</td><td>                sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))</td></tr>
+<tr class="lf-code-row" data-old-line="910"><td class="lf-ln lf-ln-single">910</td><td>                return</td></tr>
+<tr class="lf-code-row" data-old-line="911"><td class="lf-ln lf-ln-single">911</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="912"><td class="lf-ln lf-ln-single">912</td><td>            diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))</td></tr>
+<tr class="lf-code-row" data-old-line="913"><td class="lf-ln lf-ln-single">913</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-old-line="914"><td class="lf-ln lf-ln-single">914</td><td>            diff = .failed(machineConnectionMessage(error))</td></tr>
+<tr class="lf-code-row" data-old-line="915"><td class="lf-ln lf-ln-single">915</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="916"><td class="lf-ln lf-ln-single">916</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="917"><td class="lf-ln lf-ln-single">917</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Updated plan: row-level <code>inset: Spacing.md</code> keeps the <code>ScrollView</code> and row backgrounds edge-to-edge while aligning gutters and measuring trailing breathing room in <code>LineWidth</code>.</p>
-    <pre><code>// Proposed DiffSurface.init &amp; line(...)
-public init(rows: [Row], maximum: Int, cursor: Int? = nil,
-            selected: Set&lt;Int&gt; = [], inset: CGFloat = 0,
-            select: ((Int) -&gt; Void)? = nil)
-
-// Inside line(at:metrics:width:)
-    .foregroundStyle(paint.gutter)
-    .fixedSize()
-    .padding(.horizontal, inset)
-    .overlay {
-        GeometryReader { proxy in
-            Color.clear.preference(key: LineWidth.self,
-                                   value: proxy.size.width)
-        }
-        .allowsHitTesting(false)
-    }
-    .frame(minWidth: width, alignment: .leading)
-    .padding(.vertical, Spacing.xxs)
-    .background(paint.fill)
-
-// Proposed Mobile call site (TaskDiffView)
-DiffSurface(rows: diff.rows, maximum: diff.maximum,
-            cursor: diff.target, inset: Spacing.md)</code></pre>
-    <p>Current Mobile <code>TaskDiffView</code> being replaced:</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:843-917</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+    <p>At <code>HEAD</code> (<code>a18b4b33f9</code>): off-main-actor <code>@concurrent Patch.init</code> feeding shared <code>DiffSurface</code> with <code>inset: Spacing.md</code> and <code>select: nil</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:843-915</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="843"><td class="lf-ln lf-ln-single">843</td><td>struct TaskDiffView: View {</td></tr>
 <tr class="lf-code-row" data-line="844"><td class="lf-ln lf-ln-single">844</td><td>    let client: RemoteMobileClient</td></tr>
 <tr class="lf-code-row" data-line="845"><td class="lf-ln lf-ln-single">845</td><td>    let task: MobileTask</td></tr>
@@ -1362,129 +1359,173 @@ DiffSurface(rows: diff.rows, maximum: diff.maximum,
 <tr class="lf-code-row" data-line="847"><td class="lf-ln lf-ln-single">847</td><td>    let line: Int?</td></tr>
 <tr class="lf-code-row" data-line="848"><td class="lf-ln lf-ln-single">848</td><td>    let sheet: MobileSheetStack</td></tr>
 <tr class="lf-code-row" data-line="849"><td class="lf-ln lf-ln-single">849</td><td>    let machine: String?</td></tr>
-<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>    @Environment(\.theme) private var theme</td></tr>
-<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td>    @State private var diff = Loaded&lt;Patch&gt;.loading</td></tr>
-<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td></td></tr>
-<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>    private struct Patch {</td></tr>
-<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>        let rows: [PatchLine]</td></tr>
+<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>    @State private var diff = Loaded&lt;Patch&gt;.loading</td></tr>
+<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td></td></tr>
+<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td>    private struct Patch: Sendable {</td></tr>
+<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>        let rows: [DiffSurface.Row]</td></tr>
+<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>        let maximum: Int</td></tr>
 <tr class="lf-code-row" data-line="855"><td class="lf-ln lf-ln-single">855</td><td>        let target: Int?</td></tr>
 <tr class="lf-code-row" data-line="856"><td class="lf-ln lf-ln-single">856</td><td>        let binary: Bool</td></tr>
 <tr class="lf-code-row" data-line="857"><td class="lf-ln lf-ln-single">857</td><td>        let truncated: Bool</td></tr>
-<tr class="lf-code-row" data-line="858"><td class="lf-ln lf-ln-single">858</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="859"><td class="lf-ln lf-ln-single">859</td><td></td></tr>
-<tr class="lf-code-row" data-line="860"><td class="lf-ln lf-ln-single">860</td><td>    var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="861"><td class="lf-ln lf-ln-single">861</td><td>        Group {</td></tr>
-<tr class="lf-code-row" data-line="862"><td class="lf-ln lf-ln-single">862</td><td>            switch diff {</td></tr>
-<tr class="lf-code-row" data-line="863"><td class="lf-ln lf-ln-single">863</td><td>            case .loading: ProgressView()</td></tr>
-<tr class="lf-code-row" data-line="864"><td class="lf-ln lf-ln-single">864</td><td>            case .failed(let message):</td></tr>
-<tr class="lf-code-row" data-line="865"><td class="lf-ln lf-ln-single">865</td><td>                StateView(&quot;Couldn’t load&quot;, sentence: message) {</td></tr>
-<tr class="lf-code-row" data-line="866"><td class="lf-ln lf-ln-single">866</td><td>                    Button(&quot;Try again&quot;) { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))</td></tr>
-<tr class="lf-code-row" data-line="867"><td class="lf-ln lf-ln-single">867</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="868"><td class="lf-ln lf-ln-single">868</td><td>            case .value(let diff) where diff.binary:</td></tr>
-<tr class="lf-code-row" data-line="869"><td class="lf-ln lf-ln-single">869</td><td>                StateView(&quot;Binary file&quot;)</td></tr>
-<tr class="lf-code-row" data-line="870"><td class="lf-ln lf-ln-single">870</td><td>            case .value(let diff):</td></tr>
-<tr class="lf-code-row" data-line="871"><td class="lf-ln lf-ln-single">871</td><td>                CodeScroll(target: diff.target) {</td></tr>
-<tr class="lf-code-row" data-line="872"><td class="lf-ln lf-ln-single">872</td><td>                    LazyVStack(alignment: .leading, spacing: 0) {</td></tr>
-<tr class="lf-code-row" data-line="873"><td class="lf-ln lf-ln-single">873</td><td>                        ForEach(diff.rows.indices, id: \.self) { index in</td></tr>
-<tr class="lf-code-row" data-line="874"><td class="lf-ln lf-ln-single">874</td><td>                            let row = diff.rows[index]</td></tr>
-<tr class="lf-code-row" data-line="875"><td class="lf-ln lf-ln-single">875</td><td>                            let line = Text(verbatim: row.text.isEmpty ? &quot; &quot; : String(row.text))</td></tr>
-<tr class="lf-code-row" data-line="876"><td class="lf-ln lf-ln-single">876</td><td>                                .font(Typography.mono)</td></tr>
-<tr class="lf-code-row" data-line="877"><td class="lf-ln lf-ln-single">877</td><td>                                .foregroundStyle(theme.palette.text)</td></tr>
-<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>                                .padding(.horizontal, Spacing.md)</td></tr>
-<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>                                .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
-<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>                            switch row.kind {</td></tr>
-<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>                            case .hunk: line.codeWell(in: .rect)</td></tr>
-<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>                            case .added: line.background(theme.palette.diffAdded.line)</td></tr>
-<tr class="lf-code-row" data-line="883"><td class="lf-ln lf-ln-single">883</td><td>                            case .removed: line.background(theme.palette.diffRemoved.line)</td></tr>
-<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>                            case .header, .context: line</td></tr>
-<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>                            }</td></tr>
-<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="887"><td class="lf-ln lf-ln-single">887</td><td>                        if diff.truncated {</td></tr>
-<tr class="lf-code-row" data-line="888"><td class="lf-ln lf-ln-single">888</td><td>                            Text(&quot;The rest of this diff is too long to show.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="889"><td class="lf-ln lf-ln-single">889</td><td>                                .font(Typography.meta)</td></tr>
-<tr class="lf-code-row" data-line="890"><td class="lf-ln lf-ln-single">890</td><td>                                .foregroundStyle(theme.palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="891"><td class="lf-ln lf-ln-single">891</td><td>                                .padding(Spacing.md)</td></tr>
-<tr class="lf-code-row" data-line="892"><td class="lf-ln lf-ln-single">892</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="893"><td class="lf-ln lf-ln-single">893</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="894"><td class="lf-ln lf-ln-single">894</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="895"><td class="lf-ln lf-ln-single">895</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>        .frame(maxWidth: .infinity, maxHeight: .infinity)</td></tr>
-<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td>        .ground(\.stage)</td></tr>
-<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>        .task { await load() }</td></tr>
-<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td></td></tr>
-<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>    private func load() async {</td></tr>
-<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>            let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)</td></tr>
-<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>            guard !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>            let rows = snapshot.binary ? [] : PatchLine.parse(snapshot.patch)</td></tr>
-<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>            let target = line.flatMap { number in rows.firstIndex { $0.newLine == number } }</td></tr>
-<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>            if let line, target == nil {</td></tr>
-<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>                sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))</td></tr>
-<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>                return</td></tr>
-<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>            diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))</td></tr>
-<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>        } catch {</td></tr>
-<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>            diff = .failed(machineConnectionMessage(error))</td></tr>
-<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="916"><td class="lf-ln lf-ln-single">916</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="917"><td class="lf-ln lf-ln-single">917</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="858"><td class="lf-ln lf-ln-single">858</td><td></td></tr>
+<tr class="lf-code-row" data-line="859"><td class="lf-ln lf-ln-single">859</td><td>        @concurrent</td></tr>
+<tr class="lf-code-row" data-line="860"><td class="lf-ln lf-ln-single">860</td><td>        init(_ snapshot: TaskDiffSnapshot, line: Int?) async {</td></tr>
+<tr class="lf-code-row" data-line="861"><td class="lf-ln lf-ln-single">861</td><td>            let file = snapshot.binary ? nil : ReviewDiff.parse(snapshot.patch).files.first</td></tr>
+<tr class="lf-code-row" data-line="862"><td class="lf-ln lf-ln-single">862</td><td>            binary = snapshot.binary || file?.status == .binary</td></tr>
+<tr class="lf-code-row" data-line="863"><td class="lf-ln lf-ln-single">863</td><td>            truncated = snapshot.truncated</td></tr>
+<tr class="lf-code-row" data-line="864"><td class="lf-ln lf-ln-single">864</td><td>            rows = binary ? [] : file?.rows ?? []</td></tr>
+<tr class="lf-code-row" data-line="865"><td class="lf-ln lf-ln-single">865</td><td>            maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }</td></tr>
+<tr class="lf-code-row" data-line="866"><td class="lf-ln lf-ln-single">866</td><td>            target = if let line { rows.firstIndex { $0.new == line } } else { nil }</td></tr>
+<tr class="lf-code-row" data-line="867"><td class="lf-ln lf-ln-single">867</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="868"><td class="lf-ln lf-ln-single">868</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="869"><td class="lf-ln lf-ln-single">869</td><td></td></tr>
+<tr class="lf-code-row" data-line="870"><td class="lf-ln lf-ln-single">870</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="871"><td class="lf-ln lf-ln-single">871</td><td>        Group {</td></tr>
+<tr class="lf-code-row" data-line="872"><td class="lf-ln lf-ln-single">872</td><td>            switch diff {</td></tr>
+<tr class="lf-code-row" data-line="873"><td class="lf-ln lf-ln-single">873</td><td>            case .loading: ProgressView()</td></tr>
+<tr class="lf-code-row" data-line="874"><td class="lf-ln lf-ln-single">874</td><td>            case .failed(let message):</td></tr>
+<tr class="lf-code-row" data-line="875"><td class="lf-ln lf-ln-single">875</td><td>                StateView(&quot;Couldn’t load&quot;, sentence: message) {</td></tr>
+<tr class="lf-code-row" data-line="876"><td class="lf-ln lf-ln-single">876</td><td>                    Button(&quot;Try again&quot;) { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))</td></tr>
+<tr class="lf-code-row" data-line="877"><td class="lf-ln lf-ln-single">877</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>            case .value(let diff) where diff.binary:</td></tr>
+<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>                StateView(&quot;Binary file&quot;)</td></tr>
+<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>            case .value(let diff):</td></tr>
+<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>                VStack(alignment: .leading, spacing: Spacing.sm) {</td></tr>
+<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>                    if diff.truncated {</td></tr>
+<tr class="lf-code-row" data-line="883"><td class="lf-ln lf-ln-single">883</td><td>                        InlineCallout(&quot;The rest of this diff is too long to show.&quot;, tone: .stopped)</td></tr>
+<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>                            .padding([.horizontal, .top], Spacing.md)</td></tr>
+<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>                    if diff.rows.isEmpty {</td></tr>
+<tr class="lf-code-row" data-line="887"><td class="lf-ln lf-ln-single">887</td><td>                        StateView(&quot;No text changes&quot;)</td></tr>
+<tr class="lf-code-row" data-line="888"><td class="lf-ln lf-ln-single">888</td><td>                    } else {</td></tr>
+<tr class="lf-code-row" data-line="889"><td class="lf-ln lf-ln-single">889</td><td>                        DiffSurface(rows: diff.rows, maximum: diff.maximum, cursor: diff.target, inset: Spacing.md)</td></tr>
+<tr class="lf-code-row" data-line="890"><td class="lf-ln lf-ln-single">890</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="891"><td class="lf-ln lf-ln-single">891</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="892"><td class="lf-ln lf-ln-single">892</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="893"><td class="lf-ln lf-ln-single">893</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="894"><td class="lf-ln lf-ln-single">894</td><td>        .frame(maxWidth: .infinity, maxHeight: .infinity)</td></tr>
+<tr class="lf-code-row" data-line="895"><td class="lf-ln lf-ln-single">895</td><td>        .ground(\.stage)</td></tr>
+<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>        .task { await load() }</td></tr>
+<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td></td></tr>
+<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>    private func load() async {</td></tr>
+<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>            let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)</td></tr>
+<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>            let patch = await Patch(snapshot, line: line)</td></tr>
+<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>            if let line, patch.target == nil {</td></tr>
+<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>                sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))</td></tr>
+<tr class="lf-code-row" data-line="907"><td class="lf-ln lf-ln-single">907</td><td>                return</td></tr>
+<tr class="lf-code-row" data-line="908"><td class="lf-ln lf-ln-single">908</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="909"><td class="lf-ln lf-ln-single">909</td><td>            diff = .value(patch)</td></tr>
+<tr class="lf-code-row" data-line="910"><td class="lf-ln lf-ln-single">910</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-line="911"><td class="lf-ln lf-ln-single">911</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="912"><td class="lf-ln lf-ln-single">912</td><td>            diff = .failed(machineConnectionMessage(error))</td></tr>
+<tr class="lf-code-row" data-line="913"><td class="lf-ln lf-ln-single">913</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="914"><td class="lf-ln lf-ln-single">914</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="915"><td class="lf-ln lf-ln-single">915</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h2>Findings &amp; open questions</h2>
+<p>Shared <code>DiffSurface</code> change (<code>swift/LoopflowDesign/Data/DiffSurface.swift</code>) and CRLF fix (<code>swift/Loopflow/Models/DiffPatch.swift</code>):</p>
 
-<p>No irreversible choices remain in this Task: every API and layout choice is internal to SwiftUI views with zero schema, storage, or wire DTO impact.</p>
-
-<h3>1. Move horizontal inset inside <code>DiffSurface</code> and default <code>selected</code> — <em>this work (applied to <code>plan.md</code>)</em></h3>
-<p>Reversible SwiftUI change inside <code>DiffSurface.swift</code> and <code>TaskDiffView</code>. Prevents mid-screen horizontal scroll clipping on iPhone, preserves full-bleed diff row fills matching <code>MobileSheetContainerView</code>, and drops the unused <code>selected: []</code> argument on read-only callers while leaving Desktop untouched at <code>inset: 0</code>.</p>
-
-<h3>2. Delete <code>PatchLine</code> and keep <code>TaskDiffView.Patch</code> private — <em>this work (confirmed in <code>plan.md</code>)</em></h3>
-<p>Verified <code>PatchLine</code> has zero callers outside <code>TaskDiffView</code> and <code>SessionLinksTests</code>. Checked whether <code>TaskDiffView.Patch</code> and Desktop’s <code>CompanionPatch</code> should share a parsed-patch wrapper: they share only 3 lines (<code>ReviewDiff.parse</code> → <code>rows</code> → <code>maximum</code>), while <code>CompanionPatch</code> owns Desktop-only hunk navigation, whole-file revision lookup, and <code>ReviewComments</code> anchoring. Keeping <code>TaskDiffView.Patch</code> private avoids a wrapper that adds no meaning.</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/TaskWorkspace.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TaskWorkspace.swift</span><span class="lf-codeblock-range">:176-205</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>/// A raw patch row, including headers and markers that occupy space but have no source line.</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>public struct PatchLine: Sendable {</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>    public enum Kind: Sendable { case header, hunk, added, removed, context }</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td></td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>    public let text: Substring</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    public let kind: Kind</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>    public let newLine: Int?</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td></td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>    public static func parse(_ patch: String) -&gt; [PatchLine] {</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        var next: Int?</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        // Git delimits rows with LF. Swift treats CRLF as one character.</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        let rows = patch.split(omittingEmptySubsequences: false, whereSeparator: { $0 == &quot;\n&quot; || $0 == &quot;\r\n&quot; })</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        return rows.map { text in</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            if text.hasPrefix(&quot;@@&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                next = ReviewDiff.hunkSpan(String(text)).new</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                return PatchLine(text: text, kind: .hunk, newLine: nil)</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>            if text.hasPrefix(&quot;diff &quot;) { next = nil }</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>            guard let number = next else { return PatchLine(text: text, kind: .header, newLine: nil) }</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>            switch text.first {</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            case &quot;+&quot;, &quot; &quot;:</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>                next = number + 1</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                return PatchLine(text: text, kind: text.first == &quot;+&quot; ? .added : .context, newLine: number)</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>            case &quot;-&quot;: return PatchLine(text: text, kind: .removed, newLine: nil)</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            default: return PatchLine(text: text, kind: .context, newLine: nil)</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td></td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -33,7 +33,8 @@ public struct DiffSurface: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>    let maximum: Int</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>    let cursor: Int?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>    let selected: Set&lt;Int&gt;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let select: (Int) -&gt; Void</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>    let inset: CGFloat</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>    let select: ((Int) -&gt; Void)?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="38"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="39"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>    @State private var contentWidth: CGFloat = 0</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="39" data-line="40"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -45,11 +46,13 @@ public struct DiffSurface: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="46"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="47"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="48"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="48"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(rows: [Row], maximum: Int, cursor: Int?, selected: Set&lt;Int&gt;, select: @escaping (Int) -&gt; Void) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>    public init(rows: [Row], maximum: Int, cursor: Int? = nil, selected: Set&lt;Int&gt; = [],</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>                inset: CGFloat = 0, select: ((Int) -&gt; Void)? = nil) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="51"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>        self.rows = rows</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="52"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>        self.maximum = maximum</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="51" data-line="53"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>        self.cursor = cursor</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="54"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>        self.selected = selected</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>        self.inset = inset</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="56"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>        self.select = select</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="57"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="58"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -61,9 +64,12 @@ public struct DiffSurface: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="64"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>                ScrollView([.vertical, .horizontal]) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="65"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>                    LazyVStack(alignment: .leading, spacing: 0) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="66"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>                        ForEach(rows.indices, id: \.self) { index in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            line(at: index, metrics: metrics, width: width)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                .contentShape(Rectangle())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                .onTapGesture { select(index) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>                            let row = line(at: index, metrics: metrics, width: width)</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>                            if let select {</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>                                row.contentShape(Rectangle()).onTapGesture { select(index) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>                            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>                                row</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>                            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="73"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign"> </td><td>                        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="74"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="69" data-line="75"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>                    .font(Typography.mono)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -92,6 +98,7 @@ public struct DiffSurface: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="92" data-line="98"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="99"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>        .foregroundStyle(paint.gutter)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="94" data-line="100"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td>        .fixedSize()</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>        .padding(.horizontal, inset)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="95" data-line="102"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>        .overlay {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="103"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>            GeometryReader { proxy in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="104"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign"> </td><td>                Color.clear.preference(key: LineWidth.self, value: proxy.size.width)</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/DiffPatch.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/DiffPatch.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -20,8 +20,9 @@ public struct ReviewDiff: Equatable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>        var files: [ReviewFile] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>        var current: FileBuilder?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>        var old = 0, new = 0</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        for raw in patch.split(separator: &quot;\n&quot;, omittingEmptySubsequences: false) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let line = String(raw.hasSuffix(&quot;\r&quot;) ? raw.dropLast() : raw)</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>        // Git delimits rows with LF. Swift treats CRLF as one character.</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>        for raw in patch.split(whereSeparator: { $0 == &quot;\n&quot; || $0 == &quot;\r\n&quot; }) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>            let line = String(raw)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="26"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>            if line.hasPrefix(&quot;diff --git &quot;) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="27"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>                if let current { files.append(current.build()) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="28"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>                current = FileBuilder(header: line)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -58,7 +59,6 @@ public struct ReviewDiff: Equatable, Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="59"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td>                file.lines.append(.line(ReviewLine(kind: .context, text: String(line.dropFirst()), old: old, new: new)))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="60"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>                old += 1; new += 1</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="61"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            // `\ No newline at end of file` and the final empty split carry no line.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="63"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>        if let current { files.append(current.build()) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>        return ReviewDiff(files: files)</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-decision" data-decision-id="f3">
+<p>Rendered Simulator captures confirming full-bleed row fills, aligned gutters, word-level change spans, secondary-ink truncation notice, and line-42 target centering:</p>
+
+<p>
+  <img width="1170" height="2532" data-lf-src="screenshots/task-diff-Loopflow-Light.png"  alt="Mobile TaskDiffView in Loopflow Light showing hunk header, word highlights, and truncation callout">
+  <img width="1170" height="2532" data-lf-src="screenshots/task-diff-Loopflow-Dark.png"  alt="Mobile TaskDiffView in Loopflow Dark">
+  <img width="1125" height="2532" data-lf-src="screenshots/terminal-diff-Loopflow-Light.png"  alt="Mobile TaskDiffView opened from a terminal link with line 42 centered and highlighted">
+</p>
+
+<h2>Findings &amp; open questions</h2>
+
+<p>No blocking findings or irreversible unresolved choices remain in this work; all three follow-up items below live outside this Task’s scope and are recorded under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code>.</p>
+
+<div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Align Desktop &amp; Chat diff truncation notices onto tone: .stopped</span>
+    <span class="lf-decision-title">1. Align Desktop &amp; Chat diff truncation notices onto tone: .stopped</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome (tiny cost — one small Desktop/shared UI PR).</strong> Desktop’s <code>WorkChangesView</code> omits <code>tone:</code> on <code>InlineCallout("The patch is truncated.")</code>, which defaults to <code>.failure</code> red ink — contradicting <code>DESIGN.md</code>’s rule against failure ink on diffs — while <code>ChatTurnDiffCard</code> uses <code>palette.warning</code> amber and a third phrase (<code>"Patch preview is truncated"</code>). Mobile’s <code>TaskDiffView</code> uses <code>tone: .stopped</code> here; fixing Desktop belongs on the <code>desktop</code> flow with rendered Desktop screenshots rather than piggybacking on this <code>mobile</code>-flow Task.</p>
+  <p><strong>Separate outcome (tiny cost — one small Desktop/shared UI PR).</strong> Desktop’s <code>WorkChangesView</code> omits <code>tone:</code> on <code>InlineCallout("The patch is truncated.")</code>, defaulting to <code>.failure</code> red ink (contradicting <code>DESIGN.md</code>’s rule against failure ink on diffs), while <code>ChatTurnDiffCard</code> uses <code>palette.warning</code> amber and <code>"Patch preview is truncated"</code>. Mobile’s <code>TaskDiffView</code> now uses <code>tone: .stopped</code>; fixing Desktop belongs on the <code>desktop</code> flow with rendered Desktop screenshots.</p>
   <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:178-193</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>            } else {</td></tr>
 <tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>                if value.snapshot.truncated { InlineCallout(&quot;The patch is truncated.&quot;) }</td></tr>
@@ -1504,7 +1545,7 @@ DiffSurface(rows: diff.rows, maximum: diff.maximum,
 <tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                    .help(&quot;Previous or next hunk (p / n). Shift-click to extend a note.&quot;)</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="3. Align Desktop &amp; Chat diff truncation notices onto tone: .stopped">
+  <div data-choice="f1" data-label="1. Align Desktop &amp; Chat diff truncation notices onto tone: .stopped">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1512,13 +1553,13 @@ DiffSurface(rows: diff.rows, maximum: diff.maximum,
 </div>
 
 
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll</span>
+    <span class="lf-decision-title">2. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome (small cost — one small <code>mobile</code>-flow PR).</strong> Immediately above <code>TaskDiffView</code>, <code>TaskFileView</code> still renders whole files through private <code>CodeScroll</code>, raw <code>Text(verbatim:)</code>, <code>@Environment(\.theme)</code>, and <code>.ground(\.surfaceMuted)</code> instead of <code>LoopflowDesign.CodeSurface</code> (which already gives line numbers, syntax highlighting, centered <code>selectionFill</code>, and <code>.textSelection(.enabled)</code>). Once <code>TaskDiffView</code> moves to <code>DiffSurface</code>, <code>TaskFileView</code> is <code>CodeScroll</code>’s sole remaining caller.</p>
+  <p><strong>Separate outcome (small cost — one small <code>mobile</code>-flow PR).</strong> Immediately above <code>TaskDiffView</code>, <code>TaskFileView</code> still renders whole files through private <code>CodeScroll</code>, raw <code>Text(verbatim:)</code>, <code>@Environment(\.theme)</code>, and <code>.ground(\.surfaceMuted)</code> instead of <code>LoopflowDesign.CodeSurface</code> (line numbers, syntax highlighting, centered <code>selectionFill</code>, and <code>.textSelection(.enabled)</code>). <code>TaskFileView</code> is now <code>CodeScroll</code>’s sole remaining caller.</p>
   <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:749-841</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>private struct CodeScroll&lt;Content: View&gt;: View {</td></tr>
 <tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>    let target: Int?</td></tr>
@@ -1615,7 +1656,37 @@ DiffSurface(rows: diff.rows, maximum: diff.maximum,
 <tr class="lf-code-row" data-line="841"><td class="lf-ln lf-ln-single">841</td><td>}</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f4" data-label="4. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll">
+  <div data-choice="f2" data-label="2. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Fix or retire unused ReviewGap.lines(in:) CRLF split in DiffPatch.swift</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><strong>Separate outcome (tiny cost — cleanup or one-line fix in <code>DiffPatch.swift</code>).</strong> While <code>ReviewDiff.parse</code> now splits both <code>\n</code> and <code>\r\n</code>, <code>ReviewGap.lines(in:)</code> in the same file still calls <code>content.split(separator: "\n", omittingEmptySubsequences: false)</code> (which fails to split CRLF files in Swift), and neither <code>ReviewGap</code> nor <code>ReviewFile.gaps</code> has any callers left in <code>swift/</code>.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Models/DiffPatch.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/DiffPatch.swift</span><span class="lf-codeblock-range">:245-256</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>public struct ReviewGap: Equatable, Sendable {</td></tr>
+<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>    /// The skipped lines&#39; numbers after the change; empty when nothing is skipped.</td></tr>
+<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>    public let new: Range&lt;Int&gt;</td></tr>
+<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>    /// The first skipped line&#39;s number before the change.</td></tr>
+<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>    public let old: Int</td></tr>
+<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>    /// The declaration git names for the hunk, when it names one.</td></tr>
+<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>    public let declaration: String</td></tr>
+<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td></td></tr>
+<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>    /// `@@ -86,5 +90,5 @@ final class Store {` after new line 40 skips new lines 41–89.</td></tr>
+<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>    public init(_ header: String, after lastNew: Int) {</td></tr>
+<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>        let span = ReviewDiff.hunkSpan(header)</td></tr>
+<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>        // A side with no lines names the line before it.</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f3" data-label="3. Fix or retire unused ReviewGap.lines(in:) CRLF split in DiffPatch.swift">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1624,9 +1695,9 @@ DiffSurface(rows: diff.rows, maximum: diff.maximum,
 
 
 <h3>Note (speculative): pure renames and mode-only diffs</h3>
-<p>When a changed file is a pure rename (<code>similarity index 100%</code>) or file-mode-only change, <code>ReviewDiff.parse</code> produces a <code>ReviewFile</code> with empty <code>rows</code>. Both Desktop <code>WorkChangesView</code> and the updated Mobile <code>TaskDiffView</code> render <code>StateView("No text changes")</code> (replacing Mobile’s prior raw git header dump). Naming the old path (<code>Renamed from …</code>) is a low-priority polish if pure renames show up often on Mobile.</p>
+<p>When a changed file is a pure rename (<code>similarity index 100%</code>) or mode-only change, <code>ReviewDiff.parse</code> produces empty <code>rows</code> and both Desktop <code>WorkChangesView</code> and Mobile <code>TaskDiffView</code> render <code>StateView("No text changes")</code>. Showing the old path (<code>Renamed from …</code>) can wait unless pure renames show up regularly in Mobile Changes review.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"0415fa"},"steer":{"kind":"work","work_id":"0415faea-063a-82d2-a309-10356c667700"},"operations":[],"images":[],"base":"cab4df6a2c6a0a40aa84ee34d9cbf020af93e32b","head":"cab4df6a2c","path":".lf/scratch/concept-review.html","build_id":"3d8e6213c6051f25","controls":[{"kind":"choice","id":"f3","label":"3. Align Desktop & Chat diff truncation notices onto tone: .stopped","reference":"`.lf/scratch/concept-review.html` § 3. Align Desktop & Chat diff truncation notices onto tone: .stopped: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll","reference":"`.lf/scratch/concept-review.html` § 4. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":56,"min_revision":56}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"0415fa"},"steer":{"kind":"work","work_id":"0415faea-063a-82d2-a309-10356c667700"},"operations":[],"images":[{"src":"screenshots/task-diff-Loopflow-Dark.png","path":".lf/scratch/screenshots/task-diff-Loopflow-Dark.png","sha256":"e9b91ab448d2254cdbe42486d767de84a6a545fe52c9b8bc53c93884861ab75e","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/task-diff-Loopflow-Light.png","path":".lf/scratch/screenshots/task-diff-Loopflow-Light.png","sha256":"2b99d7ec9cff83b38161e3505665c6e2d5f495e94bf64b4fda4cce3db80f5ded","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/terminal-diff-Loopflow-Light.png","path":".lf/scratch/screenshots/terminal-diff-Loopflow-Light.png","sha256":"5361901d931b49503e72c9c9881dcf1357f98baf6e0bf0bee01954a3e8237f8a","width":1125,"height":2532,"mime":"image/png"}],"base":"cab4df6a2c6a0a40aa84ee34d9cbf020af93e32b","head":"a18b4b33f9","path":".lf/scratch/concept-review.html","build_id":"dd70ac583c137238","controls":[{"kind":"choice","id":"f1","label":"1. Align Desktop & Chat diff truncation notices onto tone: .stopped","reference":"`.lf/scratch/concept-review.html` § 1. Align Desktop & Chat diff truncation notices onto tone: .stopped: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll","reference":"`.lf/scratch/concept-review.html` § 2. Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Fix or retire unused ReviewGap.lines(in:) CRLF split in DiffPatch.swift","reference":"`.lf/scratch/concept-review.html` § 3. Fix or retire unused ReviewGap.lines(in:) CRLF split in DiffPatch.swift: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":57,"min_revision":57}}</script>
 <script>
 (function () {
   "use strict";

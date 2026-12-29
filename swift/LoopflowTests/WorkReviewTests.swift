@@ -538,6 +538,12 @@ struct WorkReviewTests {
         let (window, host) = CompanionFixture.mount(page)
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "Supplied")
+        try await eventually("inline review frame", timeout: .seconds(5)) {
+            let text = try await web.evaluateJavaScript("""
+                document.querySelector('iframe[name="sub"]').contentDocument?.body?.textContent ?? ""
+                """)
+            return text as? String == "inline"
+        }
         _ = try await web.evaluateJavaScript("document.getElementById('anchor').click()")
         _ = try await web.evaluateJavaScript("document.querySelector('button').click()")
         try await web.clickLink("other.html")

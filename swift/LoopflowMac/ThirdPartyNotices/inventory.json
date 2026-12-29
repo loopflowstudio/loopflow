@@ -1,6 +1,6 @@
 {
   "inputs": {
-    "Cargo.lock": "c78f330d34a3ac706d0107653bcb6d99df204fa40971b2418bd477e8320176f7",
+    "Cargo.lock": "d1564735a253eb6821f70cd2c3b288b5b177bd1b2043541ef2f0e477bfd37bae",
     "swift/GhosttyKitPatches/0001-command-blocks.patch": "304566cfebd53802689026ba72271297c1487a661f979b9986fe25c5dd6f3e11",
     "swift/GhosttyKitPatches/0002-embedded-login-session.patch": "a487a5fbbed854105bfacde7eb5885313fa45ae5cb8cfb7887af56ae41595288",
     "swift/GhosttyKitPatches/0003-program-status.patch": "4f658df88384d38dc9b4f044ee1099190698e3d7e5a71c36b26c479af69170d8",
@@ -1102,15 +1102,6 @@
       "source": {
         "url": "https://static.crates.io/crates/fs2/fs2-0.4.3.crate",
         "sha256": "9564fc758e15025b46aa6643b1b77d047d1a56a1aea6e01002ac0c7026876213"
-      }
-    },
-    {
-      "id": "fsevent-sys@4.1.0",
-      "scope": "lf",
-      "license": "MIT",
-      "source": {
-        "url": "https://static.crates.io/crates/fsevent-sys/fsevent-sys-4.1.0.crate",
-        "sha256": "76ee7a02da4d231650c7cea31349b889be2f45ddb3ef3032d2ec8185f6313fd2"
       }
     },
     {
@@ -2941,5 +2932,5 @@
       }
     }
   ],
-  "notices_sha256": "c83fee6a76acad23ea64d7b055d20f5c62f8d4204af654a726f5d3130cf56d48"
+  "notices_sha256": "a11a42e8664aea0646531910093bcb356b9250456f42420b5850868f765e3017"
 }

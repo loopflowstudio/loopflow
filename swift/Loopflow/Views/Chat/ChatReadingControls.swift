@@ -62,6 +62,7 @@ struct ChatFindBar: View {
             InputField("Find in transcript", text: query, style: .bare, focus: $focused) {
                 model.stepFind(1)
             }
+            .asTyped()
             .onKeyPress(keys: [.return]) { key in
                 guard hardwareKeyboardConnected else { return .ignored }
                 model.stepFind(key.modifiers.contains(.shift) ? -1 : 1)
@@ -132,6 +133,7 @@ struct ChatCommandList: View {
                 let matches = filtered
                 if matches.indices.contains(index) { run(matches[index]) }
             }
+            .asTyped()
             .onChange(of: query) { _, _ in index = 0 }
             .onKeyPress(.upArrow) { keyCommand { move(-1) } }
             .onKeyPress(.downArrow) { keyCommand { move(1) } }

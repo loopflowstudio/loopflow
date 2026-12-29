@@ -17,19 +17,11 @@ pub fn open_sqlite(path: &Path) -> StoreResult<SqliteStore> {
 
 /// Open for reading only with the same frontier checks as [`open_sqlite`].
 pub fn open_read_only_validated(path: &Path) -> StoreResult<SqliteStore> {
-    let home = super::machine_home_dir();
-    let may_apply =
-        super::may_apply_migrations(path, &home, FrontierAdvance::Forbidden).map_err(|error| {
-            StoreError::InvalidData(format!("resolve migration authority: {error}"))
-        })?;
-    let shared =
-        super::same_database_file(path, &home.join(".lf/loopflow.db")).map_err(|error| {
-            StoreError::InvalidData(format!("resolve shared store identity: {error}"))
-        })?;
+    let shared = shared_database(path, &super::machine_home_dir())?;
     SqliteStore::open_read_only_validated(
         path,
         shared,
-        may_apply,
+        !shared,
         &super::migrations::build(),
         &super::migrations::observers(),
         crate::store::token_key::encryption_key,
@@ -56,6 +48,11 @@ pub fn open_ephemeral(path: &Path) -> StoreResult<SqliteStore> {
     )
 }
 
+fn shared_database(path: &Path, home: &Path) -> StoreResult<bool> {
+    super::same_database_file(path, &home.join(".lf/loopflow.db"))
+        .map_err(|error| StoreError::InvalidData(format!("resolve shared store identity: {error}")))
+}
+
 pub(super) fn open_with(
     path: &Path,
     home: &Path,
@@ -63,17 +60,11 @@ pub(super) fn open_with(
     busy: Duration,
 ) -> StoreResult<SqliteStore> {
     // Decide before creating a directory or an empty shared database.
-    let may_apply = super::may_apply_migrations(path, home, advance).map_err(|error| {
-        StoreError::InvalidData(format!("resolve migration authority: {error}"))
-    })?;
-    let shared =
-        super::same_database_file(path, &home.join(".lf/loopflow.db")).map_err(|error| {
-            StoreError::InvalidData(format!("resolve shared store identity: {error}"))
-        })?;
+    let shared = shared_database(path, home)?;
     SqliteStore::open_prepared(
         path,
         shared,
-        may_apply,
+        !shared || advance == FrontierAdvance::Authorized,
         busy,
         &super::migrations::build(),
         &super::migrations::observers(),

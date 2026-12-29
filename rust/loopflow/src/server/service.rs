@@ -39,8 +39,10 @@ use crate::lf::commands::read::Read;
 use crate::lf::commands::write::{WriteContext, WriteResult};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::PeerScope;
+use loopflow_execution::store::opening::{open_read_only_validated, open_sqlite};
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
+use loopflow_storage::sqlite::SqliteStore;
 
 /// How long a connection has to send its first message.
 const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -343,6 +345,15 @@ fn connected(server: &Server) -> Vec<ConnectedClient> {
     rows
 }
 
+pub(super) fn watch_reader_floor(
+    path: &std::path::Path,
+) -> (loopflow_storage::ReaderFloorGuard, CancellationToken) {
+    let stale = CancellationToken::new();
+    let signal = stale.clone();
+    let guard = loopflow_storage::watch_reader_floor(path, move || signal.cancel());
+    (guard, stale)
+}
+
 pub(super) async fn run(
     home: PathBuf,
     path: PathBuf,
@@ -372,6 +383,9 @@ pub(super) async fn run(
             (None, Err(format!("{error:#}")))
         }
     };
+    // Register before any worker can observe an upgrade, including callers
+    // that turn store errors into wire messages before returning.
+    let (_reader_floor, stale) = watch_reader_floor(&loopflow_execution::store::default_db_path());
     super::maintenance::start();
     super::pr_resync::start();
     // Covers a hand-edited file, and a `config set` that ran before the store existed.
@@ -451,7 +465,7 @@ pub(super) async fn run(
     let reason = tokio::select! {
         biased;
         _ = terminate.recv() => shutdown(),
-        _ = server.hosted.stale.notified() => {
+        _ = stale.cancelled() => {
             tracing::warn!("Server cannot read the upgraded store. Held terminals keep running. Run `lf install server` to start the installed build.");
             shutdown()
         },
@@ -1258,10 +1272,10 @@ pub(super) async fn session<C: Carrier>(
                 Operation::Server(operation @ ServerOperation::SessionOpen { .. }),
                 _,
             ) => {
-                let (request_id, outgoing, hosted, uploaded_reservation) = (
+                let (request_id, outgoing, terminals, uploaded_reservation) = (
                     id.clone(),
                     outgoing.clone(),
-                    hosted.clone(),
+                    terminals.clone(),
                     uploaded_reservation.take(),
                 );
                 // SSH peers enter through the same-user socket too.
@@ -1309,7 +1323,7 @@ pub(super) async fn session<C: Carrier>(
                                     settings,
                                     placement: placement.filter(|_| local_placement),
                                 };
-                                start_session(request_id, hosted, session_starts, start, report)
+                                start_session(request_id, terminals, session_starts, start, report)
                                     .await
                             }
                             Ok(Placement::Here(_)) => {
@@ -1564,12 +1578,12 @@ async fn reserve_answer(
 
 async fn start_session(
     id: String,
-    hosted: Arc<super::HostedSessions>,
+    terminals: Option<Arc<Registry>>,
     session_starts: Arc<Semaphore>,
     start: super::session_runtime::Start,
     progress: impl Fn(String) + Send + Sync + 'static,
 ) -> ServerMessage {
-    let Some(terminals) = hosted.terminals.clone() else {
+    let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
     };
     let permit = session_starts
@@ -1590,7 +1604,6 @@ async fn start_session(
             revisions: None,
         },
         Ok(Err(error)) => {
-            hosted.stop_if_stale(&error);
             ServerMessage::error(Some(id), Error::refused(&error, ErrorCode::Unavailable))
         }
         Err(join) => ServerMessage::error(
@@ -2230,9 +2243,7 @@ async fn request(
     let answer = match operation {
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
             let local_terminals = local_authority.and_then(|_| hosted.terminals.clone());
-            Answer::read(
-                session_boundary(boundary, reservation.clone(), local_terminals, hosted).await,
-            )
+            Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
         }
         operation => {
             operate(
@@ -2807,7 +2818,7 @@ async fn served(
             content_base64,
             ..
         }) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_read_only_validated, move |store| {
                 let result = loopflow_execution::ops::session::image::save(
                     store,
                     &session,
@@ -2819,7 +2830,8 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::SteerPreview { target, .. }) => {
-            with_machine_store(reservation, move |store| {
+            // Preview inserts a steer for the delivery resolver, then rolls it back.
+            with_machine_store(reservation, open_sqlite, move |store| {
                 let context = hosted.steering();
                 Ok(serde_json::to_value(context.preview(store, &target)?)?)
             })
@@ -2831,7 +2843,7 @@ async fn served(
             limit,
             ..
         }) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_read_only_validated, move |store| {
                 let context = hosted.steering();
                 Ok(serde_json::to_value(
                     context.page(store, &session, after, limit)?,
@@ -2861,7 +2873,7 @@ async fn served(
             Ok(serde_json::json!({}))
         }
         Operation::Server(ServerOperation::PlanApply(request)) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_sqlite, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::apply_here(
                     store, &request,
                 )?)?)
@@ -2869,7 +2881,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanChanges(request)) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_read_only_validated, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::changes_here(
                     store, &request,
                 )?)?)
@@ -2877,7 +2889,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanTracker { repository }) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_read_only_validated, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::tracker_here(
                     store,
                     &repository,
@@ -2893,7 +2905,7 @@ async fn served(
             hub,
             action,
         }) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_sqlite, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::replica_here(
                     store,
                     protocol_version,
@@ -2907,7 +2919,7 @@ async fn served(
             repository,
             origin: url,
         }) => {
-            with_machine_store(reservation, move |store| {
+            with_machine_store(reservation, open_sqlite, move |store| {
                 loopflow_execution::repository::location::checkout_of(
                     store,
                     &repository,
@@ -2925,7 +2937,12 @@ async fn served(
             | ServerOperation::RentalEnd { .. }),
         ) => {
             let relay = matches!(origin, Origin::Local { .. });
-            with_machine_store(reservation, move |store| {
+            let open = if matches!(operation, ServerOperation::RentalRoute { .. }) {
+                open_read_only_validated
+            } else {
+                open_sqlite
+            };
+            with_machine_store(reservation, open, move |store| {
                 rental_on_hub(store, relay, operation)
             })
             .await
@@ -3100,18 +3117,17 @@ fn continuity_operation(
 }
 
 /// Read or write the Machine store without opening provider or planning clients.
-async fn with_machine_store(
+async fn with_machine_store<T: Send + 'static>(
     reservation: Arc<Reservation>,
-    answer: impl FnOnce(&loopflow_execution::store::sqlite::SqliteStore) -> Result<serde_json::Value>
-        + Send
-        + 'static,
-) -> Result<serde_json::Value, Error> {
+    open: fn(&std::path::Path) -> loopflow_storage::StoreResult<SqliteStore>,
+    answer: impl FnOnce(&SqliteStore) -> Result<T> + Send + 'static,
+) -> Result<T, Error> {
     tokio::task::spawn_blocking(move || {
         let _held = reservation;
         loopflow_execution::journal::request::isolate(|| {
             let path = loopflow_execution::store::default_db_path();
             anyhow::ensure!(path.exists(), "Machine registry is absent");
-            answer(&loopflow_execution::store::open_sqlite(&path)?)
+            answer(&open(&path)?)
         })
     })
     .await
@@ -3126,28 +3142,16 @@ async fn session_boundary(
     boundary: super::wire::SessionBoundary,
     reservation: Arc<Reservation>,
     terminals: Option<Arc<Registry>>,
-    hosted: Arc<super::HostedSessions>,
 ) -> Result<serde_json::Value, Error> {
     let at_boundary = terminals.clone();
-    let (answer, after) = tokio::task::spawn_blocking(move || {
-        let _held = reservation;
-        loopflow_execution::journal::request::isolate(|| {
-            let path = loopflow_execution::store::default_db_path();
-            anyhow::ensure!(path.exists(), "Machine registry is absent");
-            let store = loopflow_execution::store::open_sqlite(&path)?;
-            super::boundary::answer_with(&store, &boundary, at_boundary.as_deref())
-        })
+    let (answer, after) = with_machine_store(reservation, open_sqlite, move |store| {
+        super::boundary::answer_with(store, &boundary, at_boundary.as_deref())
     })
-    .await
-    .map_err(unavailable)?
-    .inspect_err(|error| {
-        hosted.stop_if_stale(error);
-    })
-    .map_err(unavailable)?;
+    .await?;
     if let Some(after) = after {
         tokio::task::spawn_blocking(move || {
             loopflow_execution::journal::request::isolate(|| {
-                super::boundary::after(after, terminals, &hosted)
+                super::boundary::after(after, terminals.as_deref())
             })
         });
     }
@@ -6125,6 +6129,90 @@ mod tests {
             ServerMessage::Response { result, .. } => result,
             other => panic!("{id} failed: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_breaking_reader_floor_signals_shutdown_on_reads_writes_and_subscriptions() {
+        use crate::lf::commands::write::Write;
+        use loopflow_model::contract::SteerTarget;
+        use loopflow_model::id::{LfSessionId, WorkId};
+
+        with_empty_home(async {
+            let store = home_store();
+            let path = loopflow_execution::store::default_db_path();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let session_id = LfSessionId::from("session_00000000000040008000000000000000");
+            store.test_session(
+                session_id.as_str(),
+                &loopflow_storage::session_record::new_artifact_key(),
+            );
+            let preview = ClientMessage::Request {
+                id: "preview".into(),
+                operation: Operation::Server(ServerOperation::SteerPreview {
+                    target: SteerTarget::Session {
+                        session_id: session_id.clone(),
+                    },
+                    machine: None,
+                }),
+                idempotency_key: None,
+            };
+            client.send(&preview).await;
+            let reply = client.receive().await.unwrap();
+            assert!(matches!(reply, ServerMessage::Response { .. }), "{reply:?}");
+
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO schema_migrations(version,applied_at,reader_floor)
+                 VALUES ('future',unixepoch(),'future')",
+                    [],
+                )
+                .unwrap();
+            for message in [
+                preview,
+                ClientMessage::Request {
+                    id: "steers".into(),
+                    operation: Operation::Server(ServerOperation::SessionSteers {
+                        session_id,
+                        work_id: None,
+                        after: 0,
+                        limit: 10,
+                        machine: None,
+                    }),
+                    idempotency_key: None,
+                },
+                ClientMessage::Request {
+                    id: "write".into(),
+                    operation: Operation::Write(Write::WorkLinkSync {
+                        work_id: WorkId::parse("task_00000000000040008000000000000000").unwrap(),
+                    }),
+                    idempotency_key: Some("write".into()),
+                },
+                ClientMessage::Subscribe {
+                    id: "plans".into(),
+                    operation: Read::WorkList {
+                        root: None,
+                        depth: None,
+                        include_ended: true,
+                    },
+                    resume: None,
+                },
+            ] {
+                let (_guard, stale) = super::watch_reader_floor(&path);
+                client.send(&message).await;
+                tokio::time::timeout(Duration::from_secs(5), stale.cancelled())
+                    .await
+                    .unwrap_or_else(|_| panic!("no shutdown signal for {message:?}"));
+                let reply = client.receive().await.unwrap();
+                if !matches!(message, ClientMessage::Subscribe { .. }) {
+                    assert!(matches!(reply, ServerMessage::Error { .. }), "{reply:?}");
+                }
+            }
+            client.disconnect().await;
+        });
     }
 
     #[test]

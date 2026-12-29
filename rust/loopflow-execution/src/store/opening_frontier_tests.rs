@@ -10,7 +10,7 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::{test_database, test_fixture};
 use std::path::{Path, PathBuf};
 
-/// The machine home whose `.lf/loopflow.db` `may_apply_migrations` treats as
+/// The machine home whose `.lf/loopflow.db` `open_with` treats as
 /// the shared release store. The regressions inject it so they never touch a
 /// developer's real `~/.lf`.
 struct SharedMachine {

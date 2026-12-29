@@ -115,7 +115,7 @@ impl Passes {
 
     fn read(&mut self) -> Option<Duration> {
         if let Err(error) = self.read_pass() {
-            if self.hosted.stop_if_stale(&error) {
+            if super::reader_floor_unmet(&error) {
                 return None;
             }
             tracing::warn!(%error, "recovery/wake pass failed");

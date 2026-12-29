@@ -280,20 +280,30 @@ impl SqliteStore {
             Inbox::Socket(path) => ("agent_socket", path),
         };
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let changed = conn.execute(
-            &format!(
-                "UPDATE agent_sessions SET {column}=?3 WHERE id=?1
-                    AND agent_process_id=?2 AND {column} IS NOT ?3 AND EXISTS(SELECT 1
-                    FROM steer_adapters a WHERE a.agent_process_id=?2 AND a.capability=?4)"
-            ),
-            params![
-                adapter.session,
-                adapter.agent_process_id,
-                path.to_string_lossy(),
-                adapter.capability
-            ],
-        )?;
-        Ok(changed > 0)
+        // Hooks repeat the same address. Even a no-op UPDATE would wait
+        // for the writer. Recheck the full predicate when taking the lock.
+        let target = format!(
+            "id=?1 AND agent_process_id=?2 AND {column} IS NOT ?3 AND EXISTS(
+                SELECT 1 FROM steer_adapters WHERE agent_process_id=?2 AND capability=?4)"
+        );
+        let values = params![
+            adapter.session,
+            adapter.agent_process_id,
+            path.to_string_lossy(),
+            adapter.capability
+        ];
+        let needed: bool = conn
+            .prepare_cached(&format!(
+                "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE {target})"
+            ))?
+            .query_row(values, |row| row.get(0))?;
+        if !needed {
+            return Ok(false);
+        }
+        let mut update = conn.prepare_cached(&format!(
+            "UPDATE agent_sessions SET {column}=?3 WHERE {target}"
+        ))?;
+        Ok(update.execute(values)? > 0)
     }
 
     /// Idle conversations, restricted to unfinished agents and, when

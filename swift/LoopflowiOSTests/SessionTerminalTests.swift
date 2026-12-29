@@ -320,6 +320,35 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(operations, ["session.attach"])
     }
 
+    func testReplyFieldDisablesAutocorrectionAndAutocapitalization() async throws {
+        let carrier = HeldTerminal()
+        let (_, client, task) = try await remoteTask(terminal: carrier)
+        let session = try XCTUnwrap(task.primarySession)
+        let link = TerminalLink(client: client, task: task, target: .session(session))
+        defer { link.close() }
+        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
+                                openLink: { _ in }, showChanges: {})
+        try await capture(view, name: "terminal-reply") { window in
+            try await self.until { carrier.waiting }
+            try carrier.attach()
+            try await self.until { link.state == .live }
+            @MainActor func replyField() -> UITextView? {
+                window.firstView(UITextView.self) { $0.isEditable }
+            }
+            try await self.until { replyField() != nil }
+            let reply = try XCTUnwrap(replyField())
+            XCTAssertTrue(reply.becomeFirstResponder())
+            XCTAssertEqual(reply.autocorrectionType, .no)
+            XCTAssertEqual(reply.autocapitalizationType, .none)
+            XCTAssertEqual(reply.smartQuotesType, .no)
+            XCTAssertEqual(reply.smartDashesType, .no)
+            XCTAssertEqual(reply.smartInsertDeleteType, .no)
+
+            reply.insertText("lf status")
+            try await self.until { link.replies.draft(for: .session(session)) == "lf status" }
+        }
+    }
+
     func testReplyFieldKeepsRejectedTextAndShowsDisconnectedCopy() async throws {
         let carrier = HeldTerminal()
         let (server, client, task) = try await remoteTask(terminal: carrier)

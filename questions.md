@@ -8,3 +8,5 @@ All choices below are internal and reversible (no wire DTO, SQLite schema, or pu
 - **Stream re-binding after move/replace (`RootChanged`):** Scoped rescan fires on `RootChanged`, while re-binding the stream to a newly created directory at the same path stays under parent Task LOO-1179.
 - A prepared checkout uses the existing Watch with a unit Sink::Checkout for routing. CheckoutWatch is a Result whose error holds the two failed preparation stamps. This lets both maps share iteration and installation logic without duplicating a holder count.
 - Compress assumes the generated Desktop notices belong with the Cargo.lock cutover. The old inventory pinned the prior lockfile and would stop packaging. Refresh removed only fsevent-sys and updated the two hashes.
+
+- Sync onto main keeps the Task Files regression on FsEvent batches. The notify read assertion follows the non-macOS adapter, where access events are filtered.

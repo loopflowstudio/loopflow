@@ -1,0 +1,5 @@
+# Open choices & headless assumptions (LOO-1139)
+
+- **macOS FSEvents FFI surface:** Use direct `extern "C"` bindings to CoreServices (`FSEventStream*`), CoreFoundation (`CFStringCreateWithBytes`, `CFArrayCreate`, `CFRelease`), and libSystem (`dispatch_queue_create`, `dispatch_release`) in `observe/fs/macos.rs` with zero new crate dependencies. (`fsevent-sys` omits `FSEventStreamSetDispatchQueue`, and `notify` still needs its `macos_fsevent` feature enabled to compile its own macOS module.)
+- **Failed Git-root preparation for status watches:** Cache failed `WatchPaths::checkout` results as `CheckoutWatch::PrepareFailed` (leaving status on 3 s polling) until the checkout stops being held, so unrelated watch churn does not repeatedly spawn failing `git rev-parse` subprocesses.
+- **Scoped `Flag::Rescan`:** Scope FSEvents `MustScanSubDirs` / `UserDropped` / `KernelDropped` / `EventIdsWrapped` events to watches whose `WatchPaths::overlaps(path)` matches, rather than rescanning unrelated checkouts; bounded-queue overflow (`> 4096`) and pathless rescans still rescan every watch.

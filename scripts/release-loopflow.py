@@ -266,11 +266,10 @@ def _copy_bundled_tools(app_macos_dir: Path) -> None:
         if result.returncode != 0:
             raise RuntimeError("Failed to build bundled control binaries")
 
-    for binary in ("lf",):
-        source = bin_dir / binary
-        if not source.exists():
-            raise RuntimeError(f"Missing built binary: {source}")
-        shutil.copy(source, app_macos_dir / binary)
+    source = bin_dir / "lf"
+    if not source.exists():
+        raise RuntimeError(f"Missing built binary: {source}")
+    shutil.copy(source, app_macos_dir / "lf")
 
 
 # A signed app under the shipped bundle id hangs at launch while Loopflow

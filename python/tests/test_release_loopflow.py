@@ -28,13 +28,11 @@ check_desktop_launch = sys.modules["check_desktop_launch"]
 
 
 def test_release_bundle_carries_the_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    release_dir = tmp_path / "release"
-    release_dir.mkdir()
-    for name in ("lf",):
-        (release_dir / name).write_bytes(f"release-{name}".encode())
+    binary = tmp_path / "lf"
+    binary.write_bytes(b"release-lf")
     app_macos_dir = tmp_path / "Loopflow.app/Contents/MacOS"
     app_macos_dir.mkdir(parents=True)
-    monkeypatch.setenv("LF_RELEASE_BINARY", str(release_dir / "lf"))
+    monkeypatch.setenv("LF_RELEASE_BINARY", str(binary))
 
     release_loopflow._copy_bundled_tools(app_macos_dir)
 

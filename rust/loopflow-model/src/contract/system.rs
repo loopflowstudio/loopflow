@@ -18,8 +18,6 @@ pub struct MachineReading<T> {
 }
 
 impl<T> MachineReading<T> {
-    pub const UNNAMED: &'static str = "another Machine";
-
     pub fn trimmed_label(&self) -> Option<&str> {
         self.label
             .as_deref()
@@ -28,7 +26,7 @@ impl<T> MachineReading<T> {
     }
 
     pub fn display_name(&self) -> &str {
-        self.trimmed_label().unwrap_or(Self::UNNAMED)
+        self.trimmed_label().unwrap_or("another Machine")
     }
 }
 
@@ -49,6 +47,15 @@ pub enum MachineReadingValue<T> {
         last_seen_at: Option<UnixSeconds>,
         reason: String,
     },
+}
+
+impl<T> MachineReadingValue<T> {
+    pub fn held(&self) -> Option<&T> {
+        match self {
+            Self::Live { value } | Self::Cached { value, .. } => Some(value),
+            Self::Unreachable { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

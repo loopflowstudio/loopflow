@@ -158,15 +158,11 @@ or `{"kind":"inline","yaml":"..."}`.
 one-shot reads and subscriptions from local clients, returning `FleetState`
 (`{ machines: Vec<MachineReading<MachineState>>, set_aside: SetAside }`).
 `machines` lists this Machine first, then registered peers sorted by
-`MachineId`, excluding ended rentals and blank routes. Each entry puts `machine`
-and required-nullable `label` (`Option<String>`: registered label or local
-hostname, or `null` when unnamed — never a raw `MachineId`) at the top level
-beside `reading` (`live | cached | unreachable`);
-`MachineState` carries no inner `machine` field. `set_aside` is computed over
-the unfiltered fleet readings and planning ancestry before any `status` filter
-applies to `machines`, naming each named unread Machine and collapsing unnamed
-unread peers to `another Machine (unreachable: …)` (one) or `{n} other Machines`
-(two or more).
+`MachineId`, excluding ended rentals and blank routes. Each entry carries
+`machine`, `label` (required, `null` when unnamed), and `reading`
+(`live | cached | unreachable`). `MachineState` carries no inner `machine`
+field. The server computes `set_aside` from all readings and planning
+ancestry before filtering by `status`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,

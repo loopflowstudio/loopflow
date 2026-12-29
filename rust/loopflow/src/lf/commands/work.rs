@@ -9,9 +9,10 @@ use loopflow_execution::command::CommandIo;
 use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
+use loopflow_execution::set_aside::describe_machines;
 use loopflow_execution::store::{read_existing_registry, Store};
 use loopflow_model::contract::{
-    FleetState, FollowUp, LandedRow, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
+    FleetState, FollowUp, LandedRow, SetAside, Work, WorkDetail, WorkExecution,
 };
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -571,11 +572,8 @@ fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
         .map(|work| (&work.id, BTreeMap::new()))
         .collect();
     for machine in &fleet.machines {
-        let state = match &machine.reading {
-            MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-                value
-            }
-            _ => continue,
+        let Some(state) = machine.reading.held() else {
+            continue;
         };
         for registration in &state.repositories {
             if let Some(group) = reasons.get_mut(&registration.repository_id) {
@@ -590,12 +588,7 @@ fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
     for work in hidden {
         let detail = reasons[&work.id]
             .iter()
-            .map(|(sentence, machines)| {
-                format!(
-                    "{sentence} ({})",
-                    loopflow_execution::set_aside::describe_machines(machines)
-                )
-            })
+            .map(|(sentence, machines)| format!("{sentence} ({})", describe_machines(machines)))
             .collect::<Vec<_>>()
             .join(" · ");
         println!("  {} — {detail}", work_label(work));

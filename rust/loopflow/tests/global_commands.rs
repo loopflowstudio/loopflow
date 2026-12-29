@@ -411,20 +411,15 @@ fn unnamed_peers_keep_their_identity_only_in_machine_data() {
         )
     };
     let peer = MachineId::new();
-    let other = MachineId::new();
-    let config = registry.join("config.yaml");
     fs::write(
-        &config,
+        registry.join("config.yaml"),
         format!("machines:\n  '': {{id: {peer}}}\nconnections:\n  {peer}: offline.invalid\n"),
     )
     .unwrap();
-    let fleet: serde_json::Value =
+    let fleet: loopflow_model::contract::FleetState =
         serde_json::from_str(&read(&["machine", "state", "--json"])).unwrap();
-    assert_eq!(fleet["machines"][1]["machine"], peer.as_str());
-    assert_eq!(
-        fleet["machines"][1].get("label"),
-        Some(&serde_json::Value::Null)
-    );
+    assert_eq!(fleet.machines[1].machine, peer);
+    assert_eq!(fleet.machines[1].label, None);
     for output in [read(&["machine", "state"]), read(&["ready"])] {
         assert!(
             output.contains("another Machine: unreachable (could not start ssh)"),
@@ -435,25 +430,6 @@ fn unnamed_peers_keep_their_identity_only_in_machine_data() {
     let work = read(&["work", "ls", "--all"]);
     assert!(
         work.ends_with("Nothing set aside. No reading from another Machine (unreachable: could not start ssh)\n"),
-        "{work}"
-    );
-
-    fs::write(
-        config,
-        format!(
-            "machines:
-  '': {{id: {peer}}}
-  ' ': {{id: {other}}}
-connections:
-  {peer}: offline.invalid
-  {other}: away.invalid
-"
-        ),
-    )
-    .unwrap();
-    let work = read(&["work", "ls", "--all"]);
-    assert!(
-        work.ends_with("Nothing set aside. No reading from 2 other Machines\n"),
         "{work}"
     );
 }

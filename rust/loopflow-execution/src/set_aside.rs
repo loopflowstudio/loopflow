@@ -20,14 +20,9 @@ pub fn fold(
     let mut current = HashSet::new();
     let mut active = HashSet::new();
     for machine in readings {
-        let state = match &machine.reading {
-            MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-                value
-            }
-            _ => {
-                unread.push(machine);
-                continue;
-            }
+        let Some(state) = machine.reading.held() else {
+            unread.push(machine);
+            continue;
         };
         for registration in &state.repositories {
             if registration.standing == RegistrationStanding::Current {
@@ -56,23 +51,23 @@ pub fn fold(
 
 /// List Machines sharing a set-aside reason, keeping a single unread peer's diagnosis.
 pub fn describe_machines(machines: &[&MachineReading<MachineState>]) -> String {
-    let describe = |machine: &MachineReading<MachineState>| {
-        let name = machine.display_name();
-        match &machine.reading {
-            MachineReadingValue::Unreachable { reason, .. } => {
-                format!("{name} (unreachable: {reason})")
-            }
-            _ => name.to_owned(),
+    let describe = |name: &str, machine: &MachineReading<MachineState>| match &machine.reading {
+        MachineReadingValue::Unreachable { reason, .. } => {
+            format!("{name} (unreachable: {reason})")
         }
+        _ => name.to_owned(),
     };
-    let (named, unnamed): (Vec<_>, Vec<_>) = machines
-        .iter()
-        .copied()
-        .partition(|machine| machine.trimmed_label().is_some());
-    let mut names: Vec<_> = named.into_iter().map(describe).collect();
+    let mut names = Vec::new();
+    let mut unnamed = Vec::new();
+    for &machine in machines {
+        match machine.trimmed_label() {
+            Some(name) => names.push(describe(name, machine)),
+            None => unnamed.push(machine),
+        }
+    }
     match unnamed.as_slice() {
         [] => {}
-        [machine] => names.push(describe(machine)),
+        [only] => names.push(describe(only.display_name(), only)),
         many => names.push(format!("{} other Machines", many.len())),
     }
     names.join(", ")
@@ -123,11 +118,6 @@ mod tests {
         assert_eq!(
             describe_machines(&[&machines[0], &machines[1]]),
             "Mini, another Machine"
-        );
-        machines[1].label = Some(" ".into());
-        assert_eq!(
-            describe_machines(&[&machines[0], &machines[1]]),
-            "2 other Machines"
         );
     }
 

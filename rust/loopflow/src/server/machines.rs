@@ -146,15 +146,6 @@ fn cached_reading(value: MachineState) -> MachineReadingValue<MachineState> {
     }
 }
 
-pub(super) fn held(reading: &MachineReadingValue<MachineState>) -> Option<&MachineState> {
-    match reading {
-        MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-            Some(value)
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn named<T>(machine: &Machine, reading: MachineReadingValue<T>) -> MachineReading<T> {
     let trimmed = |name: &str| {
         let name = name.trim();
@@ -214,7 +205,7 @@ impl PeerWatch {
                 old => {
                     changed = true;
                     let previous = match old {
-                        Some(old) => held(&old.outcome.borrow().reading).cloned(),
+                        Some(old) => old.outcome.borrow().reading.held().cloned(),
                         None => {
                             let id = machine.id.clone();
                             tokio::task::spawn_blocking(move || {
@@ -298,7 +289,7 @@ impl PeerWatch {
                     .await
                     .expect_err("peer stream ends with its reason");
                 if send.send_if_modified(|report| {
-                    let next = resolve(&remote, Err(error), || held(&report.reading).cloned());
+                    let next = resolve(&remote, Err(error), || report.reading.held().cloned());
                     let changed = report.pending.take().is_some()
                         || !report.attempted
                         || report.reading != next;
@@ -342,7 +333,7 @@ async fn follow(
             if !current.accepts(answers) {
                 return Ok(());
             }
-            held(&current.reading) == Some(&state)
+            current.reading.held() == Some(&state)
         };
         let state = if unchanged {
             state

@@ -582,14 +582,12 @@ and `processes` revisions. Moving Work between repositories can change
 
 - `machines` lists this Machine first, then peers in Machine ID order, excluding
   ended rentals and peers without a route. Each `MachineReading<MachineState>`
-  carries `machine`, required-nullable `label` (`string | null`), and `reading`.
-  `label` carries the Machine's configured label (or local hostname for this
-  Machine), or `null` when unnamed — never a raw `MachineId` (`home_…`).
-  Omitting the `"label"` key fails decoding. In plain CLI output
-  (`lf machine state` and `lf ready`), an unnamed local Machine prints as
-  `this Machine` and an unnamed peer prints as `another Machine`. A peer
-  identity mismatch always yields `unreachable` and never falls back to a saved
-  reading. This Machine's own reading stays in memory only: a local failure
+  requires `machine`, `label`, and `reading`. The server uses the configured
+  label, then the short hostname for this Machine only, then `null`. The ID
+  stays in `machine`. For a null label, `lf machine state` and `lf ready`
+  print `this Machine` for the local Machine and `another Machine` for a peer.
+- A peer identity mismatch always yields `unreachable`, even with a saved
+  reading. This Machine's own reading stays in memory only. A local failure
   yields `cached` while an active subscription holds a prior reading, or
   `unreachable` on a cold start, leaving healthy peer rows visible.
 - When all readings are live or cached, `set_aside` is
@@ -597,28 +595,9 @@ and `processes` revisions. Moving Work between repositories can change
   registered repositories with no `current` checkout and no execution in
   their subtrees. Any `unreachable` reading yields
   `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
-  repository visible. Named unread Machines appear in order with their reason,
-  followed by `another Machine (unreachable: <reason>)` for one unnamed unread
-  peer or `<n> other Machines` when two or more unnamed peers are unread.
-
-```text
-$ lf machine state --json | jq '{machines: [.machines[] | {machine, label, kind: .reading.kind}], set_aside}'
-{
-  "machines": [
-    { "machine": "home_00000000000000000000000000000001", "label": "Laptop", "kind": "live" },
-    { "machine": "home_00000000000000000000000000000004", "label": null, "kind": "unreachable" }
-  ],
-  "set_aside": {
-    "state": "unknown",
-    "sentence": "No reading from another Machine (unreachable: Machine did not answer)"
-  }
-}
-
-$ lf machine state
-Laptop
-  No Work on this Machine.
-another Machine: unreachable (Machine did not answer)
-```
+  repository visible. The sentence lists unread Machines by name and reason,
+  then `another Machine (unreachable: <reason>)` for one unnamed peer or
+  `<n> other Machines` for several.
 - One-shot reads contact peers concurrently with a three-second deadline.
   Both one-shot reads (including offline CLI reads) and subscriptions save
   each peer's unfiltered `MachineState` at

@@ -1,0 +1,41 @@
+Another instance of SwiftPM (PID: 21101) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/6e0a74-unify-mobile-taskfileview/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 07:51:38.791.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 07:51:38.792.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 07:51:38.792.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 07:51:38.792.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.987 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.191 seconds.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.064 seconds.
+✔ Suite "Design discipline" passed after 1.243 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.096 seconds.
+✔ Suite DesignRatchetTests passed after 0.096 seconds.
+◇ Suite MobileSheetStackTests started.
+◇ Test backPopsOnePageAndCloseClearsTheStack() started.
+✔ Test backPopsOnePageAndCloseClearsTheStack() passed after 0.001 seconds.
+◇ Test aResolvedReferenceReplacesItsPageWithoutAddingABackStep() started.
+✔ Test aResolvedReferenceReplacesItsPageWithoutAddingABackStep() passed after 0.001 seconds.
+◇ Test onlyTheTopPageShowsAChildConversation() started.
+✔ Test onlyTheTopPageShowsAChildConversation() passed after 0.001 seconds.
+✔ Suite MobileSheetStackTests passed after 0.001 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test sourceNumbersBlankLinesButNotTheFinalTerminator() started.
+✔ Test sourceNumbersBlankLinesButNotTheFinalTerminator() passed after 0.292 seconds.
+◇ Test sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() started.
+✔ Test sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() passed after 0.067 seconds.
+◇ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() started.
+✔ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() passed after 0.111 seconds.
+◇ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() started.
+✔ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() passed after 0.125 seconds.
+✔ Suite WorkCompanionTests passed after 0.597 seconds.
+✔ Test run with 11 tests in 4 suites passed after 1.939 seconds.

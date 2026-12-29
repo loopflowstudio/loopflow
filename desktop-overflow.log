@@ -1,0 +1,21 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 07:52:35.076.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 07:52:35.077.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 07:52:35.077.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 07:52:35.077.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Test failedReloadKeepsTheSelectedDiffAndWholeFile() started.
+✔ Test failedReloadKeepsTheSelectedDiffAndWholeFile() passed after 0.792 seconds.
+◇ Test sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() started.
+✔ Test sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() passed after 0.027 seconds.
+◇ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() started.
+✔ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() passed after 0.047 seconds.
+◇ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() started.
+✔ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() passed after 0.001 seconds.
+✔ Suite WorkCompanionTests passed after 0.870 seconds.
+✔ Test run with 4 tests in 1 suite passed after 0.870 seconds.

@@ -82,25 +82,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-### Pass 1 (complete end-to-end change)
-1. **Unify `CodeSurface` and `DiffSurface` scroll/inset contract** (`swift/LoopflowDesign/Data/CodeMetrics.swift` or sibling internal file, `CodeSurface.swift`, `DiffSurface.swift`, `DESIGN.md`):
-   - Extract internal `CodeLineScroll` owning `GeometryReader`, `LineWidth` `PreferenceKey`, `ScrollViewReader`, `ScrollView([.vertical, .horizontal])`, `LazyVStack`, `.defaultScrollAnchor(.topLeading, for: .alignment)`, centered `scrollTo(target, anchor: UnitPoint(x: 0, y: 0.5))`, and row width measurement + full-width stretching. Keep every padding/spacing measure named (`Spacing.*` or `inset`, zero numeric literals to satisfy `DesignDisciplineTests.everyMeasureIsNamed`).
-   - Update `CodeSurface` to accept `inset: CGFloat = 0` (`public init(source: String, path: String, line: Int?, inset: CGFloat = 0)`), drop at most one trailing newline before splitting lines (`source.last?.isNewline == true ? source.dropLast() : source[...]`), set `.foregroundStyle(palette.text)` on `syntax.text(...)`, apply `.padding(.vertical, Spacing.xxs)` per row, `.padding(.horizontal, inset)` inside each row's fill, and `.padding(.vertical, inset)` on the stack.
-   - Re-express `DiffSurface`'s scroll scaffold through `CodeLineScroll` with identical public API and behavior.
-   - `DESIGN.md` already updated in `write-docs` to document `CodeSurface` alongside `DiffSurface`.
-2. **Unify `TaskFileView` and delete `CodeScroll`** (`swift/LoopflowiOS/TaskWorkspaceView.swift`):
-   - Remove `private struct CodeScroll`, `TaskFileView.source(_:)`, `TaskFileView.around(_:in:)`, and `TaskFileView`'s `@Environment(\.theme) private var theme`.
-   - Align state dispatch with `WorkSourceView`: check `file.state != .text` first, then nil (`"No readable text"`), empty (`"This file is empty"`), `review != nil` (`MobileReviewPage`), and non-empty text (`CodeSurface(source: content, path: path, line: line, inset: Spacing.md)`).
-   - Drive loading and `"Try again"` through `@State private var attempt = 0` + `.task(id: attempt) { await load() }` with `file = .loading` and `guard !Task.isCancelled` checks in `load()`.
-3. **Update ratchet baseline & add tests**:
-   - Lower `LoopflowiOS.paletteReference` from `41` to `40` in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
-   - Add a focused shared test in `swift/LoopflowTests/WorkCompanionTests.swift` verifying `CodeSurface` drops one trailing newline (no phantom line number on `"a\nb\n"`, preserves `"\n"` and `"a\n\n"`), applies `palette.text` + `selectionFill`, and measures horizontal scroll width past a short line 1 (mirroring the existing `DiffSurface` test).
-   - Add `HeldServer.showFile(_:content:)` in `swift/LoopflowiOSTests/TaskFeedTests.swift` and `testTaskFileViewRendersCodeSurfaceAcrossThemes()` in `swift/LoopflowiOSTests/MachineThemeTests.swift` (mirroring `testTaskDiffViewRendersDiffSurfaceAcrossThemes`) covering long file + cited line + horizontal overflow, short file, and empty file across `Loopflow Light`, `Loopflow Dark`, `Terracotta`, and `Terracotta Light`.
-4. **Verify**:
-   - `rg -n "CodeScroll" swift` returns empty.
-   - `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|MobileSheetStackTests|MobileRemoteTaskWorkspaceTests|WorkCompanionTests'` passes.
-   - `uv run python scripts/test_ios.py --screenshots -only-testing:LoopflowiOSTests/MachineThemeTests/testTaskFileViewRendersCodeSurfaceAcrossThemes -only-testing:LoopflowiOSTests/SessionChatTests/testTranscriptFileLinksOpenADiffOrTheWholeFile -only-testing:LoopflowiOSTests/SessionChatTests/testWorkFileAddressRoutesToTheRequestedLine` passes.
-   - `uv run python scripts/loopflow-dev.py screenshots --catalog` passes and inspect both Simulator and catalog PNGs across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Pass 1 complete in `1e892d8935`. Mobile uses CodeSurface and shares line layout with DiffSurface. 13 focused Desktop checks and 4 Simulator tests passed, including both edges of the centered highlight. Inspected all 12 file PNGs and the Desktop companion catalog in both densities under `.lf/scratch/screenshots/`. Long-press Copy remains a manual check, broader suites are deferred to CI.
 
 ## Deferred findings
 

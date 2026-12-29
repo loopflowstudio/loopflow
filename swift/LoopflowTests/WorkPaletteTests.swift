@@ -86,10 +86,26 @@ struct WorkPaletteTests {
                 #expect(ratio(foreground, cardWash) >= 4.5, "\(theme): \(ink) on diff card")
             }
         }
-        for tint in [palette.commandBarBase, palette.requestTint, palette.codeWell] {
-            let inset = composite(rgb(tint, environment), over: stage)
+        let request = composite(rgb(palette.requestTint, environment), over: stage)
+        for inset in [well, request] {
             #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")
         }
+    }
+
+    @Test("Composer publishes the well over its inherited ground only when focused", arguments: [false, true])
+    @MainActor
+    func composerGround(focused: Bool) throws {
+        let theme = try #require(ThemeDefinition.builtins.first {
+            $0.palette.definition.background != $0.palette.definition.stage
+        })
+        let colors = theme.palette.definition
+        var observed: ThemeRGB?
+        let view = Composer(focused: focused) {
+            GroundProbe { observed = $0 }
+        }
+        .ground(\.background)
+        _ = try OffscreenSnapshot.render(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)
+        #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))
     }
 
     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
@@ -221,6 +237,16 @@ struct WorkPaletteTests {
         }
         let first = luminance(a), second = luminance(b)
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+}
+
+private struct GroundProbe: View {
+    @Environment(\.ground) private var ground
+    let observe: (ThemeRGB) -> Void
+
+    var body: some View {
+        let _ = observe(ground)
+        Color.clear
     }
 }
 #endif

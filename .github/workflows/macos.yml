@@ -228,6 +228,13 @@ jobs:
         run: git fetch --no-tags origin main:refs/remotes/origin/main
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Boot the disposable iOS Simulator
+        # Finish first-boot data migration before restoring caches and compiling.
+        id: ios-simulator
+        run: |
+          device=$(uv run python scripts/test_ios.py --action prepare-simulator)
+          echo "device=$device" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 5
       - name: Fingerprint workspace build profiles
         id: rust-profiles
         run: uv run python scripts/rust_profile_cache_key.py >> "$GITHUB_OUTPUT"
@@ -276,12 +283,6 @@ jobs:
       - name: Build the iOS app for testing
         run: uv run python scripts/test_ios.py --action build-for-testing
         timeout-minutes: 20
-      - name: Boot the disposable iOS Simulator
-        id: ios-simulator
-        run: |
-          device=$(uv run python scripts/test_ios.py --action prepare-simulator)
-          echo "device=$device" >> "$GITHUB_OUTPUT"
-        timeout-minutes: 5
       - name: Test the iOS app on Simulator
         # Keep Review behavior here. Optional captures use test_ios.py --screenshots.
         # Keep XCTest results without collecting Simulator-wide diagnostics,

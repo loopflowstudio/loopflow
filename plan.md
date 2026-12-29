@@ -14,7 +14,7 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/MachineThemeTests/testDiffNoteSelectionIncludesTheCodeWell \
   -only-testing:LoopflowiOSTests/SessionChatTests/testFindAndCommandFieldsKeepTypedWords \
   -only-testing:LoopflowiOSTests/SessionTerminalTests/testReplyFieldDisablesAutocorrectionAndAutocapitalization \
-  -only-testing:LoopflowiOSTests/MobileTaskCreationTests/testCreationSheetAndRowsAcrossThemesAndLargeText
+  -only-testing:LoopflowiOSTests/MobileTaskCreationTests/testAgentChoiceAcrossThemesAndLargeText
 scripts/test_desktop.sh --filter 'DesignDisciplineTests|VerbatimTypingTests'
 rg -n '\basTyped\b' swift DESIGN.md   # exits 1 (zero matches)
 ```
@@ -112,7 +112,7 @@ public func prose() -> InputField {
 
 **Tests & docs:**
 - `swift/LoopflowiOSTests/MachineThemeTests.swift`: rename `testInputsKeepStraightPunctuationAndProseAutocorrection` → `testInputsAreLiteralUnlessProse`; `"Title"` expects `.no` / `.none`; `"Note"` and `"Work instructions"` call `.prose()` and assert `.default` / `.sentences`. Also assert `.default` / `.sentences` on the mounted `FollowUpForm` (`testFollowUpSelectionOnMobileStage`) and `ChatTurnDiffFile` (`testDiffNoteSelectionIncludesTheCodeWell`) so production prose sites are directly verified.
-- `swift/LoopflowiOSTests/MobileTaskCreationTests.swift`: in `testCreationSheetAndRowsAcrossThemesAndLargeText`, assert `autocorrectionType == .default`, `autocapitalizationType == .sentences`, and smart punctuation traits `.no` on the mounted `MobileNewTaskView` `UITextView` inside `capture(sheet, ...)` so the dictation-heavy Work instructions editor is verified in production.
+- `swift/LoopflowiOSTests/MobileTaskCreationTests.swift`: in `testAgentChoiceAcrossThemesAndLargeText`, assert `autocorrectionType == .default`, `autocapitalizationType == .sentences`, and smart punctuation traits `.no` on the mounted `MobileNewTaskView` `UITextView` inside `capture(sheet, ...)` so the dictation-heavy Work instructions editor is verified in production.
 - `swift/LoopflowTests/VerbatimTypingTests.swift`: add `.prose()` on the macOS `"Note"` editor to prove macOS keeps automatic correction off even when `.prose()` is applied.
 - `swift/LoopflowTests/DesignDisciplineTests.swift:144`: update reason string; rule itself unchanged.
 - `DESIGN.md` (updated in `write-docs`):

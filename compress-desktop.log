@@ -1,0 +1,97 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 00s
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[3/9] Emitting module LoopflowDesign
+[4/9] Compiling LoopflowDesign Controls.swift
+[5/10] Compiling LoopflowDesign PaletteShell.swift
+[6/16] Compiling Loopflow LandedDetail.swift
+[7/16] Compiling Loopflow ChatPageCard.swift
+[8/16] Compiling Loopflow ChatTurnDiffCard.swift
+[9/16] Emitting module Loopflow
+[10/16] Compiling Loopflow ChatReadingControls.swift
+[11/16] Compiling Loopflow HarnessModelSwitcherView.swift
+[12/28] Compiling LoopflowMac WorkMemoryView.swift
+[13/28] Compiling LoopflowMac WorkSessionComposerView.swift
+[14/28] Compiling LoopflowMac RepositoryCheckout.swift
+[15/28] Compiling LoopflowMac WorkSidebarView.swift
+[16/28] Compiling LoopflowMac WorkRoutingMatrixView.swift
+[17/28] Compiling LoopflowMac WorkOutlinerView.swift
+[18/28] Compiling LoopflowMac ScopedSettingRow.swift
+[19/28] Compiling LoopflowMac SettingsWindow.swift
+[20/28] Emitting module LoopflowMac
+[21/28] Compiling LoopflowMac WorkDetailView.swift
+[22/28] Compiling LoopflowMac WorkFilesView.swift
+[23/28] Compiling LoopflowMac WorkChangesView.swift
+[23/28] Write Objects.LinkFileList
+[24/28] Linking LoopflowMac
+[25/28] Applying LoopflowMac
+[27/33] Compiling LoopflowTests SettingsWorkflowTests.swift
+[28/33] Compiling LoopflowTests ThemeTests.swift
+[29/33] Compiling LoopflowTests DesignCatalogView.swift
+[30/33] Compiling LoopflowTests VerbatimTypingTests.swift
+[31/33] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1260:24: warning: no calls to throwing functions occur within 'try' expression
+1258 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1259 |             }
+1260 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1261 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1262 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[31/33] Write Objects.LinkFileList
+[32/33] Linking LoopflowSwiftPackageTests
+Build complete! (26.00s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 01:36:27.526.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 01:36:27.526.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 01:36:27.526.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 01:36:27.526.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Verbatim typing" started.
+◇ Test editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() started.
+✔ Test editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() passed after 0.172 seconds.
+✔ Suite "Verbatim typing" passed after 0.172 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.173 seconds.

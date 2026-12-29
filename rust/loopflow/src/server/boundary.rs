@@ -1049,7 +1049,9 @@ mod tests {
         let traced = loopflow_storage::query_plans::assert_no_empty_writes(&store, || {
             loopflow_storage::query_plans::statements(&store, || {
                 let at = |moment, callback: serde_json::Value| {
-                    boundary(moment, &adapter, &delivery, callback)
+                    let mut hook = boundary(moment, &adapter, &delivery, callback);
+                    hook.inbox = Some(loopflow_execution::steer::Inbox::Claude("peer.key".into()));
+                    hook
                 };
                 // What a managed launch's hooks do at each boundary: report it,
                 // then claim the Session's steers themselves.
@@ -1137,14 +1139,19 @@ mod tests {
         let (home, store, adapter, delivery) = fixture();
         // A process's first boundary writes; this one is not its first.
         assert!(store.record_first_boundary(&adapter).unwrap());
+        let inbox = loopflow_execution::steer::Inbox::Claude("peer.key".into());
+        assert!(store.record_agent_inbox(&adapter, &inbox).unwrap());
         let writer = hold_write_lock(&home, &store);
-        let tool = boundary(
+        let mut tool = boundary(
             BoundaryMoment::Tool,
             &adapter,
             &delivery,
             serde_json::json!({"session_id":"native","hook_event_name":"PostToolUse","tool_use_id":"t1"}),
         );
         answer(&store, &tool).unwrap();
+        // Claude reports the same address on subsequent hooks.
+        tool.inbox = Some(inbox);
+        assert!(answer(&store, &tool).unwrap().1.is_none());
         // Nor does a hook's steer check with nothing to claim.
         let quiet = NativeBoundary::Activate {
             source: "PostToolUse",

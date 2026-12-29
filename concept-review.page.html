@@ -1,0 +1,136 @@
+<h1>LOO-1139 Concept Review: Keep macOS filesystem watch changes local to their checkout</h1>
+
+<p><strong>Area &amp; setup:</strong> Filesystem observation (<code>observe.rs</code>, <code>observe/fs.rs</code>, <code>ops/task/workspace.rs</code>, <code>transcript/watch.rs</code>) serving a macOS laptop running <code>lf server</code> with 8–50 open Task checkouts/worktrees (status subscriptions + <code>TaskFilesWatch</code>) and 4–8 harness transcript roots, plus Linux headless Machines running <code>inotify</code> for Task Files and transcripts (with 3 s checkout polling).</p>
+
+<p><strong>Stage:</strong> Plan review before implementation (<code>HEAD</code> is at base, no production code edits). Clear conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code>; no irreversible choices block Pass 1.</p>
+
+<section>
+  <h2>Domain vs. code concepts</h2>
+  <p>The domain model has two demand sources that flatten onto one per-root OS watcher:</p>
+  <ul>
+    <li><strong>Held checkout status demand (macOS):</strong> derived from <code>Cache::entries</code> — every checkout with at least one held <code>Fact::Git</code> or <code>Fact::CheckoutFiles</code> slot (<code>FactSlot::holders &gt; 0</code>).</li>
+    <li><strong>Explicit caller watches (macOS &amp; Linux):</strong> RAII registrations (<code>FsWatchGuard</code>) for <code>TaskFilesWatch</code> (<code>Sink::Paths</code>) and harness transcripts (<code>Sink::Transcripts</code>).</li>
+    <li><strong>Single native root table:</strong> deduplicated canonical directory roots owned solely by the <code>observe-fs</code> thread, with one independent <code>FSEventStream</code> per root on one serial GCD queue on macOS and per-root <code>inotify</code> on Linux.</li>
+  </ul>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Concept</th>
+        <th>Current code</th>
+        <th>Initial plan</th>
+        <th>Aligned model (updated plan)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Checkout status watch demand</td>
+        <td>Duplicated in <code>Hold._checkouts</code> + <code>Sink::Checkout { holders }</code>; runs <code>git rev-parse</code> on the reading thread</td>
+        <td>Collapsed into <code>FactSlot::holders</code> via <code>Cache::held_checkouts()</code>, prepped on <code>observe-fs</code></td>
+        <td>Same, plus <code>Hold</code> always resolves <code>self.fs_watcher()</code> when holding a checkout slot so concurrent <code>1 -&gt; 2</code> captures cannot drop with <code>None</code> and leak a stream</td>
+      </tr>
+      <tr>
+        <td>Internal event &amp; error contract</td>
+        <td><code>notify::Result&lt;notify::Event&gt;</code> leaks through queue, worker, and <code>TaskFilesWatch</code></td>
+        <td><strong>Mismatch:</strong> kept <code>notify::Event</code> / <code>notify::Error</code> on macOS, forcing fake event synthesis and compiling <code>notify</code> + <code>fsevent-sys</code> on macOS</td>
+        <td>3-variant internal <code>FsEvent</code> (<code>Path</code>, <code>Rescan(Option&lt;PathBuf&gt;)</code>, <code>Error</code>) and <code>Result&lt;_, String&gt;</code>; <code>notify</code> scoped to <code>not(target_os = "macos")</code></td>
+      </tr>
+      <tr>
+        <td>Scoped rescan &amp; <code>WatchRoot</code></td>
+        <td>All-or-nothing rescan on any <code>need_rescan()</code> or shared FSEvents restart</td>
+        <td><strong>Mismatch:</strong> dropped stream identity (<code>"/"</code> on <code>KernelDropped</code> would match every watch via <code>overlaps</code>) and omitted <code>RootChanged | Mount | Unmount</code> from rescan mask</td>
+        <td><code>StreamContext</code> carries canonical <code>root: PathBuf</code>, clamps out-of-root rescan paths to <code>root</code>, and includes <code>RootChanged | Mount | Unmount</code></td>
+      </tr>
+      <tr>
+        <td>Checkout prep failure</td>
+        <td>Omitted from <code>watches.by_key</code>; retried on next subscription re-read</td>
+        <td><strong>Regression:</strong> <code>CheckoutWatch::PrepareFailed</code> cached until unheld; subscription re-reads keep <code>holders &gt;= 1</code>, leaving newly created checkouts stuck on 3 s polling</td>
+        <td><code>PrepareFailed { stamp }</code> checks unlocked <code>(stat(checkout), stat(checkout/.git))</code>; 0 <code>git</code> spawns on unrelated churn, automatic recovery when a held unwatched fact changes</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Biggest mismatch &amp; recommendation</h2>
+  <p>The initial plan replaces <code>notify::FsEventWatcher</code> with direct CoreServices per-root streams, yet keeps <code>notify::Result&lt;notify::Event&gt;</code> and <code>notify::Error</code> as the internal boundary across <code>observe/fs.rs</code>, <code>observe/fs/macos.rs</code>, and <code>ops/task/workspace.rs</code>. Keeping <code>notify</code> as the lingua franca forces macOS to fabricate fake <code>notify::Event</code> values, keeps <code>fsevent-sys</code> compiled into every macOS binary, strips stream identity before routing rescans (allowing a <code>KernelDropped</code> event with path <code>"/"</code> to rescan unrelated checkouts), and leaves <code>WatchPath::new</code> carrying a stale UTF-8 guard for <code>notify</code>.</p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Current code (<code>notify</code> leaks into queue, <code>TaskFilesWatch</code>, and macOS build):</strong></p>
+      <lf-file path="rust/loopflow-execution/Cargo.toml" lines="63-68"/>
+      <lf-file path="rust/loopflow-execution/src/observe/fs.rs" lines="97-125"/>
+      <lf-file path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="55-67"/>
+    </div>
+    <div slot="after">
+      <p><strong>Proposed boundary (internal <code>FsEvent</code> + stream-owned root clamping; <code>notify</code> Linux-only):</strong></p>
+      <pre><code># rust/loopflow-execution/Cargo.toml
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify = { version = "8", default-features = false }</code></pre>
+      <pre><code>// rust/loopflow-execution/src/observe/fs.rs (proposed)
+enum FsEvent {
+    Path { path: PathBuf, created: bool },
+    Rescan(Option&lt;PathBuf&gt;), // Some(scope) per-stream; None global
+    Error(String),
+}
+
+trait RootWatcher {
+    fn watch_root(&amp;mut self, path: &amp;Path) -&gt; Result&lt;(), String&gt;;
+    fn unwatch_root(&amp;mut self, path: &amp;Path) -&gt; Result&lt;(), String&gt;;
+}
+
+// observe/fs/macos.rs (proposed callback clamping)
+if flags &amp; RESCAN_FLAGS != 0 {
+    // RESCAN_FLAGS = MustScanSubDirs | UserDropped | KernelDropped
+    //              | EventIdsWrapped | RootChanged | Mount | Unmount
+    let scoped = if path.starts_with(&amp;ctx.root) {
+        path
+    } else {
+        ctx.root.clone()
+    };
+    ctx.queue.push(FsEvent::Rescan(Some(scoped)));
+}</code></pre>
+      <pre><code>// rust/loopflow-execution/src/ops/task/workspace.rs (proposed)
+#[derive(Debug, Default)]
+struct PendingPaths {
+    paths: BTreeSet&lt;String&gt;,
+    error: Option&lt;String&gt;,
+}</code></pre>
+    </div>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Findings &amp; applied plan updates</h2>
+
+  <lf-component name="decision" id="f1" title="1. Replace notify::Event/Error with internal FsEvent and scope notify to non-macOS" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (small — simplifies <code>observe/fs.rs</code>, <code>observe/fs/macos.rs</code>, <code>ops/task/workspace.rs</code>, and <code>Cargo.toml</code>; reversible, zero wire/CLI impact). Applied to <code>.lf/scratch/plan.md</code>.</p>
+    <p>Eliminates fake <code>notify::Event</code> / <code>notify::Error</code> synthesis in <code>macos.rs</code>, removes <code>notify</code> + <code>fsevent-sys</code> from macOS builds (matching <code>.lf/wave/runtime/GOAL.md</code>), drops the obsolete UTF-8 check in <code>WatchPath::new</code> via <code>CFStringCreateWithFileSystemRepresentation</code>, and isolates <code>MustScanSubDirs | UserDropped | KernelDropped | EventIdsWrapped | RootChanged | Mount | Unmount</code> rescans to <code>StreamContext.root</code> so a <code>"/"</code> drop path on checkout B never rescans checkout A.</p>
+    <lf-file path="rust/loopflow-execution/src/observe/fs.rs" lines="243-256"/>
+    <lf-file path="rust/loopflow-execution/src/observe/fs.rs" lines="602-625"/>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Stamp-guard CheckoutWatch::PrepareFailed so newly created checkouts recover" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (small — reuses existing <code>observe::stat_stamp</code>; reversible). Applied to <code>.lf/scratch/plan.md</code>.</p>
+    <p>In current code, failed <code>WatchPaths::checkout</code> is omitted from <code>watches.by_key</code> so the next subscription re-read retries it. Under the initial plan, <code>PrepareFailed</code> lasted until the checkout was unheld — but subscription re-reads (<code>read_stream.rs:784</code>) install the new <code>Hold</code> before dropping the old one, keeping <code>holders &gt;= 1</code> forever (and fast unhold+re-hold races <code>observe-fs</code>). Storing unlocked <code>(stat_stamp(checkout, false), stat_stamp(&amp;checkout.join(".git"), true))</code> on <code>PrepareFailed { stamp }</code> and calling <code>wanted_changed()</code> when a held unwatched checkout fact changes in <code>refresh_due_at</code> keeps unrelated churn at 0 <code>git rev-parse</code> spawns while restoring automatic recovery.</p>
+    <lf-file path="rust/loopflow-execution/src/observe/fs.rs" lines="395-415"/>
+    <lf-file path="rust/loopflow-execution/src/read_stream.rs" lines="775-786"/>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. Resolve Hold.fs_watcher via self.fs_watcher() for every checkout-holding capture" recommendation="Fix here">
+    <p><strong>Scope:</strong> <em>This work</em> (tiny — one line in <code>capture_inner</code>; prevents a subtle stream-leak race). Applied to <code>.lf/scratch/plan.md</code>.</p>
+    <p>If Thread 1 transitions a checkout slot <code>0 -&gt; 1</code> and Thread 2 concurrently transitions <code>1 -&gt; 2</code> before Thread 1 finishes <code>OnceLock::get_or_init</code>, a non-initializing <code>fs_watcher.get()</code> lookup would give Thread 2 <code>None</code>. When Thread 1 drops (<code>2 -&gt; 1</code>, no notify) and Thread 2 later drops (<code>1 -&gt; 0</code>), Thread 2 would never notify <code>wanted_changed()</code> and the stream would leak until unrelated churn. Calling <code>self.fs_watcher().map(Arc::downgrade)</code> whenever <code>watch_held_checkouts</code> and any slot has <code>checkout_root().is_some()</code> synchronizes through <code>OnceLock</code> and closes the race.</p>
+    <lf-file path="rust/loopflow-execution/src/observe.rs" lines="560-580"/>
+    <lf-file path="rust/loopflow-execution/src/observe.rs" lines="1070-1096"/>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="4. Re-bind FSEventStream after RootChanged when a checkout is moved or replaced" recommendation="File Task">
+    <p><strong>Scope:</strong> <em>Separate outcome</em> — already owned by parent Task <strong>LOO-1179</strong> (<em>Keep an open Task file view accurate when its checkout or watcher changes</em>). Recorded under <code>## Deferred findings</code>.</p>
+    <p>Mapping <code>RootChanged</code> to <code>FsEvent::Rescan(Some(root))</code> ensures current watchers rescan immediately when a root moves, but the existing stream continues following the moved inode rather than a newly created directory at the original path. Re-opening the stream on a replacement directory belongs in LOO-1179, not LOO-1139.</p>
+  </lf-component>
+
+  <div class="lf-note-block">
+    <h3>Note (speculative / non-blocking)</h3>
+    <p><strong>Pure-filesystem <code>.git</code> discovery in <code>WatchPaths::checkout</code>:</strong> <code>git/mod.rs</code> already parses <code>.git</code> / <code>gitdir:</code> without spawning <code>git</code> for ordinary layouts, whereas <code>WatchPaths::checkout</code> spawns <code>git rev-parse --absolute-git-dir</code> once on checkout open (now off the reading thread for status watches) and is covered by the <code>git</code> stand-in test <code>an_unpreparable_checkout_is_refused_before_registration</code>. Left untouched for LOO-1139 and recorded in <code>## Deferred findings</code>.</p>
+  </div>
+</section>

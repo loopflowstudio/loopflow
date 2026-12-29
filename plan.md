@@ -86,7 +86,7 @@ Pass 1 complete in `1e892d8935`. Mobile uses CodeSurface and shares line layout 
 
 ## Deferred findings
 
-- **`TaskDiffView` retry lifecycle** (*separate outcome*, trivial cost): `TaskDiffView` still triggers `"Try again"` via an unstructured `Task { await load() }` without resetting `diff = .loading`. Left untouched here to keep this diff focused on `TaskFileView` and `CodeSurface`; convert to `.task(id: attempt)` when next touching `TaskDiffView`.
+- **`TaskDiffView` and `SessionFileReferenceView` retry lifecycle** (*separate outcome*, trivial cost): both still trigger `"Try again"` via an unstructured `Task { await load() }` without resetting to `.loading`. Left untouched here to keep this diff focused on `TaskFileView` and `CodeSurface`; convert to `.task(id: attempt)` when next touching them.
 - **Mobile `TaskFileSnapshot.recoveries` and historical `revision:` reads** (*separate outcome*, small cost): Desktop `WorkSourceView` renders `snapshot.recoveries.filter(\.changed)` callouts and accepts an optional `revision: String?` (for opening deleted/old-side files from a diff). Mobile `MobileSheetStack.Page.file` and `RemoteMobileClient.file` only read the current checkout and omit `recoveries`. Intentional scope boundary; add only if Mobile diffs gain old-side file jumps or checkout-recovery UX.
 - **Whole-file `"Copy file"` sheet action** (*separate outcome*, small cost): `CodeSurface` provides per-line `.textSelection(.enabled)` matching Desktop; add a toolbar copy action only if phone users need full-file copy.
 - **Notes (non-blocking trade-offs):**

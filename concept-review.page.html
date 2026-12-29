@@ -1,19 +1,19 @@
 <header>
-  <h1>Concept Review: Unify Mobile <code>TaskFileView</code> onto <code>CodeSurface</code></h1>
+  <h1>Concept Review (Built): Unify Mobile <code>TaskFileView</code> onto <code>CodeSurface</code></h1>
   <p>
     <strong>Area &amp; setup:</strong> Cross-platform bounded code and file reading
-    (<code>LoopflowDesign.CodeSurface</code> / <code>DiffSurface</code>, Desktop
-    <code>WorkSourceView</code> / <code>WorkChangesView</code>, and Mobile
-    <code>TaskFileView</code> / <code>TaskDiffView</code>), serving one Mac running Loopflow
-    Desktop and an always-on Machine serving <code>workspace.file.read</code> /
-    <code>workspace.diff</code> paired with an iPhone running Loopflow Mobile inspecting the same
-    Task’s files, changes, and chat <code>path:line</code> links.
+    (<code>LoopflowDesign.CodeSurface</code>, <code>DiffSurface</code>, internal
+    <code>CodeLineScroll</code>, Desktop <code>WorkSourceView</code> / <code>WorkFilesView</code> /
+    <code>WorkChangesView</code>, and Mobile <code>TaskFileView</code> / <code>TaskDiffView</code>),
+    serving one Mac running Loopflow Desktop and an always-on Machine serving
+    <code>workspace.file.read</code> / <code>workspace.diff</code> paired with an iPhone running
+    Loopflow Mobile inspecting the same Task’s files, changes, and chat <code>path:line</code> links.
   </p>
   <p>
-    <strong>Stage:</strong> Pre-implementation plan review (<code>HEAD</code> matches
-    <code>origin/main</code>; no <code>## Review targets</code> exist in
-    <code>.lf/scratch/plan.md</code> yet). Clear conceptual fixes have been applied directly to
-    <code>.lf/scratch/plan.md</code>; no irreversible choices block implementation.
+    <strong>Stage:</strong> Built review against <code>4952c6616d</code> (Pass 1
+    <code>1e892d8935</code> + <code>compress</code> <code>4952c6616d</code> + <code>qa</code>).
+    No open <code>## Review targets</code> existed in <code>.lf/scratch/plan.md</code>, all
+    pre-implementation conceptual fixes landed cleanly, and no blocking mismatch remains.
   </p>
 </header>
 
@@ -21,11 +21,12 @@
   <h2>1. Domain vs. Code Concepts</h2>
   <p>
     A Task checkout exposes two read-only code views on both Mac and iPhone: a
-    <strong>whole file</strong> (<code>workspace.file.read</code> → <code>TaskFileSnapshot</code>)
-    and a <strong>file diff</strong> (<code>workspace.diff</code> → <code>TaskDiffSnapshot</code>).
-    On Mobile, <strong>Changes → Whole file</strong> transitions directly between the two inside the
-    same <code>MobileSheetContainerView</code>; on Desktop, <strong>Changes → Whole file</strong>
-    toggles between them inside the same padded pane.
+    <strong>whole file</strong> (<code>workspace.file.read</code> → <code>TaskFileSnapshot</code> →
+    <code>CodeSurface</code>) and a <strong>file diff</strong> (<code>workspace.diff</code> →
+    <code>TaskDiffSnapshot</code> → <code>DiffSurface</code>). Both now ride on one internal
+    scroll-and-width engine (<code>CodeLineScroll</code>) and one gutter sizing helper
+    (<code>CodeMetrics</code>), with identical default <code>inset: 0</code> for padded Desktop
+    panes and <code>inset: Spacing.md</code> for Mobile sheets.
   </p>
 
   <div class="lf-split">
@@ -38,16 +39,16 @@
           Padded panes (<code>WorkFilesView</code>, <code>WorkChangesView</code>); default <code>inset: 0</code>.
         </lf-node>
         <lf-node key="mobile" title="TaskFileView" kicker="LoopflowiOS" diff="changed">
-          Sheet loader &amp; router; deletes <code>CodeScroll</code>; passes <code>inset: Spacing.md</code>.
+          Sheet loader &amp; router; deleted <code>CodeScroll</code>; passes <code>inset: Spacing.md</code>.
         </lf-node>
         <lf-node key="code" title="CodeSurface" kicker="LoopflowDesign" diff="changed">
-          Whole-file renderer: adds <code>inset:</code>, <code>palette.text</code>, row rhythm, EOF trim.
+          Whole-file surface: <code>inset: 0</code>, <code>palette.text</code>, EOF trim, full-bleed highlight.
         </lf-node>
         <lf-node key="diff" title="DiffSurface" kicker="LoopflowDesign" diff="changed">
-          Diff renderer: keeps API, delegates scroll scaffold to <code>CodeLineScroll</code>.
+          Diff surface: unchanged API; delegates line scroll &amp; tap target to <code>CodeLineScroll</code>.
         </lf-node>
         <lf-node key="scroll" title="CodeLineScroll" kicker="LoopflowDesign" diff="added">
-          Single owner of two-axis top-left scroll and <code>LineWidth</code> measurement.
+          Single internal owner of two-axis top-left scroll, <code>LineWidth</code>, and centered <code>scrollTo</code>.
         </lf-node>
         <lf-tier label="Wire &amp; State">snapshot</lf-tier>
         <lf-tier label="App Consumers">desktop mobile</lf-tier>
@@ -66,66 +67,64 @@
       <section data-panel="node:snapshot">
         <h3><code>TaskFileSnapshot</code> &amp; <code>TaskFileState</code> — aligned</h3>
         <p>
-          Wire contract is already shared by Desktop and Mobile. Non-text states
+          Wire contract is unchanged and shared by Desktop and Mobile. Non-text states
           (<code>.binary</code>, <code>.missing</code>, <code>.truncated</code>,
           <code>.unsupportedEncoding</code>) carry canonical titles on
           <code>TaskFileState.title</code>.
         </p>
       </section>
 
-      <section data-panel="node:scroll">
-        <h3><code>CodeLineScroll</code> (internal) — closes duplicated scroll scaffold</h3>
-        <p>
-          <code>DiffSurface</code> already owns <code>GeometryReader</code> +
-          <code>LineWidth</code> <code>PreferenceKey</code> + two-axis <code>ScrollView</code> +
-          <code>.defaultScrollAnchor(.topLeading, for: .alignment)</code> + centered
-          <code>scrollTo</code>. Copying that scaffold into <code>CodeSurface</code> would create
-          two independent implementations of the same lazy horizontal-width measurement. One
-          internal helper in <code>LoopflowDesign/Data/</code> keeps both surfaces in lockstep.
-        </p>
-      </section>
-
-      <section data-panel="node:code">
-        <h3><code>CodeSurface</code> — biggest mismatch with sibling <code>DiffSurface</code></h3>
-        <p>
-          Currently hardcodes <code>.padding(Spacing.md)</code> around its <code>LazyVStack</code>,
-          relies on ambient <code>.primary</code> ink, leaves zero per-row vertical padding, hugs
-          <code>selectionFill</code> to text width, and splits trailing <code>\n</code> into a
-          phantom final line number. Adding <code>inset: CGFloat = 0</code> aligns it with
-          <code>DiffSurface</code> across both Desktop panes and Mobile sheets.
-        </p>
-      </section>
-
-      <section data-panel="node:diff">
-        <h3><code>DiffSurface</code> — already models the right contract</h3>
-        <p>
-          Shipped in PR #2400 with <code>inset: CGFloat = 0</code>, per-row
-          <code>Spacing.xxs</code> padding, explicit <code>palette.text</code> ink, and
-          <code>LineWidth</code> full-width fills. Desktop passes default <code>0</code>; Mobile
-          <code>TaskDiffView</code> passes <code>inset: Spacing.md</code>.
-        </p>
-      </section>
-
       <section data-panel="node:desktop">
-        <h3><code>WorkSourceView</code> (Desktop) — silently double-padded today</h3>
+        <h3><code>WorkSourceView</code> (Desktop) — aligned</h3>
         <p>
-          Both <code>WorkFilesView</code> (<code>.padding(Spacing.sm)</code>) and
-          <code>WorkChangesView</code> (<code>.padding(Spacing.md)</code>) already pad their panes,
-          as does <code>DesignCatalogView</code> (<code>.padding(Spacing.md)</code>). Changing
-          <code>CodeSurface</code>’s default <code>inset</code> to <code>0</code> removes the
-          accidental double-indent when toggling <strong>Diff ↔ Whole file</strong> on Mac.
+          Calls <code>CodeSurface(source:path:line:)</code> with default <code>inset: 0</code>
+          inside already-padded <code>WorkFilesView</code> / <code>WorkChangesView</code> panes,
+          eliminating the previous double-indent against <code>DiffSurface</code>. Shares the exact
+          state precedence (<code>state != .text</code>, non-empty content, else
+          <code>"No readable text"</code> / <code>"This file is empty"</code>) with Mobile.
         </p>
       </section>
 
       <section data-panel="node:mobile">
-        <h3><code>TaskFileView</code> (Mobile) — deletes <code>CodeScroll</code> &amp; aligns state/retry</h3>
+        <h3><code>TaskFileView</code> (Mobile) — aligned</h3>
         <p>
-          Deletes <code>CodeScroll</code>, <code>source(_:)</code>, <code>around(_:in:)</code>, and
-          <code>@Environment(\.theme)</code>. Passes <code>inset: Spacing.md</code> to
-          <code>CodeSurface</code> (matching <code>TaskDiffView</code>), checks
-          <code>file.state != .text</code> before content, handles empty/nil text like
-          <code>WorkSourceView</code>, and drives retries through <code>.task(id: attempt)</code>
-          so sheet dismissal cancels retries cleanly.
+          Deleted <code>CodeScroll</code>, <code>source(_:)</code>, <code>around(_:in:)</code>, and
+          <code>@Environment(\.theme)</code> (lowering <code>LoopflowiOS.paletteReference</code>
+          from 41 to 40). Passes <code>inset: Spacing.md</code> matching <code>TaskDiffView</code>,
+          matches Desktop’s state precedence, and runs loads/retries through
+          <code>.task(id: attempt)</code> so sheet dismissal cancels in-flight fetches cleanly.
+        </p>
+      </section>
+
+      <section data-panel="node:code">
+        <h3><code>CodeSurface</code> — aligned with sibling <code>DiffSurface</code></h3>
+        <p>
+          Strips at most one trailing newline in <code>init</code> (verified on
+          <code>"a\nb\n"</code>, <code>"\n"</code>, <code>"a\n\n"</code>, and
+          <code>"a\r\nb"</code>), passes <code>horizontalInset: inset, verticalInset: inset</code>
+          to <code>CodeLineScroll</code>, renders explicit <code>palette.text</code> ink, and draws
+          full-width edge-to-edge <code>palette.selectionFill</code> on the cited line.
+        </p>
+      </section>
+
+      <section data-panel="node:diff">
+        <h3><code>DiffSurface</code> — aligned</h3>
+        <p>
+          Public initializer and behavior are unchanged; its <code>GeometryReader</code> /
+          <code>LineWidth</code> / <code>ScrollViewReader</code> scaffold now lives once inside
+          <code>CodeLineScroll</code> with <code>verticalInset: 0</code> so full-bleed
+          <code>@@</code> hunk headers sit flush under the header or truncation callout.
+        </p>
+      </section>
+
+      <section data-panel="node:scroll">
+        <h3><code>CodeLineScroll</code> (internal) — single layout owner</h3>
+        <p>
+          Owns viewport-or-widest-row width measurement (<code>LineWidth</code>
+          <code>PreferenceKey</code>), <code>.defaultScrollAnchor(.topLeading, for: .alignment)</code>,
+          <code>Spacing.xxs</code> vertical row rhythm, full-width row background fills, centered
+          <code>scrollTo(index, anchor: UnitPoint(x: 0, y: 0.5))</code>, and optional
+          <code>select</code> tap handling.
         </p>
       </section>
     </div>
@@ -135,137 +134,114 @@
     <thead>
       <tr>
         <th>Domain concept</th>
-        <th>Where code matches</th>
-        <th>Exact mismatch found</th>
+        <th>Status at <code>4952c6616d</code></th>
+        <th>Evidence</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>Edge padding &amp; full-bleed row highlights</td>
-        <td><code>DiffSurface(inset: CGFloat = 0)</code> + <code>TaskDiffView(..., inset: Spacing.md)</code></td>
-        <td><code>CodeSurface</code> hardcodes <code>Spacing.md</code>; initial plan kept it hardcoded, double-padding Desktop panes and misaligning <strong>Diff ↔ Whole file</strong>.</td>
+        <td>Edge inset &amp; full-bleed highlights across Mac panes and Mobile sheets</td>
+        <td><strong>Aligned</strong></td>
+        <td><code>CodeSurface(inset: CGFloat = 0)</code> matches <code>DiffSurface</code>; Mobile passes <code>Spacing.md</code>, Desktop keeps <code>0</code>. Verified in Simulator PNGs and Desktop Design Catalog.</td>
       </tr>
       <tr>
-        <td>Two-axis top-left scroll &amp; horizontal width</td>
-        <td><code>DiffSurface</code>’s <code>LineWidth</code> + <code>GeometryReader</code></td>
-        <td>Mobile had private <code>CodeScroll</code>; initial plan duplicated <code>LineWidth</code> + <code>GeometryReader</code> a second time in <code>CodeSurface</code>.</td>
+        <td>Two-axis top-left scroll, horizontal overflow, and centered cursor</td>
+        <td><strong>Aligned</strong></td>
+        <td>Single internal <code>CodeLineScroll</code> serves both <code>CodeSurface</code> and <code>DiffSurface</code>; <code>CodeScroll</code> deleted.</td>
       </tr>
       <tr>
-        <td>Line numbering of POSIX text files</td>
-        <td><code>CodeMetrics</code> $O(1)$ gutter sizing</td>
-        <td><code>source.split(omittingEmptySubsequences: false, ...)</code> turns trailing <code>\n</code> into a phantom numbered empty line at EOF.</td>
+        <td>POSIX trailing-newline line counts</td>
+        <td><strong>Aligned</strong></td>
+        <td><code>CodeSurface.init</code> drops one trailing newline; tested in <code>WorkCompanionTests.sourceNumbersBlankLinesButNotTheFinalTerminator</code>.</td>
       </tr>
       <tr>
-        <td><code>TaskFileSnapshot</code> state &amp; retry lifecycle</td>
-        <td>Desktop <code>WorkSourceView</code> (<code>state != .text</code> first, <code>.task(id:)</code>)</td>
-        <td>Mobile <code>TaskFileView</code> checked <code>content</code> before <code>state</code> (<code>.text</code> + <code>nil</code> showed <code>"File"</code>) and retried with an uncancelled <code>Task { await load() }</code>.</td>
+        <td><code>TaskFileSnapshot</code> state precedence &amp; retry lifecycle</td>
+        <td><strong>Aligned</strong></td>
+        <td><code>TaskFileView</code> checks <code>state != .text</code> first, handles nil/empty identically to <code>WorkSourceView</code>, and cancels retries via <code>.task(id: attempt)</code>.</td>
+      </tr>
+      <tr>
+        <td>Intentional vertical inset difference (<code>CodeSurface</code> vs. <code>DiffSurface</code>)</td>
+        <td><strong>Aligned (deliberate)</strong></td>
+        <td><code>CodeSurface</code> passes <code>verticalInset: inset</code> so line 1 clears the Mobile sheet divider; <code>DiffSurface</code> keeps <code>verticalInset: 0</code> so full-bleed <code>@@</code> hunk banners sit flush.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section>
-  <h2>2. Biggest Mismatch &amp; Recommendation</h2>
+  <h2>2. Before &amp; After: Resolved Split Between <code>CodeSurface</code>, <code>DiffSurface</code>, and Mobile <code>TaskFileView</code></h2>
   <p>
-    <strong>Split contract between <code>CodeSurface</code> and <code>DiffSurface</code>.</strong>
-    <code>DiffSurface</code> already solved the exact Desktop-pane vs. Mobile-sheet geometry problem
-    in PR #2400 via <code>inset: CGFloat = 0</code>, per-row <code>Spacing.xxs</code> padding, and
-    <code>LineWidth</code> full-row fills (documented in <code>DESIGN.md</code>). Keeping
-    <code>Spacing.md</code> hardcoded inside <code>CodeSurface</code> and copying
-    <code>LineWidth</code> into a second file would unify Mobile while leaving Desktop double-padded
-    and splitting the scroll engine in two.
+    The pre-implementation review identified two split concepts: Mobile duplicated two-axis scroll
+    and line highlighting in private <code>CodeScroll</code> / <code>around(_:in:)</code>, while
+    <code>CodeSurface</code> hardcoded <code>Spacing.md</code> without horizontal width measurement
+    or explicit <code>palette.text</code> ink. Both are now collapsed into
+    <code>CodeLineScroll</code> + <code>CodeSurface</code>.
   </p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <p><strong>Current <code>CodeSurface</code> (hardcoded padding, no width measurement, ambient ink, phantom EOF line):</strong></p>
-      <lf-file path="swift/LoopflowDesign/Data/CodeSurface.swift" lines="1-41" />
-      <p><strong>Current Mobile <code>CodeScroll</code> + <code>TaskFileView.source(_:)</code> (bespoke scroll &amp; raw <code>Text</code>):</strong></p>
-      <lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="747-839" />
+      <p><strong>Base <code>CodeSurface.swift</code> (hardcoded padding, no width measurement, phantom EOF line):</strong></p>
+      <lf-file path="swift/LoopflowDesign/Data/CodeSurface.swift" lines="1-41" rev="base" />
+      <p><strong>Base <code>TaskWorkspaceView.swift</code> (private <code>CodeScroll</code>, raw <code>Text</code>, uncancelled retry):</strong></p>
+      <lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="747-841" rev="base" />
     </div>
     <div slot="after">
-      <p><strong>Proposed contract (mirrors <code>DiffSurface</code>, applied to <code>.lf/scratch/plan.md</code>):</strong></p>
-      <pre><code>// swift/LoopflowDesign/Data/CodeSurface.swift
-public struct CodeSurface: View {
-    private let lines: [Substring]
-    private let line: Int?
-    private let inset: CGFloat
-    private let syntax: CodeSyntaxHighlighter
-    @Environment(\.palette) private var palette
-
-    public init(source: String, path: String, line: Int?, inset: CGFloat = 0) {
-        let body = source.last?.isNewline == true ? source.dropLast() : source[...]
-        lines = body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        syntax = CodeSyntaxHighlighter(path: path, enabled: source.utf8.count &lt;= 1_048_576)
-        self.line = line
-        self.inset = inset
-    }
-
-    public var body: some View {
-        let metrics = CodeMetrics(maximum: lines.count)
-        let target = line.flatMap { $0 &gt; 0 &amp;&amp; lines.indices.contains($0 - 1) ? $0 - 1 : nil }
-        CodeLineScroll(count: lines.count, target: target, inset: inset, verticalInset: inset) { index in
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
-                metrics.number(index + 1).foregroundStyle(palette.textSecondary)
-                syntax.text(lines[index], palette: palette)
-                    .foregroundStyle(palette.text)
-                    .textSelection(.enabled)
-            }
-        } fill: { index in
-            index + 1 == line ? palette.selectionFill : .clear
-        }
-    }
-}
-
-// swift/LoopflowiOS/TaskWorkspaceView.swift — TaskFileView
-// Deletes CodeScroll, source(_:), around(_:in:), and @Environment(\.theme)
-case .value(let file):
-    if file.state != .text { StateView(file.state.title) }
-    else if let content = file.content {
-        if content.isEmpty { StateView("This file is empty") }
-        else if let review { MobileReviewPage(...) }
-        else { CodeSurface(source: content, path: path, line: line, inset: Spacing.md) }
-    } else { StateView("No readable text") }</code></pre>
-      <p><strong>Sibling reference already in repo (<code>DiffSurface</code>):</strong></p>
-      <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="40-108" />
+      <p><strong>HEAD <code>CodeSurface.swift</code> (<code>inset: 0</code>, EOF trim, delegates to <code>CodeLineScroll</code>):</strong></p>
+      <lf-file path="swift/LoopflowDesign/Data/CodeSurface.swift" lines="1-31" />
+      <p><strong>HEAD <code>CodeLineScroll.swift</code> (shared with <code>DiffSurface</code>):</strong></p>
+      <lf-file path="swift/LoopflowDesign/Data/CodeLineScroll.swift" lines="1-64" />
+      <p><strong>HEAD <code>TaskFileView</code> in <code>TaskWorkspaceView.swift</code>:</strong></p>
+      <lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="747-796" />
     </div>
   </lf-component>
+
+  <h3>Visual Verification at HEAD</h3>
+  <p>
+    Rendered captures confirm centered full-bleed <code>selectionFill</code> on line 39, gutter
+    alignment with the sheet header, syntax highlighting across themes, top-left alignment on short
+    files, <code>"This file is empty"</code> on 0-byte files, and flush Desktop alignment beside
+    <code>DiffSurface</code>:
+  </p>
+  <p>
+    <img src="screenshots/task-file-Loopflow-Dark.png" alt="Mobile TaskFileView long Swift file centered on line 39 in Loopflow Dark" width="210" />
+    <img src="screenshots/task-file-short-Loopflow-Light.png" alt="Mobile TaskFileView short file aligned top-left in Loopflow Light" width="210" />
+    <img src="screenshots/task-file-empty-Terracotta.png" alt="Mobile TaskFileView empty file state in Terracotta" width="210" />
+  </p>
+  <p>
+    <img src="previews/companion-loopflow-dark-compact.png" alt="Desktop Design Catalog showing flush CodeSurface beside DiffSurface in Loopflow Dark" width="640" />
+  </p>
 </section>
 
 <section>
-  <h2>3. Noun Inventory Verdicts</h2>
-  <p>
-    Every noun from <code>.lf/scratch/plan.md</code> was checked against real Desktop + Mobile use.
-    No old wrapper or flag survives for compatibility.
-  </p>
+  <h2>3. Noun Inventory Verdicts (Verified at HEAD)</h2>
   <table>
     <thead>
       <tr>
         <th>Noun</th>
         <th>Verdict</th>
-        <th>Justification</th>
+        <th>Status &amp; Justification</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><code>CodeScroll</code></td>
-        <td><strong>Delete</strong></td>
-        <td>Mobile-only top-left scroll wrapper superseded by <code>CodeLineScroll</code> / <code>CodeSurface</code>.</td>
+        <td><strong>Deleted</strong></td>
+        <td>Removed from <code>TaskWorkspaceView.swift</code>; replaced by <code>CodeLineScroll</code> / <code>CodeSurface</code>.</td>
       </tr>
       <tr>
         <td><code>TaskFileView.source(_:)</code>, <code>around(_:in:)</code>, <code>@Environment(\.theme)</code></td>
-        <td><strong>Delete</strong></td>
-        <td>Raw <code>Text</code> renderer and 3-way highlight splitter replaced by <code>CodeSurface</code>; lowers <code>LoopflowiOS/paletteReference</code> from 41 to 40.</td>
+        <td><strong>Deleted</strong></td>
+        <td>Removed; <code>LoopflowiOS.paletteReference</code> ratchet lowered from <code>41</code> to <code>40</code>.</td>
       </tr>
       <tr>
         <td><code>CodeLineScroll</code> (internal)</td>
-        <td><strong>Add (internal)</strong></td>
-        <td>Single internal owner of <code>LineWidth</code> + <code>GeometryReader</code> + two-axis scroll shared by <code>CodeSurface</code> and <code>DiffSurface</code>.</td>
+        <td><strong>Added (internal)</strong></td>
+        <td>Single owner of <code>LineWidth</code> + <code>GeometryReader</code> + two-axis scroll for <code>CodeSurface</code> and <code>DiffSurface</code>.</td>
       </tr>
       <tr>
         <td><code>CodeSurface</code></td>
         <td><strong>Survives</strong></td>
-        <td>Distinct whole-file surface (1-based line numbers + syntax coloring); gains <code>inset: CGFloat = 0</code>, <code>palette.text</code>, row rhythm, and EOF trim.</td>
+        <td>Distinct whole-file surface (1-based line numbers + lazy syntax coloring); aligns with <code>DiffSurface</code> on <code>inset: 0</code>, ink, row rhythm, and EOF trim.</td>
       </tr>
       <tr>
         <td><code>DiffSurface</code></td>
@@ -275,7 +251,7 @@ case .value(let file):
       <tr>
         <td><code>TaskFileView</code></td>
         <td><strong>Survives</strong></td>
-        <td>Single Mobile <code>TaskFileSnapshot</code> loader for <code>.file</code> and <code>.reviewPage</code> (~35 lines after deletions); splitting would duplicate the loader.</td>
+        <td>48-line Mobile <code>TaskFileSnapshot</code> loader for both <code>.file</code> and <code>.reviewPage</code>; splitting would duplicate the loader.</td>
       </tr>
       <tr>
         <td><code>CodeMetrics</code>, <code>CodeSyntaxHighlighter</code>, <code>TaskFileSnapshot</code>, <code>TaskFileState</code>, <code>MobileReviewPage</code>, <code>StateView</code></td>
@@ -287,51 +263,29 @@ case .value(let file):
 </section>
 
 <section>
-  <h2>4. Findings &amp; Open Questions</h2>
+  <h2>4. Findings &amp; Deferred Items</h2>
   <p>
-    No irreversible choices block implementation. All reversible conceptual fixes (1–3) have been
-    written into <code>.lf/scratch/plan.md</code> so Pass 1 can execute directly; out-of-scope items
-    (4–5) are recorded under <code>## Deferred findings</code>.
+    <strong>No blocking findings for this work.</strong> Every pre-implementation finding is resolved
+    in <code>4952c6616d</code> and verified across Desktop and Simulator captures. Only out-of-scope
+    follow-ups remain under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code>:
   </p>
 
   <ol>
     <li>
-      <strong>[This work — applied to plan] Align <code>CodeSurface</code>’s <code>inset:</code>, row rhythm, and scroll scaffold with <code>DiffSurface</code>.</strong>
-      Add <code>inset: CGFloat = 0</code> to <code>CodeSurface.init</code> (Mobile passes
-      <code>Spacing.md</code>; Desktop panes keep <code>0</code>), add per-row
-      <code>Spacing.xxs</code> vertical padding + <code>.padding(.vertical, inset)</code> on the
-      stack, extract internal <code>CodeLineScroll</code> for both surfaces, and document
-      <code>CodeSurface</code>’s <code>inset:</code> contract in <code>DESIGN.md</code>.
-      <em>Reversible, zero wire/schema impact.</em>
-    </li>
-    <li>
-      <strong>[This work — applied to plan] Strip a single trailing newline in <code>CodeSurface.init</code>.</strong>
-      Prevents every newline-terminated POSIX file from showing a phantom empty line number at EOF
-      while keeping <code>"\n"</code> (1 blank line) and <code>"a\n\n"</code> (2 lines) exact.
-      <em>Reversible, covered by a focused <code>WorkCompanionTests</code> check.</em>
-    </li>
-    <li>
-      <strong>[This work — applied to plan] Align <code>TaskFileView</code> state precedence and cancellation-safe retry with <code>WorkSourceView</code>.</strong>
-      Check <code>file.state != .text</code> before inspecting <code>content</code>, treat nil text
-      as <code>"No readable text"</code> and empty text (including empty review HTML) as
-      <code>"This file is empty"</code>, and switch <code>"Try again"</code> to
-      <code>@State private var attempt = 0</code> + <code>.task(id: attempt)</code> with
-      <code>file = .loading</code> so dismissing the sheet cancels in-flight retries.
-      <em>Reversible.</em>
-    </li>
-    <li>
-      <strong>[Separate outcome — trivial cost, deferred] <code>TaskDiffView</code> retry lifecycle.</strong>
-      <code>TaskDiffView</code> still retries via an unstructured <code>Task { await load() }</code>
-      without resetting <code>diff = .loading</code>. Left out of this PR to stay focused on
+      <strong>[Separate outcome — trivial cost, deferred] Unstructured retry tasks in <code>TaskDiffView</code> and <code>SessionFileReferenceView</code>.</strong>
+      Both still trigger <code>"Try again"</code> via <code>Task { await load() }</code> instead of
+      <code>.task(id: attempt)</code>. Left untouched to keep this PR scoped to
       <code>TaskFileView</code> and <code>CodeSurface</code>.
     </li>
     <li>
-      <strong>[Separate outcome — small cost, deferred] Mobile <code>recoveries</code> callouts, historical <code>revision:</code> reads, and whole-file copy.</strong>
-      Desktop <code>WorkSourceView</code> displays <code>TaskFileSnapshot.recoveries</code> and
-      accepts <code>revision: String?</code> (for old-side diff jumps); Mobile has neither on
-      <code>MobileSheetStack.Page.file</code> or <code>RemoteMobileClient.file</code>. Whole-file
-      copy would likewise be a separate toolbar action; per-line <code>.textSelection(.enabled)</code>
-      matches Desktop.
+      <strong>[Separate outcome — small cost, deferred] Mobile <code>TaskFileSnapshot.recoveries</code> and historical <code>revision:</code> reads.</strong>
+      Desktop <code>WorkSourceView</code> renders checkout recovery callouts and accepts
+      <code>revision: String?</code> for old-side diff jumps; Mobile only reads the current checkout.
+    </li>
+    <li>
+      <strong>[Separate outcome — small cost, deferred] Whole-file <code>"Copy file"</code> toolbar action.</strong>
+      <code>CodeSurface</code> provides per-line <code>.textSelection(.enabled)</code> matching
+      Desktop; add a full-file copy action only if phone workflows need it.
     </li>
   </ol>
 
@@ -340,18 +294,11 @@ case .value(let file):
     <li>
       <strong>Offscreen wide lines:</strong> <code>LazyVStack</code> + <code>LineWidth</code>
       measures laid-out rows only, so a wide line below the fold widens horizontal scroll when
-      scrolled into view (identical to <code>DiffSurface</code>; pre-measuring 1 MiB eagerly would
-      defeat lazy rendering).
+      scrolled into view (same trade-off as <code>DiffSurface</code>).
     </li>
     <li>
-      <strong>Synchronous line split in <code>CodeSurface.init</code>:</strong> runs once when
-      <code>TaskFileView</code> transitions <code>.loading → .value</code> and does not re-run on
-      scroll updates. No async wrapper is justified unless profiling shows frame drops near 1 MiB.
-    </li>
-    <li>
-      <strong><code>TaskFileView</code> serving both <code>.file</code> and <code>.reviewPage</code>:</strong>
-      evaluated for split-concept smell; keeping one ~35-line snapshot loader avoids duplicating
-      loading/error/non-text states for two callers of <code>client.file(task:path:)</code>.
+      <strong>Synchronous line split in <code>CodeSurface.init</code>:</strong> runs once per
+      snapshot load (capped at 1 MiB by the server) and does not re-run during scrolling.
     </li>
   </ul>
 </section>

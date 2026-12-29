@@ -1,0 +1,9 @@
+<h1>QA: Mobile TaskFileView on CodeSurface</h1>
+<p>Re-ran <code>test_ios.py --screenshots</code> for <code>testTaskFileViewRendersCodeSurfaceAcrossThemes</code> plus <code>TaskFeedTests</code> on HEAD: pass. Inspected PNGs (Terracotta, Light, empty/Dark); rest are in <code>.lf/scratch/screenshots/</code>.</p>
+<h2>Works</h2>
+<ul><li>Cited line 39 centered with full-width selection band; gutter aligned with sheet title; syntax colors per theme.</li>
+<li>Wide lines clip and scroll horizontally; empty file shows "This file is empty".</li></ul>
+<h2>Fixed</h2><p>Nothing needed.</p>
+<h2>Not reached</h2><p>Long-press Copy on a device, and a live paired Machine walkthrough (fixture-driven only).</p>
+<h2>Still broken</h2><p>Nothing found.</p>
+<img src="screenshots/task-file-Terracotta.png" width="300"> <img src="screenshots/task-file-Loopflow-Light.png" width="300"> <img src="screenshots/task-file-empty-Loopflow-Dark.png" width="300">

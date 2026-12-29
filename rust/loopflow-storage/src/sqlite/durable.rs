@@ -203,6 +203,7 @@ impl SqliteStore {
             text,
             &uuid::Uuid::new_v4().to_string(),
             "1",
+            None,
         )?;
         tx.commit()?;
         Ok(steer)
@@ -215,14 +216,20 @@ impl SqliteStore {
         text: &str,
         source: &str,
         revision: &str,
+        sender_session: Option<&loopflow_model::id::LfSessionId>,
     ) -> StoreResult<Steer> {
         crate::steer::SteerOwner::Task(task.clone()).save(
             tx,
             source,
             revision,
             author,
-            text,
-            crate::steer::SteerDeliveryMode::Immediate,
+            crate::steer::SteerMessage {
+                sender_session,
+                ..crate::steer::SteerMessage::unkeyed(
+                    text,
+                    crate::steer::SteerDeliveryMode::Immediate,
+                )
+            },
         )
     }
 

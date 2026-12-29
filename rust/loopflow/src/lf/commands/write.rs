@@ -580,6 +580,7 @@ writes! {
             None => SteerSource::Local,
         };
         let message = SteerMessage {
+ sender_session: None,
             text: body,
             delivery: *delivery,
             request: context.request,

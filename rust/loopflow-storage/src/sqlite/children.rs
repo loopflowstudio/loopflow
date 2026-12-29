@@ -968,14 +968,15 @@ impl SqliteStore {
         let observed_at = observed_at.unix_timestamp();
         let mut follow_ups_created = Vec::new();
         for comment in &event.comments {
-            if !super::task_comments::ingest_task_comment(
+            let Some(author) = super::task_comments::ingest_task_comment(
                 &transaction,
                 task_id,
                 comment,
                 machine_names,
-            )? {
+            )?
+            else {
                 continue;
-            }
+            };
             if !loopflow_model::comment::is_direction_comment(
                 &comment.body,
                 comment.author_id.as_deref(),
@@ -996,6 +997,7 @@ impl SqliteStore {
                 &transaction,
                 task_id.as_str(),
                 &comment_id,
+                author.sender_session().as_ref(),
                 comment.author_name.as_deref(),
                 &text,
                 observed_at,
@@ -1059,6 +1061,7 @@ impl SqliteStore {
                 &text,
                 &format!("task-definition:{task_id}"),
                 &event.revision,
+                None,
             )?;
         }
 
@@ -1732,6 +1735,7 @@ fn ingest_linear_comment(
     conn: &rusqlite::Transaction<'_>,
     task_id: &str,
     comment_id: &str,
+    sender_session: Option<&loopflow_model::id::LfSessionId>,
     author_name: Option<&str>,
     text: &str,
     observed_at: i64,
@@ -1771,6 +1775,7 @@ fn ingest_linear_comment(
             comment_id
                 .split_once('@')
                 .map_or("local", |(_, revision)| revision),
+            sender_session,
         )?;
         Ok(Some(steer.sequence))
     } else {

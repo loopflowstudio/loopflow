@@ -5,7 +5,9 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{save_in, SqliteStore};
 use crate::execution::TaskState;
-use crate::steer::{NativeBoundary, Steer, SteerAdapter, SteerDeliveryMode, SteerRetraction};
+use crate::steer::{
+    NativeBoundary, Steer, SteerAdapter, SteerDeliveryMode, SteerMessage, SteerRetraction,
+};
 use crate::StoreError;
 use loopflow_model::durable::Author;
 use loopflow_model::id::LfProcessId;
@@ -394,8 +396,7 @@ fn source_revisions_supersede_unread_ones_and_keep_complete_sources() {
             "comment:immutable-id",
             revision,
             &Author::Named("Author".into()),
-            body,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(body, SteerDeliveryMode::Immediate),
         )
         .unwrap()
     };
@@ -491,8 +492,7 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
             "repo",
             "1",
             &Author::Named("Author".into()),
-            "Repository direction",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Repository direction", SteerDeliveryMode::Immediate),
         )
         .unwrap();
         save_in(
@@ -501,8 +501,7 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
             "wave",
             "1",
             &Author::Named("Author".into()),
-            "Parent direction",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Parent direction", SteerDeliveryMode::Immediate),
         )
         .unwrap();
         save_in(
@@ -511,8 +510,7 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
             "task",
             "1",
             &Author::Named("Author".into()),
-            "Task direction",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Task direction", SteerDeliveryMode::Immediate),
         )
         .unwrap();
     }
@@ -587,8 +585,7 @@ fn a_session_anywhere_inside_a_task_checkout_gets_its_steers() {
         "task",
         "1",
         &Author::Named("Author".into()),
-        "Task direction",
-        SteerDeliveryMode::Immediate,
+        SteerMessage::unkeyed("Task direction", SteerDeliveryMode::Immediate),
     )
     .unwrap();
     // A Session that names no Task opens in the checkout holding its directory.
@@ -619,8 +616,7 @@ fn a_new_task_session_skips_steers_an_earlier_session_read() {
             source,
             "1",
             &Author::Named("Author".into()),
-            text,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
         )
         .unwrap();
     };
@@ -861,8 +857,7 @@ fn a_hook_check_after_the_marker_waits_for_the_steer_commit() {
         "marker-order",
         "1",
         &Author::Named("writer".into()),
-        "keep this",
-        SteerDeliveryMode::Immediate,
+        SteerMessage::unkeyed("keep this", SteerDeliveryMode::Immediate),
     )
     .unwrap();
     assert!(crate::steer_markers::session_marker(home.path(), "session").exists());
@@ -912,6 +907,51 @@ fn woken(store: &SqliteStore) -> Vec<(String, bool)> {
 }
 
 #[test]
+fn a_task_steer_skips_its_sender_without_claiming_or_waking_it() {
+    use crate::steer::ScopeAddress;
+    let (_home, store, _) = fixture();
+    let worker = crate::test_fixture::start_steer_session(&store, "worker");
+    task_with_primary(&store, "primary", "worker");
+    let sender = "primary".into();
+    let message = SteerMessage {
+        sender_session: Some(&sender),
+        ..SteerMessage::unkeyed("Review this", SteerDeliveryMode::Immediate)
+    };
+    let steer = save_in(
+        &store.conn.lock().unwrap(),
+        ("task", "task"),
+        "comment:1",
+        "local",
+        &Author::User,
+        message,
+    )
+    .unwrap();
+    let readers = store.steer_recipients(&steer.id).unwrap().readers;
+    assert_eq!(
+        readers
+            .iter()
+            .map(|r| r.session.as_str())
+            .collect::<Vec<_>>(),
+        ["worker"]
+    );
+    assert!(!store.has_undelivered_steers("primary").unwrap());
+    assert_eq!(store.session_steers("primary", 0, 32).unwrap().pending, 0);
+    assert!(!store.has_steers_to_wake("primary", false).unwrap());
+    assert!(store.take_steers_to_start("primary").unwrap().is_empty());
+    assert!(woken(&store).iter().all(|(id, _)| id != "primary"));
+    assert!(store.has_undelivered_steers(&worker.session).unwrap());
+    assert!(matches!(
+        store.retract_steer(&steer.id).unwrap(),
+        Some(SteerRetraction::Retracted { .. })
+    ));
+
+    let direct = store
+        .save_scope_steer(ScopeAddress::Session("primary"), "Author", message)
+        .unwrap();
+    assert_eq!(store.take_steers_to_start("primary").unwrap(), [direct]);
+}
+
+#[test]
 fn a_child_notice_names_dormant_task_and_wave_conductors() {
     let (_home, store, _) = fixture();
     use loopflow_model::durable::TaskId;
@@ -926,8 +966,7 @@ fn a_child_notice_names_dormant_task_and_wave_conductors() {
             source,
             "1",
             &Author::Named("Loopflow".into()),
-            source,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(source, SteerDeliveryMode::Immediate),
         )
         .unwrap()
     };
@@ -1024,8 +1063,7 @@ fn a_child_notice_leaves_closed_and_auto_parents_asleep() {
             "notice:child:settled",
             "1",
             &Author::Named("Loopflow".into()),
-            "settled",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("settled", SteerDeliveryMode::Immediate),
         )
         .unwrap();
         assert!(woken(&store).is_empty(), "open={open} auto={auto}");
@@ -1051,8 +1089,7 @@ fn a_passive_update_needs_an_actionable_steer_to_wake_work_sessions() {
             source,
             revision,
             &Author::Named("Fixture".into()),
-            body,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(body, SteerDeliveryMode::Immediate),
         )
         .unwrap()
     };
@@ -1186,8 +1223,7 @@ fn each_steer_wakes_the_session_it_names_once() {
             "task",
             "1",
             &Author::Named("Author".into()),
-            "Task direction",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Task direction", SteerDeliveryMode::Immediate),
         )
         .unwrap();
         save_in(
@@ -1196,8 +1232,7 @@ fn each_steer_wakes_the_session_it_names_once() {
             "update:-:pr",
             "1",
             &Author::Named("Loopflow".into()),
-            "Task update",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Task update", SteerDeliveryMode::Immediate),
         )
         .unwrap();
     }
@@ -1233,8 +1268,7 @@ fn each_steer_wakes_the_session_it_names_once() {
             "task-2",
             "1",
             &Author::Named("Author".into()),
-            "Task direction",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Task direction", SteerDeliveryMode::Immediate),
         )
         .unwrap();
     }
@@ -1257,8 +1291,7 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
             source,
             "1",
             &Author::Named("Author".into()),
-            source,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(source, SteerDeliveryMode::Immediate),
         )
         .unwrap()
     };
@@ -1330,8 +1363,7 @@ fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
             source,
             "1",
             &Author::Named("Author".into()),
-            source,
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed(source, SteerDeliveryMode::Immediate),
         )
         .unwrap()
     };
@@ -1394,8 +1426,7 @@ fn a_steer_its_start_would_not_take_starts_nothing() {
                 source,
                 revision,
                 &Author::Named("Author".into()),
-                text,
-                SteerDeliveryMode::Immediate,
+                SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
             )
             .unwrap();
         }
@@ -1427,8 +1458,7 @@ fn a_starting_conversation_takes_its_steers_when_one_names_it() {
             "task",
             "1",
             &Author::Named("Author".into()),
-            "Task direction",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("Task direction", SteerDeliveryMode::Immediate),
         )
         .unwrap();
     }
@@ -1473,8 +1503,7 @@ fn a_task_steer_the_conversation_read_still_reaches_the_next_worker() {
             "task",
             "1",
             &Author::Named("Author".into()),
-            "USE_THE_FIXTURE",
-            SteerDeliveryMode::Immediate,
+            SteerMessage::unkeyed("USE_THE_FIXTURE", SteerDeliveryMode::Immediate),
         )
         .unwrap();
     }
@@ -1716,8 +1745,7 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
         "task",
         "1",
         &Author::Named("Author".into()),
-        "Keep the API small",
-        SteerDeliveryMode::Immediate,
+        SteerMessage::unkeyed("Keep the API small", SteerDeliveryMode::Immediate),
     )
     .unwrap();
     let traced = crate::query_plans::statements(&store, || {
@@ -1777,7 +1805,7 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
 
 mod moves {
     use super::{fixture, read, save_in, woken, SqliteStore};
-    use crate::steer::{Steer, SteerDeliveryMode};
+    use crate::steer::{Steer, SteerDeliveryMode, SteerMessage};
     use crate::test_fixture::{bind_repository, start_steer_session, wave};
     use crate::work::wave::Wave;
     use loopflow_model::durable::{Author, RepositoryId, TaskId};
@@ -1841,6 +1869,50 @@ mod moves {
     }
 
     #[test]
+    fn a_linear_steer_skips_its_sender_even_after_a_move() {
+        use crate::planning::{TrackerComment, TrackerEvent};
+        let tree = Tree::default();
+        let (_home, source, sender) = fixture();
+        let (_remote, target, moved) = fixture();
+        tree.seed(&source, "/local");
+        tree.seed(&target, "/mini");
+        let event = TrackerEvent {
+            revision: "1".into(),
+            title: "T-1".into(),
+            description: String::new(),
+            comments: vec![TrackerComment {
+                id: uuid::Uuid::new_v4().to_string(),
+                created_at: None,
+                revision: Some("1".into()),
+                body: "Review this <!-- loopflow-steer:requester --> <!-- loopflow-session:session -->".into(),
+                author_id: Some("requester".into()),
+                author_name: Some("Author".into()),
+            }],
+        };
+        source
+            .apply_tracker_event_prepared(
+                &tree.child,
+                &event,
+                time::OffsetDateTime::now_utc(),
+                None,
+                &Default::default(),
+            )
+            .unwrap();
+        assert!(read(&source, &sender, "native").is_empty());
+        let pending = source.pending_task_steers(&tree.child).unwrap();
+        assert_eq!(pending.len(), 1);
+        let packet = serde_json::to_string(&pending).unwrap();
+        let incoming: Vec<crate::steer::PendingSteer> = serde_json::from_str(&packet).unwrap();
+        target
+            .place_moved_task_steers(&tree.child, &incoming)
+            .unwrap();
+        assert!(read(&target, &moved, "native").is_empty());
+        let received = tree.worker_reads(&target, "worker", &tree.child);
+        assert_eq!(received.len(), 1);
+        assert!(received[0].text.contains("Review this"));
+    }
+
+    #[test]
     fn a_move_carries_unread_ancestor_direction() {
         let tree = Tree::default();
         let (_home, source, adapter) = fixture();
@@ -1854,8 +1926,7 @@ mod moves {
                 source_id,
                 revision,
                 &Author::Named("Author".into()),
-                &format!("{source_id} v{revision}"),
-                delivery,
+                SteerMessage::unkeyed(&format!("{source_id} v{revision}"), delivery),
             )
             .unwrap();
         };

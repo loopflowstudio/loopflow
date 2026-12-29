@@ -1,0 +1,13 @@
+at: f7735694bf98a935ca5587e5c682341efcbbd690
+first:
+  - path: docs/surfaces.md
+    why: the single about:blank policy, stated
+  - path: swift/Loopflow/Views/ReviewPageRules.swift
+    why: shared navigation policy
+  - path: swift/Loopflow/Models/TerminalHyperlink.swift
+    why: file-vs-about split removed
+  - path: swift/LoopflowMac/Work/WorkReviewView.swift
+    why: baseURL logic deleted
+hide:
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: one-line fallout

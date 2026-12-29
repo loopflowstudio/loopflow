@@ -19,7 +19,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, history policy, provider retention, lock contention, PTYs, stray processes, disk, macOS file access
+lf doctor                                    # installation, store, history policy, provider retention, lock contention, PTYs, stray processes, disk, footprint, macOS file access
 lf doctor --disk                             # read-only Loopflow disk accounting and prune preview
 lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
@@ -90,16 +90,15 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility, Loopflow history
-retention, stray processes, and disk health separately. It reads storage
-without initializing it or applying migrations, so an incompatible store still
-reports which Sessions and runs it can read. Default `lf doctor` skips the full
-`workspaces/` walk to stay fast; run `lf doctor --disk` for per-directory and
-per-worktree byte accounting, or `lf doctor --retention` for provider transcript
-retention. The `history` check reports the active `history.retention_days`
-policy (default `90`, `0` keeps forever) and warns if `~/.lf/config.yaml` is
-unreadable or expired history has not been pruned. The `disk` check still runs
-when the store cannot open and warns without failing the command.
+Doctor reads the store without initializing it or applying migrations, so an
+incompatible store still reports which Sessions and runs it can read. Even
+when the store cannot open, `disk` checks free space and `footprint` reports
+[allocated bytes](#disk-filling-up-stale-worktrees-and-branches). Both can
+warn without changing the exit code.
+
+The `history` check reports `history.retention_days` (default `90`, `0` keeps
+forever) and warns if `~/.lf/config.yaml` is unreadable or expired history
+has not been pruned. Run `lf doctor --retention` for provider transcripts.
 
 If `lf doctor` reports that the store requires a newer reader, keep
 `loopflow.db` and run `lf install` to get a compatible build. The `store`
@@ -404,6 +403,7 @@ reports the missing checkout.
 $ lf machine doctor
 ...
 warn  disk          Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+ok    footprint     1421.0 MiB of a 10 GiB limit: store 277.0 MiB, WAL 42.0 MiB, migration backups 211.0 MiB, Session captures 397.0 MiB, binaries 494.0 MiB. Checkouts and build output are not counted: lf doctor --disk.
 
 $ lf machine state
 mini
@@ -422,6 +422,28 @@ Where the cleaner is not installed, only free space is checked; Docker being off
 is never a warning. A missing, unreadable, older-format, or fresh `--dry-run`
 receipt surfaces as an `unknown` notice rather than healthy or an error
 (`lf doctor` warns and exits `0`).
+
+Run `lf doctor --json | jq .footprint` for allocated bytes in each category.
+
+| Field | Paths counted |
+| --- | --- |
+| `store_bytes` | `loopflow.db` and `history.db` |
+| `wal_bytes` | Both databases’ `-wal` and `-shm` files |
+| `migration_backups_bytes` | `loopflow.db.backup-*`, including sidecars and interrupted snapshots |
+| `captures_bytes` | `runs/` and `machines/*/runs/` |
+| `binaries_bytes` | `bin/` and, for the default Home only, `~/.lf-machine/install/{artifacts,gates}` |
+
+The check reads filesystem metadata without opening or copying SQLite.
+It counts hardlinks once and skips symlink targets. APFS clones can share
+blocks even though each reports its full allocation.
+
+Doctor warns above 10 GiB. It also warns if the scan stops at 200,000 entries
+or 2 seconds (`truncated`) or encounters unreadable paths (`unreadable_paths`).
+Treat incomplete totals as lower bounds. Doctor measures captures last so a
+large capture tree leaves the other counts intact.
+
+For the rest of Home, including checkouts and build output, run
+`lf doctor --disk`. Preview cleanup there before running `lf doctor --prune`.
 
 ```bash
 lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims

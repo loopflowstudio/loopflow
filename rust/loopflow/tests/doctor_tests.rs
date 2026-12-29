@@ -5,8 +5,13 @@ use std::process::{Command, Output};
 use loopflow_test_support::TestRepo;
 
 fn run_lf(home: &Path, args: &[&str]) -> Output {
+    lf_command(home, args).output().unwrap()
+}
+
+fn lf_command(home: &Path, args: &[&str]) -> Command {
     let binary_dir = Path::new(env!("CARGO_BIN_EXE_lf")).parent().unwrap();
-    Command::new(env!("CARGO_BIN_EXE_lf"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
+    command
         .args(args)
         .current_dir(home)
         .env("HOME", home)
@@ -30,9 +35,111 @@ fn run_lf(home: &Path, args: &[&str]) -> Output {
         .env_remove("LF_TRACE_ID")
         .env_remove("LF_PROCESS_ID")
         .env_remove("LF_WAVE_ID")
-        .env_remove("LF_CAPTURE_KEY")
-        .output()
+        .env_remove("LF_CAPTURE_KEY");
+    command
+}
+
+#[test]
+fn footprint_requires_every_wire_field() {
+    use loopflow_execution::disk::Footprint;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/doctor_footprint.json"
+    ))
+    .unwrap();
+    let report: Footprint = serde_json::from_value(fixture.clone()).unwrap();
+    assert_eq!(serde_json::to_value(report).unwrap(), fixture);
+    for key in fixture.as_object().unwrap().keys() {
+        let mut missing = fixture.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(
+            serde_json::from_value::<Footprint>(missing).is_err(),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn doctor_measures_home_without_writing_databases_or_copying_to_temp() {
+    use std::os::unix::fs::MetadataExt;
+    let repo = TestRepo::new();
+    let home = repo.path();
+    let tmp = tempfile::tempdir().unwrap();
+    let db = home.join("loopflow.db");
+    let history = home.join("history.db");
+    let _store = loopflow_execution::store::open_sqlite(&db).unwrap();
+    // Keep the sidecars live across both reads, as on a running Machine.
+    let history_writer = rusqlite::Connection::open(&history).unwrap();
+    history_writer
+        .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE footprint_test(id INTEGER);")
+        .unwrap();
+    for name in ["loopflow.db.backup-old", "runs/log", "bin/lf-test"] {
+        let path = home.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, [7; 8192]).unwrap();
+    }
+    let bytes = |name: &str| home.join(name).metadata().unwrap().blocks() * 512;
+    let store = bytes("loopflow.db") + bytes("history.db");
+    let wal = bytes("loopflow.db-wal")
+        + bytes("loopflow.db-shm")
+        + bytes("history.db-wal")
+        + bytes("history.db-shm");
+    let backups = bytes("loopflow.db.backup-old");
+    let captures = bytes("runs") + bytes("runs/log");
+    let binaries = bytes("bin") + bytes("bin/lf-test");
+    let snapshot = || {
+        let names = fs::read_dir(home)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>();
+        (
+            names,
+            fs::read(&db).unwrap(),
+            fs::read(&history).unwrap(),
+            tmp.path().metadata().unwrap().modified().unwrap(),
+        )
+    };
+    let before = snapshot();
+    let run = |args: &[&str]| {
+        let output = lf_command(home, args)
+            .env("TMPDIR", tmp.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let report: serde_json::Value =
+        serde_json::from_str(&run(&["machine", "doctor", "--json"])).unwrap();
+    assert_eq!(
+        report["footprint"],
+        serde_json::json!({
+            "store_bytes":store, "wal_bytes":wal, "migration_backups_bytes":backups,
+            "captures_bytes":captures, "binaries_bytes":binaries,
+            "total_bytes":store+wal+backups+captures+binaries,
+            "warning_threshold_bytes":10737418240u64, "truncated":false, "unreadable_paths":0
+        })
+    );
+    let human = run(&["doctor"]);
+    let check = report["checks"]
+        .as_array()
         .unwrap()
+        .iter()
+        .find(|c| c["name"] == "footprint")
+        .unwrap();
+    assert_eq!(check["status"], "ok");
+    assert!(
+        human.lines().any(|line| line.contains("footprint")
+            && line.contains("10 GiB")
+            && line.contains(check["detail"].as_str().unwrap())),
+        "{human}"
+    );
+    assert!(
+        before == snapshot(),
+        "doctor changed Home, a database or TMPDIR"
+    );
 }
 
 #[test]

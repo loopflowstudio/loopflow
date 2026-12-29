@@ -112,7 +112,6 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
     func decide(_ type: WKNavigationType, _ url: URL?, mainFrame: Bool?) -> WKNavigationActionPolicy {
         if type == .linkActivated {
             let policy = activate(url)
-            // Anchors stay in the main frame.
             return mainFrame == true ? policy : .cancel
         }
         guard type == .other, let url, let mainFrame else { return .cancel }

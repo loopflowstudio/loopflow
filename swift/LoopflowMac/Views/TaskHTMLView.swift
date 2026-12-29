@@ -176,7 +176,7 @@ struct TaskHTMLView: View {
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.
-            for try await event in page.load(html: html, baseURL: .reviewDocument) {
+            for try await event in page.load(html: html) {
                 if event == .committed { break }
             }
             try Task.checkCancellation()

@@ -1,7 +1,7 @@
 import Foundation
 
 extension URL {
-    public static let reviewDocument = URL(string: "about:blank")!
+    static let reviewDocument = URL(string: "about:blank")!
 
     /// WebKit can encode the anchor separator itself on about:blank.
     var reviewAnchor: String? {
@@ -59,8 +59,8 @@ public enum TerminalHyperlink: Equatable, Sendable {
             return
         }
         let fileTarget = aboutPath ? String(target.dropFirst("about:/".count)) : target
-        guard var parts = URLComponents(string: fileTarget), !parts.path.isEmpty, parts.query == nil,
-              !aboutPath || parts.scheme == nil else {
+        guard var parts = URLComponents(string: fileTarget), parts.scheme == nil,
+              !parts.path.isEmpty, parts.query == nil else {
             self = .refused("Invalid file link.")
             return
         }
@@ -70,19 +70,19 @@ public enum TerminalHyperlink: Equatable, Sendable {
             return directory.isEmpty ? relative : directory + "/" + relative
         }
 
-        // Even #L12 names a view on a compiled page. Validate the file URL
-        // without asking the source-line parser to interpret that fragment.
+        // Even #L12 names a view on a sibling page. Validate the path without
+        // asking the source-line parser to interpret that fragment.
         let fragment = parts.fragment
         let sibling = resolve(parts.path)
-        let compiled = parts.host?.isEmpty != false && sibling.map(ReviewPageItem.isCompiledPath) == true
-        if compiled || fragment?.hasPrefix("L") != true { parts.fragment = nil }
+        let isPage = sibling.map(ReviewPageItem.isCompiledPath) == true
+        if isPage || fragment?.hasPrefix("L") != true { parts.fragment = nil }
         guard let fileURL = parts.url else {
             self = .refused("Invalid link.")
             return
         }
         self.init(url: fileURL)
-        guard case .file(let file) = self, file.host == nil else { return }
-        if compiled, let sibling {
+        guard case .file(let file) = self else { return }
+        if isPage, let sibling {
             self = .page(path: sibling, fragment: fragment == "" ? nil : fragment)
         } else if let resolved = resolve(file.path) {
             self = Self(path: resolved, line: file.line)

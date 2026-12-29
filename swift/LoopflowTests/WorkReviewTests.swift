@@ -706,22 +706,19 @@ struct WorkReviewTests {
     func repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote: Bool) async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            let local = try #require(workWindow.store.localMachineId)
+            let store = workWindow.store
+            let local = try #require(store.localMachineId)
             let sample = try WorkFixtureTransport.reviewWindow()
             let repository = try #require(sample.landed.first?.repositoryId)
             let page = try #require(sample.pages.first)
-            let store = workWindow.store
-            let machine: String
+            let machine = remote ? try #require(store.machines.keys.first { $0 != local }) : local
             if remote {
-                machine = try #require(store.machines.keys.first { $0 != local })
                 let transport = try #require(store.transport as? WorkFixtureTransport)
                 let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
                 try await transport.reportWorkspace(workspace.value, on: machine, for: page.workId)
                 try await awaitWorkChange {
                     store.projection.workspace(.workspace(machineId: machine, id: page.workspaceId)) != nil
                 }
-            } else {
-                machine = local
             }
             let target = Target.page(machineId: machine, workspace: page.workspaceId, path: page.path)
             workWindow.navigate(to: .init(place: .work(repository), target: target))

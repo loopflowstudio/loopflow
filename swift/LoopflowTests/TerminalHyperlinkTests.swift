@@ -161,21 +161,16 @@ struct TerminalHyperlinkTests {
         #expect(try #require(URL(string: url)).reviewAnchor == anchor)
     }
 
-    @Test(arguments: ["tech-topics.html#topic:7", "about:/tech-topics.html#topic:7"])
-    func siblingPagesResolveBesideThePageAfterAnchorJumps(_ target: String) throws {
-        let url = try #require(URL(string: target))
-        let link = TerminalHyperlink(pageLink: url, from: ".lf/scratch/tech-map.html")
-        #expect(link == .page(path: ".lf/scratch/tech-topics.html", fragment: "topic:7"))
-    }
-
     @Test(arguments: [
+        ("tech-topics.html#topic:7", "tech-topics.html", "topic:7"),
+        ("about:/tech-topics.html#topic:7", "tech-topics.html", "topic:7"),
         ("./tech-topics.html#topic%3A7", "tech-topics.html", "topic:7"),
         ("map.html#Links", "map.html", "Links"),
         ("map.html#L12", "map.html", "L12"),
         ("map.html#", "map.html", nil),
         ("sub/other.html", "sub/other.html", nil),
     ] as [(String, String, String?)])
-    func pageFragmentsBelongToTheRenderedDocument(_ href: String, _ path: String, _ fragment: String?) throws {
+    func siblingPagesKeepTheirFragments(_ href: String, _ path: String, _ fragment: String?) throws {
         let url = try #require(URL(string: href))
         let link = TerminalHyperlink(pageLink: url, from: "dir/index.html")
         #expect(link == .page(path: "dir/" + path, fragment: fragment))
@@ -209,7 +204,7 @@ struct TerminalHyperlinkTests {
     @Test(arguments: [
         "about:/https://example.com", "file://user@host/file.md#topic:7", "file:///co/file.md?query#topic:7",
         "../other.html#topic:7", "about:blank%23%0a", "map.html?query#topic:7", "file://user@host/map.html",
-        "page.html#%E2%80%AE", "about:/sub/%2e%2e/file.rs", "//host/file.md",
+        "page.html#%E2%80%AE", "about:/sub/%2e%2e/file.rs", "//host/file.md", "//host/page.html#topic:7",
     ])
     func pageResolutionCannotTurnInvalidPathsIntoLinks(_ target: String) throws {
         let url = try #require(URL(string: target))

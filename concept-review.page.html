@@ -1,0 +1,89 @@
+<h1>LOO-1302 concept review: who talks to the tracker on a hub</h1>
+
+<p>Area: tracker sync on a hub Machine — the outbound queue (<code>tracker_actions</code>), the commands that drain it, and the Machine server. Setup it serves: <code>mini-heart</code>, an always-on hub reached mostly over SSH (where the CLI cannot read the Keychain and the server can), plus a laptop spoke. This is a plan review: the branch has no code yet. Clear fixes are already applied to <code>.lf/scratch/plan.md</code>.</p>
+
+<h2>Domain vs code</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+<tbody>
+<tr><td>The hub's Machine server is the one tracker client</td><td>Server passes plus every CLI command that saves or syncs</td><td><strong>Partly.</strong> Explicit sync and post-create sync move. Every short save and <code>lf work claim</code> still drain from the CLI.</td></tr>
+<tr><td>One durable outbound queue</td><td><code>tracker_actions</code></td><td>Matches. Unchanged.</td></tr>
+<tr><td>An action's <code>error</code> says why its last request did not confirm</td><td>Also carries process-local failures stamped on every open row</td><td>Unchanged for open rows; historical <code>confirmed</code> rows cleaned.</td></tr>
+<tr><td>Ask the server to sync now</td><td><code>plan.sync</code> (hub exchange only)</td><td>Adds <code>tracker.sync</code>, local socket only. Two jobs, kept apart. Matches.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the plan moves the two rarest callers</h2>
+
+<p>The brief's symptom is a CLI that cannot build a tracker writing its own failure onto shared rows. This is the statement that does it, and it runs in whichever process calls <code>drain_repository</code>:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/tracker/drain.rs" lines="89-103"></lf-file>
+
+<p>After the plan, <code>lf work link sync</code> and the sync after <code>lf work create --run</code> reach this only inside the server. But <code>sync_after_save</code> — behind <code>lf work update</code>, <code>complete</code>, <code>abandon</code>, <code>reopen</code>, <code>unassign</code>, <code>steer</code> — and <code>lf work claim</code> still reach it from the CLI. Those run far more often. Read-only from this Machine's store today:</p>
+
+<table>
+<thead><tr><th>phase</th><th>rows</th><th>with error</th><th>most common text</th></tr></thead>
+<tbody>
+<tr><td>confirmed</td><td>6,509</td><td>4,266</td><td>Could not read the credential…</td></tr>
+<tr><td>queued</td><td>3,150</td><td>3,133</td><td>Linear team manabot … (2,039); Could not open the planning store (1,090)</td></tr>
+<tr><td>sent</td><td>214</td><td>214</td><td>Argument Validation Error (201)</td></tr>
+</tbody>
+</table>
+
+<p>The brief scopes this Task to <code>ops/task.rs</code>, so the plan stays in scope. What changed: the plan now says outright that the server is not yet the only client, and the remaining callers are finding 1 below with their cost.</p>
+
+<h2>Applied to the plan</h2>
+
+<h3>1. <code>Admitted</code> was a caller's name for a job that already exists</h3>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as drafted.</strong> Move <code>sync_admitted</code> to <code>ops/tracker.rs</code>; the server runs it (tracker half and Git fetch) for <code>TrackerSyncTarget::Admitted</code>; the CLI falls back to a Git-only fetch when the server is stopped.</p>
+<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2024-2041"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Plan now.</strong> <code>sync_admitted</code> is deleted with no successor. Its tracker half is this function, which <code>lf work claim</code> also runs; the wire target is <code>Claim { work_id }</code>. The fetch is local Git and always runs in the calling process, after the tracker half.</p>
+<lf-file path="rust/loopflow-execution/src/ops/task_ownership.rs" lines="129-139"></lf-file>
+</div>
+</lf-component>
+
+<p>What a person sees is the same: <code>lf work create --run</code> answers, then the Linear assignee and the new issue appear within seconds when the server is up, or within the server's next pass after it starts.</p>
+
+<h3>2. A look writes its outcome once</h3>
+
+<p>The draft added <code>clear_error: bool</code> to <code>look_tracker_action</code>. The plan now passes the look's <code>error: Option&lt;&amp;str&gt;</code> and writes <code>looked_at</code> and <code>error</code> in the one statement.</p>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="1484-1492"></lf-file>
+
+<h3>3. Pass 2's premise was wrong; its fix is still right</h3>
+
+<p>The draft attributed the 4,266 rows to looks and rebases that keep old errors. The rows say otherwise: every one is a <code>comment</code>, all share one <code>sent_at</code> (2026-12-04 03:50:44 UTC), <code>looked_at</code> is NULL on all of them (never looked at; comments are never rebased), and none of the 2,243 actions confirmed since carries an error. One batch wrote them. The confirm path has cleared <code>error</code> since the queue was introduced, and no statement or migration at the base commit reproduces the batch.</p>
+
+<p>So the migration is the fix. The look and rebase changes stay because the brief asks that every advance clear the error, and they are two lines. The acceptance check no longer claims to prove the error half: asserting zero errors on <code>confirmed</code> rows already passes at the base commit.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Short saves and `lf work claim` still drain from the CLI" recommendation="File Task">
+<p><em>Separate outcome.</em> After this Task <code>lf work claim</code> is one call site: request <code>Claim</code> instead of calling <code>sync_claim</code> when not served. General saves need a target for "drain this owner first, 5 s" and one decision: with the server stopped, a save either keeps attempting in-process (today) or prints the existing "Saved locally; pending" line and leaves the rows for the server. Only then can <code>planning_refresh_lock</code> lose its cross-process half.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. A Home-wide failure is copied onto every open row" recommendation="File Task">
+<p><em>Separate outcome, note.</em> "Could not open the planning store" sits on 1,090 queued rows and stays on each until the queue reaches it. One repository-level fact, as <code>plan_carriers.error</code> is for the hub, would replace the copies. Not needed for this Task's outcome.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. What wrote the 4,266 rows is unidentified" recommendation="Drop">
+<p><em>Note.</em> Nothing has recurred in about 5,700 later actions. Revisit only if <code>confirmed</code> rows with errors reappear after the cleanup migration.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. `sync_task` and `sync_task_served` may duplicate the spoke forward" recommendation="Fix here">
+<p><em>This work.</em> If the split leaves two copies of the SSH forward to the hub, fold them into one function that takes the hub-local step.</p>
+</lf-component>
+
+<h2>Kept as drafted</h2>
+<ul>
+<li><code>tracker.sync</code> separate from <code>plan.sync</code> and from the public <code>work.link.sync</code>: different jobs, different callers.</li>
+<li>Explicit sync refuses when the server is stopped, as <code>lf machine hub sync</code> does; no in-process fallback.</li>
+<li><code>planning_refresh_lock</code> stays; finding 1 is why.</li>
+<li>Nothing here is irreversible: the wire addition is local-socket only and the migration only nulls a display field on history rows.</li>
+</ul>

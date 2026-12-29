@@ -18,3 +18,14 @@
 
 5. **Out of scope: short planning saves (`sync_after_save`):**
    - *Choice:* Keep `ops/planning_sync.rs::sync_after_save` (5s bounded attempt for `work update`, `complete`, `abandon`, etc.) out of scope for LOO-1302; the brief specifically targets `ops/task.rs::task_sync` and `sync_admitted`.
+
+## Concept review (plan pass)
+
+6. **`TrackerSyncTarget::Admitted` → `Claim`, and no `ops::tracker::sync_admitted`:**
+   - *Choice:* The post-create job is `task_ownership::sync_claim` plus a local Git fetch. The wire target is named for the job (`Claim { work_id }`); the fetch always runs in the calling process after the tracker half.
+   - *Passed over:* A server-side `sync_admitted` that also fetched Git, with a CLI "Git-only fallback" when the server is stopped (two owners for one local side effect), and dropping the target entirely in favour of the server's 15-second pass (not verified that the periodic pass asserts the Linear assignee for a new claim; `sync_claim` does).
+
+7. **`look_tracker_action(id, at, error: Option<&str>)` instead of a `clear_error: bool`:**
+   - *Choice:* One write records the look and its outcome.
+
+8. **Pass 2's premise:** the `mini-heart` rows came from one batch on 2026-12-04, not from the look/rebase gaps. The migration fixes them; the storage tightening stays because the brief asks for it. The producing statement is not in the tree and was not found.

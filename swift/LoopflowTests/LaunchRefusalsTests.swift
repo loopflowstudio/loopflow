@@ -64,7 +64,8 @@ struct LaunchRefusalsTests {
     }
 
     private func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
-        MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
+        MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report },
+                               machineName: { _ in "Away" }) { _, _, _ in }
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {

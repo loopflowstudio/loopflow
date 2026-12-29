@@ -3,7 +3,6 @@ import Foundation
 public struct ReviewContents: Sendable {
     public struct Unavailable: Equatable, Sendable {
         public let machine: String
-        public let name: String
         public let failed: Bool
     }
 
@@ -82,9 +81,7 @@ public struct ReviewContents: Sendable {
             if let reply = replies[id] {
                 reports.insert((id, reply), at: id == local ? 0 : reports.count)
             } else {
-                // machines.state uses the ID as the label for an unnamed peer.
-                let name = report.label == id ? "another Machine" : report.label
-                result.unavailable.append(Unavailable(machine: id, name: name, failed: report.stateReach.isLive))
+                result.unavailable.append(Unavailable(machine: id, failed: report.stateReach.isLive))
             }
         }
         guard let (machine, primary) = reports.first else { return result }

@@ -221,7 +221,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         await fixture.server.setPeerOnline(false)
-        try await Self.until { fixture.feed.machineLabels["mini"] != nil }
+        try await Self.until { fixture.feed.machines["mini"] != nil }
         let tree = try XCTUnwrap(fixture.feed.tree)
         let root = WorkId(HeldServer.repository)
         let query = fixture.client.query
@@ -233,7 +233,7 @@ final class SessionChatTests: XCTestCase {
         }
         let reads = await fixture.server.reviewReads
         XCTAssertEqual(reads.map { $0["machine"] }, [.string(fixture.client.machineID)])
-        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", failed: false)])
         let page = try XCTUnwrap(review.pages.first)
         XCTAssertEqual(page.work, WorkId(fixture.task.id))
         XCTAssertEqual(page.title, "Draft recovery")
@@ -411,6 +411,12 @@ final class SessionChatTests: XCTestCase {
                        ["Page unavailable", "Mini is away. This page opens when it reconnects.", "Retry"])
         XCTAssertEqual(try labels(peer.display("Study", failure: nil)), ["Study"])
 
+        let unnamed = reader(.machine(nil))
+        XCTAssertEqual(try labels(unnamed.display("Study", failure: .interrupted)),
+                       ["The Machine is away; showing what was last read", "Retry", "Study"])
+        XCTAssertEqual(try labels(unnamed.display(nil, failure: .interrupted)),
+                       ["Page unavailable", "This page opens when the Machine reconnects.", "Retry"])
+
         // A failed read can precede the link event. On return, the offline
         // attempt has no server diagnostic to show while the live retry runs.
         XCTAssertEqual(try labels(reader(.link).display("Study", failure: .read("socket closed"))), ["Study"])
@@ -419,11 +425,26 @@ final class SessionChatTests: XCTestCase {
                        ["Page unavailable", "File missing", "Retry", "Study"])
     }
 
+    func testUnnamedPeerPageUsesReconnectCopy() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let id = "home_unnamed"
+        fixture.feed.ready.apply([.init(machine: id, label: id, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
+        let target = ViewAddress.Target.page(machineId: id, workspace: nil, path: "study.html")
+        let view = fixture.review(.constant(target)).detail(target)
+        _ = try view.inspect().find(text: "This page opens when the Machine reconnects.")
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            try await capture(view.background(theme.palette.stage).scene(theme),
+                              name: "review-unnamed-\(theme.name)", width: 375)
+        }
+    }
+
     func testReviewAwayListAndPageDestinations() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         await fixture.server.setPeerOnline(false)
-        try await Self.until { fixture.feed.machineLabels["mini"] == "Mini" }
+        try await Self.until { fixture.feed.machines["mini"]?.name == "Mini" }
         let review = fixture.review(.constant(.review))
         let deepLink = ViewAddress.Target.page(machineId: "mini", workspace: nil, path: "study.html")
         _ = try review.detail(deepLink).inspect().find(text: "Mini is away. This page opens when it reconnects.")
@@ -445,7 +466,7 @@ final class SessionChatTests: XCTestCase {
             defer { fixture.forget() }
             let feed = fixture.feed
             await fixture.server.setPeerOnline(false)
-            try await Self.until { feed.machineLabels["mini"] == "Mini" }
+            try await Self.until { feed.machines["mini"]?.name == "Mini" }
 
             for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: WorkId("merged")))] {
                 let review = fixture.review(.constant(target)).background(theme.palette.stage).scene(theme)
@@ -1778,7 +1799,7 @@ final class SessionChatTests: XCTestCase {
 
         let live = try XCTUnwrap(feed.ready.reports[target.machine])
         let state = try XCTUnwrap(live.state)
-        XCTAssertEqual(try headingLines(), [live.label])
+        XCTAssertEqual(try headingLines(), [live.displayName])
         let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
             work: try XCTUnwrap(state.works.first { $0.workId == row.id }))
         let detail = waiting.detail(entry)
@@ -1788,7 +1809,7 @@ final class SessionChatTests: XCTestCase {
         feed.pendingChanges.linkLost()
         XCTAssertNil(feed.ready.readyTarget(for: row.id))
         let freshness = MachineReport.asOf(state.observedAt)
-        XCTAssertEqual(try headingLines(), [live.label, freshness])
+        XCTAssertEqual(try headingLines(), [live.displayName, freshness])
         XCTAssertEqual(try waiting.inspect().findAll(ViewType.Text.self) { try $0.string() == freshness }.count, 1)
 
         let offline = try detail.inspect()

@@ -413,7 +413,7 @@ final class WorkStore {
         // work.attend runs on the owning Machine. Only conversations there can answer.
         let owners = attendedOwners(for: id)
         let machine = owners.isEmpty ? localMachineId : owners.count == 1 ? owners.first : nil
-        let place = machine.map { $0 == localMachineId ? "this Mac" : machineName($0) } ?? "the owning Machine"
+        let place = machine.map(machineLocation) ?? "the owning Machine"
         if !isAttended(id) {
             return "Attend · Its checkpoints come to you on \(place). Its conversation can answer for unattended Work beneath it."
         }
@@ -543,7 +543,11 @@ final class WorkStore {
     }
 
     func machineName(_ id: String) -> String {
-        machines[id]?.label ?? id
+        projection.machineName(id)
+    }
+
+    func machineLocation(_ id: String) -> String {
+        id == localMachineId ? "this Mac" : machineName(id)
     }
 
     func machineFreshness(_ id: String) -> String {

@@ -224,8 +224,8 @@ actor WorkFixtureTransport: WorkTransport {
         ]
         localMachineId = laptopId
         readings = [
-            laptopId: .init(label: laptopReading.label, state: laptop),
-            secondId: .init(label: secondLabel, state: studio),
+            laptopId: .init(name: laptopReading.label, state: laptop),
+            secondId: .init(name: secondLabel, state: studio),
         ]
     }
 
@@ -309,7 +309,7 @@ actor WorkFixtureTransport: WorkTransport {
         }
         machine["works"] = executions
         let state: MachineState = try Self.decode(machine)
-        readings = [laptop: .init(label: "MacBook", state: state)]
+        readings = [laptop: .init(name: "MacBook", state: state)]
     }
 
     private func workList(includeEnded: Bool) -> WorkList {
@@ -616,7 +616,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var fleetState: Reading<FleetState> {
         let machines: [MachineReading<MachineState>] = readings.keys.sorted().compactMap { id in
             guard let snapshot = readings[id], let state = snapshot.state else { return nil }
-            return .init(machine: id, label: snapshot.label, reading: stateReadings[id] ?? .live(value: state))
+            return .init(machine: id, label: snapshot.name ?? id, reading: stateReadings[id] ?? .live(value: state))
         }
         return .available(FleetState(machines: machines, setAside: setAside))
     }

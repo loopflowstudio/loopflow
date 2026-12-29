@@ -123,8 +123,8 @@ public struct ReviewUnavailableCallout: View {
     let tone: WorkTone
     private let retry: () -> Void
 
-    public init(_ unavailable: [ReviewContents.Unavailable], retry: @escaping () -> Void) {
-        sentence = "Review unavailable on \(unavailable.map(\.name).formatted())"
+    public init(_ unavailable: [ReviewContents.Unavailable], machineName: (String) -> String, retry: @escaping () -> Void) {
+        sentence = "Review unavailable on \(unavailable.map { machineName($0.machine) }.formatted())"
         tone = unavailable.contains(where: \.failed) ? .failure : .stopped
         self.retry = retry
     }

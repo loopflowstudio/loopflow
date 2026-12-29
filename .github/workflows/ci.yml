@@ -273,7 +273,8 @@ jobs:
       - name: Start disposable installation containers
         id: installation
         env:
-          PROOF_IMAGE: docker.io/library/rust:trixie
+          # Use the Docker Hub mirror to avoid the Hub CDN on cold runners.
+          PROOF_IMAGE: mirror.gcr.io/library/rust:trixie
         run: |
           # Start Docker containers before cache extraction puts pressure on runner storage.
           uv run python - <<'PY'

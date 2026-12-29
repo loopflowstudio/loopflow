@@ -37,7 +37,6 @@ final class TaskFeed {
     }
 
     var machines: [String: MachineReport] { tree?.machines ?? [:] }
-    var machineLabels: [String: String] { tree?.machineLabels ?? [:] }
 
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(
         client: client, changes: pendingChanges, notices: notices
@@ -86,9 +85,21 @@ final class TaskFeed {
         ready.titles[work] ?? tree?.rows[work]?.title
     }
 
+    func reportedName(_ id: String) -> String? {
+        (machines[id] ?? ready.reports[id])?.name
+    }
+
+    private func isPairedMachine(_ id: String) -> Bool {
+        StructuredIdentity.prefixed(id, "home_") == StructuredIdentity.prefixed(client.machineID, "home_")
+    }
+
     func machineName(_ id: String) -> String {
-        machineLabels[id] ?? ready.reports[id]?.label
-            ?? (id == client.savedMachine.machineID ? "the paired Machine" : "another Machine")
+        reportedName(id) ?? (isPairedMachine(id) ? "the paired Machine" : MachineReport.unnamed)
+    }
+
+    func remoteMachineName(_ id: String?) -> String? {
+        guard let id, !isPairedMachine(id) else { return nil }
+        return machineName(id)
     }
 
     func sessionTitle(_ id: String) -> String? {

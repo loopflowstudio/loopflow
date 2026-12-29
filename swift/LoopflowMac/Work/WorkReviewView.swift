@@ -31,7 +31,7 @@ struct WorkReviewView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 if wide || !readingPage, !review.unavailable.isEmpty {
-                    ReviewUnavailableCallout(review.unavailable) {
+                    ReviewUnavailableCallout(review.unavailable, machineName: store.machineName) {
                         store.retryFleet()
                         reload()
                     }
@@ -125,7 +125,7 @@ struct WorkReviewView: View {
 
     private func pageAway(_ machine: String) -> PageAway? {
         if store.isLive(machine) { return nil }
-        return .machine(store.machines[machine]?.label ?? "Another Machine")
+        return .machine(store.machines[machine]?.name)
     }
 
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {

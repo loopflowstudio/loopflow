@@ -39,7 +39,7 @@ struct MobileReviewView: View {
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
             if !readingPage, link != nil, !review.unavailable.isEmpty {
-                ReviewUnavailableCallout(review.unavailable, retry: retry)
+                ReviewUnavailableCallout(review.unavailable, machineName: feed.machineName, retry: retry)
             }
             if let selected {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -125,9 +125,8 @@ struct MobileReviewView: View {
 
     private func pageAway(_ machine: String) -> PageAway? {
         if feed.currentReadingLink == nil { return .link }
-        let report = feed.machines[machine]
-        if report?.stateReach.isLive == true { return nil }
-        return .machine(report?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
+        if feed.machines[machine]?.stateReach.isLive == true { return nil }
+        return .machine(feed.reportedName(machine))
     }
 
     @ViewBuilder func detail(_ selected: ViewAddress.Target) -> some View {

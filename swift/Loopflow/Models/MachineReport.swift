@@ -10,14 +10,18 @@ public struct MachineReport: Codable, Equatable, Sendable {
         public var isLive: Bool { self == .live }
     }
 
-    public let label: String
+    public static let unnamed = "another Machine"
+    public let name: String?
+    public var displayName: String { name ?? Self.unnamed }
+
     public var state: MachineState?
     public var stateReach: Reach = .cached
 
-    private enum CodingKeys: String, CodingKey { case label, state }
+    private enum CodingKeys: String, CodingKey { case name, state }
 
     public init(_ row: MachineReading<MachineState>, holding state: MachineState?) {
-        label = row.label
+        // machines.state uses the Machine ID as the label for an unnamed peer.
+        name = Self.normalized(row.label, machine: row.machine)
         switch row.reading {
         case .live(let value):
             self.state = value
@@ -30,9 +34,27 @@ public struct MachineReport: Codable, Equatable, Sendable {
         }
     }
 
-    public init(label: String, state: MachineState?) {
-        self.label = label
+    public init(name: String?, state: MachineState?) {
+        self.name = Self.normalized(name)
         self.state = state
+    }
+
+    private static func normalized(_ raw: String?, machine: String? = nil) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name != machine else { return nil }
+        return name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(name: fields.decode(String?.self, forKey: .name),
+                      state: fields.decode(MachineState?.self, forKey: .state))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(name, forKey: .name)
+        try fields.encode(state, forKey: .state)
     }
 
     /// Dates the held state even if the Machine was last seen later.
@@ -56,7 +78,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
     }
 
     public var cached: Self {
-        stateReach.isLive ? Self(label: label, state: state) : self
+        stateReach.isLive ? Self(name: name, state: state) : self
     }
 
     public func registration(_ repository: WorkId) -> RepositoryRegistration? {

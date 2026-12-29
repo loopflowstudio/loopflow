@@ -779,7 +779,7 @@ private final class CreationClient: MobileTaskCreationClient {
     func creation(_ submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil,
                   defaultRepository: WorkId? = nil) -> MobileTaskCreation {
         MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
-            MobileDestinations(machineName: "Development Mac", repositories: self.repositories, live: self.live)
+            MobileDestinations(name: "Development Mac", repositories: self.repositories, live: self.live)
         }, refresh: {
             if let failure = self.refreshFailure { throw RegistryQueryError(failure) }
             if let repositories = self.onRefresh {

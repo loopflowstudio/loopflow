@@ -10,7 +10,7 @@ struct WorkAttentionTests {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" }?.key)
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         let machines = snapshot.machines.mapValues { report in
             var live = report
             live.stateReach = .live
@@ -61,8 +61,8 @@ struct WorkAttentionTests {
     @Test func waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() async throws {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)
-        let laptop = try #require(snapshot.machines.first { $0.value.label == "Laptop" })
-        let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
+        let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" })
+        let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
         let original = try #require(laptop.value.state)
         var machines = snapshot.machines.mapValues { report in
             var live = report
@@ -117,7 +117,7 @@ struct WorkAttentionTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.machines.values.allSatisfy { $0.stateReach.isLive } }
-            let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let studio = try #require(store.machines.first { $0.value.name == "Studio Mac" }?.key)
             let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let work = try #require(store.projection.work(for: address))
 

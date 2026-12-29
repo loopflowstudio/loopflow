@@ -961,6 +961,43 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
     }
 
+    func testMachineNamesDistinguishPairedFromOtherUnnamedMachines() async throws {
+        let paired = "home_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: paired)
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        XCTAssertEqual(feed.machineName(paired.uppercased()), "the paired Machine")
+        XCTAssertEqual(feed.machineName("unreported"), "another Machine")
+        XCTAssertNil(feed.remoteMachineName(paired.uppercased()))
+        XCTAssertEqual(feed.remoteMachineName("unreported"), "another Machine")
+
+        feed.ready.apply([paired, "peer"].map {
+            .init(machine: $0, label: $0, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))
+        })
+        XCTAssertEqual(feed.machineName(paired), "the paired Machine")
+        XCTAssertEqual(feed.machineName("peer"), "another Machine")
+        let review = await ReviewContents.load(machines: feed.ready.reports, local: paired,
+                                               checkpoints: [], parentName: { _ in nil }) { _ in
+            throw RegistryQueryError("Offline")
+        }
+        func banner() -> String {
+            ReviewUnavailableCallout(review.unavailable, machineName: feed.machineName) {}.sentence
+        }
+        XCTAssertEqual(banner(), "Review unavailable on " + ["the paired Machine", "another Machine"].formatted())
+        feed.ready.apply([.init(machine: "peer", label: "Workshop", reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
+        XCTAssertEqual(feed.remoteMachineName("peer"), "Workshop")
+        XCTAssertEqual(banner(), "Review unavailable on " + ["the paired Machine", "Workshop"].formatted())
+
+        let work = WorkId(HeldServer.task(1))
+        let error = ServerError(code: "not_found", message: "Checkout missing.", data: .object([
+            "reason": .string("checkout_missing"), "repository_id": .string(HeldServer.archive),
+            "machine_id": .string(paired),
+        ]))
+        XCTAssertTrue(feed.ready.refusals.take(error, for: work))
+        let callout = try XCTUnwrap(feed.checkoutCallout(for: work))
+        _ = try callout.inspect().find(text: "Checkout missing on the paired Machine")
+    }
+
     func testReviewKeepsPagesWhenThePeerGoesAway() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
         await server.showQuestion(on: 1, pagePath: "study.html")
@@ -989,7 +1026,7 @@ final class TaskFeedTests: XCTestCase {
         let local = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
         XCTAssertEqual(local.waiting, [try XCTUnwrap(pages.first)])
         review.apply(await load(local), appending: false)
-        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", failed: false)])
         XCTAssertEqual(review.pages.map(\.id), pages)
         XCTAssertEqual(review.pages.map(\.title), ["Draft recovery", "Draft recovery"])
     }

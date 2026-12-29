@@ -365,7 +365,7 @@ struct WorkTreeProjection: Sendable {
 
     struct SteerReach {
         let sessions: [Report<SessionStatus>]
-        let unconfirmedMachines: [MachineRef]
+        let unconfirmedMachines: [String]
     }
 
     private struct CachedRows: Sendable {
@@ -452,7 +452,7 @@ struct WorkTreeProjection: Sendable {
 
         for (id, machine) in machines.sorted(by: { $0.key < $1.key }) {
             guard let body = machine.state else { continue }
-            let state = Report(machine: id, label: machine.label, cachedAt: machine.cachedAt, value: body)
+            let state = Report(machine: id, label: machine.displayName, cachedAt: machine.cachedAt, value: body)
             for record in body.repositories {
                 registrations[record.repositoryId, default: []].append(state.withValue(record))
             }
@@ -934,10 +934,7 @@ struct WorkTreeProjection: Sendable {
 
     func steerReach(for id: WorkId) -> SteerReach {
         let sessions = scopes.subtree(of: id).flatMap { workSessions($0.id) }.filter(Self.liveSession)
-        let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
-            guard let machine = machines[id], !machine.stateReach.isLive else { return nil }
-            return MachineRef(id: id, label: machine.label)
-        }
+        let unconfirmed = machines.compactMap { id, machine in machine.stateReach.isLive ? nil : id }.sorted()
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
     }
 
@@ -999,6 +996,10 @@ struct WorkTreeProjection: Sendable {
     func hasWakeableSession(_ address: SessionAddress) -> Bool {
         guard let report = sessionStatuses[address] else { return false }
         return report.cachedAt == nil && Self.isWakeable(report.value)
+    }
+
+    func machineName(_ id: String) -> String {
+        machines[id]?.displayName ?? MachineReport.unnamed
     }
 
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.

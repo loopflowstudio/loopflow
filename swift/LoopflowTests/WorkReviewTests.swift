@@ -114,11 +114,12 @@ struct WorkReviewTests {
     @Test func reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() async throws {
         let sample = try WorkFixtureTransport.reviewWindow()
         let empty = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
-        var studio = MachineReport(label: "Studio", state: nil)
-        var mini = MachineReport(label: "Mini", state: nil)
+        var studio = MachineReport(name: "Studio", state: nil)
+        var mini = MachineReport(name: "Mini", state: nil)
         studio.stateReach = .live
         mini.stateReach = .live
         let both = ["studio": studio, "mini": mini]
+        let tree = WorkTreeProjection(works: [], machines: both)
 
         func load(_ machines: [String: MachineReport], reply: WorkReview? = nil) async -> ReviewContents {
             await ReviewContents.load(machines: machines, local: "studio", checkpoints: [], parentName: { _ in nil }) { id in
@@ -136,13 +137,13 @@ struct WorkReviewTests {
         review.apply(await load(["studio": studio, "mini": mini.cached], reply: empty), appending: false)
         #expect(review.pages.map(\.id) == pages)
         #expect(review.selection(.review, wide: true) == pages.first)
-        let banner = ReviewUnavailableCallout(review.unavailable) {}
+        let banner = ReviewUnavailableCallout(review.unavailable, machineName: tree.machineName) {}
         #expect(banner.sentence == "Review unavailable on Mini")
         #expect(banner.tone == .stopped)
 
         review.apply(await load(both), appending: true)
         #expect(review.pages.map(\.id) == pages)
-        #expect(ReviewUnavailableCallout(review.unavailable) {}.tone == .failure)
+        #expect(ReviewUnavailableCallout(review.unavailable, machineName: tree.machineName) {}.tone == .failure)
 
         for remaining in [studio, studio.cached] {
             var withoutMini = review
@@ -158,14 +159,12 @@ struct WorkReviewTests {
         #expect(review.unavailable.isEmpty)
     }
 
-    @Test func reviewDoesNotShowTheServerFallbackIDForAnUnnamedMachine() async {
-        let id = "home_123456789abcdef"
-        let review = await ReviewContents.load(machines: [id: MachineReport(label: id, state: nil)],
-                                               local: nil, checkpoints: [], parentName: { _ in nil }) { _ in
-            throw RegistryQueryError("Offline")
-        }
-        let banner = ReviewUnavailableCallout(review.unavailable) {}
-        #expect(banner.sentence == "Review unavailable on another Machine")
+    @Test func unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() {
+        let away = PageAway.machine(nil)
+        #expect(away.heldNotice == "The Machine is away; showing what was last read")
+        #expect(PageAway.link.heldNotice == nil)
+        #expect(away.empty == "This page opens when the Machine reconnects.")
+        #expect(away.refusal == "Open this link after the Machine reconnects.")
     }
 
     @Test func failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() async throws {
@@ -192,7 +191,7 @@ struct WorkReviewTests {
             let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(!failure.hasAnswer)
             partial.apply(failure, appending: false)
-            let banner = ReviewUnavailableCallout(partial.unavailable) {}
+            let banner = ReviewUnavailableCallout(partial.unavailable, machineName: store.machineName) {}
             let names = [peer, local].sorted().map(store.machineName).formatted()
             #expect(banner.sentence == "Review unavailable on \(names)")
             #expect(banner.tone == .failure)

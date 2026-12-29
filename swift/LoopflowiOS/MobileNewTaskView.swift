@@ -40,7 +40,7 @@ struct MobileNewTaskView: View {
                     }
                     destination(destinations)
                     if !model.agentChoices.isEmpty, let destinations {
-                        InlineCallout("\(destinations.machineName) has no default agent.",
+                        InlineCallout("\(destinations.name ?? "This Machine") has no default agent.",
                                       detail: "Choose one to start this Work. Loopflow uses it on this Machine from now on.",
                                       tone: .neutral) {
                             AgentButtons {

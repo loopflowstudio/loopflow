@@ -136,7 +136,7 @@ struct WorkHealthSummary: Equatable {
             var rows: [Row] = []
             if let state = machine.state, let disk = state.disk {
                 let kind: Kind = disk.condition == .warning ? .diskLow : .diskUnknown
-                rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.label,
+                rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.displayName,
                                 sentence: disk.sentence, evidence: MachineReport.asOf(state.observedAt)))
             }
             let kind: Kind
@@ -145,7 +145,7 @@ struct WorkHealthSummary: Equatable {
             case .cached: kind = .cached
             case .unreachable: kind = .unreachable
             }
-            rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.label,
+            rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.displayName,
                             sentence: machine.freshness, evidence: nil))
             return rows
         }

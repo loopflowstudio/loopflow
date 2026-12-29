@@ -92,15 +92,26 @@ struct Sizes {
     builds: u64,
 }
 
-struct Scan {
-    budget: ScanBudget,
-    truncated: bool,
-    warnings: Vec<String>,
+pub(super) struct Scan {
+    pub(super) budget: ScanBudget,
+    pub(super) truncated: bool,
+    pub(super) warnings: Vec<String>,
     failures: Vec<String>,
 }
 
+pub(super) fn allocated_bytes(meta: &fs::Metadata, seen: &mut HashSet<(u64, u64)>) -> Option<u64> {
+    if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
+        return None;
+    }
+    Some(meta.blocks().saturating_mul(512))
+}
+
 impl Scan {
-    fn note<T, E: std::fmt::Display>(&mut self, path: &Path, result: Result<T, E>) -> Option<T> {
+    pub(super) fn note<T, E: std::fmt::Display>(
+        &mut self,
+        path: &Path,
+        result: Result<T, E>,
+    ) -> Option<T> {
         result
             .map_err(|error| self.warnings.push(format!("{}: {error}", path.display())))
             .ok()
@@ -125,6 +136,10 @@ impl Scan {
             .ok()
     }
 
+    pub(super) fn allocated(&mut self, root: &Path, seen: &mut HashSet<(u64, u64)>) -> u64 {
+        self.sizes(root, &[], seen).allocated
+    }
+
     fn sizes(
         &mut self,
         root: &Path,
@@ -141,10 +156,9 @@ impl Scan {
             let Some(meta) = self.note(&path, path.symlink_metadata()) else {
                 continue;
             };
-            if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
+            let Some(bytes) = allocated_bytes(&meta, seen) else {
                 continue;
-            }
-            let bytes = meta.blocks() * 512;
+            };
             sizes.allocated += bytes;
             let relative = path.strip_prefix(root).expect("walk stays under root");
             if build_roots.iter().any(|p| relative.starts_with(p)) {
@@ -153,7 +167,7 @@ impl Scan {
             if meta.is_dir() {
                 if let Some(entries) = self.note(&path, fs::read_dir(&path)) {
                     for entry in entries {
-                        if pending.len() >= self.budget.remaining {
+                        if pending.len() >= self.budget.remaining || self.budget.expired() {
                             self.truncated = true;
                             break;
                         }
@@ -286,9 +300,9 @@ impl Scan {
         }
     }
 
-    fn new() -> Self {
+    pub(super) fn new(budget: ScanBudget) -> Self {
         Self {
-            budget: ScanBudget::new(),
+            budget,
             truncated: false,
             warnings: vec![],
             failures: vec![],
@@ -337,7 +351,7 @@ impl MachineDiskReport {
 
 /// Apply the doctor's checkout rules without walking trees to measure disk usage.
 pub fn prune_checkouts(database: &Path) {
-    let mut scan = Scan::new();
+    let mut scan = Scan::new(ScanBudget::new());
     scan.checkouts(database, true, None);
     for warning in scan.warnings.into_iter().chain(scan.failures) {
         tracing::warn!("{warning}");
@@ -364,7 +378,7 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
             0
         },
     );
-    let mut scan = Scan::new();
+    let mut scan = Scan::new(ScanBudget::new());
     if let Some(warning) = policy.warning {
         scan.fail(apply, warning);
     }
@@ -392,7 +406,7 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         for entry in entries {
             if let Some(entry) = scan.note(home, entry) {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let allocated_bytes = scan.sizes(&entry.path(), &[], &mut seen).allocated;
+                let allocated_bytes = scan.allocated(&entry.path(), &mut seen);
                 report.home.push(HomeEntry {
                     name,
                     allocated_bytes,

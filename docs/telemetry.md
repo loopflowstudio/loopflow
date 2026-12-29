@@ -459,9 +459,9 @@ $ lf machine doctor --json | jq '{footprint, check: (.checks[] | select(.name ==
 }
 ```
 
-`footprint` warns (exits `0`) when total allocated bytes exceed `10 GiB`, when
-the capture walk hits its scan budget (`200,000` entries or `2 s`), or when any
-path cannot be read. On APFS, cloned files report their full allocated blocks.
+`footprint` warns without changing the exit code when allocated bytes exceed
+`10 GiB`, the scan reaches `200,000` entries or `2 s`, or a path cannot be read.
+On APFS, cloned files report their full allocated blocks.
 See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
 for bucket paths, `--disk` accounting, and what `--prune` removes.
 

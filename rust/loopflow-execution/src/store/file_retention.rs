@@ -70,18 +70,28 @@ pub fn prune(
 pub(crate) struct ScanBudget {
     pub remaining: usize,
     start: std::time::SystemTime,
+    max_duration: std::time::Duration,
 }
 
 impl ScanBudget {
     pub fn new() -> Self {
+        Self::with_limits(2_000_000, std::time::Duration::from_secs(120))
+    }
+
+    pub fn with_limits(remaining: usize, max_duration: std::time::Duration) -> Self {
         Self {
-            remaining: 2_000_000,
+            remaining,
+            max_duration,
             start: std::time::SystemTime::now(),
         }
     }
 
+    pub fn expired(&self) -> bool {
+        self.start.elapsed().is_ok_and(|t| t >= self.max_duration)
+    }
+
     pub fn visit(&mut self) -> bool {
-        if self.remaining == 0 || self.start.elapsed().is_ok_and(|t| t.as_secs() >= 120) {
+        if self.remaining == 0 || self.expired() {
             return false;
         }
         self.remaining -= 1;

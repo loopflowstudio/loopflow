@@ -1,0 +1,11 @@
+{
+  "store_bytes": 290455552,
+  "wal_bytes": 44040192,
+  "migration_backups_bytes": 221249536,
+  "captures_bytes": 416284672,
+  "binaries_bytes": 517996544,
+  "total_bytes": 1490026496,
+  "warning_threshold_bytes": 10737418240,
+  "truncated": false,
+  "unreadable_paths": 0
+}

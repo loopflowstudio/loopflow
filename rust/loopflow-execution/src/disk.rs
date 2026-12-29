@@ -1,8 +1,7 @@
+mod footprint;
 mod report;
+pub use footprint::*;
 pub use report::*;
-
-// One sentence about this Machine's disk: low free space, or an installed
-// hourly cleaner (`scripts/disk_cleanup.py`) that has stopped working.
 
 use std::path::{Path, PathBuf};
 
@@ -11,6 +10,10 @@ use serde::Deserialize;
 
 use crate::observe;
 use crate::process::diagnosis::Check;
+
+pub fn size(bytes: u64) -> String {
+    format!("{:.1} MiB", bytes as f64 / 1_048_576.)
+}
 
 /// Free space below this many bytes is worth a sentence.
 pub const LOW_FREE_BYTES: u64 = 50_000_000_000;

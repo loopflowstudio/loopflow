@@ -438,18 +438,21 @@ Loopflow's allocated on-disk bytes across five buckets:
 
 The measurement reads only filesystem metadata (`lstat` and `read_dir`) and
 never opens or copies SQLite, so it works on locked, corrupt, or uninitialized
-Homes without creating files. It counts allocated 512-byte blocks, skips
-symlinks, and counts each hardlink once across all five buckets; on APFS,
+Homes without creating files. It counts allocated 512-byte blocks, never follows
+symlinks, and counts hardlinked files once across all five buckets. On APFS,
 cloned files report their full allocated blocks (the same caveat as `du` and
 `--disk`). Checkouts and build output under `workspaces/` (and other Home
 subdirectories such as `scratch` or `logs`) are excluded so `lf doctor` stays
 fast — run `lf doctor --disk` to see them.
 
-`footprint` warns (and exits `0`) when total allocated bytes exceed `10 GiB`
-(`10,737,418,240` bytes, pointing to `lf doctor --prune`), when scanning
-Session captures hits its `200,000`-entry or `2 s` budget (`truncated: true`,
-keeping the four smaller buckets exact), or when any path cannot be read
-(`unreadable_paths > 0`). Read exact byte totals from `lf machine doctor --json | jq .footprint`.
+`footprint` warns above `10 GiB` (`10,737,418,240` bytes). Preview cleanup
+with `lf doctor --disk` before running `lf doctor --prune`.
+
+A warning also appears if the scan reaches `200,000` entries or `2 s`
+(`truncated: true`) or a path cannot be read (`unreadable_paths > 0`).
+Treat the total as a lower bound in either case. Doctor scans Session captures
+last so a large capture directory leaves the other measurements intact.
+Run `lf machine doctor --json | jq .footprint` for byte counts and scan status.
 
 ```bash
 lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims

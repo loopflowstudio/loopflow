@@ -1610,7 +1610,13 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     db.execute(
         "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd,pid,os_started_at)
          VALUES(?1,'proof','{}',?3,?2,?4,?5)",
-        params![graph, repo.path().to_str().unwrap(), started_at, pid, os_started_at],
+        params![
+            graph,
+            repo.path().to_str().unwrap(),
+            started_at,
+            pid,
+            os_started_at
+        ],
     )
     .unwrap();
     db.execute(

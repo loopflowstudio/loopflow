@@ -183,6 +183,11 @@ fn snapshot_preview_fixture() {
             assert_eq!(received, b"typed while opening\n");
             std::fs::write(home.join("forwarded"), received).unwrap();
         }
+        if case == "focus_reset" {
+            for bytes in [b"\x1b[?1004l".as_slice(), b"text", b"\x1bc", b"more"] {
+                socket.write_all(&wire::frame(Tag::Out, bytes)).unwrap();
+            }
+        }
         // A marker outside the screen lets the parent inspect the blank handoff.
         socket
             .write_all(&wire::frame(Tag::Out, b"\x1b]777;live-ready\x07"))
@@ -456,14 +461,14 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
             if case == "modes" {
                 expected.write(MODES, false);
             }
-            if matches!(case, "focus" | "blank") {
+            if matches!(case, "focus" | "blank" | "focus_reset") {
                 let enable = super::FOCUS_ON;
                 assert_eq!(
                     output
                         .windows(enable.len())
                         .filter(|w| *w == enable)
                         .count(),
-                    1
+                    if case == "focus_reset" { 3 } else { 1 }
                 );
                 assert!(display.focus_reporting());
             }
@@ -555,6 +560,10 @@ fn snapshot_preview_hands_off_to_a_fresh_primary_screen() {
 #[test]
 fn snapshot_preview_hands_off_focus_once_across_frames() {
     preview_case("focus");
+}
+#[test]
+fn live_mode_resets_each_restore_focus_reporting_once() {
+    preview_case("focus_reset");
 }
 #[test]
 fn snapshot_preview_hands_off_to_mode_only_live_state() {

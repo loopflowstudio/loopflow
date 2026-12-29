@@ -1021,4 +1021,10 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
         Some(120)
     );
     assert_eq!(hosted.repaint_width(false, false, now + NUDGE), None);
+
+    // Losing the last viewer during the next repaint still restores the grid.
+    let later = now + NUDGE;
+    assert_eq!(hosted.repaint_width(false, true, later), Some(119));
+    assert_eq!(hosted.repaint_width(false, false, later + NUDGE), Some(120));
+    assert_eq!(hosted.repaint_width(false, false, later + NUDGE), None);
 }

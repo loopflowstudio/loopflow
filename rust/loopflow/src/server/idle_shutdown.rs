@@ -7,14 +7,14 @@ use loopflow_execution::config::{self, SessionConfig};
 use loopflow_execution::ops::session;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_storage::sqlite::session_idle::ResidentSession;
-use loopflow_storage::sqlite::{SqliteStore, StoreRevisions};
+use loopflow_storage::sqlite::SqliteStore;
 
 const UNSIGNALLED: Duration = Duration::from_secs(60);
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Watcher {
-    seen: Option<(StoreRevisions, SystemTime)>,
+    seen: Option<((i64, i64), SystemTime)>,
     next_at: Option<i64>,
 }
 
@@ -43,6 +43,7 @@ impl Watcher {
         now: SystemTime,
     ) -> Result<()> {
         let revisions = store.revisions()?;
+        let revisions = (revisions.planning, revisions.sessions);
         let at = unix(now);
         if self.seen.is_some_and(|(seen, read)| {
             now.duration_since(read).is_ok_and(|elapsed| {

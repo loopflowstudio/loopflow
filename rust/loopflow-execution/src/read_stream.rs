@@ -156,10 +156,10 @@ fn changed(watch: Watch, old: StoreRevisions, new: StoreRevisions) -> bool {
     match watch {
         Watch::Files => false,
         Watch::Planning => old.planning != new.planning,
-        Watch::History | Watch::HistoryAndCommits => old != new,
-        Watch::State | Watch::Machine | Watch::Database => {
-            StoreRevisions { history: 0, ..old } != StoreRevisions { history: 0, ..new }
+        Watch::History | Watch::HistoryAndCommits => {
+            old.history != new.history || old.displayed() != new.displayed()
         }
+        Watch::State | Watch::Machine | Watch::Database => old.displayed() != new.displayed(),
     }
 }
 
@@ -1827,8 +1827,15 @@ mod tests {
             graphs: 1,
             runs: 1,
             processes: 1,
+            task_updates: 1,
             history: 1,
         };
+        let delivery = StoreRevisions {
+            task_updates: 2,
+            ..old
+        };
+        assert!(!changed(Watch::State, old, delivery));
+        assert!(!changed(Watch::History, old, delivery));
         let turn = StoreRevisions { history: 9, ..old };
         assert!(!changed(Watch::State, old, turn));
         assert!(changed(Watch::History, old, turn));

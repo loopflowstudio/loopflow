@@ -122,6 +122,9 @@ async fn observe(
     };
     let mut preview = Preview::default();
     loop {
+        let seen = revisions
+            .borrow_and_update()
+            .map(|r| (r.sessions, r.history));
         let id = session.clone();
         let cache = cache.clone();
         let watcher = Arc::downgrade(&watcher);
@@ -143,8 +146,12 @@ async fn observe(
             }
         }
         loop {
-            if dependencies.changed() || revisions.has_changed()? {
-                revisions.borrow_and_update();
+            if dependencies.changed()
+                || revisions
+                    .borrow_and_update()
+                    .map(|r| (r.sessions, r.history))
+                    != seen
+            {
                 break;
             }
             let lines = preview.lines(screen.as_mut().and_then(ScreenWatch::snapshot));
@@ -162,7 +169,7 @@ async fn observe(
             });
             tokio::select! {
                 biased;
-                changed = revisions.changed() => { changed?; break; }
+                changed = revisions.changed() => changed?,
                 _ = wake.notified() => break,
                 changed = async {
                     match &mut screen {

@@ -287,7 +287,6 @@ impl Hosted {
     pub fn pass(&mut self, child: &mut Source, worker: &mpsc::Sender<StoreWork>) -> Result<Pass> {
         let child_pid = child.pid();
         let previous_owner = self.sizing.id().map(str::to_owned);
-        let mut size_change = false;
         let mut theme_change = false;
         let mut attaching = Vec::new();
         // Observe every connection before reading its requests.
@@ -421,7 +420,6 @@ impl Hosted {
                             }
                             Request::Resize { rows, cols } => {
                                 viewer.size = dimensions(rows, cols);
-                                size_change |= sizing.held_by(viewer);
                             }
                             Request::Theme { theme } if viewer.attached => {
                                 viewer.theme = Some(theme);
@@ -451,20 +449,17 @@ impl Hosted {
             .find(|viewer| self.sizing.held_by(viewer));
         let owner_name = owner.and_then(|viewer| viewer.name.clone());
         let owner_change = previous_owner.as_deref() != self.sizing.id();
-        let new_size = owner
-            .filter(|_| owner_change || size_change)
-            .map(|viewer| viewer.size);
         let theme = owner
             .filter(|_| owner_change || theme_change || !attaching.is_empty())
             .and_then(|viewer| viewer.theme.clone());
         let previous_revision = self.grid_revision;
-        let resized = new_size.is_some_and(|size| size != self.size);
-        if let Some((rows, cols)) = new_size {
-            if resized {
-                self.grid_revision += 1;
-                if let Some(screen) = &mut self.screen {
-                    screen.resize(rows, cols);
-                }
+        let resize = owner
+            .map(|viewer| viewer.size)
+            .filter(|size| *size != self.size);
+        if let Some((rows, cols)) = resize {
+            self.grid_revision += 1;
+            if let Some(screen) = &mut self.screen {
+                screen.resize(rows, cols);
             }
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
@@ -491,7 +486,7 @@ impl Hosted {
                     }
                 }
             }
-            if resized || fresh {
+            if resize.is_some() || fresh {
                 viewer.event(Event::Resize {
                     rows: self.size.0,
                     cols: self.size.1,
@@ -533,8 +528,9 @@ impl Hosted {
         let answering = !self
             .viewers
             .iter()
-            .any(|v| self.sizing.held_by(v) && v.catch_up_revision.is_none());
-        self.title.set_viewed(self.viewers.iter().any(Viewer::live));
+            .any(|v| self.sizing.held_by(v) && v.current());
+        let viewed = self.viewers.iter().any(Viewer::live);
+        self.title.set_viewed(viewed);
         if let Some(name) = self.title.tick() {
             self.output.title(&name);
         }
@@ -545,10 +541,9 @@ impl Hosted {
             self.reported_focus = None;
             self.read_provider();
         }
-        let mut gap = false;
         for chunk in chunks {
             let start = chunk.end - chunk.bytes.len() as u64;
-            gap |= self.check_gap(at, start);
+            self.check_gap(at, start);
             at = chunk.end;
             let replayed = self.replayed_through.unwrap_or(0).saturating_sub(start);
             let split = replayed.min(chunk.bytes.len() as u64) as usize;
@@ -556,7 +551,7 @@ impl Hosted {
             self.deliver_chunk(start, chunk.raw, history, false);
             self.deliver_chunk(start + split as u64, chunk.raw, live, answering);
         }
-        gap |= self.check_gap(at, child.position());
+        self.check_gap(at, child.position());
         fresh_owner |= self.catch_up(child)?;
         // After the reads: a provider that prints once and waits wakes nothing further.
         publish_reports(&mut self.output, &mut self.viewers);
@@ -632,8 +627,8 @@ impl Hosted {
         }) {
             self.replayed_through = None;
         }
-        let viewed_gap = gap && self.viewers.iter().any(Viewer::live);
-        if let Some(cols) = self.repaint_width(resized, fresh_owner || viewed_gap, Instant::now()) {
+        let repaint = fresh_owner || (viewed && self.grid_revision != previous_revision);
+        if let Some(cols) = self.repaint_width(resize.is_some(), repaint, Instant::now()) {
             child.resize(self.size.0, cols);
         }
         let delivered = self.settling.as_mut().and_then(|settling| {
@@ -853,25 +848,21 @@ impl Hosted {
     // A truncated snapshot needs a dimension change for caching TUIs.
     fn repaint_width(&mut self, resized: bool, repaint: bool, now: Instant) -> Option<u16> {
         let cols = self.size.1;
-        if resized {
+        if resized || self.nudge_restore_at.is_some_and(|at| now >= at) {
             self.nudge_restore_at = None;
             return Some(cols);
         }
-        if let Some(at) = self.nudge_restore_at {
-            if now < at {
-                return None;
-            }
-            self.nudge_restore_at = None;
-            return Some(cols);
+        if !repaint || self.nudge_restore_at.is_some() {
+            return None;
         }
-        if repaint && self.output.terminal.history_truncated() {
+        if self.output.terminal.history_truncated() {
             self.nudge_restore_at = Some(now + NUDGE);
             return Some(cols.saturating_sub(1).max(2));
         }
-        repaint.then_some(cols)
+        Some(cols)
     }
 
-    fn check_gap(&mut self, previous: u64, next: u64) -> bool {
+    fn check_gap(&mut self, previous: u64, next: u64) {
         if previous != next {
             self.output.terminal.restart_at_gap();
             self.grid_revision += 1;
@@ -879,7 +870,6 @@ impl Hosted {
                 screen.reset(self.size);
             }
         }
-        previous != next
     }
 
     /// Drain and deliver what a finished native client still held, then its exit line.

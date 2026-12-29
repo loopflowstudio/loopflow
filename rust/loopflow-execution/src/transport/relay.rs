@@ -464,7 +464,6 @@ fn view(
     let mut decoder = Decoder::default();
     let mut attached = false;
     let mut reports_focus = false;
-    let mut focus_pending = false;
     let mut returning = None;
     let mut stdin_open = true;
     let mut title = id.map(crate::terminal_title::ViewerTitle::new);
@@ -506,7 +505,7 @@ fn view(
             heartbeat = last_response + HEARTBEAT_INTERVAL;
             decoder = Decoder::default();
             attached = false;
-            focus_pending = false;
+            reports_focus = false;
             recovering = true;
             resume_input = true;
             previous_size = size();
@@ -558,19 +557,8 @@ fn view(
             last_response = Instant::now();
             decoder.extend(&bytes[..n]);
             while let Some((tag, payload)) = decoder.next()? {
-                // A snapshot can reset modes in one frame and restore them in
-                // another. Wait for its end (usually Position) before intervening.
-                if tag != Tag::Snapshot && std::mem::take(&mut focus_pending) {
-                    if let Some(terminal) = &mut terminal {
-                        terminal.ensure_focus_reporting()?;
-                    }
-                }
                 match tag {
-                    Tag::Reply | Tag::Aside | Tag::Close => {}
-                    Tag::Position => {
-                        output.position = Some(wire::parse_position(&payload)?);
-                        continue;
-                    }
+                    Tag::Reply | Tag::Aside | Tag::Close | Tag::Position => {}
                     Tag::Snapshot => output.drew(),
                     _ => {
                         if let Some(position) = &mut output.position {
@@ -657,8 +645,6 @@ fn view(
                                     // when it asked for focus reports itself.
                                     if continued {
                                         terminal.ensure_focus_reporting()?;
-                                    } else {
-                                        focus_pending = true;
                                     }
                                 }
                                 if let Some(route) = &mut route {
@@ -690,7 +676,11 @@ fn view(
                         .context("Held terminal streamed before acknowledging attachment")?
                         .scan(&payload),
                     Tag::Err => vec![wire::Piece::Bytes(payload)],
-                    Tag::Request | Tag::Input | Tag::Position => {
+                    Tag::Position => {
+                        output.position = Some(wire::parse_position(&payload)?);
+                        Vec::new()
+                    }
+                    Tag::Request | Tag::Input => {
                         anyhow::bail!("unexpected transport frame")
                     }
                 };
@@ -784,10 +774,10 @@ fn view(
                         }
                     }
                 }
-                if reports_focus && attached {
-                    if tag == Tag::Snapshot {
-                        focus_pending = true;
-                    } else if let Some(terminal) = &mut terminal {
+                // Position ends the snapshot. Earlier chunks may reset modes
+                // that later chunks restore.
+                if reports_focus && tag != Tag::Snapshot {
+                    if let Some(terminal) = &mut terminal {
                         terminal.ensure_focus_reporting()?;
                     }
                 }

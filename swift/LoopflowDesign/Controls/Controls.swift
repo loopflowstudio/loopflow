@@ -303,7 +303,14 @@ public struct InputField: View {
     }
 
     @ViewBuilder private var input: some View {
+        let substitutions = VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true)
+        #if os(macOS)
+        let field = control.textSelectionTint().autocorrectionDisabled()
+            .background { substitutions }
+        #else
         let field = control.textSelectionTint()
+            .background { if lines == .editor { substitutions } }
+        #endif
         if let onSubmit, lines != .editor {
             field.onSubmit(onSubmit)
         } else {
@@ -321,15 +328,9 @@ public struct InputField: View {
                 .textFieldStyle(.plain)
                 .lineLimit(range)
         case .editor:
-            let editor = TextEditor(text: $text)
+            TextEditor(text: $text)
                 .scrollContentBackground(.hidden)
                 .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)
-            #if os(macOS)
-            editor.autocorrectionDisabled()
-                .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
-            #else
-            editor
-            #endif
         }
     }
 

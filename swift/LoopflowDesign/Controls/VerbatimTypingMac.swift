@@ -2,7 +2,9 @@
 import AppKit
 import SwiftUI
 
-/// SwiftUI's autocorrectionDisabled leaves AppKit's smart substitutions enabled.
+/// SwiftUI applies autocorrectionDisabled on focus, but leaves AppKit text
+/// replacement alone. Its TextFields share a field editor across windows,
+/// accessible through the cell even before the field gains focus.
 struct VerbatimTyping: NSViewRepresentable {
     func makeNSView(context: Context) -> Probe { Probe() }
 
@@ -18,7 +20,7 @@ struct VerbatimTyping: NSViewRepresentable {
             var branch: NSView = self
             while let parent = branch.superview {
                 for sibling in parent.subviews where sibling !== branch {
-                    guard let editor = editor(in: sibling) else { continue }
+                    guard let editor = typingView(in: sibling) else { continue }
                     editor.isAutomaticQuoteSubstitutionEnabled = false
                     editor.isAutomaticDashSubstitutionEnabled = false
                     editor.isAutomaticTextReplacementEnabled = false
@@ -28,14 +30,18 @@ struct VerbatimTyping: NSViewRepresentable {
             }
         }
 
-        private func editor(in view: NSView) -> NSTextView? {
+        private func typingView(in view: NSView) -> NSTextView? {
+            let center = NSPoint(x: bounds.midX, y: bounds.midY)
             if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor {
                 let viewport = text.enclosingScrollView ?? text
-                let center = NSPoint(x: bounds.midX, y: bounds.midY)
                 return viewport.bounds.contains(viewport.convert(center, from: self)) ? text : nil
             }
+            if let field = view as? NSTextField, field.isEditable {
+                guard field.bounds.contains(field.convert(center, from: self)) else { return nil }
+                return field.cell?.fieldEditor(for: field) as? NSTextView
+            }
             for child in view.subviews {
-                if let match = editor(in: child) { return match }
+                if let match = typingView(in: child) { return match }
             }
             return nil
         }

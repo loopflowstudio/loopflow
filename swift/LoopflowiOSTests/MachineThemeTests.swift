@@ -78,6 +78,32 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
+    func testEditorsKeepStraightPunctuationAndProseAutocorrection() async throws {
+        var instructions = "Work"
+        let fields = VStack {
+            TextEditor(text: .constant("Raw"))
+            InputField("Work instructions", text: Binding(get: { instructions }, set: { instructions = $0 }),
+                       lines: .editor, style: .bare)
+            InputField.code("Agents", text: .constant("Code"))
+        }
+        try await capture(fields, name: "editor-punctuation") { window in
+            let raw = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == "Raw" })
+            let prose = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == instructions })
+            let code = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == "Code" })
+            for editor in [raw, code, prose] {
+                XCTAssertTrue(editor.becomeFirstResponder())
+                XCTAssertEqual(editor.smartQuotesType, editor === raw ? .default : .no)
+                XCTAssertEqual(editor.smartDashesType, editor === raw ? .default : .no)
+                XCTAssertEqual(editor.autocorrectionType == .no, editor === code)
+            }
+            XCTAssertEqual(code.autocapitalizationType, .none)
+            let command = #"lf worktree create "auth probe" --stack"#
+            prose.selectAll(nil)
+            prose.insertText(command)
+            XCTAssertEqual(instructions, command)
+        }
+    }
+
     func testInputFieldSelectionFollowsItsGround() async throws {
         let text = Binding.constant("Review the changes before merging")
         for theme in try captureThemes() {

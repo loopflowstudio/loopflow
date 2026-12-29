@@ -53,7 +53,7 @@ struct SettingsWorkflowTests {
         _ = try window.inspect().find(ThemeChooser.self)
     }
 
-    @Test func editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() throws {
+    private func enableAutomaticSubstitutions() -> [String: Any] {
         LoopflowDesign.bootstrapLoopflowApp()
         let defaults = UserDefaults.standard
         let domain = UserDefaults.argumentDomain
@@ -64,7 +64,55 @@ struct SettingsWorkflowTests {
         enabled["NSAutomaticTextReplacementEnabled"] = true
         enabled["NSAutomaticSpellingCorrectionEnabled"] = true
         defaults.setVolatileDomain(enabled, forName: domain)
-        defer { defaults.setVolatileDomain(previous, forName: domain) }
+        return previous
+    }
+
+    @Test(arguments: [InputField.Lines.one, .growing(1...6)])
+    func fieldsKeepTypedTextVerbatimWhenFocused(lines: InputField.Lines) throws {
+        let previous = enableAutomaticSubstitutions()
+        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+
+        let (baseline, rawHost) = CompanionFixture.mount(TextField("Raw", text: .constant("")).textFieldStyle(.plain))
+        defer { baseline.contentView = nil }
+        rawHost.layoutSubtreeIfNeeded()
+        let raw = try #require(rawHost.firstDescendant(ofType: NSTextField.self))
+        try #require(baseline.makeFirstResponder(raw))
+        let shared = try #require(raw.currentEditor() as? NSTextView)
+        let replacement = shared.isAutomaticTextReplacementEnabled
+        defer { shared.isAutomaticTextReplacementEnabled = replacement }
+
+        // A previous InputField may have cleared replacement in another window.
+        try #require(baseline.makeFirstResponder(nil))
+        shared.isAutomaticTextReplacementEnabled = true
+        try #require(baseline.makeFirstResponder(raw))
+        try #require(shared.isAutomaticTextReplacementEnabled)
+        try #require(shared.isAutomaticSpellingCorrectionEnabled)
+        let underlines = shared.isContinuousSpellCheckingEnabled
+        try #require(baseline.makeFirstResponder(nil))
+
+        var draft = ""
+        let field = InputField("Note", text: Binding(get: { draft }, set: { draft = $0 }), lines: lines)
+        let (window, host) = CompanionFixture.mount(field)
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let input = try #require(host.firstDescendant(ofType: NSTextField.self) { $0.isEditable })
+        try #require(window.makeFirstResponder(input))
+        let editor = try #require(input.currentEditor() as? NSTextView)
+        #expect(editor === shared)
+        #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
+        #expect(!editor.isAutomaticDashSubstitutionEnabled)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
+        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        #expect(editor.isContinuousSpellCheckingEnabled == underlines)
+
+        let note = #"omw "auth probe" --stack"#
+        editor.insertText(note, replacementRange: NSRange(location: 0, length: 0))
+        #expect(draft == note)
+    }
+
+    @Test func editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() throws {
+        let previous = enableAutomaticSubstitutions()
+        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
 
         var yaml = "agents:\n  - codex"
         let fields = VStack(spacing: 0) {

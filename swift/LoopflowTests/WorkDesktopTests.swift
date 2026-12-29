@@ -722,14 +722,14 @@ struct WorkDesktopTests {
             ]
             let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
             let callouts = try brief.inspect().findAll(InlineCallout<Button<Text>?>.self).map { try $0.actualView() }
-            #expect(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
+            try #require(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
             #expect(callouts.map(\.tone) == [.neutral, .failure])
             #expect(callouts.map(\.machine) == [nil, "rpc: EOF"])
             #expect(callouts.allSatisfy { $0.detail == nil })
             #expect(callouts[0].actions == nil)
             try callouts[1].inspect().find(button: "Retry").tap()
             #expect(retries == 1)
-            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed)
+            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed) { retries += 1 }
             #expect(blank.callout.sentence == "Session feed closed")
         }
     }

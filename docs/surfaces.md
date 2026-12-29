@@ -1200,13 +1200,10 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   selection.
 - **Chat** keeps your transcript visible. You can edit your draft, including
   quotes and file references, while you wait to send it.
-- **Session feed** notices appear in each affected Session pane (or in **Brief**
-  when no Session pane is visible). If a Session’s live stream drops, **Session
-  “Fix paging” unavailable** shows the verbatim error and **Retry**. Choosing
-  **Retry** clears the notice and reopens only that Session’s feed without
-  restarting other Sessions or the Work list, surfacing a new error if
-  reconnection fails. When a feed ends normally, **Session “Fix paging” feed
-  closed** stays neutral with no **Retry**.
+- If a **Session feed** fails, its pane shows the error and **Retry**. Look in
+  **Brief** when no Session pane is visible. **Retry** clears the error and
+  reopens only that feed. If it fails again, you’ll see the new error. When a
+  feed ends normally, the notice says “feed closed” and has no button.
 - **Changes**, **Files**, and **Workflow** keep the last content they
   loaded. If a refresh fails, use **Retry** above the content.
 - **Review** keeps a Machine’s pages until it answers again or leaves the

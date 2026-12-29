@@ -454,6 +454,7 @@ fn held_start_defaults_pi_clipboard_without_faking_ssh() {
 #[test]
 fn an_interrupted_paste_ends_before_the_next_view_types() {
     let ledger = TestLedgerGuard::new();
+    let store = crate::journal::process_ledger().unwrap();
     let place = holder();
     let mut registry = Registry::open(BUILD, Default::default()).unwrap();
     for interruption in ["disconnect", "another view", "restart"] {
@@ -506,10 +507,18 @@ printf 'reply:%s\r\n' "$line""#;
         next.wait_for("reply:next");
         drop(first);
         drop(next);
-        // Settlement can remove exit.json between polls.
-        wait_until("paste child cleanup", || {
+        wait_until("paste child exit to settle", || {
             !place.terminal(terminal.as_str()).exists()
         });
+        assert!(
+            store.running_terminals().unwrap().is_empty(),
+            "{interruption}"
+        );
+        assert_eq!(
+            store.terminal_exit(&terminal).unwrap(),
+            Some((0, None)),
+            "{interruption}"
+        );
     }
     registry.close();
 }

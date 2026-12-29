@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import LoopflowDesign
 import SwiftUI
 import Synchronization
 import Testing
@@ -1160,7 +1161,8 @@ struct WorkReviewTests {
             #expect(proof.machine == peer)
             await transport.onFollowUp { _ in throw RegistryQueryError("Connection lost") }
             try await host.pressAX("Open revert PR")
-            try await host.waitForAX("Connection lost")
+            try await host.waitForAX("Could not confirm creation")
+            try await expectMachineError("Connection lost", in: host)
             let data = try loadFixtureData("task_create_receipt.json")
             let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)
             await transport.onFollowUp { _ in receipt }
@@ -1186,6 +1188,15 @@ struct WorkReviewTests {
         }
     }
 
+    private func expectMachineError(_ message: String, in host: NSView) async throws {
+        let element = try await host.waitForAX(message)
+        let text = try #require(element as? NSAccessibilityProtocol)
+        let range = NSRange(location: 0, length: message.utf16.count)
+        let rendered = try #require(text.accessibilityAttributedString(for: range))
+        let font = rendered.attribute(.accessibilityFont, at: 0, effectiveRange: nil) as? [NSAccessibility.FontAttributeKey: Any]
+        #expect(font?[.fontName] as? String == Typography.monoFace)
+    }
+
     @Test func retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
@@ -1209,7 +1220,8 @@ struct WorkReviewTests {
             let (window, host) = Self.reviewWindow(workWindow, width: 640)
             defer { window.contentView = nil }
             try await host.pressAX(row.title)
-            try await host.waitForAX("Offline")
+            try await host.waitForAX("PR summary unavailable")
+            try await expectMachineError("Offline", in: host)
             try await host.waitForAX("Preserve earlier runs.")
             let read = ServedRead.workReviewPr(work: row.workId, machine: local)
             #expect(await transport.reviewReads == [read])

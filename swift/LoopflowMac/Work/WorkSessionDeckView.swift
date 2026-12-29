@@ -142,13 +142,35 @@ struct WorkSessionPresentation {
     var ownsChatComposer: Bool { !showsTerminal && !isEndedHeadless }
 }
 
+struct SessionNotice: Identifiable, Hashable, Sendable {
+    enum Reason: Hashable, Sendable {
+        case closed
+        case failed(String)
+    }
+
+    let id: WorkTreeProjection.SessionAddress
+    let title: String
+    let reason: Reason
+
+    @MainActor var callout: InlineCallout<EmptyView> {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let subject = name.isEmpty ? "Session" : "Session “\(name)”"
+        switch reason {
+        case .closed:
+            return InlineCallout("\(subject) feed closed", tone: .neutral)
+        case .failed(let error):
+            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure)
+        }
+    }
+}
+
 struct WorkPage: View {
     let window: WorkWindow
     let selection: ViewAddress.Place
     private var deck: WorkSessionDeckStore { window.deck }
 
     @State private var readings: [Address: Session] = [:]
-    @State private var errors: [Address: String] = [:]
+    @State private var feedInterruptions: [Address: SessionNotice.Reason] = [:]
     @Environment(\.interfaceDensity) private var density
     @State private var pendingTerminalFocus: Address?
     @State private var checkpointFocus: Int?
@@ -169,9 +191,11 @@ struct WorkPage: View {
         let work = window.store.projection.workID(for: selection)
         let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
-        let sessionNotices = candidates.compactMap { address -> String? in
-            guard let error = errors[address], window.store.projection.hasWakeableSession(address) else { return nil }
-            return "Session \(address.id) unavailable · \(error)"
+        let sessionNotices = candidates.compactMap { address -> SessionNotice? in
+            guard let reason = feedInterruptions[address],
+                  window.store.projection.hasWakeableSession(address),
+                  let status = window.store.projection.sessionStatus(at: address) else { return nil }
+            return SessionNotice(id: address, title: status.value.title, reason: reason)
         }
         let emptySession = sessions.isEmpty && (checkpoint != nil ||
             (composer.hasDraft && work.map { window.store.projection.children(of: $0).isEmpty } == true))
@@ -188,7 +212,7 @@ struct WorkPage: View {
         .onChange(of: candidates) { _, current in
             let current = Set(current)
             readings = readings.filter { current.contains($0.key) }
-            errors = errors.filter { current.contains($0.key) }
+            feedInterruptions = feedInterruptions.filter { current.contains($0.key) }
         }
         .onChange(of: sessions, initial: true) { _, current in
             _ = deck.panes(for: selection, sessions: current)
@@ -215,7 +239,7 @@ struct WorkPage: View {
     }
 
     private func canvas(size: CGSize, panes: [WorkSessionPresentation], emptySession: Bool,
-                        checkpoint: WaitingStop?, sessionNotices: [String]) -> some View {
+                        checkpoint: WaitingStop?, sessionNotices: [SessionNotice]) -> some View {
         let composer = window.composer(for: selection)
         let workspace = panes.isEmpty ? nil : self.workspace
         let conversations = (workspace?.visible ?? []).map(WorkCanvasPane.session) + (emptySession ? [.empty] : [])
@@ -375,13 +399,13 @@ struct WorkPage: View {
             for try await session in await window.store.observeSession(address) {
                 try Task.checkCancellation()
                 readings[address] = session
-                errors.removeValue(forKey: address)
+                feedInterruptions.removeValue(forKey: address)
             }
             guard !Task.isCancelled else { return }
-            errors[address] = "Session feed closed."
+            feedInterruptions[address] = .closed
         } catch {
             guard !Task.isCancelled else { return }
-            errors[address] = error.localizedDescription
+            feedInterruptions[address] = .failed(error.localizedDescription)
         }
     }
 }
@@ -415,7 +439,7 @@ private struct WorkSessionPane: View {
     let checkpointFocus: Int?
     let sessionChoices: [WorkSessionPresentation]
     let switchSession: (WorkSessionPresentation, Bool) -> Void
-    let sessionNotices: [String]
+    let sessionNotices: [SessionNotice]
     let focus: (Bool) -> Void
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
@@ -469,8 +493,8 @@ private struct WorkSessionPane: View {
                         }
                     }
                 }
-                ForEach(sessionNotices, id: \.self) { sentence in
-                    InlineCallout(sentence, tone: .neutral)
+                ForEach(sessionNotices) { notice in
+                    notice.callout
                         .padding(.horizontal, Spacing.paneInset)
                 }
                 if let message {

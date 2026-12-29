@@ -1,0 +1,12 @@
+error: 'swift': package 'swift' is using Swift tools version 6.2.0 but the installed version is 6.1.0
+Traceback (most recent call last):
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/scripts/test_ios.py", line 264, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/scripts/test_ios.py", line 217, in main
+    subprocess.run(["swift", "package", "resolve"], cwd=ROOT / "swift", env=env, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jack/.local/share/uv/python/cpython-3.13.14-macos-aarch64-none/lib/python3.13/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['swift', 'package', 'resolve']' returned non-zero exit status 1.

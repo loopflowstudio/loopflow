@@ -12,3 +12,4 @@
 - The health check shares one budget across all directory enumeration, including backup discovery and machine listings. Captures come last. The shared walker charges a symlink’s own blocks, never its target. Doctor is a one-shot observation and holds no cached paths between calls.
 
 - Compression keeps hardlink tracking on Scan. Home and checkout breakdowns each count their own files, so the checkout pass clears the set.
+Use two XCTest workers on the existing macOS runner. The serial suite exhausted the step budget after a slow test-host launch. Keep the same test selection and deadline.

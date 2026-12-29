@@ -1,9 +1,6 @@
 # Open questions (headless assumptions)
 
-- **macOS `.prose()` is a no-op.** Assumed: the brief says "align Mobile with macOS", and macOS keeps
-  automatic correction off everywhere. Alternative: `.prose()` re-enables macOS autocorrection on the
-  same four fields (plus macOS-only prose like the Steer composer and memory note editor). Not taken —
-  widens scope and changes Desktop behavior nobody asked about.
-- **Prose capitalization = `.sentences`.** Matches UIKit's default, so prose fields see no change from today.
-- **ChatComposerInputIOS** (native `UITextView`, not `InputField`) is out of scope; it keeps whatever
-  `keepTypedText()` sets today.
+- **macOS `.prose()` is a no-op.** Assumed: the brief aligns Mobile with macOS, and macOS keeps automatic spelling correction off everywhere (`VerbatimTypingTests`). Alternative: `.prose()` re-enables macOS autocorrection on shared/macOS prose fields. Not taken — widens scope and changes Desktop behavior nobody asked about.
+- **Branch on `role == .prose` instead of `.autocorrectionDisabled(role != .prose)`.** Probed iOS 26.2 `SwiftUI.swiftinterface`: `.autocorrectionDisabled(false)` calls `disableAutocorrection(Optional(false))`, which explicitly requests autocorrection ON rather than leaving UIKit's `nil` / `.default` (which respects the user's iOS Auto-Correction setting). Branching with `if role == .prose { control.textSelectionTint() }` leaves prose fields at untouched UIKit defaults (`.default` autocorrection, `.sentences` capitalization).
+- **`InputField.code` keeps `-> some View`.** Returning `some View` (like `InputField.search`) prevents callers from chaining `.prose()` onto `.code` or `.search`.
+- **`ChatComposerInputIOS` and `UITextView.keepTypedText()` stay punctuation-only.** Native `UITextView` (not `InputField`), prose-primary message composer and sole iOS caller of `keepTypedText()`. Avoid adding an unused `prose: Bool = false` branch; update `DESIGN.md` line 220 so it describes `UITextView.keepTypedText()` accurately rather than claiming it matches the new literal-by-default `InputField` rule.

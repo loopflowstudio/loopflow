@@ -1,0 +1,208 @@
+<h1>Concept review: Mobile <code>InputField</code> literal by default</h1>
+
+<p><strong>Area &amp; setup:</strong> Swift text input controls and typing rules (<code>LoopflowDesign</code>’s <code>InputField</code>, <code>VerbatimTyping</code>, <code>keepTypedText()</code>, <code>DesignDisciplineTests</code>, and <code>DESIGN.md</code>) for one developer operating Loopflow Desktop (macOS) and Loopflow Mobile (iOS) against one or more Machines. This is a pre-implementation plan review on <code>328222</code> against base <code>ea5987771e</code>; all clear conceptual fixes have been folded directly into <code>.lf/scratch/plan.md</code>.</p>
+
+<section>
+  <h2>Domain vs. code concepts</h2>
+  <p>In Loopflow, almost every text field accepts commands, addresses, search queries, filters, or structured config (<code>lf status</code>, <code>machine.tailnet.ts.net</code>, model names, YAML). Only a small, known set of fields take human prose written to people or agents (Work instructions, diff notes, follow-up reasons, review-page question answers, Chat messages).</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Concept</th>
+        <th>Domain model</th>
+        <th>Current code at <code>ea5987771e</code></th>
+        <th>Planned model (<code>328222</code>)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Default typing mode</strong></td>
+        <td>Literal everywhere on both platforms; prose is the explicit exception on iOS.</td>
+        <td><strong>Mismatch:</strong> macOS is literal everywhere, but Mobile defaults to prose and relies on callers remembering <code>.asTyped()</code> (three PRs in a row chasing missed fields).</td>
+        <td><strong>Aligned:</strong> both macOS and Mobile <code>InputField</code> default to literal; Mobile prose sites opt in with <code>.prose()</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Input kind / role</strong></td>
+        <td>One semantic role per field: plain literal, prose, search, or code.</td>
+        <td><code>private enum Role { case plain, search, code }</code> plus an external <code>asTyped() -&gt; some View</code> wrapper.</td>
+        <td><strong>Aligned (fixed in plan):</strong> collapse <code>prose</code> into <code>private enum Role { case plain, prose, search, code }</code> instead of adding a second <code>Bool</code> property.</td>
+      </tr>
+      <tr>
+        <td><strong>Modifier ordering &amp; illegal combinations</strong></td>
+        <td>Invalid combinations (<code>search</code>/<code>code</code> + prose, or late modifier ordering) cannot compile.</td>
+        <td><strong>Mismatch:</strong> <code>.asTyped()</code> returned <code>some View</code> and required a prose caveat in <code>DESIGN.md</code> to call it before other modifiers.</td>
+        <td><strong>Aligned:</strong> <code>public func prose() -&gt; InputField</code> enforces ordering at compile time; <code>InputField.search</code> and <code>InputField.code</code> keep <code>-&gt; some View</code> so <code>.prose()</code> cannot compile on them.</td>
+      </tr>
+      <tr>
+        <td><strong>iOS prose autocorrection</strong></td>
+        <td>Respect the person’s iOS Auto-Correction setting (<code>.default</code> / <code>.sentences</code>) while keeping straight punctuation.</td>
+        <td>Untouched UIKit defaults + <code>VerbatimTyping</code>.</td>
+        <td><strong>Aligned:</strong> branch on <code>role == .prose</code> rather than <code>.autocorrectionDisabled(false)</code>, because SwiftUI maps <code>false</code> to explicit autocorrection ON instead of <code>nil</code> / <code>.default</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Native editors (<code>keepTypedText()</code>)</strong></td>
+        <td>macOS native editors are literal; Mobile’s sole native editor (<code>ChatComposerInputIOS</code>) is a prose composer with straight punctuation.</td>
+        <td><code>NSTextView.keepTypedText()</code> disables spelling correction + punctuation; <code>UITextView.keepTypedText()</code> disables punctuation only; <code>DESIGN.md:220</code> says both apply “the same platform rule.”</td>
+        <td><strong>Aligned (fixed in plan):</strong> keep <code>UITextView.keepTypedText()</code> punctuation-only (no dead literal branch for zero callers) and update <code>DESIGN.md:220</code> to state the true per-platform contract.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Biggest mismatch &amp; recommendation</h2>
+  <p>The primary conceptual mismatch at <code>HEAD</code> is the inverted iOS default (<code>asTyped()</code> opt-in instead of literal default), compounded in the first draft of <code>plan.md</code> by introducing a separate <code>private var prose = false</code> alongside <code>private enum Role { case plain, search, code }</code>. Collapsing <code>prose</code> into <code>Role</code> eliminates the illegal <code>search + prose</code> and <code>code + prose</code> states in the data model itself while keeping the public <code>.prose() -&gt; InputField</code> API unchanged.</p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Current code (<code>Controls.swift</code> at <code>ea5987771e</code>)</h4>
+      <lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="253-263"></lf-file>
+      <lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="305-362"></lf-file>
+    </div>
+    <div slot="after">
+      <h4>Proposed model (applied to <code>plan.md</code>)</h4>
+      <pre><code>// Proposed (not yet implemented)
+private enum Role { case plain, prose, search, code }
+
+@ViewBuilder private var input: some View {
+    let field = platformControl
+        .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
+    if let onSubmit, lines != .editor {
+        field.onSubmit(onSubmit)
+    } else {
+        field
+    }
+}
+
+@ViewBuilder private var platformControl: some View {
+    #if os(macOS)
+    control.autocorrectionDisabled()
+    #else
+    if role == .prose {
+        control.textSelectionTint()
+    } else {
+        control
+            .textSelectionTint()
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
+    #endif
+}
+
+/// Keep iOS autocorrection and sentence capitalization for words written to people.
+/// macOS keeps automatic correction off for every field.
+public func prose() -&gt; InputField {
+    var field = self
+    field.role = .prose
+    return field
+}
+
+public static func search(_ prompt: String, text: Binding&lt;String&gt;,
+                          focus: FocusState&lt;Bool&gt;.Binding? = nil,
+                          onSubmit: (() -&gt; Void)? = nil) -&gt; some View {
+    var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
+    field.role = .search
+    return field
+        #if os(iOS)
+        .submitLabel(.search)
+        #endif
+}
+
+/// A monospaced editor for structured text such as YAML.
+public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some View {
+    var field = InputField(label, text: text, lines: .editor)
+    field.role = .code
+    return field
+}</code></pre>
+    </div>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Secondary mismatch: <code>keepTypedText()</code> contract in <code>DESIGN.md</code></h2>
+  <p>Once Mobile <code>InputField</code> defaults to literal, <code>DESIGN.md:220</code>’s claim that <code>keepTypedText()</code> applies “the same platform rule” on <code>NSTextView</code> and <code>UITextView</code> stops holding: <code>UITextView.keepTypedText()</code> intentionally disables smart punctuation only so its sole iOS caller (<code>ChatComposerInputIOS</code>) keeps prose autocorrection.</p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Current <code>VerbatimTyping.swift</code> &amp; <code>DESIGN.md</code></h4>
+      <lf-file path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="7-16"></lf-file>
+      <lf-file path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="51-55"></lf-file>
+      <lf-file path="DESIGN.md" lines="217-221"></lf-file>
+    </div>
+    <div slot="after">
+      <h4>Proposed <code>DESIGN.md</code> contract (applied to <code>plan.md</code>)</h4>
+      <pre><code>- On macOS, every `InputField` disables smart quotes, smart dashes,
+  text replacement, and automatic spelling correction. Spell-check
+  underlines are unchanged.
+- On Mobile, every `InputField` preserves straight quotes, double
+  hyphens, spacing, words, and capitalization by default (including
+  `InputField.search` and `InputField.code`). Call `.prose()` on
+  fields for words written to people to keep iOS autocorrection and
+  sentence capitalization.
+- In native editors, `NSTextView.keepTypedText()` applies the macOS
+  literal rule (Chat and terminal Find); `UITextView.keepTypedText()`
+  disables smart punctuation and spacing only, leaving autocorrection
+  to the editor (used by `ChatComposerInputIOS` for prose).</code></pre>
+    </div>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Noun inventory verdict</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Noun</th>
+        <th>Verdict</th>
+        <th>Distinct behavior / rationale</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>InputField.asTyped()</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Replaced by default <code>InputField</code> behavior; removes 6 caller lines and the opt-in footgun.</td>
+      </tr>
+      <tr>
+        <td><code>InputField.prose</code> (proposed <code>Bool</code>)</td>
+        <td><strong>Collapsed</strong> into <code>Role.prose</code></td>
+        <td>One concept, one enum (<code>plain</code>, <code>prose</code>, <code>search</code>, <code>code</code>); eliminates two unrepresentable combinations.</td>
+      </tr>
+      <tr>
+        <td><code>InputField.prose() -&gt; InputField</code></td>
+        <td><strong>Survives</strong> (new)</td>
+        <td>Opts Mobile prose fields back into untouched UIKit defaults while enforcing modifier order in the type system.</td>
+      </tr>
+      <tr>
+        <td><code>InputField.search</code> / <code>InputField.code</code></td>
+        <td><strong>Collapsed</strong> (drops <code>.asTyped()</code>)</td>
+        <td>Inherit literal default; keep <code>-&gt; some View</code> so <code>.prose()</code> cannot compile on them.</td>
+      </tr>
+      <tr>
+        <td><code>VerbatimTyping</code> / <code>keepTypedText()</code></td>
+        <td><strong>Survives</strong></td>
+        <td>Owns UIKit smart-punctuation traits and AppKit automatic substitutions that SwiftUI modifiers cannot control.</td>
+      </tr>
+      <tr>
+        <td><code>DesignDisciplineTests.everyTextInputIsAnInputField</code></td>
+        <td><strong>Survives</strong> (message updated)</td>
+        <td>Still rejects raw <code>autocorrectionDisabled</code> / <code>textInputAutocapitalization</code> outside <code>Controls.swift</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Findings &amp; open questions</h2>
+  <p>No irreversible choices or open blockers remain. All three in-scope conceptual refinements were applied directly to <code>.lf/scratch/plan.md</code>.</p>
+
+  <ol>
+    <li><strong>Collapse <code>private var prose</code> into <code>InputField.Role.prose</code></strong> — <em>this work (0 extra lines, applied to <code>plan.md</code>).</em> Keeps one state enum (<code>plain</code>, <code>prose</code>, <code>search</code>, <code>code</code>) with zero illegal states.</li>
+    <li><strong>Clarify <code>UITextView.keepTypedText()</code> in <code>DESIGN.md:220</code> and add <code>.prose()</code> to <code>DESIGN.md:72</code></strong> — <em>this work (~4 doc lines, applied to <code>plan.md</code>).</em> Prevents <code>DESIGN.md</code> from claiming <code>UITextView.keepTypedText()</code> matches the new literal-by-default <code>InputField</code> rule and keeps the prose diff-note snippet consistent with <code>ChatTurnDiffCard.swift:196</code>.</li>
+    <li><strong>Assert traits on mounted <code>MobileNewTaskView</code> in <code>MobileTaskCreationTests</code></strong> — <em>this work (~5 test lines, applied to <code>plan.md</code>).</em> <code>testCreationSheetAndRowsAcrossThemesAndLargeText</code> already mounts <code>MobileNewTaskView</code> in a <code>UIWindow</code>; asserting <code>.default</code> / <code>.sentences</code> and smart traits <code>.no</code> there verifies the dictation-heavy Work instructions editor directly at zero extra simulator cost.</li>
+    <li><strong>Unifying <code>UITextView.keepTypedText(prose: Bool = false)</code></strong> — <em>separate outcome (note; low cost, speculative).</em> Only one iOS caller exists (<code>ChatComposerInputIOS</code>, prose). Adding a <code>false</code> branch now creates untested dead code; revisit only if a literal native <code>UITextView</code> is ever added on iOS.</li>
+    <li><strong>Mounted iOS trait test for <code>ChatPageCard</code></strong> — <em>separate outcome (note; small cost).</em> Three of the four Mobile prose sites (<code>FollowUpForm</code>, <code>ChatTurnDiffFile</code>, <code>MobileNewTaskView</code>) are verified mounted on iOS; <code>ChatPageCard</code> currently has macOS state tests only and can get a mounted iOS UI test in a Review-page iOS pass.</li>
+    <li><strong>macOS-only prose sites (<code>WorkChangesView</code>, <code>WorkSessionComposerView</code>, <code>WorkMemoryView</code>)</strong> — <em>note (no action needed).</em> <code>.prose()</code> is a no-op on macOS; add it only if any of these views move into shared <code>swift/Loopflow/</code> for Mobile.</li>
+  </ol>
+</section>

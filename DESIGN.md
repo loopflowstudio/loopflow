@@ -160,7 +160,20 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover and **Retry** restarting fleet and work-list observation).
 - **Machine health / freshness:** Trailing compact warning icon + count in `WindowHeader` (`.warning` for disk warning/unreachable, `.neutral` for cached/disk unknown) opening `MachineHealthPopover` with each Machine's name, verbatim sentence, `as of` timestamp, and **Retry**.
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
-- **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
+- **Inline notices and retained-content errors (`InlineCallout`).** Requires an explicit `tone: CalloutTone` (no default) so factual and warning notices never inherit failure ink. Renders a `Typography.textStrong` sentence in tone ink, optional selectable `detail` (`Typography.meta`) and verbatim `machine` bytes (`Typography.mono`), and optional `actions` on `.surface` with `CornerRadius.container`, a `1 pt` `palette.border` hairline, and zero left stripe.
+
+  ```swift
+  InlineCallout("File unavailable", machine: failure, tone: .failure) {
+      Button("Retry", action: retry)
+  }
+  InlineCallout(recovery.message, machine: recovery.directory, tone: .warning)
+  InlineCallout("Nothing set aside", detail: missing, tone: .neutral)
+  ```
+
+  The first renders in failure ink with selectable mono error bytes and a **Retry** button; the second uses warning ink for an inspect-before-continuing recovery path; the third uses quiet secondary ink so a factual notice never reads as an error or dips dimmer than its `detail`.
+  - `.failure` (`palette.failure`): a read, save, validation, or connection failed.
+  - `.warning` (`palette.warning`): an inspect-before-continuing notice, actionable refusal, or configuration problem.
+  - `.neutral` (`palette.textSecondary`): factual absence, cached staleness, diff truncation, or setup notice.
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
 - **Status marks.** `StatusDot` draws a 6 pt mark inside an 8 pt slot. **Waiting** uses a filled amber dot, **Failed** a filled failure dot, **Working** a hollow circle with a 1.5 pt neutral stroke, and **Stopped** a muted dot. Idle leaves the slot and label empty. Pair standalone dots with a name and use `status_word` for the accessible label.
 

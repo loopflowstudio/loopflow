@@ -168,6 +168,36 @@ final class MachineThemeTests: XCTestCase {
         try checkSelection(image, theme: theme)
     }
 
+    func testListRowGroundPaintsTheFieldAndItsSelection() async throws {
+        for theme in try [ThemeDefinition.dark, builtin("Terracotta Light")] {
+            let colors = theme.palette.definition
+            for raised in [false, true] {
+                let ground = raised ? colors.surface : colors.background
+                let list = List {
+                    InputField("Instructions", text: .constant("Review the changes"), style: .bare)
+                        .listRowGround(raised ? \.surface : nil)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .ground(\.background)
+
+                var frame = CGRect.zero
+                let name = raised ? "surface" : "inherited"
+                let image = try await capturePixels(themed(list, theme), name: "selection-row-\(name)-\(theme.name)") { window in
+                    try await self.selectAll(in: window)
+                    let field = try XCTUnwrap(window.firstView(UITextField.self))
+                    frame = field.convert(field.bounds, to: window)
+                }
+                // Only sample inside the bare field, away from the list background.
+                let pixels = try XCTUnwrap(image.cgImage?.cropping(to: frame.applying(
+                    CGAffineTransform(scaleX: image.scale, y: image.scale))))
+                let field = UIImage(cgImage: pixels)
+                try checkColor(field, fill: ground, theme: theme)
+                try checkColor(field, fill: colors.mobileTextSelection(on: ground), theme: theme)
+            }
+        }
+    }
+
     func testListSearchCoversScrollingContentWithItsGround() async throws {
         let theme = try builtin("Terracotta Light")
         let list = theme.palette.text.ignoresSafeArea()

@@ -103,7 +103,7 @@ extension NSTextView {
     func applyInputPalette(_ palette: LoopflowPalette) {
         textColor = NSColor(palette.text)
         insertionPointColor = NSColor(palette.keyboardFocus)
-        backgroundColor = NSColor(palette.surface)
+        backgroundColor = palette.definition.surface.nsColor
     }
 }
 

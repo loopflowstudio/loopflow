@@ -5,7 +5,6 @@ import SwiftUI
 struct MobileListHeading: View {
     let title: String
     let detail: String?
-    @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -16,7 +15,7 @@ struct MobileListHeading: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
         .listRowSeparator(.hidden)
-        .listRowBackground(palette.stage)
+        .listRowGround()
     }
 }
 

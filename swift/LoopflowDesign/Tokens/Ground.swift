@@ -20,6 +20,11 @@ public extension View {
         modifier(SurfaceGround(token: token, shape: shape))
     }
 
+    /// Paint the list's ground across the row, optionally overriding it for the row and its content.
+    func listRowGround(_ token: KeyPath<PaletteDefinition, ThemeRGB>? = nil) -> some View {
+        modifier(ListRowGround(token: token))
+    }
+
     func codeWell(in shape: some Shape = RoundedRectangle(cornerRadius: CornerRadius.row)) -> some View {
         modifier(CodeWell(shape: shape))
     }
@@ -43,6 +48,21 @@ private struct SurfaceGround<S: Shape>: ViewModifier {
             // Preserve the default safe-area extension of an unshaped background.
             surface.background(fill)
         }
+    }
+}
+
+private struct ListRowGround: ViewModifier {
+    let token: KeyPath<PaletteDefinition, ThemeRGB>?
+    @Environment(\.palette) private var palette
+    @Environment(\.ground) private var ground
+
+    func body(content: Content) -> some View {
+        let row = token.map { palette.definition[keyPath: $0] }
+        content
+            .transformEnvironment(\.paintedGround) { inherited in
+                if let row { inherited = row }
+            }
+            .listRowBackground((row ?? ground).color)
     }
 }
 

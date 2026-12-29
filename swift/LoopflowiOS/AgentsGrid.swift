@@ -11,7 +11,6 @@ struct AgentsGrid: View {
     @Binding var expanded: Bool
     let active: String?
     let open: (MobileTask) -> Void
-    @Environment(\.palette) private var palette
 
     var body: some View {
         Section {
@@ -20,7 +19,7 @@ struct AgentsGrid: View {
             }
             .id(AgentGridRow.heading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            .listRowBackground(palette.stage)
+            .listRowGround()
             .listRowSeparator(expanded ? .hidden : .visible)
 
             if expanded { tileRows }
@@ -40,7 +39,7 @@ struct AgentsGrid: View {
                 if pair.count < columns { Color.clear.frame(maxWidth: .infinity) }
             }
             .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.lg, bottom: Spacing.xs, trailing: Spacing.lg))
-            .listRowBackground(palette.stage)
+            .listRowGround()
             .listRowSeparator(.hidden)
         }
     }

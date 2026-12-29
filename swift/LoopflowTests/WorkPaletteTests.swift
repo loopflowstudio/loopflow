@@ -109,6 +109,25 @@ struct WorkPaletteTests {
         #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))
     }
 
+    @Test("A list row inherits the list ground or publishes its own surface")
+    @MainActor
+    func listRowGround() throws {
+        let theme = try #require(ThemeDefinition.builtins.first {
+            $0.palette.definition.background != $0.palette.definition.stage
+        })
+        var inherited: ThemeRGB?
+        var overridden: ThemeRGB?
+        let view = VStack {
+            GroundProbe { color, _ in inherited = color }.listRowGround()
+            GroundProbe { color, _ in overridden = color }.listRowGround(\.surface)
+        }
+        .ground(\.background)
+        OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 100), theme: theme, density: .compact)
+            .layoutSubtreeIfNeeded()
+        #expect(inherited == theme.palette.definition.background)
+        #expect(overridden == theme.palette.definition.surface)
+    }
+
     @Test("Raising and lowering a row changes its ground without resetting its label")
     @MainActor
     func rowGround() throws {

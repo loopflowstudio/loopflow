@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import LoopflowDesign
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 

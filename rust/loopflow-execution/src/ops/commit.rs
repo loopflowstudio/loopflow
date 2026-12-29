@@ -319,6 +319,7 @@ pub(crate) fn message_launch(
         config.agent = Some(agent.to_owned());
     }
     let (agent, fallbacks) = crate::agent::MachineAgents::default().choose(&config)?;
+    let fallbacks = crate::agent::AgentFallbacks::from_config(&config, fallbacks);
     let route = crate::agent::selection_route(&config, &agent)?;
     Ok(AgentConfig {
         chrome: config.chrome,

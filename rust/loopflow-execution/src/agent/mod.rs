@@ -148,16 +148,12 @@ pub enum AgentFallbacks {
 }
 
 impl AgentFallbacks {
-    pub(crate) fn resolve_config(
-        config: &crate::config::Config,
-    ) -> Result<(Agent, Self), crate::error::LoadError> {
-        let (first, rest) = config.resolve_agents()?;
-        let fallbacks = if config.agent.is_some() {
+    pub(crate) fn from_config(config: &crate::config::Config, rest: Vec<Agent>) -> Self {
+        if config.agent.is_some() {
             Self::Pinned(rest)
         } else {
             Self::Configured(rest)
-        };
-        Ok((first, fallbacks))
+        }
     }
 
     fn as_slice(&self) -> &[Agent] {
@@ -436,7 +432,7 @@ fn _limit_stop_advice(launch: &AgentConfig, rungs: &[Agent]) -> String {
             "This Session does not fall back through `agents`; retry with `-a {another}` for another model or provider, or run `lf session restart {id} -a {another}`"
         ),
         (AgentFallbacks::Session { restart: None }, _) => format!(
-            "This step's correction turn stays on `{agent}` without falling back through `agents`; start the step again to use `agents`, or pass `-a {another}`"
+            "This step's correction turn stays on `{agent}` without falling back through `agents`; start the step again with `-a {another}`"
         ),
     }
 }
@@ -2170,29 +2166,6 @@ mod tests {
             assert!(worker.contains("start the step again"));
             assert!(!worker.contains("restart"));
         }
-    }
-
-    #[test]
-    fn identical_claude_models_give_different_advice_for_a_pin_and_a_preference() {
-        let mut config = crate::config::Config {
-            agents: vec!["claude".into()],
-            ..Default::default()
-        };
-        let resolve = |config: &crate::config::Config| {
-            let (agent, fallbacks) = AgentFallbacks::resolve_config(config).unwrap();
-            AgentConfig {
-                agent,
-                fallbacks,
-                ..Default::default()
-            }
-        };
-        let preferred = resolve(&config);
-        config.agent = Some("claude".into());
-        let pinned = resolve(&config);
-        let order = _agent_order(&preferred);
-        assert_eq!(order, _agent_order(&pinned));
-        assert!(_limit_stop_advice(&preferred, &order).contains("add another agent"));
-        assert!(_limit_stop_advice(&pinned, &order).contains("pinned provider `claude`"));
     }
 
     #[test]

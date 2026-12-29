@@ -8,6 +8,7 @@ use std::time::Duration;
 use loopflow_execution::agent::{
     run_agent, AgentConfig, AgentFailure, AgentFallbacks, ProcessConfig,
 };
+use loopflow_execution::config::Agent;
 use loopflow_execution::error::CoreError;
 use loopflow_execution::harness::LaunchKind;
 use support::EnvGuard;
@@ -42,7 +43,7 @@ fn base_launch() -> AgentConfig {
     AgentConfig {
         task_prompt: "prompt".to_string(),
         yolo: true,
-        ..AgentConfig::new(loopflow_execution::config::Agent::parse("claude").unwrap())
+        ..AgentConfig::new(Agent::parse("claude").unwrap())
     }
 }
 
@@ -182,30 +183,19 @@ fn launch_captures_stderr() {
 
 #[test]
 fn model_unavailable_result_falls_through_or_stops_without_spending_quota() {
+    let ordered = AgentFallbacks::Configured(vec![Agent::parse("claude:opus").unwrap()]);
     for (case, waits_out_refusals, fallbacks, expected_launches, stop) in [
+        ("fallback", true, ordered.clone(), "fable\nopus\n", false),
         (
-            "fallback",
+            "pinned",
             true,
-            vec!["claude:opus"],
-            "fable\nopus\n",
-            false,
-        ),
-        ("pinned", true, vec![], "fable\n", true),
-        (
-            "exhausted",
-            true,
-            vec!["claude:opus"],
-            "fable\nopus\n",
+            AgentFallbacks::Pinned(vec![]),
+            "fable\n",
             true,
         ),
+        ("exhausted", true, ordered.clone(), "fable\nopus\n", true),
         // A command outside a Graph step moves the same way.
-        (
-            "command",
-            false,
-            vec!["claude:opus"],
-            "fable\nopus\n",
-            false,
-        ),
+        ("command", false, ordered, "fable\nopus\n", false),
     ] {
         let home = TempDir::new().unwrap();
         let script = claude_script(
@@ -219,17 +209,8 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
         let _directory = support::InDirectory::enter(home.path());
         let launches = home.path().join("launches");
         let launch = AgentConfig {
-            agent: loopflow_execution::config::Agent::parse("claude:fable").unwrap(),
-            fallbacks: if case == "pinned" {
-                AgentFallbacks::Pinned(vec![])
-            } else {
-                AgentFallbacks::Configured(
-                    fallbacks
-                        .into_iter()
-                        .map(|agent| loopflow_execution::config::Agent::parse(agent).unwrap())
-                        .collect(),
-                )
-            },
+            agent: Agent::parse("claude:fable").unwrap(),
+            fallbacks,
             cwd: Some(home.path().to_path_buf()),
             env: BTreeMap::from([
                 ("LF_TEST_LAUNCHES".into(), launches.display().to_string()),
@@ -346,11 +327,8 @@ while read -r line; do :; done
         let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
         let _directory = support::InDirectory::enter(home.path());
         let launch = AgentConfig {
-            agent: loopflow_execution::config::Agent::parse("codex:gpt-6.2-astra").unwrap(),
-            fallbacks: AgentFallbacks::Configured(vec![loopflow_execution::config::Agent::parse(
-                "claude:fable",
-            )
-            .unwrap()]),
+            agent: Agent::parse("codex:gpt-6.2-astra").unwrap(),
+            fallbacks: AgentFallbacks::Configured(vec![Agent::parse("claude:fable").unwrap()]),
             cwd: Some(home.path().to_path_buf()),
             ..base_launch()
         };
@@ -466,11 +444,8 @@ while read -r line; do :; done
     let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
     let _directory = support::InDirectory::enter(home.path());
     let launch = AgentConfig {
-        agent: loopflow_execution::config::Agent::parse("codex").unwrap(),
-        fallbacks: AgentFallbacks::Configured(vec![loopflow_execution::config::Agent::parse(
-            "claude",
-        )
-        .unwrap()]),
+        agent: Agent::parse("codex").unwrap(),
+        fallbacks: AgentFallbacks::Configured(vec![Agent::parse("claude").unwrap()]),
         cwd: Some(home.path().to_path_buf()),
         env: BTreeMap::from([
             ("LF_TEST_RPC".into(), method.into()),

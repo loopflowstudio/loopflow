@@ -91,9 +91,7 @@ pub fn launch_failure(
             None => Some(format!("unknown harness {provider}")),
         },
         None => {
-            match crate::session::pending_agent(store, &session, |config| {
-                machine.resolve(config).map(|(agent, _)| agent)
-            }) {
+            match crate::session::pending_agent(store, &session, |config| machine.resolve(config)) {
                 Ok(agent) => machine.failure(agent.harness).map(str::to_owned),
                 Err(error) if error.is::<crate::error::LoadError>() => Some(error.to_string()),
                 Err(error) => return Err(error),

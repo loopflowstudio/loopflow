@@ -21,8 +21,6 @@ fn rate_limited_fixture(refused: bool) -> Fixture {
         "    print(json.dumps({'type':'result'",
         "    print(json.dumps({'type':'rate_limit_event','rate_limit_info':{'status':'rejected','rate_limit_type':'five_hour'}}), flush=True)\n    print(json.dumps({'type':'result'",
     );
-    // Each fresh launch owns a distinct provider thread. Resumes keep its token.
-    source = source.replace("'stream-fixture'", "os.urandom(16).hex()");
     if refused {
         source = source.replace(
             "'subtype':'success','result':'done'",
@@ -146,7 +144,8 @@ fn exhausted_advice_respects_pin_session_and_unpinned_order() {
     assert!(!stderr.contains("add another agent"), "{stderr}");
 
     for (agents, models) in [
-        ("claude:opus, claude:haiku", "opus\nhaiku\n"),
+        // The same models as the bare pin above, chosen through preferences.
+        ("claude", "claude\nopus\nsonnet\nhaiku\n"),
         ("claude:opus", "opus\n"),
     ] {
         configure(agents);
@@ -235,7 +234,7 @@ with open(os.environ['HOME']+'/received.json.tmp', 'w') as out:
     json.dump(record, out)
 os.replace(os.environ['HOME']+'/received.json.tmp', os.environ['HOME']+'/received.json')
 if stream:
-    token = args[args.index('--resume')+1] if '--resume' in args else 'stream-fixture'
+    token = args[args.index('--resume')+1] if '--resume' in args else os.urandom(16).hex()
     print(json.dumps({'type':'system','subtype':'init','session_id':token}), flush=True)
     message['session_id'] = token
     print(json.dumps(message), flush=True)

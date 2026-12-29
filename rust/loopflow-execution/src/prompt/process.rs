@@ -101,8 +101,9 @@ fn prepare_prompt(
     let (agent, fallbacks) = if persist {
         crate::agent::MachineAgents::default().for_prompt(config, mode)?
     } else {
-        crate::agent::AgentFallbacks::resolve_config(config)?
+        config.resolve_agents()?
     };
+    let fallbacks = crate::agent::AgentFallbacks::from_config(config, fallbacks);
     let route = crate::agent::selection_route(config, &agent)?;
     let mut docs = config.context.docs.clone();
     docs.extend(requested_docs);

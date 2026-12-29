@@ -1,0 +1,51 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-bad22e7a28c5e3b2)
+
+running 28 tests
+test transport::registry::tests::a_launcher_receipt_without_a_holder_request_is_unreadable ... ok
+test harness::exit::tests::settlement_preserves_takeover_capture_and_new_attachment ... ok
+test transport::registry::tests::a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered ... ok
+test transport::registry::tests::a_clean_exit_from_the_old_child_does_not_complete_a_prepared_wake ... ok
+test transport::registry::tests::a_holder_that_refuses_connections_and_keeps_its_lock_is_waited_for ... ok
+test harness::exit::tests::settlement_without_a_store_keeps_the_providers_own_exit ... ok
+test transport::registry::tests::a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size ... ok
+test transport::registry::tests::a_held_terminal_with_no_view_reports_that_it_waits ... ok
+test transport::registry::tests::a_normal_quit_settles_the_hosted_provider ... ok
+test transport::registry::tests::a_prepared_launch_outlives_the_server_that_started_it ... ok
+test transport::registry::tests::a_resumed_session_gets_a_new_terminal_and_the_old_position_is_refused ... ok
+test transport::registry::tests::a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it ... ok
+test harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so has been running for over 60 seconds
+test transport::registry::tests::a_view_continues_from_its_position_after_the_server_restarts ... ok
+test transport::registry::tests::a_view_the_ring_no_longer_reaches_is_painted_afresh ... ok
+test transport::registry::tests::adoption_closes_a_shell_recorded_before_the_holder_received_its_start ... ok
+test transport::registry::tests::adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer ... ok
+test transport::registry::tests::an_ended_terminal_is_settled_and_never_answers_again ... ok
+test transport::registry::tests::held_start_defaults_pi_clipboard_without_faking_ssh ... ok
+test transport::registry::tests::an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one ... ok
+test transport::registry::tests::an_exit_with_no_server_running_is_settled_by_the_next_one ... ok
+test transport::registry::tests::an_interrupted_paste_ends_before_the_next_view_types ... FAILED
+test transport::registry::tests::attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code ... ok
+test transport::registry::tests::editing_after_a_turn_blocks_a_cycle_until_the_next_boundary ... ok
+test transport::registry::tests::held_children_get_ghostty_identity_and_default_terminal_colors ... ok
+test transport::registry::tests::passive_live_tail_observes_held_output_without_becoming_a_viewer ... ok
+test transport::registry::tests::session_terminal_for_prefers_the_requested_live_terminal has been running for over 60 seconds
+test transport::registry::tests::typing_echoes_within_200ms_while_store_write_lock_is_held has been running for over 60 seconds
+test transport::registry::tests::session_terminal_for_prefers_the_requested_live_terminal ... ok
+test transport::registry::tests::typing_echoes_within_200ms_while_store_write_lock_is_held ... ok
+test harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so ... ok
+
+failures:
+
+---- transport::registry::tests::an_interrupted_paste_ends_before_the_next_view_types stdout ----
+
+thread 'transport::registry::tests::an_interrupted_paste_ends_before_the_next_view_types' (163202860) panicked at rust/loopflow-execution/src/transport/registry_tests.rs:161:9:
+timed out waiting for paste child exit receipt
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    transport::registry::tests::an_interrupted_paste_ends_before_the_next_view_types
+
+test result: FAILED. 27 passed; 1 failed; 0 ignored; 0 measured; 2004 filtered out; finished in 182.57s
+
+error: test failed, to rerun pass `-p loopflow-execution --lib`

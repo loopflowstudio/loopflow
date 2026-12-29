@@ -61,30 +61,7 @@ Migration-only pieces: none (no SQLite schema or wire DTO change).
 
 ## Passes
 
-### Pass 1: Remove legacy exit receipt handling and `Meta.direct`, and verify current settlement paths
-
-1. **`rust/loopflow-execution/src/harness/exit.rs` & `rust/loopflow-execution/src/harness/native_session.rs`**
-   - Remove `ExitSettlement.diagnostics`, its dead check in `settle_exit`, and `#[serde(default)]` on `capture_key`.
-   - Remove `diagnostics: None` from `prepare_held_provider` and `exit.rs` unit tests.
-2. **`rust/loopflow-execution/src/transport/registry.rs`**
-   - Delete `LegacyExitRecord` and `ProviderReceipt.capture`.
-   - Change `ProviderReceipt.request` to `String` (no `#[serde(default)]`), update doc comment, and reduce `ProviderReceipt::read` to `super::hosted::read_kept(file)`.
-   - Update `keep_provider` and simplify `take_up`'s request match to `receipt.is_none_or(|receipt| receipt.request == held.request)`.
-   - Delete `Meta.direct`: remove the field from `Meta`, `Registry::start`, and `Registry::start_session`; remove the `if place.claimed() && !Meta::read(...).is_some_and(|meta| meta.direct)` skip in `adopt`, the `&& Meta::read(...).is_some_and(|meta| meta.direct)` filter in `retry`, and the `if meta.direct` guard in `readopt` (leaving `if let Some(record) = ProviderReceipt::read(...)` directly).
-3. **`rust/loopflow-execution/src/transport/registry_tests.rs`**
-   - Remove `direct: false` from `Meta` construction in `adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer`.
-   - Update `write_receipt` in `a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered` to write a real `ProviderReceipt` with `request` and `ExitSettlement.capture_key`.
-   - Update `kept_exit_record` to write a real `ProviderReceipt` (with matching `request` and `capture_key`), and assert capture `terminal.json` settlement as well as attachment completion and receipt cleanup across:
-     - normal quit while the server hosts the terminal (explicit normal-quit settlement test with a current `ProviderReceipt`),
-     - exit while no server ran followed by server restart (`an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one`),
-     - adoption across server restart followed by normal quit (`a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it`), also verifying `readopt` recovers provider child identity and accepts a pre-LOO-1265 `meta.json` containing `"direct": true`.
-   - Add focused tests confirming:
-     - a legacy pre-LOO-1259 receipt (nested `"capture": {"key": ...}` without `"request"`) returns `None` from `ProviderReceipt::read`,
-     - a stale wake-preparation receipt on restart (`receipt.request != held.request` in `take_up`) settles the prepared attachment as killed (`SIGKILL` / 137) even when the old child exited `0`,
-     - an orphaned `held_terminals` row absent from a live holder's inventory (e.g. Desktop shell crash between `create_terminal` and `client.start`) is settled by `adopt`.
-4. **Verify**
-   - Run `cargo fmt --check`, focused `loopflow-execution` tests (`harness::exit::`, `transport::registry::tests::`), and focused `loopflow` integration tests (`held_session_survives_server_restart`, `a_held_conversation_outlives_its_view`).
-   - Probe confirmed baseline: `cargo test -p loopflow-execution --lib -- harness::exit:: transport::registry::tests::an_exit_record transport::registry::tests::a_server_taking_up_a_terminal_settles transport::registry::tests::a_cycle_keeps_the_view` passed (`6 passed; 0 failed`).
+Pass 1 complete in e20ed0b54. Removed launcher receipt handling and Meta.direct. Both integration checks and all 28 focused tests passed across runs with ulimit -Sn 4096 for unit tests. The paste test now waits for terminal cleanup because exit.json may disappear between polls.
 
 ## Deferred findings
 

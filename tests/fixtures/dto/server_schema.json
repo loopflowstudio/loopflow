@@ -2551,12 +2551,16 @@
             }
           ]
         },
+        "footprint": {
+          "$ref": "#/$defs/Footprint"
+        },
         "store": {
           "$ref": "#/$defs/StoreReport"
         }
       },
       "required": [
         "store",
+        "footprint",
         "file_access",
         "checks"
       ],
@@ -2909,6 +2913,65 @@
         "revert"
       ],
       "type": "string"
+    },
+    "Footprint": {
+      "properties": {
+        "binaries_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "captures_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "migration_backups_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "store_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "unreadable_paths": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wal_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warning_threshold_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "store_bytes",
+        "wal_bytes",
+        "migration_backups_bytes",
+        "captures_bytes",
+        "binaries_bytes",
+        "total_bytes",
+        "warning_threshold_bytes",
+        "truncated",
+        "unreadable_paths"
+      ],
+      "type": "object"
     },
     "FullDiskAccess": {
       "enum": [
@@ -22107,8 +22170,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 52,
-  "x-revision": 52,
+  "x-min-revision": 53,
+  "x-revision": 53,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

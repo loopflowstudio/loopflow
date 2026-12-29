@@ -78,28 +78,51 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
-    func testEditorsKeepStraightPunctuationAndProseAutocorrection() async throws {
+    func testInputsKeepStraightPunctuationAndProseAutocorrection() async throws {
+        var reply = "Reply"
         var instructions = "Work"
         let fields = VStack {
+            TextField("Raw", text: .constant("Single"))
+            TextField("Raw", text: .constant("Vertical"), axis: .vertical)
             TextEditor(text: .constant("Raw"))
+            InputField("Title", text: .constant("Title"))
+            InputField("Reply", text: Binding(get: { reply }, set: { reply = $0 }), lines: .growing(1...6))
             InputField("Work instructions", text: Binding(get: { instructions }, set: { instructions = $0 }),
                        lines: .editor, style: .bare)
+            InputField.search("Search", text: .constant("Search"))
             InputField.code("Agents", text: .constant("Code"))
         }
-        try await capture(fields, name: "editor-punctuation") { window in
-            let raw = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == "Raw" })
-            let prose = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == instructions })
-            let code = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == "Code" })
-            for editor in [raw, code, prose] {
-                XCTAssertTrue(editor.becomeFirstResponder())
-                XCTAssertEqual(editor.smartQuotesType, editor === raw ? .default : .no)
-                XCTAssertEqual(editor.smartDashesType, editor === raw ? .default : .no)
-                XCTAssertEqual(editor.autocorrectionType == .no, editor === code)
-            }
-            XCTAssertEqual(code.autocapitalizationType, .none)
+        try await capture(fields, name: "input-punctuation") { window in
             let command = #"lf worktree create "auth probe" --stack"#
-            prose.selectAll(nil)
-            prose.insertText(command)
+            @MainActor func check(_ input: UIView & UIKeyInput, raw: Bool = false,
+                                  autocorrection: UITextAutocorrectionType = .default, line: UInt = #line) {
+                XCTAssertTrue(input.becomeFirstResponder(), line: line)
+                input.selectAll(nil)
+                input.insertText(command)
+                XCTAssertEqual(input.smartQuotesType, raw ? .default : .no, line: line)
+                XCTAssertEqual(input.smartDashesType, raw ? .default : .no, line: line)
+                XCTAssertEqual(input.smartInsertDeleteType, raw ? .default : .no, line: line)
+                XCTAssertEqual(input.autocorrectionType, autocorrection, line: line)
+                if autocorrection == .no {
+                    XCTAssertEqual(input.autocapitalizationType, UITextAutocapitalizationType.none, line: line)
+                }
+            }
+
+            @MainActor func field(_ text: String) throws -> UITextField {
+                try XCTUnwrap(window.firstView(UITextField.self) { $0.text == text })
+            }
+            @MainActor func editor(_ text: String) throws -> UITextView {
+                try XCTUnwrap(window.firstView(UITextView.self) { $0.text == text })
+            }
+            try check(field("Single"), raw: true)
+            try check(editor("Vertical"), raw: true)
+            try check(editor("Raw"), raw: true)
+            try check(field("Title"))
+            try check(field("Search"), autocorrection: .no)
+            try check(editor("Code"), autocorrection: .no)
+            try check(editor(reply))
+            try await Self.until { reply == command }
+            try check(editor(instructions))
             XCTAssertEqual(instructions, command)
         }
     }

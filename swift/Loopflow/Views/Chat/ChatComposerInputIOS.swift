@@ -86,9 +86,7 @@ struct ChatComposerInputIOS: UIViewRepresentable {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
-        view.smartQuotesType = .no
-        view.smartDashesType = .no
-        view.smartInsertDeleteType = .no
+        view.keepTypedText()
         view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
             UTType.plainText.identifier, UTType.image.identifier, UTType.fileURL.identifier,
         ])

@@ -751,6 +751,23 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(stream.model.submissions.first?.body, "Check the logs\n\nRun the tests")
     }
 
+    func testComposerKeepsTypedTextVerbatim() throws {
+        var draft = ""
+        let input = ChatComposerInputIOS(
+            text: Binding(get: { draft }, set: { draft = $0 }),
+            focusRequest: UUID(), canRecall: false, focusChanged: { _, _ in },
+            send: {}, recall: { false }, escape: { _ in false }, attachImages: { _ in }
+        )
+        let (window, editor) = try Self.hostEditor(input)
+        defer { window.isHidden = true }
+        let command = #"lf worktree create "auth probe" --stack"#
+        editor.insertText(command)
+        XCTAssertEqual(draft, command)
+        XCTAssertEqual(editor.smartQuotesType, .no)
+        XCTAssertEqual(editor.smartDashesType, .no)
+        XCTAssertEqual(editor.smartInsertDeleteType, .no)
+    }
+
     func testNativeComposerContinuesMarkdownAndPastesPlainText() throws {
         let model = SessionChatModel()
         var sends = 0

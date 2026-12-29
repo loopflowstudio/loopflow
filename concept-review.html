@@ -1153,29 +1153,29 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: the 5% ink well and the surfaces that paint it</h1>
 
-<p>Area: how <code>LoopflowDesign</code> paints a well and tells its children what they sit on, as used by the Session composer on one Mac running Loopflow Desktop and one phone running Loopflow Mobile. This is a plan review. No code exists yet on this branch, so every excerpt below is the file as it stands at <code>HEAD</code>.</p>
+<p>Area: how <code>LoopflowDesign</code> paints a well and tells its children what they sit on, as used by the Session composer on one Mac running Loopflow Desktop and one phone running Loopflow Mobile. This is a built review of <code>ac2a87c80c</code> (three commits, 38 lines added, 13 removed).</p>
 
-<p><strong>Verdict:</strong> the plan is sound and stays one pass. I made two changes to <code>.lf/scratch/plan.md</code>: one test assertion dropped, one leftover name folded in. Nothing here is irreversible.</p>
+<p><strong>Verdict: advance.</strong> The code now matches the domain on both names this Task set out to settle. <code>plan.md</code> carried no <code>## Review targets</code>; its acceptance check holds. Nothing here is irreversible.</p>
 
 <h2>Domain concepts against the code</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>Match?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at <code>HEAD</code></th><th>Match?</th></tr></thead>
   <tbody>
     <tr>
       <td>The well: 5% ink recessed into whatever is under it</td>
-      <td><code>PaletteDefinition.codeWell</code>, plus <code>LoopflowPalette.codeWell</code> and <code>LoopflowPalette.commandBarBase</code>, which returns it</td>
-      <td>Two names for one paint. The plan deletes <code>commandBarBase</code>. Correct.</td>
+      <td><code>PaletteDefinition.codeWell</code> and <code>LoopflowPalette.codeWell</code>. <code>commandBarBase</code> is deleted with no shim.</td>
+      <td>Yes. One name.</td>
     </tr>
     <tr>
       <td>A painted surface tells its children their ground</td>
-      <td><code>.ground(_:)</code>, <code>.codeWell(in:)</code> and <code>Pane</code> publish <code>\.ground</code>. <code>Composer</code> and the delivery picker paint the well and publish nothing.</td>
-      <td>Two surfaces break the rule, both through the alias. The plan fixes both.</td>
+      <td><code>.ground(_:)</code>, <code>.codeWell(in:)</code>, <code>Pane</code> and now <code>Composer</code> publish <code>\.ground</code>. The delivery picker uses <code>.codeWell(in:)</code>.</td>
+      <td>Yes for every well. Two ternary <code>stage</code> backgrounds elsewhere still escape the discipline test (deferred).</td>
     </tr>
     <tr>
       <td>The docked footer for a pane's input</td>
-      <td><code>Composer</code> in <code>LoopflowDesign</code> and <code>DESIGN.md</code>; "Command Bar" in <code>ChatComposerView</code> (<code>commandBar</code> and two comments)</td>
-      <td>Two names for one surface. The plan did not cover this. Added.</td>
+      <td><code>Composer</code> everywhere. <code>ChatComposerView.commandBar</code> is now <code>composer</code>; the two "Command Bar" comments are gone.</td>
+      <td>Yes. One name.</td>
     </tr>
     <tr>
       <td>Pane focus</td>
@@ -1185,47 +1185,82 @@ button.lf-mark-number {
   </tbody>
 </table>
 
-<h2>Biggest mismatch: <code>Composer</code> paints a well its children cannot see</h2>
+<h2>Acceptance check</h2>
+<ul>
+  <li><strong>Met.</strong> <code>rg -i 'command ?bar' swift DESIGN.md</code> returns nothing at <code>HEAD</code> (run in this pass).</li>
+  <li><strong>Met, from the implement and compress logs.</strong> 67 tests in 4 suites passed for <code>DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests|ThemeTests</code> (<code>.lf/scratch/desktop-final.log</code>); the contrast test that compress touched afterwards passed again (<code>.lf/scratch/compress-contrast.log</code>). This review did not rerun them.</li>
+  <li><strong>Deferred to CI.</strong> Full Swift and iOS suites, including <code>MachineThemeTests.testComposerSelectionFollowsTheMachineTheme</code>.</li>
+</ul>
 
-<p><code>DESIGN.md</code> says a surface that paints must publish the result. <code>Composer</code> paints the well when focused and leaves <code>\.ground</code> at whatever the pane set. The discipline test never caught it, because the paint was spelled <code>commandBarBase</code> and sat inside a ternary.</p>
+<h2>Biggest mismatch, now closed: <code>Composer</code> painted a well its children could not see</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><code>Composer.swift</code> at <code>HEAD</code>: paints, does not publish.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/Composer.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/Composer.swift</span><span class="lf-codeblock-range">:14-21</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    public var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        content</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>            .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>            .background(focused ? palette.commandBarBase : .clear)</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>            .overlay(alignment: .top) {</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>                if focused { palette.stageEdge.frame(height: Mark.hairline).allowsHitTesting(false) }</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    }</td></tr>
-</tbody></table></div></div>
+    <p>Painted through an alias inside a ternary, published nothing.</p>
+    <pre><code>content
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(focused ? palette.commandBarBase : .clear)</code></pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Planned: same paint, same shape, and the ground follows it.</p>
-    <pre><code>public var body: some View {
-    let well = palette.definition.codeWell
-    content
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.ground, focused ? well.over(ground) : ground)
-        .background(focused ? well.color : .clear)
-        .overlay(alignment: .top) { … }
-}</code></pre>
+    <p>Same paint, same unshaped bleed, and the ground follows it.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/Composer.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/Composer.swift</span><span class="lf-codeblock-range">:15-24</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    public var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        let well = palette.definition.codeWell</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        content</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>            .environment(\.ground, focused ? well.over(ground) : ground)</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>            .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>            .background(focused ? well.color : .clear)</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>            .overlay(alignment: .top) {</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>                if focused { palette.stageEdge.frame(height: Mark.hairline).allowsHitTesting(false) }</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>The planned body repeats one line of the existing shaped modifier:</p>
+<p>The probe that holds the contract renders a child over <code>background</code> in a theme where <code>background</code> and <code>stage</code> differ, so a fallback to the default ground would fail it:</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/Ground.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/Ground.swift</span><span class="lf-codeblock-range">:44-55</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="swift/LoopflowTests/WorkPaletteTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/WorkPaletteTests.swift</span><span class="lf-codeblock-range">:95-109</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    @Test(&quot;Composer publishes the well over its inherited ground only when focused&quot;, arguments: [false, true])</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>    @MainActor</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>    func composerGround(focused: Bool) throws {</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        let theme = try #require(ThemeDefinition.builtins.first {</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>            $0.palette.definition.background != $0.palette.definition.stage</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        })</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        let colors = theme.palette.definition</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        var observed: ThemeRGB?</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        let view = Composer(focused: focused) {</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            GroundProbe { observed = $0 }</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        .ground(\.background)</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        _ = try OffscreenSnapshot.render(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<p>Who notices in the shipped apps: nobody. On Mac only <code>CodeWell</code> reads <code>\.ground</code>, and it passes it on. On iOS the Chat input card republishes <code>stage</code> inside <code>Composer</code>. The change makes the next direct child of <code>Composer</code> on Mobile get the right selection tint unprompted.</p>
+
+<h2>Findings</h2>
+
+<p>None blocks. One difference from the plan, accepted: the plan said to reword the two "Command Bar" comments to "the Composer"; compress deleted them instead, along with the comment on the renamed property. They restated the layout that <code>DESIGN.md</code> describes.</p>
+
+<h2>Deferred findings (for ship-review)</h2>
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Composer is the fourth hand-written ground publisher</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome, about six lines.</em> <code>Composer</code> repeats <code>CodeWell</code>'s <code>well.over(ground)</code> line. An internal <code>CodeWell(shape: nil, painted: focused)</code> in <code>Ground.swift</code> would hold it once. Revisit when a second unshaped or conditional well appears.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/Ground.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/Ground.swift</span><span class="lf-codeblock-range">:44-55</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>private struct CodeWell&lt;S: Shape&gt;: ViewModifier {</td></tr>
 <tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    let shape: S</td></tr>
 <tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    @Environment(\.ground) private var ground</td></tr>
@@ -1239,60 +1274,8 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>}</td></tr>
 </tbody></table></div></div>
-
-<p><strong>Recommendation:</strong> build it as planned. Who would notice: nobody in the shipped apps today. Only three views read <code>\.ground</code>. <code>CodeWell</code> passes it on, and the other two (<code>TextSelectionTint</code>, <code>MobileListSearch</code>) are iOS only. In <code>ChatComposerView</code> the input card republishes <code>stage</code> inside <code>Composer</code>, so its selection tint is already right. The fix makes the next direct child of <code>Composer</code> on Mobile get the right selection tint without anyone remembering to. The new probe test is the only evidence the contract holds, so it stays.</p>
-
-<h2>What I changed in the plan</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Drop the view-identity assertion from the Composer probe</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The plan's third assertion checked that a child's <code>@State</code> survives a focus toggle. Both modifiers use ternaries, so there is no <code>if focused</code> branch that could reset the child. The test guarded a shape the plan already rejected. The two ground assertions remain. Applied to <code>plan.md</code>; add it back if <code>Composer</code> ever branches around <code>content</code>.</p>
 </div>
-  <div data-choice="f1" data-label="Drop the view-identity assertion from the Composer probe">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Fold the leftover “Command Bar” name into Composer</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work, three lines.</em> Deleting <code>commandBarBase</code> leaves <code>ChatComposerView</code> as the only place that still calls the footer a Command Bar. The acceptance check is now <code>rg -i 'command ?bar' swift DESIGN.md</code> returning nothing.</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatComposerView.swift</span><span class="lf-codeblock-range">:112-115</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    /// The input stays in the pane footer below the transcript and its notices.</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    @ViewBuilder private var commandBar: some View {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        if !isReadOnly {</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            Composer(focused: stageFocused) {</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f2" data-label="Fold the leftover “Command Bar” name into Composer">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<h2>Deferred findings</h2>
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Composer becomes the fourth hand-written ground publisher</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome, about six lines.</em> An internal <code>CodeWell(shape: nil, painted: focused)</code> in <code>Ground.swift</code> would keep the <code>well.over(ground)</code> line in one place with no new public modifier. Kickoff chose inline, and inline is three lines. Revisit when a second unshaped or conditional well appears.</p>
-</div>
-  <div data-choice="f3" data-label="Composer becomes the fourth hand-written ground publisher">
+  <div data-choice="f3" data-label="Composer is the fourth hand-written ground publisher">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1322,7 +1305,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, already listed as out of scope.</em> The regex matches <code>.background(palette.stage…)</code> but not <code>.background(cond ? palette.stage : .clear)</code>, which is how <code>Composer</code> hid. Two known sites: <code>ChatComposerView.swift:74</code> and <code>RepositoryCard.swift:45</code>.</p>
+  <p><em>Separate outcome.</em> The regex matches <code>.background(palette.stage…)</code> but not <code>.background(cond ? palette.stage : .clear)</code>, which is how <code>Composer</code> hid. Two known sites: <code>ChatComposerView.swift:73</code> and <code>RepositoryCard.swift:45</code>.</p>
 </div>
   <div data-choice="f5" data-label="Ternary backgrounds escape surfacesPublishTheirGround">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1334,12 +1317,12 @@ button.lf-mark-number {
 
 <h2>Notes</h2>
 <ul>
-  <li>The ratchet baseline should drop by one for <code>Loopflow.paletteReference</code>. The plan now says to commit the count the test reports (expected 134 to 133) and not trust the number in the plan.</li>
-  <li><code>LoopflowPalette</code> keeps its other role aliases (<code>selectionEdge</code>, <code>keyboardFocus</code>, <code>linkHover</code>, <code>actionInk</code>, <code>actionHover</code>). Those name live roles. <code>commandBarBase</code> named a role that no longer exists.</li>
+  <li><code>LoopflowPalette</code> keeps its other role aliases (<code>selectionEdge</code>, <code>keyboardFocus</code>, <code>linkHover</code>, <code>actionInk</code>, <code>actionHover</code>). Those name live roles; <code>commandBarBase</code> named one that no longer exists.</li>
+  <li>The ratchet baseline dropped <code>Loopflow.paletteReference</code> 134 to 133, as the test reported.</li>
   <li>No open questions need a person.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/686629-retire-loopflowpalette-commandba","work":{"kind":"task","issue":"686629"},"steer":{"kind":"work","work_id":"6866291c-fbf9-8615-ba0f-e2e36c667700"},"operations":[],"images":[],"base":"368bcbfe4e7c12b30b28d050576f33ff585ac7f8","head":"368bcbfe4e","path":".lf/scratch/concept-review.html","build_id":"843a2fa34512685d","controls":[{"kind":"choice","id":"f1","label":"Drop the view-identity assertion from the Composer probe","reference":"`.lf/scratch/concept-review.html` § Drop the view-identity assertion from the Composer probe: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Fold the leftover “Command Bar” name into Composer","reference":"`.lf/scratch/concept-review.html` § Fold the leftover “Command Bar” name into Composer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Composer becomes the fourth hand-written ground publisher","reference":"`.lf/scratch/concept-review.html` § Composer becomes the fourth hand-written ground publisher: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Composer(focused:) restates Pane(isFocused:)","reference":"`.lf/scratch/concept-review.html` § Composer(focused:) restates Pane(isFocused:): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Ternary backgrounds escape surfacesPublishTheirGround","reference":"`.lf/scratch/concept-review.html` § Ternary backgrounds escape surfacesPublishTheirGround: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/686629-retire-loopflowpalette-commandba","work":{"kind":"task","issue":"686629"},"steer":{"kind":"work","work_id":"6866291c-fbf9-8615-ba0f-e2e36c667700"},"operations":[],"images":[],"base":"368bcbfe4e7c12b30b28d050576f33ff585ac7f8","head":"ac2a87c80c","path":".lf/scratch/concept-review.html","build_id":"5bf1e0d2ded2af30","controls":[{"kind":"choice","id":"f3","label":"Composer is the fourth hand-written ground publisher","reference":"`.lf/scratch/concept-review.html` § Composer is the fourth hand-written ground publisher: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Composer(focused:) restates Pane(isFocused:)","reference":"`.lf/scratch/concept-review.html` § Composer(focused:) restates Pane(isFocused:): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Ternary backgrounds escape surfacesPublishTheirGround","reference":"`.lf/scratch/concept-review.html` § Ternary backgrounds escape surfacesPublishTheirGround: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

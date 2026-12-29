@@ -64,6 +64,8 @@ No migration-only pieces.
 
 Pass 1 complete in `1e2f0b6025` (docs in `69e9283c9a`). No retired names remain. All 67 focused tests passed. The probe uses `OffscreenSnapshot.render` because sizing alone skipped the child. Inspected catalog and Chat renders across all three reference themes in `.lf/scratch/screenshots/`. Full Swift and iOS suites remain with CI.
 
+Built review (`concept-review`, 2026-12-28, `ac2a87c80c`): advance. Acceptance grep is empty; no review targets raised. The two "Command Bar" comments were deleted rather than reworded.
+
 ## Visual Intent
 
 - **Chrome budget.** No chrome added, folded, or resized. The resting composer stays `72–76 pt` and unmounted under TUI; `WindowHeader` and `PaneHeader` budgets are untouched.
@@ -81,5 +83,5 @@ For `ship-review`. None blocks this pass.
 
 - **Fourth hand-written ground publisher.** After this pass `SurfaceGround`, `CodeWell`, `Pane` and `Composer` each write `\.ground`, and `Composer` repeats `CodeWell`'s `well.over(ground)` line. Alternative: an internal `CodeWell(shape: nil, painted: focused)` in `Ground.swift` (no public modifier, same optional-shape branch `SurfaceGround` already has). Kept inline per kickoff because it is three lines against about six; revisit when a second conditional or unshaped well appears.
 - **`Composer(focused:)` restates `Pane(isFocused:)`.** Callers pass the same pane-focus fact to both. A pane-focus environment value published by `Pane` would remove the parameter. Separate outcome, small; no caller is wrong today.
-- **Ternary backgrounds escape `surfacesPublishTheirGround`.** Already listed as out of scope (`ChatComposerView.swift:74`, `RepositoryCard.swift:45`). `Composer`'s own `focused ? well.color : .clear` is fine because it publishes.
+- **Ternary backgrounds escape `surfacesPublishTheirGround`.** Already listed as out of scope (now `ChatComposerView.swift:73`, `RepositoryCard.swift:45`). `Composer`'s own `focused ? well.color : .clear` is fine because it publishes.
 - **Note:** on Mac no view consumes `\.ground` except `CodeWell` passing it on; the contract only changes pixels on iOS selection tint.

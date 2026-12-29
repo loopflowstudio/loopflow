@@ -1,28 +1,28 @@
 <h1>Concept review: the 5% ink well and the surfaces that paint it</h1>
 
-<p>Area: how <code>LoopflowDesign</code> paints a well and tells its children what they sit on, as used by the Session composer on one Mac running Loopflow Desktop and one phone running Loopflow Mobile. This is a plan review. No code exists yet on this branch, so every excerpt below is the file as it stands at <code>HEAD</code>.</p>
+<p>Area: how <code>LoopflowDesign</code> paints a well and tells its children what they sit on, as used by the Session composer on one Mac running Loopflow Desktop and one phone running Loopflow Mobile. This is a built review of <code>ac2a87c80c</code> (three commits, 38 lines added, 13 removed).</p>
 
-<p><strong>Verdict:</strong> the plan is sound and stays one pass. I made two changes to <code>.lf/scratch/plan.md</code>: one test assertion dropped, one leftover name folded in. Nothing here is irreversible.</p>
+<p><strong>Verdict: advance.</strong> The code now matches the domain on both names this Task set out to settle. <code>plan.md</code> carried no <code>## Review targets</code>; its acceptance check holds. Nothing here is irreversible.</p>
 
 <h2>Domain concepts against the code</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>Match?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at <code>HEAD</code></th><th>Match?</th></tr></thead>
   <tbody>
     <tr>
       <td>The well: 5% ink recessed into whatever is under it</td>
-      <td><code>PaletteDefinition.codeWell</code>, plus <code>LoopflowPalette.codeWell</code> and <code>LoopflowPalette.commandBarBase</code>, which returns it</td>
-      <td>Two names for one paint. The plan deletes <code>commandBarBase</code>. Correct.</td>
+      <td><code>PaletteDefinition.codeWell</code> and <code>LoopflowPalette.codeWell</code>. <code>commandBarBase</code> is deleted with no shim.</td>
+      <td>Yes. One name.</td>
     </tr>
     <tr>
       <td>A painted surface tells its children their ground</td>
-      <td><code>.ground(_:)</code>, <code>.codeWell(in:)</code> and <code>Pane</code> publish <code>\.ground</code>. <code>Composer</code> and the delivery picker paint the well and publish nothing.</td>
-      <td>Two surfaces break the rule, both through the alias. The plan fixes both.</td>
+      <td><code>.ground(_:)</code>, <code>.codeWell(in:)</code>, <code>Pane</code> and now <code>Composer</code> publish <code>\.ground</code>. The delivery picker uses <code>.codeWell(in:)</code>.</td>
+      <td>Yes for every well. Two ternary <code>stage</code> backgrounds elsewhere still escape the discipline test (deferred).</td>
     </tr>
     <tr>
       <td>The docked footer for a pane's input</td>
-      <td><code>Composer</code> in <code>LoopflowDesign</code> and <code>DESIGN.md</code>; "Command Bar" in <code>ChatComposerView</code> (<code>commandBar</code> and two comments)</td>
-      <td>Two names for one surface. The plan did not cover this. Added.</td>
+      <td><code>Composer</code> everywhere. <code>ChatComposerView.commandBar</code> is now <code>composer</code>; the two "Command Bar" comments are gone.</td>
+      <td>Yes. One name.</td>
     </tr>
     <tr>
       <td>Pane focus</td>
@@ -32,49 +32,43 @@
   </tbody>
 </table>
 
-<h2>Biggest mismatch: <code>Composer</code> paints a well its children cannot see</h2>
+<h2>Acceptance check</h2>
+<ul>
+  <li><strong>Met.</strong> <code>rg -i 'command ?bar' swift DESIGN.md</code> returns nothing at <code>HEAD</code> (run in this pass).</li>
+  <li><strong>Met, from the implement and compress logs.</strong> 67 tests in 4 suites passed for <code>DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests|ThemeTests</code> (<code>.lf/scratch/desktop-final.log</code>); the contrast test that compress touched afterwards passed again (<code>.lf/scratch/compress-contrast.log</code>). This review did not rerun them.</li>
+  <li><strong>Deferred to CI.</strong> Full Swift and iOS suites, including <code>MachineThemeTests.testComposerSelectionFollowsTheMachineTheme</code>.</li>
+</ul>
 
-<p><code>DESIGN.md</code> says a surface that paints must publish the result. <code>Composer</code> paints the well when focused and leaves <code>\.ground</code> at whatever the pane set. The discipline test never caught it, because the paint was spelled <code>commandBarBase</code> and sat inside a ternary.</p>
+<h2>Biggest mismatch, now closed: <code>Composer</code> painted a well its children could not see</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><code>Composer.swift</code> at <code>HEAD</code>: paints, does not publish.</p>
-    <lf-file path="swift/LoopflowDesign/Data/Composer.swift" lines="14-21"></lf-file>
+    <p>Painted through an alias inside a ternary, published nothing.</p>
+    <pre><code>content
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(focused ? palette.commandBarBase : .clear)</code></pre>
   </div>
   <div slot="after">
-    <p>Planned: same paint, same shape, and the ground follows it.</p>
-    <pre><code>public var body: some View {
-    let well = palette.definition.codeWell
-    content
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.ground, focused ? well.over(ground) : ground)
-        .background(focused ? well.color : .clear)
-        .overlay(alignment: .top) { … }
-}</code></pre>
+    <p>Same paint, same unshaped bleed, and the ground follows it.</p>
+    <lf-file path="swift/LoopflowDesign/Data/Composer.swift" lines="15-24"></lf-file>
   </div>
 </lf-component>
 
-<p>The planned body repeats one line of the existing shaped modifier:</p>
+<p>The probe that holds the contract renders a child over <code>background</code> in a theme where <code>background</code> and <code>stage</code> differ, so a fallback to the default ground would fail it:</p>
 
-<lf-file path="swift/LoopflowDesign/Tokens/Ground.swift" lines="44-55"></lf-file>
+<lf-file path="swift/LoopflowTests/WorkPaletteTests.swift" lines="95-109"></lf-file>
 
-<p><strong>Recommendation:</strong> build it as planned. Who would notice: nobody in the shipped apps today. Only three views read <code>\.ground</code>. <code>CodeWell</code> passes it on, and the other two (<code>TextSelectionTint</code>, <code>MobileListSearch</code>) are iOS only. In <code>ChatComposerView</code> the input card republishes <code>stage</code> inside <code>Composer</code>, so its selection tint is already right. The fix makes the next direct child of <code>Composer</code> on Mobile get the right selection tint without anyone remembering to. The new probe test is the only evidence the contract holds, so it stays.</p>
+<p>Who notices in the shipped apps: nobody. On Mac only <code>CodeWell</code> reads <code>\.ground</code>, and it passes it on. On iOS the Chat input card republishes <code>stage</code> inside <code>Composer</code>. The change makes the next direct child of <code>Composer</code> on Mobile get the right selection tint unprompted.</p>
 
-<h2>What I changed in the plan</h2>
+<h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Drop the view-identity assertion from the Composer probe" recommendation="Fix here">
-  <p><em>This work.</em> The plan's third assertion checked that a child's <code>@State</code> survives a focus toggle. Both modifiers use ternaries, so there is no <code>if focused</code> branch that could reset the child. The test guarded a shape the plan already rejected. The two ground assertions remain. Applied to <code>plan.md</code>; add it back if <code>Composer</code> ever branches around <code>content</code>.</p>
-</lf-component>
+<p>None blocks. One difference from the plan, accepted: the plan said to reword the two "Command Bar" comments to "the Composer"; compress deleted them instead, along with the comment on the renamed property. They restated the layout that <code>DESIGN.md</code> describes.</p>
 
-<lf-component name="decision" id="f2" title="Fold the leftover “Command Bar” name into Composer" recommendation="Fix here">
-  <p><em>This work, three lines.</em> Deleting <code>commandBarBase</code> leaves <code>ChatComposerView</code> as the only place that still calls the footer a Command Bar. The acceptance check is now <code>rg -i 'command ?bar' swift DESIGN.md</code> returning nothing.</p>
-  <lf-file path="swift/Loopflow/Views/Chat/ChatComposerView.swift" lines="112-115"></lf-file>
-</lf-component>
+<h2>Deferred findings (for ship-review)</h2>
 
-<h2>Deferred findings</h2>
-
-<lf-component name="decision" id="f3" title="Composer becomes the fourth hand-written ground publisher" recommendation="Drop">
-  <p><em>Separate outcome, about six lines.</em> An internal <code>CodeWell(shape: nil, painted: focused)</code> in <code>Ground.swift</code> would keep the <code>well.over(ground)</code> line in one place with no new public modifier. Kickoff chose inline, and inline is three lines. Revisit when a second unshaped or conditional well appears.</p>
+<lf-component name="decision" id="f3" title="Composer is the fourth hand-written ground publisher" recommendation="Drop">
+  <p><em>Separate outcome, about six lines.</em> <code>Composer</code> repeats <code>CodeWell</code>'s <code>well.over(ground)</code> line. An internal <code>CodeWell(shape: nil, painted: focused)</code> in <code>Ground.swift</code> would hold it once. Revisit when a second unshaped or conditional well appears.</p>
+  <lf-file path="swift/LoopflowDesign/Tokens/Ground.swift" lines="44-55"></lf-file>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="Composer(focused:) restates Pane(isFocused:)" recommendation="Drop">
@@ -82,12 +76,12 @@
 </lf-component>
 
 <lf-component name="decision" id="f5" title="Ternary backgrounds escape surfacesPublishTheirGround" recommendation="File Task">
-  <p><em>Separate outcome, already listed as out of scope.</em> The regex matches <code>.background(palette.stage…)</code> but not <code>.background(cond ? palette.stage : .clear)</code>, which is how <code>Composer</code> hid. Two known sites: <code>ChatComposerView.swift:74</code> and <code>RepositoryCard.swift:45</code>.</p>
+  <p><em>Separate outcome.</em> The regex matches <code>.background(palette.stage…)</code> but not <code>.background(cond ? palette.stage : .clear)</code>, which is how <code>Composer</code> hid. Two known sites: <code>ChatComposerView.swift:73</code> and <code>RepositoryCard.swift:45</code>.</p>
 </lf-component>
 
 <h2>Notes</h2>
 <ul>
-  <li>The ratchet baseline should drop by one for <code>Loopflow.paletteReference</code>. The plan now says to commit the count the test reports (expected 134 to 133) and not trust the number in the plan.</li>
-  <li><code>LoopflowPalette</code> keeps its other role aliases (<code>selectionEdge</code>, <code>keyboardFocus</code>, <code>linkHover</code>, <code>actionInk</code>, <code>actionHover</code>). Those name live roles. <code>commandBarBase</code> named a role that no longer exists.</li>
+  <li><code>LoopflowPalette</code> keeps its other role aliases (<code>selectionEdge</code>, <code>keyboardFocus</code>, <code>linkHover</code>, <code>actionInk</code>, <code>actionHover</code>). Those name live roles; <code>commandBarBase</code> named one that no longer exists.</li>
+  <li>The ratchet baseline dropped <code>Loopflow.paletteReference</code> 134 to 133, as the test reported.</li>
   <li>No open questions need a person.</li>
 </ul>

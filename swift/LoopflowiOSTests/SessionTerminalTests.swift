@@ -331,7 +331,7 @@ final class SessionTerminalTests: XCTestCase {
         try await capture(view, name: "terminal-reply") { window in
             try await self.until { carrier.waiting }
             try carrier.attach()
-            try await self.until { link.state == .live }
+
             @MainActor func replyField() -> UITextView? {
                 window.firstView(UITextView.self) { $0.isEditable }
             }

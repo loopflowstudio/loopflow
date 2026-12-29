@@ -226,8 +226,8 @@ struct WorkPaletteTests {
         #expect(try row.findAll(ViewType.Text.self).map { try $0.string() } == ["Draft"])
         #expect(row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.isEmpty)
 
-        var failed = try #require(rows.first { $0.failed })
-        failed.statusWord = "Xyzzy"
+        let reported = try #require(rows.first { $0.failed })
+        let failed = try WorkFixtureTransport.editing(reported) { $0["status_word"] = "Xyzzy" }
         let palette = LoopflowPalette.dark
         let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
             .environment(\.palette, palette).inspect()

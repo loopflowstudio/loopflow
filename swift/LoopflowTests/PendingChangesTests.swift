@@ -206,6 +206,35 @@ struct PendingChangesTests {
         #expect(resumed?.readAt == at(5))
     }
 
+    @Test func pauseOnlyLabelsTheVisibleRun() throws {
+        let attendance = try JSONDecoder().decode(WorkAttendance.self, from: loadFixtureData("contract_work_attendance.json"))
+        let execution = attendance.execution
+        let run = try #require(execution.primaryRun)
+        let row = MobileTaskRow(id: execution.workId, title: "Review",
+                                placements: [.init(machine: "mini", execution: execution)])
+        let pause = ServedWrite.runPause(work: row.id, run: run.id, machine: "mini")
+        func preview(_ write: ServedWrite, on source: MobileTaskRow) -> MobileTaskRow {
+            let changes = PendingChanges { _, _ in nil }
+            changes.make(write, subject: source.title, verb: "changed", notices: notices)
+            return changes.apply(to: [source], readAt: nil)[0]
+        }
+
+        let predicted = preview(pause, on: row)
+        #expect(predicted.status == .pending("Pausing…"))
+        #expect(preview(.workComplete(work: row.id, children: nil), on: predicted).status == nil)
+        #expect(preview(.runPause(work: row.id, run: run.id, stop: true, machine: "mini"), on: row) == row)
+        #expect(preview(.runPause(work: row.id, run: run.id, machine: "studio"), on: row) == row)
+        let previous = RunId(rawValue: "run_00000000000040008000000000000002")
+        #expect(preview(.runPause(work: row.id, run: previous, machine: "mini"), on: row) == row)
+
+        let waiting = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(.waiting) }
+        var checkpoint = row
+        checkpoint.placements = [.init(machine: "mini", execution: waiting)]
+        #expect(preview(pause, on: checkpoint) == checkpoint)
+        checkpoint.placements = row.placements + [.init(machine: "studio", execution: waiting)]
+        #expect(preview(pause, on: checkpoint) == checkpoint)
+    }
+
     enum PauseReply: CaseIterable {
         case accepted, refused, refusedAfterPlanningAdvanced
     }
@@ -263,10 +292,12 @@ struct PendingChangesTests {
         let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
                                  subject: row.title, verb: "paused", notices: notices)
         let predicted = try #require(changes.apply(to: [row], readAt: initial.readAt).first)
-        #expect(predicted.state == .stopped)
-        #expect(predicted.status?.word == "Stopped")
-        #expect(predicted.status?.mark == .muted)
-        #expect(predicted.status?.tone == nil)
+        #expect(predicted.placements == row.placements)
+        #expect(predicted.state == .working)
+        #expect(predicted.runningRun?.status == run.status)
+        #expect(predicted.status == .pending("Pausing…"))
+        let cached = try #require(restored.rows[row.id])
+        #expect(changes.apply(to: [cached], readAt: nil) == [cached])
         await pause.value
         if reply == .refused {
             #expect(!changes.hasPendingRunControl(for: row.id))
@@ -279,7 +310,7 @@ struct PendingChangesTests {
         let lagging = try await nextReading()
         #expect(lagging.readAt == at(fence - 1))
         #expect(changes.hasPendingRunControl(for: row.id))
-        #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
+        #expect(changes.apply(to: [row], readAt: lagging.readAt) == [predicted])
 
         machines.yield(try fleet(fence))
         let current = try await nextReading()

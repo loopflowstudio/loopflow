@@ -32,21 +32,22 @@ final class SessionChatTests: XCTestCase {
     }
 
     func testFindAndCommandFieldsKeepTypedWords() async throws {
+        let body = ChatText("""
+            The tests are running on the Machine where you started the Task. You can close this window while they finish.
+
+            Run lf status to check progress.
+            """)
+        let message = ChatItem(key: .init(sourceGen: "test", recordLocator: "1", partOrdinal: 0),
+                               content: .message(body: body))
+        let turn = ChatTurn(key: message.key, conversation: .init(harness: "codex", agentSessionID: "find"),
+                            state: .running, items: [message])
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
+
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let model = SessionChatModel()
-            let body = ChatText("""
-                The tests are running on the Machine where you started the Task. You can close this window while they finish.
-
-                Run lf status to check progress.
-                """)
-            let message = ChatItem(key: .init(sourceGen: "test", recordLocator: "1", partOrdinal: 0),
-                                   content: .message(body: body))
-            let turn = ChatTurn(key: message.key, conversation: .init(harness: "codex", agentSessionID: "find"),
-                                state: .running, items: [message])
-            model.apply(.available(ChatTranscript(source: .read, hasOlder: false, turns: [turn])))
-            let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
             let chat = SessionChatView(model: model, actions: actions).background(theme.palette.surface).scene(theme)
             try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
                 @MainActor func type(_ text: String, line: UInt = #line) async throws {
@@ -58,7 +59,7 @@ final class SessionChatTests: XCTestCase {
                     XCTAssertEqual(field.smartDashesType, .no, line: line)
                     XCTAssertEqual(field.smartInsertDeleteType, .no, line: line)
                     field.insertText(text)
-                    try await Self.until(line: line) { field.text == text }
+                    XCTAssertEqual(field.text, text, line: line)
                 }
 
                 model.openFind()

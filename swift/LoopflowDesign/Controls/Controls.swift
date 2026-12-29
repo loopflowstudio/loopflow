@@ -347,11 +347,10 @@ public struct InputField: View {
                               focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
         var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
         field.role = .search
-        #if os(iOS)
-        return field.asTyped().submitLabel(.search)
-        #else
-        return field
-        #endif
+        return field.asTyped()
+            #if os(iOS)
+            .submitLabel(.search)
+            #endif
     }
 
     /// A monospaced editor for structured text such as YAML.

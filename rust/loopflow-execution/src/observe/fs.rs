@@ -50,6 +50,21 @@ impl Cache {
                 })
     }
 
+    /// Subscribe a Task files callback to the shared watcher for `checkout` and
+    /// its Git metadata directory. Path preparation and worker spawn errors return
+    /// before registration. Backend failures after registration arrive through `changed`.
+    pub(crate) fn watch_checkout_paths(
+        self: &Arc<Self>,
+        checkout: &Path,
+        changed: impl Fn(notify::Result<Vec<String>>) + Send + Sync + 'static,
+    ) -> anyhow::Result<FsWatchGuard> {
+        let paths = WatchPaths::checkout(checkout)?;
+        let watcher = self
+            .fs_watcher()
+            .ok_or_else(|| anyhow::anyhow!("shared filesystem watcher could not start"))?;
+        Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))
+    }
+
     /// Watch all existing harness transcript roots through this cache's single
     /// shared filesystem watcher until the returned guard drops.
     pub(crate) fn watch_transcripts(self: &Arc<Self>) -> FsWatchGuard {
@@ -91,21 +106,6 @@ impl Drop for FsWatchGuard {
     }
 }
 
-/// Subscribe a Task files callback to the shared watcher for `checkout` and
-/// its Git metadata directory. Path preparation and worker spawn errors return
-/// before registration. Backend failures after registration arrive through `changed`.
-pub(crate) fn watch_checkout_paths(
-    checkout: &Path,
-    changed: impl Fn(notify::Result<Vec<String>>) + Send + Sync + 'static,
-) -> anyhow::Result<FsWatchGuard> {
-    let paths = WatchPaths::checkout(checkout)?;
-    let cache = Cache::shared();
-    let watcher = cache
-        .fs_watcher()
-        .ok_or_else(|| anyhow::anyhow!("shared filesystem watcher could not start"))?;
-    Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))
-}
-
 const FS_EVENT_QUEUE_CAPACITY: usize = 4096;
 
 #[derive(Default, Debug)]
@@ -120,6 +120,8 @@ struct FsEventQueueState {
     overflowed: bool,
     wanted_changed: bool,
     closed: bool,
+    #[cfg(test)]
+    processed: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl FsEventQueue {
@@ -149,6 +151,10 @@ impl FsEventQueue {
         let mut state = self
             .ready
             .wait_while(self.state.lock().expect("fs event queue"), |state| {
+                #[cfg(test)]
+                if state.processed.is_some() {
+                    return false;
+                }
                 !state.closed
                     && !state.wanted_changed
                     && !state.overflowed
@@ -347,6 +353,10 @@ impl FsWatcher {
                     route_fs_events(&worker_watches, &cache, batch.events, batch.overflowed);
                     if batch.wanted_changed {
                         reconcile_watches(&worker_watches, &cache, &mut backend, &mut installed);
+                    }
+                    #[cfg(test)]
+                    if let Some(processed) = batch.processed {
+                        let _ = processed.send(());
                     }
                 }
             })?;

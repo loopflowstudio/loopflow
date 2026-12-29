@@ -162,7 +162,7 @@ pub fn connect(terminal: &TerminalId) -> Result<UnixStream> {
     match answer.answer {
         Answered::Hosted => {}
         // Not an engine error: the relay keeps trying, as for a lost server.
-        Answered::Waiting => anyhow::bail!(waiting(terminal).message),
+        Answered::Waiting => return Err(Waiting(waiting(terminal).message).into()),
         Answered::Ended => return Err(ended(terminal).into()),
     }
     socket.set_read_timeout(None)?;
@@ -214,6 +214,11 @@ pub fn ended(terminal: &TerminalId) -> crate::engine::Error {
         serde_json::json!({ "terminal_id": terminal, "exit_code": code, "provider": provider.flatten() }),
     )
 }
+
+/// A live server asked the viewer to retry, even on first attach.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct Waiting(String);
 
 /// A server of another build answered the entrance: what follows its answer
 /// is not this build's to read.
@@ -993,18 +998,23 @@ impl Registry {
         let mut client = Client::ensure(&self.place, &self.build)?;
         let holder = client.hello()?;
         let child = start_child(&self.place, &mut client, request)?;
+        // Claim settlement before publishing a child PID that may already be dead.
+        self.live
+            .lock()
+            .expect("registry lock poisoned")
+            .insert(terminal.clone(), meta.session.clone());
         if let Some(provider) = provider {
             record_opened(provider, terminal, child);
         }
-        let host = || {
-            let entry = Entry::new(self, &self.place, terminal, child.pid, 0, holder.revision)?;
-            self.live
-                .lock()
-                .expect("registry lock poisoned")
-                .insert(terminal.clone(), meta.session.clone());
-            self.send(Command::Add(terminal.clone(), Box::new(entry)))
-        };
-        host().map_err(|error| crate::engine::Error::outcome_unknown(&error).into())
+        Entry::new(self, &self.place, terminal, child.pid, 0, holder.revision)
+            .and_then(|entry| self.send(Command::Add(terminal.clone(), Box::new(entry))))
+            .map_err(|error| {
+                self.live
+                    .lock()
+                    .expect("registry lock poisoned")
+                    .remove(terminal);
+                crate::engine::Error::outcome_unknown(&error).into()
+            })
     }
 
     fn send(&self, command: Command) -> Result<()> {

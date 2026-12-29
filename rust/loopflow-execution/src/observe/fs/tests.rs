@@ -10,10 +10,7 @@ use loopflow_harness::{transcript, HarnessKind};
 use loopflow_test_support::TestRepo;
 use notify::{event::CreateKind, Event, EventHandler, EventKind, PathsMut, RecursiveMode, Watcher};
 
-use super::{
-    watch_checkout_paths, Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths,
-    FS_EVENT_QUEUE_CAPACITY,
-};
+use super::{Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths, FS_EVENT_QUEUE_CAPACITY};
 #[cfg(target_os = "macos")]
 use crate::observe::{
     derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot,
@@ -49,8 +46,9 @@ impl Watcher for Backend {
     }
 
     fn paths_mut(&mut self) -> Box<dyn PathsMut + '_> {
-        let _ = self.applying.send(());
-        let _ = self.resume.recv_timeout(WAIT);
+        if self.applying.send(()).is_ok() {
+            let _ = self.resume.recv_timeout(WAIT);
+        }
         Box::new(BackendBatch {
             backend: self,
             batch: Batch::default(),
@@ -122,6 +120,43 @@ fn fake_cache() -> (Arc<Cache>, BackendControl) {
             committed: finished,
         },
     )
+}
+
+#[derive(Debug)]
+pub(crate) struct FakeFsWatch {
+    queue: Arc<super::FsEventQueue>,
+    committed: mpsc::Receiver<Batch>,
+}
+
+impl Cache {
+    pub(crate) fn with_fake_watcher() -> (Arc<Self>, FakeFsWatch) {
+        // Dropping the pause controls lets every backend commit proceed immediately.
+        let (cache, BackendControl { committed, .. }) = fake_cache();
+        let queue = cache.fs_watcher().unwrap().queue.clone();
+        (cache, FakeFsWatch { queue, committed })
+    }
+}
+
+impl FakeFsWatch {
+    // Wait for the worker, independently of whether any listener was notified.
+    fn flush(&self) {
+        let (processed, done) = mpsc::channel();
+        let mut state = self.queue.state.lock().unwrap();
+        state.processed = Some(processed);
+        self.queue.ready.notify_one();
+        drop(state);
+        done.recv().unwrap();
+    }
+
+    pub(crate) fn installed(&self) -> HashSet<PathBuf> {
+        self.flush();
+        self.committed.try_recv().unwrap().added
+    }
+
+    pub(crate) fn push(&self, event: Event) {
+        self.queue.push(Ok(event));
+        self.flush();
+    }
 }
 
 fn wait_for(mut ready: impl FnMut() -> bool) {
@@ -251,7 +286,8 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
 fn an_unpreparable_checkout_is_refused_before_registration() {
     const CHECKOUT: &str = "LOOPFLOW_TEST_WATCH_CHECKOUT";
     if let Some(checkout) = std::env::var_os(CHECKOUT) {
-        let error = watch_checkout_paths(Path::new(&checkout), |_| {})
+        let error = Cache::shared()
+            .watch_checkout_paths(Path::new(&checkout), |_| {})
             .expect_err("the missing checkout must fail before a watch is registered");
         assert_eq!(
             error.downcast_ref::<io::Error>().unwrap().kind(),

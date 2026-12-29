@@ -10,6 +10,7 @@ use crate::harness::LaunchKind;
 use crate::store::{StoreError, StoreResult};
 use anyhow::{anyhow, Result};
 use loopflow_model::durable::TaskId;
+use loopflow_model::id::LfSessionId;
 use loopflow_storage::process::AgentProcessState;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
@@ -539,9 +540,12 @@ pub struct AgentProcessReapReport {
 }
 
 /// Settle dead agents and stop headless providers no live lf holds.
-pub fn reap_agent_processes(database: &std::path::Path) -> Result<AgentProcessReapReport> {
+pub fn reap_agent_processes(
+    database: &Path,
+    held: impl Fn(&LfSessionId) -> bool,
+) -> Result<AgentProcessReapReport> {
     let store = crate::store::open_sqlite(database)?;
-    Ok(reap_in(&store)?)
+    Ok(reap_in(&store, held)?)
 }
 
 /// An agent's holder is dead when its attachment has been released or the OS
@@ -552,7 +556,10 @@ fn holder_dead(agent: &crate::process::AgentProcessState) -> bool {
     })
 }
 
-fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
+pub(super) fn reap_in(
+    store: &SqliteStore,
+    held: impl Fn(&LfSessionId) -> bool,
+) -> StoreResult<AgentProcessReapReport> {
     let agents = store.agent_processes()?;
     let mut counts = HashMap::new();
     for agent in &agents {
@@ -562,6 +569,10 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
     }
     let mut report = AgentProcessReapReport::default();
     for agent in &agents {
+        // A held terminal owns settlement even after its child has died.
+        if held(&agent.session_id) {
+            continue;
+        }
         let Some((pid, start)) = agent.pid.zip(agent.os_started_at) else {
             // A reservation never requested a launch. Serialize with launch/takeover,
             // and require the holder to be dead before retiring it.
@@ -836,7 +847,7 @@ mod tests {
             crate::store::ProcessIdentityEvidence::Dead
         );
 
-        let report = super::reap_in(&store).unwrap();
+        let report = super::reap_in(&store, |_| false).unwrap();
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         let agent = store
             .agent_state(&attachment.agent_process_id)
@@ -1040,7 +1051,7 @@ mod tests {
             .unwrap();
             expected.push((attachment.agent_process_id, name == "retired"));
         }
-        let applied = super::reap_in(&store).unwrap();
+        let applied = super::reap_in(&store, |_| false).unwrap();
         assert!(applied.errors.is_empty());
         assert_eq!(applied.settled, 1);
         for (id, retired) in &expected {
@@ -1048,7 +1059,7 @@ mod tests {
             assert_eq!(process.completed_at.is_some(), *retired);
             assert!(process.pid.is_none());
         }
-        let retry = super::reap_in(&store).unwrap();
+        let retry = super::reap_in(&store, |_| false).unwrap();
         assert_eq!(retry.settled, 0);
         assert!(store.session("retired").unwrap().is_some());
     }
@@ -1097,8 +1108,20 @@ mod tests {
             )
             .unwrap();
             child.wait().unwrap();
+            let held = super::reap_in(&store, |id| id == &session.id).unwrap();
+            assert_eq!(held.settled, 0);
+            assert_eq!(
+                store.session_attachment(&session.id).unwrap().as_ref(),
+                Some(&attachment)
+            );
+            assert!(store
+                .agent_state(&attachment.agent_process_id)
+                .unwrap()
+                .unwrap()
+                .ended_at
+                .is_none());
             // No launcher exit receipt: the reaper must observe the OS death.
-            let report = super::reap_in(&store).unwrap();
+            let report = super::reap_in(&store, |_| false).unwrap();
             assert!(report.errors.is_empty());
             assert!(report.reaped.is_empty());
             let process = store
@@ -1268,7 +1291,7 @@ mod tests {
         assert!(child.wait().await.unwrap().success());
 
         // The Machine sees the child exit before the launcher settles the turn.
-        let report = super::reap_in(&store).unwrap();
+        let report = super::reap_in(&store, |_| false).unwrap();
         assert!(report.errors.is_empty(), "{report:?}");
         assert_eq!(report.settled, 0);
         crate::os_process::retain_lifeline(pid, lifeline);
@@ -1554,7 +1577,7 @@ mod tests {
             .unwrap();
             std::fs::set_permissions(&ps, std::fs::Permissions::from_mode(0o755)).unwrap();
             std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
-            let report = super::reap_in(&store);
+            let report = super::reap_in(&store, |_| false);
             match &previous {
                 Some(path) => std::env::set_var("PATH", path),
                 None => std::env::remove_var("PATH"),
@@ -1613,7 +1636,7 @@ mod tests {
                 .release_session_attachment(&session.id, &attached)
                 .unwrap();
         }
-        let conflict = super::reap_in(&store).unwrap();
+        let conflict = super::reap_in(&store, |_| false).unwrap();
         assert!(conflict.errors.is_empty());
         assert!(conflict.reaped.is_empty());
         assert!(child.try_wait().unwrap().is_none());
@@ -1625,7 +1648,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        let report = super::reap_in(&store).unwrap();
+        let report = super::reap_in(&store, |_| false).unwrap();
         // Always clean up this fixture's own group before assertions.
         let _ = crate::os_process::terminate_process_group(pid);
         let _ = child.wait();

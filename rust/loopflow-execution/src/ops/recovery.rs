@@ -14,10 +14,10 @@ use crate::store::ProcessIdentityEvidence;
 
 /// Settle this Machine's work, and say when the soonest Task run waiting its
 /// restart backoff comes due. Failures are logged; the next pass tries again.
-pub fn settle() -> Option<i64> {
+pub fn settle(held: impl Fn(&LfSessionId) -> bool) -> Option<i64> {
     match crate::store::database_path_from_env() {
         Ok(database) => {
-            match crate::harness::agent_process::reap_agent_processes(&database) {
+            match crate::harness::agent_process::reap_agent_processes(&database, held) {
                 Ok(report) => {
                     for error in report.errors {
                         tracing::warn!("AgentProcess settlement: {error}");

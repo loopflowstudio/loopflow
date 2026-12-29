@@ -477,14 +477,25 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
     // Closing before subscription must not report the already-recorded first
     // request as unsent.
     assert_eq!(settled_live_agents(&database), 0);
-    fs::write(home.path().join("close-terminal"), "").unwrap();
-    let output = command(&["session", "resume", &session]).output().unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
-    assert!(!stderr.contains("before submitting"), "{stderr}");
-    assert_eq!(read("native-turns.json").as_array().unwrap().len(), 1);
-    fs::remove_file(home.path().join("close-terminal")).unwrap();
-    assert_eq!(settled_live_agents(&database), 0);
+    for (marker, code) in [("close-terminal", 0), ("fail-terminal", 24)] {
+        let path = home.path().join(marker);
+        fs::write(&path, "").unwrap();
+        let output = command(&["session", "resume", &session]).output().unwrap();
+        fs::remove_file(path).unwrap();
+        // The live terminal writes to stdout. A stored exit is reported on stderr.
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.code(), Some(code), "{marker}: {text}");
+        if code != 0 {
+            assert!(text.contains("codex exited with 24."), "{text}");
+        }
+        assert!(!text.contains("before submitting"), "{text}");
+        assert_eq!(read("native-turns.json").as_array().unwrap().len(), 1);
+        assert_eq!(settled_live_agents(&database), 0);
+    }
     let output = command(&["session", "resume", &session]).output().unwrap();
     assert!(
         output.status.success(),
@@ -500,7 +511,7 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
     assert_eq!(
         settled_live_agents(&database),
         0,
-        "both launches must settle their owned providers"
+        "all launches must settle their owned providers"
     );
 }
 

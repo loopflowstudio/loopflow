@@ -25,8 +25,8 @@ mod tracked;
 pub(crate) use tracked::tracked;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
+pub(crate) use fs::FsWatchGuard;
 use fs::FsWatcher;
-pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
 pub use models::harness_catalog;
 
 use loopflow_model::contract::FileAccess;

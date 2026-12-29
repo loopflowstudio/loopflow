@@ -261,15 +261,16 @@ pub(super) fn attach_with_terminal(
         });
         socket
     } else {
-        match registry::connect(id) {
-            Ok(socket) => socket,
+        let first = match registry::connect(id) {
+            Err(error) if error.is::<registry::Waiting>() => reconnect_held(id, input),
+            result => result.map(Some),
+        };
+        match first {
+            Ok(Some(socket)) => socket,
+            Ok(None) => return Ok(()),
             Err(error) => {
-                return replace_view(
-                    id,
-                    session,
-                    input.focused,
-                    &error.downcast::<registry::OtherRevision>()?,
-                )
+                drop(terminal);
+                return finish_local_view(id, session, input.focused, error);
             }
         }
     };
@@ -489,29 +490,13 @@ fn view(
             } else {
                 let (held, session) = local.context("only a known terminal reconnects")?;
                 tracing::debug!(%reason, terminal = %held, "view reconnecting");
-                let next = reconnect_held(held, input);
-                if let Some(skew) = next
-                    .as_ref()
-                    .err()
-                    .and_then(|error| error.downcast_ref::<registry::OtherRevision>())
-                {
-                    drop(terminal.take());
-                    return replace_view(held, session, input.focused, skew);
-                }
-                // An agent that exited while no server ran ends the view as
-                // its exit would have.
-                if let Some((code, provider)) = next.as_ref().err().and_then(ended_exit) {
-                    drop(terminal.take());
-                    if let (Some(provider), 1..) = (provider, code) {
-                        eprintln!("\n{}", crate::harness::exit::exit_line(&provider, code));
+                match reconnect_held(held, input) {
+                    Ok(next) => next,
+                    Err(error) => {
+                        drop(terminal.take());
+                        return finish_local_view(held, session, input.focused, error);
                     }
-                    return if code == 0 {
-                        Ok(())
-                    } else {
-                        Err(crate::process::CommandExit(code).into())
-                    };
                 }
-                next?
             };
             let Some(next) = next else {
                 return Ok(());
@@ -874,6 +859,11 @@ fn wait_for_view(socket: &stream::Stream, read_keys: bool) -> io::Result<[libc::
 }
 
 fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Option<UnixStream>> {
+    let mut fd = libc::pollfd {
+        fd: 0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     let mut wait = Duration::from_millis(100);
     loop {
         match registry::connect(terminal) {
@@ -891,20 +881,16 @@ fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Optio
         }
         let until = Instant::now() + wait;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
-            let mut fd = libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            };
+            fd.revents = 0;
             wait_for_activity(std::slice::from_mut(&mut fd), Some(left));
             if fd.revents == 0 {
                 continue;
             }
             let mut bytes = [0; 8192];
             match io::stdin().read(&mut bytes) {
-                Ok(0) => return Ok(None),
+                Ok(0) => fd.fd = -1, // poll ignores closed input while the retry timer runs.
                 Ok(n) => {
-                    if input.paste.detaches(&bytes[..n]) {
+                    if io::stdin().is_terminal() && input.paste.detaches(&bytes[..n]) {
                         return Ok(None);
                     }
                     input.discard(&bytes[..n]);
@@ -948,15 +934,35 @@ fn replace_view(
     bail!("{skew} and {failure}; the agent keeps running. Run lf install, then lf session resume --terminal {terminal}")
 }
 
-/// The code and Session provider of a held terminal's agent, when `error` is a
-/// server's answer that the terminal ended and the store recorded its exit.
-fn ended_exit(error: &anyhow::Error) -> Option<(u8, Option<String>)> {
-    let data = error
-        .downcast_ref::<crate::engine::Error>()?
-        .data
-        .as_ref()?;
-    let code = u8::try_from(data["exit_code"].as_u64()?).ok()?;
-    Some((code, data["provider"].as_str().map(str::to_owned)))
+/// An exit can reach the store before the first viewer or between connections.
+fn finish_local_view(
+    terminal: &TerminalId,
+    session: Option<&LfSessionId>,
+    focused: bool,
+    error: anyhow::Error,
+) -> Result<()> {
+    if let Some(skew) = error.downcast_ref::<registry::OtherRevision>() {
+        return replace_view(terminal, session, focused, skew);
+    }
+    let Some(data) = error
+        .downcast_ref::<crate::engine::Error>()
+        .and_then(|error| error.data.as_ref())
+    else {
+        return Err(error);
+    };
+    let Some(code) = data["exit_code"]
+        .as_u64()
+        .and_then(|code| u8::try_from(code).ok())
+    else {
+        return Err(error);
+    };
+    if code == 0 {
+        return Ok(());
+    }
+    if let Some(provider) = data["provider"].as_str() {
+        eprintln!("\n{}", crate::harness::exit::exit_line(provider, code));
+    }
+    Err(crate::process::CommandExit(code).into())
 }
 
 pub(super) fn discard_reconnect_input(input: &mut RelayInput) -> io::Result<()> {

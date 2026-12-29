@@ -30,6 +30,12 @@ HOME = Path(__file__).resolve().parent.parent
 STEPS = HOME / "agy-steps.json"
 
 
+def _write_atomic(path: Path, text: str) -> None:
+    partial = path.with_name(f"{path.name}.{os.getpid()}")
+    partial.write_text(text)
+    partial.replace(path)
+
+
 def _emit(event, **body):
     print(json.dumps({"event": event, **body}), flush=True)
 
@@ -171,7 +177,7 @@ def _terminal():
     if (HOME / "tui-new").exists():
         conversation = str(uuid.uuid4())
         turn(conversation, (HOME / "tui-new").read_text())
-    (HOME / "tui-heard.json").write_text(json.dumps(heard))
+    _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
     if (HOME / "tui-hold").exists():
         term = HOME / "tui-term-once"
         if term.exists():
@@ -183,16 +189,24 @@ def _terminal():
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             elif action == "exit-143":
                 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+            elif action == "wait-for-release":
+                def _finish_wake(*_):
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                    _write_atomic(HOME / "term-received", str(os.getpid()))
+                    _wait((HOME / "release").exists, "wake")
+                    sys.exit(0)
+
+                signal.signal(signal.SIGTERM, _finish_wake)
             elif action == "wait-for-interrupt":
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 signal.signal(signal.SIGTERM, lambda *_: (HOME / "tui-term-seen").touch())
-        (HOME / "tui-ready").write_text(str(os.getpid()))
+        _write_atomic(HOME / "tui-ready", str(os.getpid()))
         for line in sys.stdin:
             if line.strip() == "/exit":
                 break
             if line.strip():
                 turn(conversation, line.rstrip())
-                (HOME / "tui-heard.json").write_text(json.dumps(heard))
+                _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
 
 
 def main():
@@ -286,9 +300,7 @@ def main():
     )
     steps[conversation] = step + 2
     # Whole or not at all: a Task's conversation and its worker launch at once.
-    partial = STEPS.with_name(f"{STEPS.name}.{os.getpid()}")
-    partial.write_text(json.dumps(steps))
-    partial.replace(STEPS)
+    _write_atomic(STEPS, json.dumps(steps))
 
 
 if __name__ == "__main__":

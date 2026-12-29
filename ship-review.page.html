@@ -1,0 +1,322 @@
+<header>
+  <h1>Ship review: Address <code>memory.*</code> by repository and Work ID (<code>8b004d</code>)</h1>
+  <p>
+    PR <a href="https://github.com/loopflowstudio/loopflow/pull/2398">#2398</a> at
+    <code>52e6cb06eb</code> moves <code>memory.ls</code> off checkout-path discovery onto
+    <code>RepositoryId</code> + <code>WorkId</code>, removes the wire <code>MemoryTarget</code>
+    selector enum across Rust, Swift, and Review pages, and bumps the Machine server protocol to
+    <strong>revision 58</strong> (<code>min_revision = 58</code>, folded with main’s nullable
+    Machine label change).
+  </p>
+  <p>
+    <strong>Recommendation:</strong> <strong>advance</strong>. Concept review passed with no
+    blocking mismatches, QA verified checkout-free reads, watches, writes, and Review page
+    compilation, and rendered Desktop Memory sheet screenshots were verified across all three
+    themes.
+  </p>
+</header>
+
+<section>
+  <h2>What changes for the person</h2>
+  <ul>
+    <li>
+      <strong>Desktop Memory opens directly without a checkout folder:</strong> clicking the
+      Memory button on a Work page mounts <code>WorkMemoryView</code> immediately with
+      <code>(repository, work.id)</code>, removing the <code>repo.path</code> round-trip and
+      <code>WorkMemorySheet</code> loading wrapper. Moving or deleting the checkout directory on
+      disk no longer blocks viewing, watching, adding, editing, promoting, or retiring notes so
+      long as the repository remains registered.
+    </li>
+    <li>
+      <strong>Consistent error and watch states:</strong> forgetting a repository registration
+      returns <code>not_found</code> with <code>reason: "checkout_missing"</code> and wakes live
+      Desktop memory watches as unavailable instead of showing stale notes. Foreign Work IDs,
+      changed repository selections, and mismatched peer repositories return <code>invalid</code>.
+    </li>
+    <li>
+      <strong>Schema-aligned Review page buttons:</strong> <code>data-lf</code> buttons drop
+      tagged <code>{"kind":"…"}</code> target objects. <code>memory.add</code> defaults
+      <code>work_id</code> to the page’s Work (or repository on Repository/Session pages),
+      <code>memory.promote</code> defaults omitted <code>target</code> to <code>null</code>
+      (one level up), and human Work addresses (<code>billing</code>, <code>LOO-14</code>)
+      resolve at <code>lf page build</code> time.
+    </li>
+    <li>
+      <strong>Coordinated revision 58 upgrade:</strong> Desktop, Mobile, CLI, and connected
+      Machine servers update together; older clients receive <code>incompatible</code> at
+      handshake. Rebuild interactive pages and native Review pages containing memory buttons with
+      <code>lf page build</code>.
+    </li>
+  </ul>
+
+  <h3>Wire payloads (shared Rust &amp; Swift DTO fixtures)</h3>
+  <pre><code>// memory.ls — repository + work_id, flattened local/retired (no directory, no args wrapper)
+{"type":"request","id":"memory_list","operation":{"kind":"memory.ls","repository":"repo_33333333333333333333333333333333","work_id":"task_11111111111111111111111111111111","local":false,"retired":false},"idempotency_key":null}
+
+// memory.add — explicit work_id (no MemoryTarget enum)
+{"type":"request","id":"memory_add","operation":{"kind":"memory.add","repository":"repo_33333333333333333333333333333333","work_id":"task_11111111111111111111111111111111","body":"Keep the receipt."},"idempotency_key":null}
+
+// memory.promote — required-nullable target (ancestor WorkId or null for one step up)
+{"type":"request","id":"memory_promote","operation":{"kind":"memory.promote","repository":"repo_33333333333333333333333333333333","id":"mem_11111111111111111111111111111111","target":null},"idempotency_key":null}</code></pre>
+
+  <h3>Try it</h3>
+  <pre><code># Verify checkout-free add/list, foreign work_id refusal, and removed registration refusal:
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::service::served_memory_follows_the_registered_plan_even_without_a_checkout &lt; /dev/null</code></pre>
+
+  <h3>Desktop UI verification (dark, light, and Terracotta)</h3>
+  <p>
+    Rendered from the mounted <code>WorkMemoryViewTests</code> sheet fixture after deleting its
+    checkout folder on disk and saving a note. Verified across <strong>Loopflow Dark</strong>,
+    <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):
+  </p>
+  <ul>
+    <li>
+      <strong>Pane alignment &amp; hierarchy:</strong> single header row (<code>Memory</code>
+      title + Work name on left; <code>+ Add note</code> primary button and <code>Done</code>
+      button on right), full-width search field below, and note rows showing muted metadata
+      (<code>Local · probe</code> + <code>Actions</code> menu) above body text with a clean
+      hairline divider.
+    </li>
+    <li>
+      <strong>Design controls &amp; theming:</strong> all controls come from
+      <code>LoopflowDesign</code> (<code>LoopflowButtonStyle</code>, <code>InputField</code>,
+      palette ground/accent tokens); Terracotta switches cleanly to warm ground and accent button
+      fill with readable contrast.
+    </li>
+    <li>
+      <strong>No leaked internals:</strong> zero raw <code>repo_…</code> / <code>task_…</code>
+      IDs and zero filesystem paths appear anywhere in the sheet.
+    </li>
+  </ul>
+  <p><strong>Loopflow Dark</strong></p>
+  <img src="screenshots/memory-loopflow-dark.png" alt="WorkMemoryView rendered in Loopflow Dark after checkout deletion">
+  <p><strong>Loopflow Light</strong></p>
+  <img src="screenshots/memory-loopflow-light.png" alt="WorkMemoryView rendered in Loopflow Light after checkout deletion">
+  <p><strong>Terracotta (bundled non-default theme)</strong></p>
+  <img src="screenshots/memory-terracotta.png" alt="WorkMemoryView rendered in Terracotta after checkout deletion">
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>
+    All served memory operations converge on one repository-resolution and error-mapping gate
+    (<code>memory::in_repository</code>) and enforce ownership atomically inside SQLite
+    savepoints and <code>Immediate</code> transactions. Select a subsystem on the map to inspect
+    its diff.
+  </p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="desktop" title="Desktop UI" kicker="Swift" delta="-59 lines" diff="changed">
+          Mounts <code>WorkMemoryView</code> directly with <code>(repository, work.id)</code>; drops <code>WorkMemorySheet</code> and <code>MemoryTarget</code>.
+        </lf-node>
+        <lf-node key="pages" title="Review Pages" kicker="Compiler" delta="schema-aligned" diff="changed">
+          Resolves Work addresses and fills default <code>repository</code> / <code>work_id</code> / <code>target</code> directly against JSON Schema.
+        </lf-node>
+        <lf-node key="wire" title="Wire &amp; Schema" kicker="Rev 58" delta="NOT_YET_BY_ID 16→15" diff="changed">
+          Flattens <code>memory.ls</code>, replaces <code>target</code> with <code>work_id</code> on <code>memory.add</code>, and makes <code>memory.promote.target</code> required-nullable.
+        </lf-node>
+        <lf-node key="boundary" title="Server Boundary" kicker="Authority &amp; Peers" delta="1 gate" diff="changed">
+          <code>memory::in_repository</code> resolves registered plans and maps authority errors to <code>invalid</code>; peer reads/writes fence <code>repository</code>.
+        </lf-node>
+        <lf-node key="storage" title="SQLite Storage" kicker="Savepoint" delta="+list_repository_memory" diff="changed">
+          <code>MemoryRepository</code> verifies <code>check_selected</code> and <code>check_owner</code> inside read savepoints and write transactions.
+        </lf-node>
+
+        <lf-tier label="Clients">desktop pages</lf-tier>
+        <lf-tier label="Protocol">wire</lf-tier>
+        <lf-tier label="Machine Server">boundary</lf-tier>
+        <lf-tier label="Persistence">storage</lf-tier>
+
+        <lf-edge from="desktop" to="wire" diff="changed"></lf-edge>
+        <lf-edge from="pages" to="wire" diff="changed"></lf-edge>
+        <lf-edge from="wire" to="boundary" diff="changed"></lf-edge>
+        <lf-edge from="boundary" to="storage" diff="changed"></lf-edge>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:desktop">
+        <h3>Desktop UI &amp; Swift protocol mirror</h3>
+        <p>
+          <code>WorkMemoryButton</code> opens <code>WorkMemoryView</code> directly with
+          <code>(repository, work.id)</code>; <code>WorkMemorySheet</code>,
+          <code>MemoryTarget</code>, <code>MemoryListArgs</code>, and the dead
+          <code>selected == nil</code> branches are deleted.
+        </p>
+        <lf-diff path="swift/LoopflowMac/Views/WorkMemoryView.swift" lines="20-68">
+          <lf-note line="28">Mounts WorkMemoryView directly without waiting on a repo.path fetch.</lf-note>
+        </lf-diff>
+        <p>
+          Key surviving Swift DTO: <code>WorkMemoryReading.selected: WorkId?</code> stays optional
+          because it mirrors the shared Rust <code>MemoryReading</code> also used by CLI
+          <code>lf memory ls --json</code> across-repository listings.
+        </p>
+      </section>
+
+      <section data-panel="node:pages">
+        <h3>Review page <code>data-lf</code> compilation</h3>
+        <p>
+          <code>page/operations.rs</code> drops the <code>memory::Target</code> import and the
+          post-deserialize ambient rewrite block. Unknown fields are rejected against
+          <code>OPERATION_SCHEMAS</code>, human Work addresses in <code>work_id</code>,
+          <code>parent_id</code>, and <code>memory.promote.target</code> resolve via
+          <code>work::lookup</code>, and omitted <code>memory.promote.target</code> receives
+          <code>null</code> from <code>default_for_schema</code>.
+        </p>
+        <lf-diff path="rust/loopflow/src/lf/commands/page/operations.rs" lines="118-188">
+          <lf-note line="123">Resolves human addresses (e.g. billing, LOO-14) on memory.promote.target as well as work_id and parent_id.</lf-note>
+          <lf-note line="157">Omitted work_id on memory.add binds to the page’s Work (or repository for Session pages) at build time.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:wire">
+        <h3>Wire operations &amp; revision 58 contract</h3>
+        <p>
+          <code>Read::MemoryList</code> drops <code>directory</code> and <code>ListArgs</code>
+          (removing <code>("memory.ls", "directory")</code> from <code>NOT_YET_BY_ID</code>,
+          leaving 15 directory-based operations). Writes drop intermediate
+          <code>memory::Change</code> and <code>memory::Scope</code> wrappers and call storage
+          mutations directly through <code>memory::write_repository</code>.
+        </p>
+        <lf-diff path="rust/loopflow/src/lf/commands/read.rs" lines="531-545">
+          <lf-note line="537">Typed repository + work_id replace PathBuf directory and ListArgs wrapper.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow/src/lf/commands/write.rs" lines="350-388">
+          <lf-note line="375">Required-nullable target: missing key fails parsing; explicit null promotes one step up.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:boundary">
+        <h3>Single server gate &amp; peer read fencing</h3>
+        <p>
+          <code>memory::in_repository</code> resolves <code>work_route::registration</code> on
+          every read, subscription pull, and write (never requiring the checkout folder on disk),
+          returns <code>checkout_missing</code> when removed/unknown, and converts
+          <code>StoreError::InvalidData | InvalidAuthority</code> into
+          <code>ErrorCode::Invalid</code> instead of letting server wrappers report
+          <code>unavailable</code> or <code>outcome_unknown</code>.
+        </p>
+        <lf-file path="rust/loopflow/src/lf/commands/memory.rs" lines="180-245" changes="inline">
+          <lf-note line="193">Explicit error mapping keeps foreign Work IDs and stale selections as ErrorCode::Invalid on both reads and writes.</lf-note>
+        </lf-file>
+        <p>
+          Forwarded peer reads check <code>repository</code> before running, matching
+          <code>Write::run_here</code>:
+        </p>
+        <lf-diff path="rust/loopflow/src/server/service.rs" lines="955-990">
+          <lf-note line="957">Refuses peer memory.ls requests targeting another repository before touching storage.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:storage">
+        <h3>Storage authority in SQLite savepoints</h3>
+        <p>
+          No tables, columns, or SQLite migrations change. <code>SqliteStore::list_repository_memory</code>
+          shares the savepoint body with <code>list_memory</code> and enforces
+          <code>MemoryRepository::check_selected</code> and <code>check_owner</code> atomically
+          against the same snapshot so reused paths cannot leak retained Work from an earlier
+          repository.
+        </p>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="284-303">
+          <lf-note line="287">Repository-scoped read entry point used by served reads and watches.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="442-472">
+          <lf-note line="454">Verifies the repository registration still points to the expected RepositoryId before resolving ancestry.</lf-note>
+          <lf-note line="463">Rejects foreign owners, personal root, and retained Work from an earlier repository at the same path.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong><code>memory.ls</code> requires <code>work_id</code>:</strong> across-repository
+      listing stays CLI-only (<code>lf memory ls</code>) because no served client uses it. Making
+      <code>work_id</code> nullable later is reversible without touching storage.
+    </li>
+    <li>
+      <strong><code>repository</code> + <code>work_id</code> carried together:</strong> even
+      though a Work implies its repository, keeping both on <code>memory.ls</code> and
+      <code>memory.add</code> preserves symmetry with <code>memory.{edit,retire,promote}</code>,
+      keeps <code>page_grant::granted</code> store-free across Machines, and lets peer routing
+      fence requests without opening SQLite. Mismatches return <code>invalid</code>.
+    </li>
+    <li>
+      <strong>Dropped legacy tagged targets on Review pages:</strong> zero existing
+      <code>.page.html</code> files or skills use <code>target: {"kind":"…"}</code>, and revision
+      58 already requires rebuilding pages. Pure schema-aligned shorthand keeps
+      <code>page/operations.rs</code> free of a parallel pre-schema DSL.
+    </li>
+    <li>
+      <strong>Protocol revision 58 consolidation:</strong> syncing onto <code>main</code> found
+      revision 57 already assigned to nullable Machine labels. Folding both into revision 58
+      prevents a revision 57 client from negotiating incompatible memory operations; the
+      consolidated memory upgrade note lives in
+      <code>release/unreleased/memory-wire-by-id.md</code> alongside
+      <code>release/unreleased/machine-label-nullable.md</code>.
+    </li>
+    <li>
+      <strong>Security &amp; review posture:</strong> this change tightens repository isolation by
+      removing client-supplied filesystem paths from <code>memory.ls</code>, fencing peer reads
+      on <code>repository</code>, and enforcing <code>check_selected</code> +
+      <code>check_owner</code> inside SQLite savepoints/transactions. It does not touch Modal or
+      Daytona credential forwarding, telemetry, outbound data, mobile/Tailscale auth, or release
+      publishing, so no separate <code>lf security-review</code> is needed. Because it updates a
+      core wire contract (and trims <code>NOT_YET_BY_ID</code> to 15 operations), run
+      <code>lf tech-review</code> if you want a living map of the remaining directory-addressed
+      operations.
+    </li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outside findings &amp; open questions</h2>
+
+  <lf-component name="decision" id="f1" title="1. Cross-checkout CLI lf memory" recommendation="Drop">
+    <p>
+      Served <code>memory.*</code> now runs against the registered plan without a checkout folder
+      on disk, while CLI <code>lf memory …</code> still discovers the repository from
+      <code>cwd</code> (so <code>Read::argv</code> for <code>MemoryList</code> matches CLI only
+      when run inside the checkout). No current CLI workflow needs <code>lf memory</code> outside
+      a checkout.
+    </p>
+    <div data-choice="f1" data-label="Cross-checkout CLI lf memory">
+      <button data-value="1a">1a. Drop (recommended) — keep CLI checkout-scoped until a workflow needs it</button>
+      <button data-value="1b">1b. File Task — let CLI lf memory target a registered repository without a checkout</button>
+    </div>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Support lf memory CLI by registered repository without a checkout"}'>File Task</button>
+    </p>
+  </lf-component>
+
+  <h3>Dropped without a card</h3>
+  <ul>
+    <li>
+      <strong>Drop — private <code>Deserialize</code> on CLI <code>Target</code> / <code>ListArgs</code>
+      (<code>memory.rs:53-108</code>):</strong> zero wire or schema exposure; kept solely to
+      satisfy <code>read_stream::run</code>’s <code>DeserializeOwned</code> bound on
+      <code>lf memory ls --subscribe</code>.
+    </li>
+    <li>
+      <strong>Drop — legacy <code>target: {"kind":"…"}</code> shim in <code>page/operations.rs</code>:</strong>
+      no pages or skills use it, revision 58 already requires page rebuilds, and a compiler-only
+      repository-root shorthand is local and reversible if ever needed on Task pages.
+    </li>
+  </ul>
+
+  <h3>Open question</h3>
+  <div data-choice="q2" data-label="Across-repository memory.ls on Desktop">
+    <p>
+      <strong>2. Should <code>memory.ls</code> stay strictly Work-scoped (<code>work_id: WorkId</code>)?</strong>
+      Keeping it required avoids unused nullable wire paths and dead Swift branches; changing it
+      later is reversible.
+    </p>
+    <button data-value="2a">2a. Keep work_id required (recommended)</button>
+    <button data-value="2b">2b. Plan an across-repository Desktop view (make work_id optional in a follow-up)</button>
+  </div>
+</section>

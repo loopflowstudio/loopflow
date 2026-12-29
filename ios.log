@@ -1,0 +1,100 @@
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/swift/Loopflow/Services/ServerProtocol.swift:373:14: warning: case is already handled by previous patterns; consider removing it
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+note: Run script build phase 'Stamp app build identity' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'LoopflowiOS' from project 'LoopflowMobile')

@@ -1,0 +1,25 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.57s
+     Running tests/integration.rs (target/debug/deps/integration-555c5f4343e3ce1e)
+
+running 3 tests
+test page_tests::page_build_pins_images_and_rejects_unservable_sources ... ok
+test page_tests::repository_page_memory ... ok
+test config_tests::memory_mutation_prefixes_stay_in_the_current_repository ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 684 filtered out; finished in 8.83s
+
+     Running tests/served_reads.rs (target/debug/deps/served_reads-65f5732c87b4cfe6)
+
+running 1 test
+test a_client_built_from_the_description_alone_speaks_the_protocol ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.53s
+

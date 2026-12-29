@@ -26,3 +26,4 @@
    `WorkMemoryView` and a future `56 → 57` bump when `memory.ls` moves. Assumed:
    keep writes-only in 91c11c and defer `memory.ls` to a follow-up (see
    `## Deferred findings` in `plan.md`).
+5. The loopback grant uses `discover_repo_root` because `working_directory_in` falls back to the parent directory outside Git. Store the verified path with the upload semaphore so an upload grant always has a checkout.

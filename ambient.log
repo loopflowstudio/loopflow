@@ -1,0 +1,25 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning (1 duplicate)
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.95s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-b97da7cf81a9585a)
+
+running 3 tests
+test lf::commands::page::operations::tests::memory_cannot_supply_a_missing_or_foreign_registration ... ok
+test lf::commands::page::operations::tests::data_lf_expands_partial_work_create_into_strict_operation_and_rejects_unknown_fields ... ok
+test lf::commands::page::operations::tests::additions_freeze_the_page_owner_but_promotions_keep_ambient ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 762 filtered out; finished in 0.04s
+
+     Running tests/integration.rs (target/debug/deps/integration-555c5f4343e3ce1e)
+
+running 2 tests
+test page_tests::repository_page_memory ... ok
+test page_tests::loopback_serves_page_enforces_admission_and_steers_task ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 685 filtered out; finished in 9.26s
+

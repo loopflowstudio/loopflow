@@ -37,7 +37,7 @@ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow --lib served_memory_requires_a_registered_repository \
   && env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test page_tests repository_page_memory \
+  cargo test -p loopflow --test integration page_tests::repository_page_memory \
   && swift test --package-path swift --filter 'ServerProtocolTests|PendingChangesTests|WorkMemoryViewTests' < /dev/null
 ```
 
@@ -127,42 +127,33 @@ color, or visual hierarchy changes** across Desktop and Mobile.
 - Unused `const directory` and `"directory"` skip entry in `summarizeOperation` (`rust/loopflow-definitions/src/builtins/page/runtime.js`).
 
 **Explicitly excluded:**
-- `Read::MemoryList` / `watchMemory(directory:)` and `Read::MemoryBudget` stay on `directory` (see `## Deferred findings`).
+- `Read::MemoryList` / `watchMemory(directory:)` and `Read::MemoryBudget` stay on `directory` (see `## Implementation findings
+
+- An explicit ambient target with `id: null` also decodes as ambient. Freeze after strict decoding. Confirmed with a failing then passing CLI build probe and covered by the compiler test.
+- Existing browser pages send the stamped protocol revision at handshake. Rebuild all interactive browser pages, plus native pages with memory buttons.
+- SQLite EXPLAIN confirms indexed ID lookups on both repository_plans and tasks.
+
+- `working_directory_in` falls back to its input outside Git. Use `discover_repo_root` for loopback so documents outside Git have no grant. Keep the verified checkout with the upload permits.
+- Cargo has `autotests = false`. The standalone `--test page_tests` target does not exist. Run the page filters on `--test integration`.
+- The compiler rejects an explicitly foreign memory repository as well as withholding its grant. Desktop and Mobile submit the button directly after confirmation.
+
+## Deferred findings`).
 - CLI `Scope::Cli` cwd-based ambient resolution stays.
 - Desktop continues sending remote Review page operations to the local server (memory syncs via plan carriers; see `.lf/scratch/questions.md`).
 
 ## Passes
 
-### Pass 1 — Wire, `memory::write_repository`, peer check, fixtures, and Rust server tests
-Riskiest slice: changes wire contract and `Scope::Repository` ambient semantics.
-- `rust/loopflow-execution/src/machine/wire.rs`: bump `REVISION` and `MIN_REVISION` 55 → 56.
-- `rust/loopflow/src/lf/commands/write.rs`: swap `directory: PathBuf` → `repository: RepositoryId` on `MemoryAdd`/`MemoryEdit`/`MemoryPromote`/`MemoryRetire`, drop from `directory_of!`, call `memory::write_repository(repository, …)`, refuse `repository != &sender.repository` with `ErrorCode::Invalid` in `run_here`.
-- `rust/loopflow/src/lf/commands/memory.rs`: take `&RepositoryId` in `write_repository`, open `open_existing_store()` once, resolve active non-removed `record.path` from `store.sqlite.repository_checkout_record(repository)?` (returning `checkout_refusal` when absent or removed, no `Path::is_dir()` disk check), drop `directory` from `Scope::Repository` in `save`, map `Scope::Repository` + `Change::Add` + `Target::Ambient` directly to `repo.id`.
-- `rust/loopflow/src/server/schema.rs`: shrink `NOT_YET_BY_ID` (20 → 16).
-- Fixtures: update `rust/loopflow-execution/tests/fixtures/dto/server/{memory_add,memory_edit,memory_promote,memory_retire,hello,welcome,status}.json` and regenerate `tests/fixtures/dto/server_schema.json`.
-- Tests: update `rust/loopflow/src/server/service.rs` (`served_memory_requires_a_registered_repository_even_without_a_page_grant` and `a_memory_watch_follows_served_edits_promotions_and_retirement`), `rust/loopflow/tests/served_reads.rs` (`spelled()` matches `WorkCreate`/`WorkUpdate` with `unreachable!`), and add tests for: (a) served `memory.add` with `Target::Ambient` files to repository without reading cwd, (b) `write_repository` succeeds on an active registered plan without a live directory on disk and refuses removed/unknown repositories with `NotFound` (`checkout_missing`), (c) `run_here` runs forwarded `memory.add` in receiver's registered plan and refuses mismatched `repository != sender.repository` with `Invalid`.
+Passes 1–4 completed in `a7ecdca304` together for the exact revision change. 18 focused Rust tests and 75 Swift tests passed, LoopflowiOS built for arm64 Simulator, and both Task and repository CLI page builds produced path-free operations. Inspected six Review and Memory captures in `.lf/scratch/portable-review/`. Physical cross-Machine phone demo remains for review.
 
-### Pass 2 — Page compiler, page grant, loopback checkout derivation, and `page_tests` e2e
-- `rust/loopflow/src/lf/commands/page/build.rs` & `operations.rs`: remove `directory` from `PageActions` stamp; drop `"directory"` fill; fill `"repository"` from `checkout.repository`; derive `memory.add` ambient target directly from `(checkout.repository, checkout.steer)` (no new field on `Checkout`; fail at build when the page's Work is unregistered); scope `"target"` fill by `kind` while preserving `memory.promote` `target: ambient`.
-- `rust/loopflow/src/server/page_grant.rs` & `rust/loopflow/src/server/loopback.rs`: delete `PageActions.directory`; have `PageGrant::read(path)` derive `checkout = working_directory_in(path.parent())` (canonicalized, verified `path.starts_with(&root)`), pass `repository_work(&root).as_ref()` into `PageActions::from_html(&bytes, repository)`, and store `checkout: Option<PathBuf>` on `PageGrant` for scratch images and `handle_attachment`; drop `directory` from `declared` and enforce `memory.*` repository match in `in_repository`.
-- Tests: unit tests in `operations.rs` (ambient & omitted `memory.add` freeze to Task/Wave/Repository/Session, unregistered Task fails at build, `memory.promote` ambient stays `ambient`, unplanned checkout fails with ``requires `repository` ``) and `page_grant.rs` (`in_repository` accepts matching repo and rejects foreign/absent repo); update `rust/loopflow/tests/page_tests.rs` (`repository_page_memory` asserts `repository`, no `directory` on operations or `#lf-page`, plus add forged `stamp["directory"]` and foreign `memory.add` to `foreign_actions` check).
+## Implementation findings
 
-### Pass 3 — Swift protocol, mirrors, bridge deletion, and builds
-- `swift/Loopflow/Services/ServerProtocol.swift`: bump `revision` and `minRevision` 55 → 56.
-- `swift/Loopflow/Services/RegistryQuery.swift`: update `ServedWrite.memory{Add,Edit,Promote,Retire}` to `(repository:)`.
-- `swift/LoopflowMac/Views/WorkMemoryView.swift`: pass `repository: WorkId` from `WorkMemorySheet` into `WorkMemoryView`; send `repository.rawValue` on writes, keep `directory` for `watchMemory` reads.
-- `swift/LoopflowMac/Views/TaskHTMLView.swift` & `swift/LoopflowMac/Work/WorkReviewView.swift`: delete `localDirectoryOverride`, `local` check, and unused `workspace` parameter on `reader`.
-- `swift/LoopflowTests/{ServerProtocolTests,PendingChangesTests,WorkMemoryViewTests}.swift`: update for `repository:` and run `swift test` plus build `LoopflowMac` and `LoopflowiOS`.
+- An explicit ambient target with `id: null` also decodes as ambient. Freeze after strict decoding. Confirmed with a failing then passing CLI build probe and covered by the compiler test.
+- Existing browser pages send the stamped protocol revision at handshake. Rebuild all interactive browser pages, plus native pages with memory buttons.
+- SQLite EXPLAIN confirms indexed ID lookups on both repository_plans and tasks.
 
-### Pass 4 — Runtime cleanup, docs, release note, and smoke check
-- `rust/loopflow-definitions/src/builtins/page/runtime.js`: remove unused `const directory`, replace `"directory"` with `"repository"` in `summarizeOperation`.
-- Docs edited in place (written pre-implementation):
-  - `docs/orchestration.md`: updated `#lf-page` stamp description (removed `checkout`), added `repository` injection and cross-Machine / ambient `memory.add` & `memory.promote` behavior with a `memory.add` example.
-  - `docs/security.md`: updated loopback attachment and WebSocket isolation rules to reflect server-side checkout and repository derivation from the served file's canonical path (not `#lf-page`).
-  - `docs/server.md`: bumped protocol revision reference to 56, documented `memory.{add,edit,retire,promote}` taking `repository` (`RepositoryId`), and noted loopback repository confinement from disk.
-  - `docs/surfaces.md`: noted native confirmation dialog on both Desktop and Mobile for direct action buttons.
-  - `release/unreleased/page-operations-repository.md`: documented protocol revision 56 exact-match requirement, `memory.*` `repository` wire change, `#lf-page` `directory` removal, and rebuilding pre-rev-56 Review pages.
-- Smoke-compile a scratch `.page.html` with `lf page build` (including an ambient `memory.add` button) and inspect `#lf-page` JSON to verify `repository` is stamped, `directory` is absent from both `#lf-page` and its operations, and `target` is frozen to the Task's `WorkId`.
+- `working_directory_in` falls back to its input outside Git. Use `discover_repo_root` for loopback so documents outside Git have no grant. Keep the verified checkout with the upload permits.
+- Cargo has `autotests = false`. The standalone `--test page_tests` target does not exist. Run the page filters on `--test integration`.
+- The compiler rejects an explicitly foreign memory repository as well as withholding its grant. Desktop and Mobile submit the button directly after confirmation.
 
 ## Deferred findings
 

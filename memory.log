@@ -1,0 +1,26 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution/rust/loopflow-terminal)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.93s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-b97da7cf81a9585a)
+
+running 6 tests
+test server::schema::tests::current_operations_name_each_id_one_way ... ok
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::service::tests::served_memory_follows_the_registered_plan_even_without_a_checkout ... ok
+test server::service::tests::served_memory_requires_a_registered_repository_even_without_a_page_grant ... ok
+test server::service::tests::a_memory_watch_follows_served_edits_promotions_and_retirement ... ok
+test server::schema::tests::every_fixture_validates_against_its_definition ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 755 filtered out; finished in 4.05s
+

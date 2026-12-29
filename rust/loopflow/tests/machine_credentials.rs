@@ -157,6 +157,8 @@ async fn admitted_creation_publishes_through_the_machine_server() {
             .current_dir(&repo)
             .env("HTTPS_PROXY", "http://127.0.0.1:1")
             .args([
+                "-a",
+                "codex",
                 "work",
                 "create",
                 "Admitted task",

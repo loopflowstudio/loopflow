@@ -99,6 +99,16 @@ struct WorkPaletteTests {
         #expect(!colors.readabilityErrors.isEmpty)
     }
 
+    @Test("A selected row unreadable on a sheet or bordered surface invalidates a theme",
+          arguments: [false, true], [Ground.surface, .background])
+    func selectedRowOffStage(dark: Bool, ground: Ground) {
+        var colors = (dark ? LoopflowPalette.dark : .light).definition
+        let base = colors.textSecondary
+        if ground == .surface { colors.surface = base } else { colors.background = base }
+        let selected = base.mixed(with: colors.selectionFill.rgb, amount: colors.selectionFill.opacity)
+        #expect(colors.readabilityErrors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+    }
+
     @Test("Composer publishes the well over its inherited ground only when focused", arguments: [false, true])
     @MainActor
     func composerGround(focused: Bool) throws {

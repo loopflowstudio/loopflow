@@ -464,6 +464,13 @@ impl Hosted {
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
         }
+        let viewed = self.viewers.iter().any(Viewer::live);
+        self.title.set_viewed(viewed);
+        let changed = self.title.tick();
+        if let Some(update) = changed {
+            self.output.title(&update.names.terminal);
+        }
+        let title_changed = changed.is_some();
         let mut fresh_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
@@ -506,6 +513,14 @@ impl Hosted {
                     held: self.sizing.held_by(viewer),
                 });
             }
+            if fresh || title_changed {
+                if let Some(update) = self.title.latest() {
+                    viewer.event(Event::Title {
+                        terminal: update.names.terminal.clone(),
+                        workspace: update.names.workspace.clone(),
+                    });
+                }
+            }
             if fresh {
                 viewer.event(Event::ProgramStatus {
                     status: self.output.terminal.program_status().clone(),
@@ -529,11 +544,6 @@ impl Hosted {
             .viewers
             .iter()
             .any(|v| self.sizing.held_by(v) && v.current());
-        let viewed = self.viewers.iter().any(Viewer::live);
-        self.title.set_viewed(viewed);
-        if let Some(name) = self.title.tick() {
-            self.output.title(&name);
-        }
         child.forward(&mut self.pending_input);
         let mut at = child.position();
         let chunks = child.read(16);

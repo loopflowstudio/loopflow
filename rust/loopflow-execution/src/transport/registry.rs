@@ -121,7 +121,7 @@ pub struct Start {
 /// The revision of the viewer protocol following the answer. The first exchange stays fixed,
 /// so either side of an install reads the other's revision.
 // Revision 4: every view types; attach carries no input claim.
-pub const REVISION: u32 = 4;
+pub const REVISION: u32 = 5;
 
 /// Where connections to held terminals enter the server.
 pub fn entrance() -> Result<PathBuf> {

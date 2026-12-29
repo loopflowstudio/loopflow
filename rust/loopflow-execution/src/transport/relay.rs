@@ -466,7 +466,7 @@ fn view(
     let mut reports_focus = false;
     let mut returning = None;
     let mut stdin_open = true;
-    let mut title = id.map(crate::terminal_title::ViewerTitle::new);
+    let mut title = crate::terminal_title::HostTitle::default();
     let mut heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
     let mut child_code = 0;
     let mut last_response = Instant::now();
@@ -514,9 +514,6 @@ fn view(
                 continue;
             }
             acknowledgement_deadline = Some(Instant::now() + attach_timeout);
-        }
-        if let Some(title) = &mut title {
-            title.tick();
         }
         if Instant::now() >= heartbeat {
             heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
@@ -699,6 +696,13 @@ fn view(
                         | Event::Theme { .. }
                         | Event::Owner { .. }
                         | Event::ProgramStatus { .. } => {}
+                        Event::Title {
+                            terminal,
+                            workspace,
+                        } => title.apply(crate::terminal_title::Names {
+                            terminal,
+                            workspace,
+                        }),
                         Event::Directory { cwd } => {
                             if let Err(error) = std::env::set_current_dir(&cwd) {
                                 tracing::debug!(%error, "viewer cannot enter execution directory");

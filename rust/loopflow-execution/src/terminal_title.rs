@@ -7,7 +7,7 @@
 //! tmux windows follow the Session.
 
 use crate::store::session_projection;
-use crate::terminal_host::{in_rex, in_tmux, RexBlock};
+use crate::terminal_host::{in_rex, RexBlock};
 use anyhow::Context;
 use loopflow_storage::session::PrimaryScope;
 use serde_json::json;
@@ -109,13 +109,6 @@ enum HostNames {
 }
 
 impl HostNames {
-    fn env_present() -> bool {
-        in_rex()
-            || in_tmux()
-            || (std::env::var_os("CMUX_WORKSPACE_ID").is_some()
-                && std::env::var_os("CMUX_SURFACE_ID").is_some())
-    }
-
     fn current() -> Option<Self> {
         if in_rex() {
             match RexBlock::current() {
@@ -188,22 +181,22 @@ impl HostNames {
 }
 
 /// The names one attached terminal projects onto its host.
-#[derive(Debug, PartialEq)]
-struct Names {
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Names {
     /// The Task's workspace name; taskless Sessions leave the workspace alone.
-    workspace: Option<WorkspaceName>,
+    pub workspace: Option<WorkspaceName>,
     /// The Session's terminal title, for the tab or window.
-    terminal: String,
+    pub terminal: String,
 }
 
-#[derive(Debug, PartialEq)]
-struct WorkspaceName {
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WorkspaceName {
     identifier: String,
     name: String,
 }
 
 impl WorkspaceName {
-    fn new(identifier: &str, title: &str) -> Self {
+    pub(crate) fn new(identifier: &str, title: &str) -> Self {
         Self {
             identifier: identifier.to_string(),
             name: workspace_name(identifier, title),
@@ -215,7 +208,8 @@ impl WorkspaceName {
     /// identifier-first name. Anything else someone chose in cmux by hand.
     fn replaces(&self, shown: &str, published: Option<&str>) -> bool {
         let identifier = self.identifier.as_str();
-        shown != self.name
+        !identifier.is_empty()
+            && shown != self.name
             && (Some(shown) == published
                 || shown == identifier
                 || shown
@@ -256,8 +250,7 @@ pub(crate) struct TerminalTitle {
     database: PathBuf,
     session: String,
     attachment: Option<SessionAttachment>,
-    names: Names,
-    host: Option<HostNames>,
+    host: HostTitle,
     checked: Instant,
     seen_revisions: TitleRevisions,
     next_deadline: Option<i64>,
@@ -275,42 +268,17 @@ impl TerminalTitle {
         if !std::io::stderr().is_terminal() {
             return None;
         }
-        let mut title = match Self::from_session(store.path()?, store, session) {
+        let (mut title, names) = match Self::from_session(store.path()?, store, session) {
             Ok(title) => title,
             Err(error) => {
                 tracing::warn!(%error, "cannot read terminal Session name");
                 return None;
             }
         };
-        if let Err(error) = write!(
-            std::io::stderr().lock(),
-            "\x1b]0;{}\x07",
-            title.names.terminal
-        ) {
+        if let Err(error) = write!(std::io::stderr().lock(), "\x1b]0;{}\x07", names.terminal) {
             tracing::warn!(%error, "cannot set terminal Session name");
         }
-        title.publish(None);
-        Some(title)
-    }
-
-    fn viewing(held: &TerminalId) -> Option<Self> {
-        let load = || -> anyhow::Result<Option<Self>> {
-            let database = crate::store::database_path_from_env()?;
-            let store =
-                SqliteStore::open_read_only(&database, crate::store::token_key::encryption_key)?;
-            let Some(id) = store.terminal_session(held)? else {
-                return Ok(None);
-            };
-            let Some(session) = store.session(&id)? else {
-                return Ok(None);
-            };
-            Self::from_session(database, &store, &session).map(Some)
-        };
-        let mut title = load()
-            .inspect_err(|error| tracing::debug!(%error, "cannot read viewed Session name"))
-            .ok()
-            .flatten()?;
-        title.publish(None);
+        title.host.apply(names);
         Some(title)
     }
 
@@ -318,34 +286,35 @@ impl TerminalTitle {
         database: PathBuf,
         store: &SqliteStore,
         session: &LfSession,
-    ) -> anyhow::Result<Self> {
+    ) -> anyhow::Result<(Self, Names)> {
         let seen_revisions = TitleRevisions::of(store.revisions()?);
         let name = session_title(store, session)?;
-        Ok(Self {
-            attachment: store.session_attachment(&session.id)?,
-            names: name.names,
-            next_deadline: name.next_deadline,
-            seen_revisions,
-            database,
-            session: session.id.to_string(),
-            host: HostNames::current(),
-            checked: Instant::now(),
-        })
+        Ok((
+            Self {
+                attachment: store.session_attachment(&session.id)?,
+                next_deadline: name.next_deadline,
+                seen_revisions,
+                database,
+                session: session.id.to_string(),
+                host: HostTitle::default(),
+                checked: Instant::now(),
+            },
+            name.update.names,
+        ))
     }
 
     pub fn refresh(&mut self) {
-        if self.host.is_none() || self.checked.elapsed() < Duration::from_millis(500) {
+        if !self.host.active() || self.checked.elapsed() < Duration::from_millis(500) {
             return;
         }
         self.checked = Instant::now();
         match self.poll_names() {
             Ok(ViewerPoll::Unchanged) => {}
             Ok(ViewerPoll::Read(names)) => {
-                let previous = std::mem::replace(&mut self.names, names);
-                self.publish(Some(&previous));
+                self.host.apply(names);
             }
             // A replaced or released attachment must stop changing the old terminal's names.
-            Ok(ViewerPoll::Detached) => self.host = None,
+            Ok(ViewerPoll::Detached) => self.host.detach(),
             // A busy or replaced store is read again on the next check: the seen
             // revisions only advance after a read succeeds.
             Err(error) => tracing::debug!(%error, "cannot refresh terminal Session name"),
@@ -367,7 +336,7 @@ impl TerminalTitle {
             Some(title) => {
                 self.seen_revisions = current_revisions;
                 self.next_deadline = title.next_deadline;
-                Ok(ViewerPoll::Read(title.names))
+                Ok(ViewerPoll::Read(title.update.names))
             }
             None => Ok(ViewerPoll::Detached),
         }
@@ -382,16 +351,48 @@ impl TerminalTitle {
             .map(|session| session_title(store, &session))
             .transpose()
     }
+}
 
-    /// A failed rename detaches the host, so `previous` is always what it shows.
-    fn publish(&mut self, previous: Option<&Names>) {
-        let Some(host) = &self.host else {
+#[derive(Debug, Default)]
+enum HostState {
+    #[default]
+    Unresolved,
+    Connected(HostNames),
+    Detached,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct HostTitle {
+    state: HostState,
+    published: Option<Names>,
+}
+
+impl HostTitle {
+    fn active(&self) -> bool {
+        !matches!(self.state, HostState::Detached)
+    }
+
+    fn detach(&mut self) {
+        self.state = HostState::Detached;
+    }
+
+    pub fn apply(&mut self, mut names: Names) {
+        if matches!(self.state, HostState::Unresolved) {
+            self.state = HostNames::current().map_or(HostState::Detached, HostState::Connected);
+        }
+        let HostState::Connected(host) = &self.state else {
             return;
         };
+        names.terminal.retain(|c| !c.is_control());
+        if let Some(workspace) = &mut names.workspace {
+            workspace.identifier.retain(|c| !c.is_control());
+            workspace.name.retain(|c| !c.is_control());
+        }
+        let previous = self.published.as_ref();
         let published = previous
             .and_then(|names| names.workspace.as_ref())
             .map(|workspace| workspace.name.as_str());
-        for rename in renames_due(previous, &self.names) {
+        for rename in renames_due(previous, &names) {
             if let HostRename::Workspace(workspace) = rename {
                 // An unreadable name might be someone's; leave it.
                 let shown = host.shown_workspace();
@@ -401,34 +402,26 @@ impl TerminalTitle {
             }
             if let Err(error) = host.rename(&rename) {
                 tracing::warn!(%error, "terminal host title update failed; Session continues");
-                self.host = None;
+                self.detach();
                 return;
             }
         }
+        self.published = Some(names);
     }
 }
 
-impl Drop for TerminalTitle {
+impl Drop for HostTitle {
     /// A tmux window names its running program again once the Session leaves it.
     fn drop(&mut self) {
-        if let Some(HostNames::Tmux { pane }) = &self.host {
+        if let (HostState::Connected(HostNames::Tmux { pane }), Some(_)) =
+            (&self.state, &self.published)
+        {
             let _ = host_command(
                 "tmux",
                 &["set-option", "-wu", "-t", pane, "automatic-rename"],
             );
         }
     }
-}
-
-/// A viewer's host window, named for the Session it views. The execution may
-/// link its Session after the viewer attaches, so the viewer keeps looking.
-#[derive(Debug)]
-pub(crate) struct ViewerTitle {
-    held: TerminalId,
-    title: Option<TerminalTitle>,
-    /// Until when to look; executions without a Session never get one.
-    looking: Option<Instant>,
-    checked: Option<Instant>,
 }
 
 /// The store domains a terminal title reads.
@@ -493,6 +486,8 @@ pub(crate) struct TitleReader {
 #[derive(Debug)]
 struct TitleWatch {
     key: u64,
+    updates: mpsc::Receiver<TitleUpdate>,
+    latest: Option<TitleUpdate>,
     messages: mpsc::Sender<TitleMessage>,
 }
 
@@ -506,8 +501,8 @@ impl Drop for TitleWatch {
 struct WatchedTerminal {
     held: TerminalId,
     waker: UnixStream,
-    answer: mpsc::Sender<String>,
-    last_sent: Option<String>,
+    answer: mpsc::Sender<TitleUpdate>,
+    last_sent: Option<TitleUpdate>,
     next_deadline: Option<i64>,
     needs_initial: bool,
 }
@@ -542,12 +537,8 @@ impl TitleReader {
         }
     }
 
-    fn watch(
-        &self,
-        held: TerminalId,
-        waker: UnixStream,
-        answer: mpsc::Sender<String>,
-    ) -> TitleWatch {
+    fn watch(&self, held: TerminalId, waker: UnixStream) -> TitleWatch {
+        let (answer, updates) = mpsc::channel();
         let key = self.next.fetch_add(1, Ordering::Relaxed);
         let watched = WatchedTerminal {
             held,
@@ -564,6 +555,8 @@ impl TitleReader {
         ));
         TitleWatch {
             key,
+            updates,
+            latest: None,
             messages: self.messages.clone(),
         }
     }
@@ -681,7 +674,7 @@ impl ReaderState {
 
     fn sweep<F>(&mut self, read_title: &mut F)
     where
-        F: FnMut(&SqliteStore, &TerminalId) -> anyhow::Result<Option<OutputTitleReading>>,
+        F: FnMut(&SqliteStore, &TerminalId) -> anyhow::Result<Option<SessionTitle>>,
     {
         // Store file not created yet: the observer retries and will notify us.
         if !self.path.exists() {
@@ -710,7 +703,7 @@ impl ReaderState {
 
     fn run_sweep<F>(&mut self, read_title: &mut F) -> anyhow::Result<()>
     where
-        F: FnMut(&SqliteStore, &TerminalId) -> anyhow::Result<Option<OutputTitleReading>>,
+        F: FnMut(&SqliteStore, &TerminalId) -> anyhow::Result<Option<SessionTitle>>,
     {
         let store =
             SqliteStore::open_read_only(&self.path, crate::store::token_key::encryption_key)?;
@@ -730,14 +723,14 @@ impl ReaderState {
             let reading = read_title(&store, &watch.held)?;
             watch.needs_initial = false;
             match reading {
-                Some(OutputTitleReading {
-                    terminal,
+                Some(SessionTitle {
+                    update,
                     next_deadline,
                 }) => {
                     watch.next_deadline = next_deadline;
-                    if watch.last_sent.as_deref() != Some(terminal.as_str()) {
-                        watch.last_sent = Some(terminal.clone());
-                        let _ = watch.answer.send(terminal);
+                    if watch.last_sent.as_ref() != Some(&update) {
+                        watch.last_sent = Some(update.clone());
+                        let _ = watch.answer.send(update);
                         let _ = (&watch.waker).write_all(&[1]);
                     }
                 }
@@ -757,7 +750,7 @@ fn run_title_reader<F>(
     config: ReaderConfig,
     mut read_title: F,
 ) where
-    F: FnMut(&SqliteStore, &TerminalId) -> anyhow::Result<Option<OutputTitleReading>>,
+    F: FnMut(&SqliteStore, &TerminalId) -> anyhow::Result<Option<SessionTitle>>,
 {
     let mut state = ReaderState::new(path, config);
     loop {
@@ -791,20 +784,15 @@ pub(crate) struct OutputTitle {
     waker: UnixStream,
     reader: TitleReader,
     watch: Option<TitleWatch>,
-    answer: mpsc::Sender<String>,
-    names: mpsc::Receiver<String>,
 }
 
 impl OutputTitle {
     pub fn new(held: TerminalId, waker: UnixStream, reader: TitleReader) -> Self {
-        let (answer, names) = mpsc::channel();
         Self {
             held,
             waker,
             reader,
             watch: None,
-            answer,
-            names,
         }
     }
 
@@ -812,11 +800,7 @@ impl OutputTitle {
         match (viewed, self.watch.is_some()) {
             (true, false) => {
                 if let Ok(waker) = self.waker.try_clone() {
-                    self.watch = Some(self.reader.watch(
-                        self.held.clone(),
-                        waker,
-                        self.answer.clone(),
-                    ));
+                    self.watch = Some(self.reader.watch(self.held.clone(), waker));
                 }
             }
             (false, true) => {
@@ -826,25 +810,24 @@ impl OutputTitle {
         }
     }
 
-    pub fn tick(&mut self) -> Option<String> {
-        let mut latest = None;
-        while let Ok(name) = self.names.try_recv() {
-            latest = Some(name);
-        }
-        latest
+    pub fn latest(&self) -> Option<&TitleUpdate> {
+        self.watch.as_ref()?.latest.as_ref()
+    }
+
+    pub fn tick(&mut self) -> Option<&TitleUpdate> {
+        let watch = self.watch.as_mut()?;
+        watch.latest = Some(watch.updates.try_iter().last()?);
+        watch.latest.as_ref()
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct OutputTitleReading {
-    terminal: String,
-    next_deadline: Option<i64>,
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TitleUpdate {
+    pub names: Names,
+    pub session: String,
 }
 
-fn output_title(
-    store: &SqliteStore,
-    held: &TerminalId,
-) -> anyhow::Result<Option<OutputTitleReading>> {
+fn output_title(store: &SqliteStore, held: &TerminalId) -> anyhow::Result<Option<SessionTitle>> {
     let Some(id) = store.terminal_session(held)? else {
         return Ok(None);
     };
@@ -858,44 +841,12 @@ fn output_title(
     {
         return Ok(None);
     }
-    let title = session_title(store, &session)?;
-    Ok(Some(OutputTitleReading {
-        terminal: title.names.terminal,
-        next_deadline: title.next_deadline,
-    }))
-}
-
-impl ViewerTitle {
-    pub fn new(held: &TerminalId) -> Self {
-        Self {
-            held: held.clone(),
-            title: None,
-            looking: HostNames::env_present().then(|| Instant::now() + Duration::from_secs(10)),
-            checked: None,
-        }
-    }
-
-    pub fn tick(&mut self) {
-        if let Some(title) = &mut self.title {
-            title.refresh();
-            return;
-        }
-        if self.looking.is_none_or(|until| Instant::now() > until)
-            || self
-                .checked
-                .is_some_and(|checked| checked.elapsed() < Duration::from_millis(500))
-        {
-            return;
-        }
-        self.checked = Some(Instant::now());
-        self.title = TerminalTitle::viewing(&self.held);
-    }
+    session_title(store, &session).map(Some)
 }
 
 #[derive(Debug, PartialEq)]
 struct SessionTitle {
-    /// That name and where its Task stands now, with the Task's workspace name.
-    names: Names,
+    update: TitleUpdate,
     /// Earliest Unix timestamp when `Available` may turn true with no write.
     next_deadline: Option<i64>,
 }
@@ -998,11 +949,14 @@ fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<Ses
     }
     terminal.retain(|c| !c.is_control());
     Ok(SessionTitle {
-        names: Names {
-            workspace: task
-                .as_ref()
-                .map(|task| WorkspaceName::new(&task.identifier, &task.title)),
-            terminal,
+        update: TitleUpdate {
+            session: session.title.to_string(),
+            names: Names {
+                workspace: task
+                    .as_ref()
+                    .map(|task| WorkspaceName::new(&task.identifier, &task.title)),
+                terminal,
+            },
         },
         next_deadline,
     })
@@ -1068,8 +1022,8 @@ mod tests {
 
     use super::{
         display_title, duration_until_unix, now_unix, output_title, renames_due, run_title_reader,
-        workspace_name, HostRename, Names, OutputTitle, OutputTitleReading, ReaderConfig,
-        TerminalTitle, TitleReader, ViewerPoll, WorkspaceName,
+        workspace_name, HostRename, Names, OutputTitle, ReaderConfig, SessionTitle, TerminalTitle,
+        TitleReader, ViewerPoll, WorkspaceName,
     };
 
     #[test]
@@ -1098,8 +1052,7 @@ mod tests {
                 rusqlite::params![terminal, session.id],
             )
             .unwrap();
-        let mut title = TerminalTitle::from_session(path, &store, &session).unwrap();
-        title.host = None;
+        let (title, _) = TerminalTitle::from_session(path, &store, &session).unwrap();
         crate::store::sessions::rename_session(
             &store,
             &title.session,
@@ -1111,13 +1064,13 @@ mod tests {
             title
                 .read_title(&store)
                 .unwrap()
-                .map(|title| title.names.terminal),
+                .map(|title| title.update.names.terminal),
             Some("Release notes".to_string())
         );
         assert_eq!(
             output_title(&store, &terminal)
                 .unwrap()
-                .map(|reading| reading.terminal),
+                .map(|reading| reading.update.names.terminal),
             Some("Release notes".into())
         );
         attachment::claim_session_attachment(&store, &title.session, Some(&attachment), &process)
@@ -1191,6 +1144,7 @@ mod tests {
         assert!(!target.replaces("my cmux work", published));
         assert!(!target.replaces("LOO-6090 · Other Task", None));
         assert!(!target.replaces("NotLOO-609", None));
+        assert!(!WorkspaceName::new("", "invalid").replaces(" hand edited", None));
     }
 
     #[test]
@@ -1336,7 +1290,7 @@ mod tests {
                     usize,
                     &crate::store::sqlite::SqliteStore,
                     &TerminalId,
-                ) -> anyhow::Result<Option<OutputTitleReading>>
+                ) -> anyhow::Result<Option<SessionTitle>>
                 + Send
                 + 'static,
         {
@@ -1392,11 +1346,13 @@ mod tests {
             while Instant::now() < deadline {
                 let _ = std::io::Read::read(&mut self.wake, &mut buf);
                 if let Some(name) = self.output.tick() {
-                    return Some(name);
+                    return Some(name.names.terminal.clone());
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
-            self.output.tick()
+            self.output
+                .tick()
+                .map(|update| update.names.terminal.clone())
         }
 
         fn finish(self) {
@@ -1433,30 +1389,31 @@ esac
         write("window", "first");
         write("placement", "placed");
         let session = fixture.store.session(&fixture.session_id).unwrap().unwrap();
-        let mut title =
+        let (mut title, mut names) =
             TerminalTitle::from_session(fixture.path.clone(), &fixture.store, &session).unwrap();
-        title.host = Some(super::HostNames::Rex(super::RexBlock {
+        title.host.state = super::HostState::Connected(super::HostNames::Rex(super::RexBlock {
             bin_dir: Some(dir.into()),
             server: "unix:///test".into(),
             block: "mine".into(),
         }));
-        title.publish(None);
+        title.host.apply(names.clone());
         write("session", "two");
         write("window", "second");
         fixture.park_after_explore();
         title.checked -= Duration::from_secs(1);
         title.refresh();
-        title.names.terminal = format!(" \x07{}", "é".repeat(130));
-        title.publish(None);
-        title.names.terminal = " \x07 ".into();
-        title.publish(None);
+        names.terminal = format!(" \x07{}", "é".repeat(130));
+        title.host.apply(names.clone());
+        names.terminal = " \x07 ".into();
+        title.host.apply(names.clone());
         write("placement", "detached");
-        title.names.terminal = "detached".into();
-        title.publish(None);
-        assert!(title.host.is_some());
+        names.terminal = "detached".into();
+        title.host.apply(names.clone());
+        assert!(title.host.active());
+        names.terminal = "failure".into();
         std::fs::write(&bin, "#!/bin/sh\nexit 1\n").unwrap();
-        title.publish(None);
-        assert!(title.host.is_none());
+        title.host.apply(names.clone());
+        assert!(!title.host.active());
         let labels: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("labels"))
             .unwrap()
             .lines()
@@ -1481,6 +1438,7 @@ esac
             let session = fixture.store.session(id).unwrap().unwrap();
             let names = super::session_title(&fixture.store, &session)
                 .unwrap()
+                .update
                 .names;
             assert!(names.workspace.is_none());
             names.terminal
@@ -1561,6 +1519,7 @@ esac
                 assert_eq!(
                     super::session_title(store, &session)
                         .unwrap()
+                        .update
                         .names
                         .terminal,
                     format!(
@@ -1585,15 +1544,11 @@ esac
         let fixture = TitleFixture::new();
         fixture.park_after_explore();
         let session = fixture.store.session(&fixture.session_id).unwrap().unwrap();
-        let mut title =
+        let (mut title, names) =
             TerminalTitle::from_session(fixture.path.clone(), &fixture.store, &session).unwrap();
-        title.host = None;
         let mut reader = fixture.start_reader();
         reader.output.set_viewed(true);
-        assert_eq!(
-            reader.recv(Duration::from_secs(3)).unwrap(),
-            title.names.terminal
-        );
+        assert_eq!(reader.recv(Duration::from_secs(3)).unwrap(), names.terminal);
         let conn = rusqlite::Connection::open(&fixture.path).unwrap();
         for (sql, suffix) in [
             ("UPDATE runs SET is_primary=0 WHERE task_id=?1", ""),
@@ -1605,6 +1560,35 @@ esac
             assert_eq!(names.terminal, expected);
             assert_eq!(reader.recv(Duration::from_secs(3)).unwrap(), expected);
         }
+        reader.finish();
+    }
+
+    #[test]
+    fn reader_delivers_changes_outside_the_short_terminal_name() {
+        let fixture = TitleFixture::new();
+        fixture.rename("One two three four");
+        let mut reader = fixture.start_reader();
+        reader.output.set_viewed(true);
+        let initial = reader.recv(Duration::from_secs(3)).unwrap();
+        fixture.rename("One two three five");
+        assert_eq!(reader.recv(Duration::from_secs(3)).unwrap(), initial);
+        assert_eq!(
+            reader.output.latest().unwrap().session,
+            "One two three five"
+        );
+
+        rusqlite::Connection::open(&fixture.path)
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET issue_title='New task' WHERE id=?1",
+                [fixture.task_id.as_str()],
+            )
+            .unwrap();
+        assert_eq!(reader.recv(Duration::from_secs(3)).unwrap(), initial);
+        assert_eq!(
+            reader.output.latest().unwrap().names.workspace,
+            Some(WorkspaceName::new(&fixture.task_identifier, "New task"))
+        );
         reader.finish();
     }
 
@@ -1763,11 +1747,18 @@ esac
 
         // Viewer detaches: subsequent renames trigger zero reads.
         reader.output.set_viewed(false);
+        assert!(reader.output.latest().is_none());
         std::thread::sleep(Duration::from_millis(50));
         fixture.rename("After detach");
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(reader.reads(), 1);
 
+        reader.output.set_viewed(true);
+        assert!(reader.output.latest().is_none());
+        assert_eq!(
+            reader.recv(Duration::from_secs(3)).unwrap(),
+            format!("{} After detach", fixture.task_identifier)
+        );
         reader.finish();
     }
 
@@ -1780,9 +1771,8 @@ esac
         )
         .unwrap();
         let session = store.session(&fixture.session_id).unwrap().unwrap();
-        let mut title =
+        let (mut title, _) =
             TerminalTitle::from_session(fixture.path.clone(), &store, &session).unwrap();
-        title.host = None;
         drop(store);
 
         let expect_read = |poll: ViewerPoll| match poll {

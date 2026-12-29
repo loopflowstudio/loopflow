@@ -240,6 +240,11 @@ pub enum Event {
     Return {
         detach: String,
     },
+    Title {
+        terminal: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        workspace: Option<crate::terminal_title::WorkspaceName>,
+    },
     /// The execution's directory. Hosts read a terminal's foreground process as
     /// well as its reports, so the viewer enters it: host and viewer share a
     /// Machine, and the two sources must not disagree.
@@ -402,6 +407,39 @@ mod tests {
             bytes,
             include_bytes!("../../../../tests/fixtures/dto/owner/observer.bin")
         );
+    }
+
+    #[test]
+    fn mobile_title_fixture_keeps_owner_event_sequence() {
+        let events = [
+            Event::Title {
+                terminal: "LOO-12 Retry".into(),
+                workspace: Some(crate::terminal_title::WorkspaceName::new(
+                    "LOO-12", "Budget",
+                )),
+            },
+            Event::Title {
+                terminal: "Chat".into(),
+                workspace: None,
+            },
+            Event::Owner {
+                viewer: Some("mobile-viewer".into()),
+                name: None,
+                held: true,
+            },
+        ];
+        let mut bytes = Vec::new();
+        let mut scanner = Scanner::new("fixture-nonce");
+        for (seq, report) in (3..).zip(events) {
+            let payload = event("fixture-nonce", seq, report.clone());
+            assert_eq!(scanner.scan(&payload), vec![Piece::Event(seq, report)]);
+            bytes.extend(frame(Tag::Aside, &payload));
+        }
+        assert_eq!(
+            bytes,
+            include_bytes!("../../../../tests/fixtures/dto/owner/title.bin")
+        );
+        assert!(serde_json::from_str::<Event>(r#"{"type":"title","terminal":"Chat"}"#).is_err());
     }
 
     #[test]

@@ -64,7 +64,7 @@ struct CheckoutWatch {
 #[derive(Debug, Default)]
 struct PendingPaths {
     paths: BTreeSet<String>,
-    error: Option<notify::Error>,
+    error: Option<String>,
 }
 
 impl TaskFilesWatch {
@@ -102,7 +102,7 @@ impl TaskFilesWatch {
         };
         let batch = std::mem::take(&mut *watching.pending.lock().expect("file watch paths"));
         if let Some(error) = batch.error {
-            return Err(error.into());
+            anyhow::bail!(error);
         }
         let checkout = self.current.checkout.as_deref().expect("watched checkout");
         let changes = classify_changes(checkout, &batch.paths, &mut watching.ignore_failed);
@@ -265,8 +265,6 @@ mod tests {
     use std::sync::{mpsc, Arc};
 
     use loopflow_test_support::TestRepo;
-    use notify::event::{AccessKind, ModifyKind};
-    use notify::{Event, EventKind};
 
     use super::{
         classify_changes, scan_scratch_files, Cache, ChangeKind, MachineId, TaskFilesRevision,
@@ -323,7 +321,7 @@ mod tests {
         if root.join(".git").is_file() {
             roots.insert(git.clone());
         }
-        assert_eq!(backend.installed(), roots);
+        assert_eq!(backend.added_roots(), roots);
 
         // The install rescan and each subsequent change wake the subscription once.
         let mut read = || {
@@ -343,15 +341,14 @@ mod tests {
             fs::write(&path, content).unwrap();
             path
         };
-        backend.push(
-            Event::new(EventKind::Access(AccessKind::Read)).add_path(root.join("tracked.txt")),
-        );
-        assert!(wakes.try_recv().is_err());
+        #[cfg(not(target_os = "macos"))]
+        {
+            backend.push_read(root.join("tracked.txt"));
+            assert!(wakes.try_recv().is_err());
+        }
 
         let mut changed = |paths| {
-            let mut event = Event::new(EventKind::Modify(ModifyKind::Any));
-            event.paths = paths;
-            backend.push(event);
+            backend.push_changes(paths);
             read()
         };
         let (ignored, identity) = changed(vec![

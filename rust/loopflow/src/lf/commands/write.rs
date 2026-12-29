@@ -23,7 +23,7 @@ use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
 };
-use loopflow_model::durable::{Machine, MachineId, TaskId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_model::revisions::Revisions;
 use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
@@ -256,6 +256,9 @@ macro_rules! writes {
                     }
                     _ => {}
                 }
+                if self.memory_repository().is_some_and(|id| id != &sender.repository) {
+                    return Err(Error::new(ErrorCode::Invalid, "Memory change belongs to a different repository").into());
+                }
                 if let Some(workspace) = self.workspace_id() {
                     super::work_route::require_peer_workspace(&sender.repository, workspace)?;
                 }
@@ -345,11 +348,11 @@ writes! {
     /// `lf memory add`: save a note on this Work for its descendants.
     #[serde(rename = "memory.add")]
     MemoryAdd {
-        directory: PathBuf,
+        repository: RepositoryId,
         target: MemoryTarget,
         body: String,
     } => MemorySaved;
-    { target, body, .. } => memory::write_repository(directory, MemoryChange::Add {
+    { target, body, repository } => memory::write_repository(repository, MemoryChange::Add {
         target,
         text: body,
         source: "server",
@@ -358,25 +361,25 @@ writes! {
     /// `lf memory edit`: replace a note's text.
     #[serde(rename = "memory.edit")]
     MemoryEdit {
-        directory: PathBuf,
+        repository: RepositoryId,
         id: String,
         body: String,
     } => MemorySaved;
-    { id, body, .. } => memory::write_repository(directory, MemoryChange::Edit { id, text: body })?,
+    { id, body, repository } => memory::write_repository(repository, MemoryChange::Edit { id, text: body })?,
 
     /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.
     #[serde(rename = "memory.promote")]
     MemoryPromote {
-        directory: PathBuf,
+        repository: RepositoryId,
         id: String,
         target: MemoryTarget,
     } => MemorySaved;
-    { id, target, .. } => memory::write_repository(directory, MemoryChange::Promote { id, target })?,
+    { id, target, repository } => memory::write_repository(repository, MemoryChange::Promote { id, target })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.
     #[serde(rename = "memory.retire")]
-    MemoryRetire { directory: PathBuf, id: String } => MemorySaved;
-    { id, .. } => memory::write_repository(directory, MemoryChange::Retire { id })?,
+    MemoryRetire { repository: RepositoryId, id: String } => MemorySaved;
+    { id, repository } => memory::write_repository(repository, MemoryChange::Retire { id })?,
 
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]
@@ -901,20 +904,19 @@ writes! {
     { value: theme } => loopflow_execution::engine::config::theme(theme.as_deref())?,
 }
 
-/// The directory a write runs in, borrowed as `$write` is: none for a
-/// Machine-wide write.
+/// The checkout path supplied by a write, borrowed as `$write` is.
 macro_rules! directory_of {
     ($write:expr) => {
         match $write {
-            Write::MemoryAdd { directory, .. }
-            | Write::MemoryEdit { directory, .. }
-            | Write::MemoryPromote { directory, .. }
-            | Write::MemoryRetire { directory, .. }
-            | Write::FlowCustomize { directory, .. }
+            Write::FlowCustomize { directory, .. }
             | Write::SkillCustomize { directory, .. }
             | Write::FlowRun { directory, .. }
             | Write::SkillRun { directory, .. } => Some(directory),
-            Write::WorkCreate { .. }
+            Write::MemoryAdd { .. }
+            | Write::MemoryEdit { .. }
+            | Write::MemoryPromote { .. }
+            | Write::MemoryRetire { .. }
+            | Write::WorkCreate { .. }
             | Write::WorkAttend { .. }
             | Write::WorkAuto { .. }
             | Write::WorkComplete { .. }
@@ -952,6 +954,16 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    pub(crate) fn memory_repository(&self) -> Option<&RepositoryId> {
+        match self {
+            Self::MemoryAdd { repository, .. }
+            | Self::MemoryEdit { repository, .. }
+            | Self::MemoryPromote { repository, .. }
+            | Self::MemoryRetire { repository, .. } => Some(repository),
+            _ => None,
+        }
+    }
+
     /// Check the sender's scope before even a warm steer receipt can be read.
     pub(crate) fn check_peer_steer(&self, sender: &Sender) -> anyhow::Result<()> {
         let Self::SteerSend {
@@ -1471,7 +1483,7 @@ impl Remote {
     /// delivered to `machine` now.
     pub(super) fn new(
         machine: Machine,
-        repository: loopflow_model::durable::RepositoryId,
+        repository: RepositoryId,
         change: Write,
         launching: bool,
         source: Option<loopflow_execution::ops::task::remote::TaskSource>,
@@ -1755,10 +1767,7 @@ fn steer_target_missing(work: &WorkId) -> Error {
 
 /// The repository a steer for another Machine addresses, from this Machine's
 /// plan of the Work or its record of the Session.
-fn steer_repository(
-    target: &SteerTarget,
-    work: Option<&WorkId>,
-) -> anyhow::Result<loopflow_model::durable::RepositoryId> {
+fn steer_repository(target: &SteerTarget, work: Option<&WorkId>) -> anyhow::Result<RepositoryId> {
     use loopflow_storage::steer::SteerOwner;
     let store =
         loopflow_execution::machine::task::read_registry()?.context("Work registry is absent")?;

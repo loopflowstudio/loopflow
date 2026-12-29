@@ -148,7 +148,7 @@ On the page:
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
-  confirmation sheet in Desktop. Confirm to run it and replace the button
+  confirmation dialog in Desktop and Mobile. Confirm to run it and replace the button
   with an in-place receipt
   (`Filed LOO-1200`). It never enters the browser dock or Desktop's comments
   strip; if you also send queued notes with `⌘↩`, a short

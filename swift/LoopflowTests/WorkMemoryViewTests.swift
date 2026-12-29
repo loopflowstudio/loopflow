@@ -14,10 +14,13 @@ struct WorkMemoryViewTests {
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
         let created = try await fixture.json(["work", "create", "--name", "probe", "--json"])
-        let id = try #require((created["task"] as? [String: Any])?["id"] as? String)
+        let task = try #require(created["task"] as? [String: Any])
+        let id = try #require(task["id"] as? String)
+        let repository = try #require(task["parent_id"] as? String)
         let server = LocalServerFixture(fixture.lf)
         do {
-            let view = WorkMemoryView(directory: fixture.repo.path, target: .task(id), name: "Probe",
+            let view = WorkMemoryView(repository: WorkId(repository), directory: fixture.repo.path,
+                                      target: .task(id), name: "Probe",
                                       query: fixture.lf.query(server))
             let size = NSSize(width: 620, height: 560)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,

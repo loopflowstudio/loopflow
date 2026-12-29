@@ -22,11 +22,7 @@ pub struct ExitSettlement {
     pub client: bool,
     pub cwd: PathBuf,
     /// The fresh input whose terminal receipt belongs to this launch.
-    #[serde(default)]
     pub capture_key: Option<String>,
-    /// Pre-direct-launch receipts carry the launcher's log and its starting size.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub diagnostics: Option<(PathBuf, u64)>,
 }
 
 /// How the owner reports a settled provider exit.
@@ -82,15 +78,6 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
     };
     if failed {
         settled.lines.push(exit_line(&exit.provider, code));
-    }
-    if let Some((path, _)) = exit
-        .diagnostics
-        .as_ref()
-        .filter(|(path, size)| std::fs::metadata(path).is_ok_and(|info| info.len() > *size))
-    {
-        settled
-            .lines
-            .push(format!("Loopflow recorded diagnostics: {}", path.display()));
     }
     if let Some(Recording {
         store, attachment, ..
@@ -377,7 +364,6 @@ mod tests {
                 client: false,
                 cwd: home.into(),
                 capture_key: Some(capture.artifact_key()),
-                diagnostics: None,
             };
             // The store this build knows is gone by the time the provider quits.
             store
@@ -448,7 +434,6 @@ mod tests {
                     client: false,
                     cwd: home.into(),
                     capture_key: Some(capture.artifact_key()),
-                    diagnostics: None,
                 };
                 let settled = settle_exit(&exit, ExitStatus::from_raw(status));
                 assert_eq!(settled.code, code, "{status}");
@@ -513,7 +498,6 @@ mod tests {
                 client: false,
                 cwd: home.into(),
                 capture_key: Some(capture.artifact_key()),
-                diagnostics: None,
             };
             attachment::finish_session_attachment(
                 &store,

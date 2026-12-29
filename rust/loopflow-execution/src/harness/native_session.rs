@@ -331,7 +331,6 @@ pub fn prepare_held_provider(
                 client: remote,
                 cwd: session.cwd.clone(),
                 capture_key: capture_key.map(str::to_owned),
-                diagnostics: None,
             },
             store: store.clone(),
             leave,

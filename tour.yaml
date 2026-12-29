@@ -1,0 +1,10 @@
+at: b96c2a06bc6410f2cddabd9ec76e5be93f135fd5
+first:
+  - path: rust/loopflow-execution/src/harness/exit.rs
+    why: exit line type carried through settlement
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: attach waits for settlement
+  - path: rust/loopflow-execution/src/transport/relay.rs
+    why: relays failure to the terminal
+  - path: rust/loopflow-execution/src/transport/registry_tests.rs
+    why: regression test

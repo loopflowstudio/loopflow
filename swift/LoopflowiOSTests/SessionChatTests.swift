@@ -53,11 +53,7 @@ final class SessionChatTests: XCTestCase {
                 @MainActor func type(_ text: String, line: UInt = #line) async throws {
                     try await Self.until(line: line) { window.firstView(UITextField.self)?.isFirstResponder == true }
                     let field = try XCTUnwrap(window.firstView(UITextField.self), line: line)
-                    XCTAssertEqual(field.autocorrectionType, .no, line: line)
-                    XCTAssertEqual(field.autocapitalizationType, .none, line: line)
-                    XCTAssertEqual(field.smartQuotesType, .no, line: line)
-                    XCTAssertEqual(field.smartDashesType, .no, line: line)
-                    XCTAssertEqual(field.smartInsertDeleteType, .no, line: line)
+                    assertTyping(field, .literal, line: line)
                     field.insertText(text)
                     XCTAssertEqual(field.text, text, line: line)
                 }

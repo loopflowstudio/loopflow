@@ -28,6 +28,7 @@ struct MobileNewTaskView: View {
                         InputField("Work instructions",
                                    text: Binding(get: { model.instructions }, set: { model.editText($0) }),
                                    lines: .editor, style: .bare, focus: $editing)
+                            .prose()
                             .font(Typography.lede)
                             .frame(minHeight: 170)
                             .padding(Spacing.sm)

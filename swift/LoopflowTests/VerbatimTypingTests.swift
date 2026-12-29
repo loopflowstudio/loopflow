@@ -76,6 +76,7 @@ struct VerbatimTypingTests {
         let fields = VStack(spacing: 0) {
             TextEditor(text: .constant("Raw"))
             InputField("Note", text: .constant("Prose"), lines: .editor)
+                .prose()
             InputField.code("Agents", text: Binding(get: { yaml }, set: { yaml = $0 }))
         }
         let host = OffscreenSnapshot.host(fields, size: CGSize(width: 320, height: 195), theme: .dark, density: .compact)

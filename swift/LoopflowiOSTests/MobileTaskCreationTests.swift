@@ -364,7 +364,10 @@ final class MobileTaskCreationTests: XCTestCase {
             let sheet = MobileNewTaskView(model: model, onFinish: { _ in })
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
-            try await capture(sheet, name: "new-task-\(name)")
+            try await capture(sheet, name: "new-task-\(name)") { window in
+                let instructions = try XCTUnwrap(window.firstView(UITextView.self) { $0.isEditable })
+                assertTyping(instructions, .prose)
+            }
             let work = list.environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
             try await capture(work, name: "pending-work-\(name)")

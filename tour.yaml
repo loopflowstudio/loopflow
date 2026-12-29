@@ -1,0 +1,12 @@
+at: 405e84fb0cc50df5235243628f49b5d5e67cbd7f
+first:
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Receipt and Meta shapes lose legacy fields
+  - path: rust/loopflow-execution/src/harness/exit.rs
+    why: ExitSettlement drops launcher diagnostics
+  - path: rust/loopflow-execution/src/transport/hosted.rs
+  - path: rust/loopflow-execution/src/transport/registry_tests.rs
+    why: Tests cover adoption of orphaned shells
+hide:
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: One-line fallout

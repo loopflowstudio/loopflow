@@ -1,0 +1,163 @@
+<h1>Ship review: Keep Task Files’ ignored-write regression test deterministic (LOO-975)</h1>
+
+<p><strong>Summary:</strong> PR #2177 (<code>c777cc5592</code>) already deleted the flaky macOS FSEvents Swift test (<code>swift/LoopflowTests/TaskFilesTests.swift</code>) and moved live Task Files observation to the server (<code>workspace.files.watch</code> → <code>TaskFilesWatch</code>). PR #2407 replaces that lost regression coverage with a zero-sleep Rust test driving the real <code>observe::fs</code> worker and <code>TaskFilesWatch</code> pipeline across main checkouts and linked Git worktrees, and moves <code>watch_checkout_paths</code> onto <code>observe::Cache</code>. No runtime behavior, wire DTO, or UI changes.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p>Task Files observation behaves identically in production, while CI gains deterministic, sub-second coverage that git-ignored writes (<code>.lf/journal/traces/…</code> via <code>git::exclude</code>, <code>target/…</code> via <code>.gitignore</code>), parent-directory events, and read-only access events never advance <code>TaskFilesRevision</code> or change its <code>ReadingClock::Default</code> wire identity — on both main checkouts and linked worktrees.</p>
+
+  <p>Try it locally (zero sleeps, zero live OS FSEvents streams):</p>
+  <pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow-execution --lib ops::task::workspace:: &lt; /dev/null</code></pre>
+
+  <pre><code>running 2 tests
+test ops::task::workspace::tests::ignored_scratch_files_refresh_scratch_state_without_bumping_tree_revision ... ok
+test ops::task::workspace::tests::ignored_writes_from_reads_never_advance_revision ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2040 filtered out; finished in 0.61s</code></pre>
+
+  <p><strong>Limit:</strong> Because the regression test drives a fake <code>notify::Watcher</code> backend, it does not exercise macOS FSEvents or <code>notify</code>’s native coalescing (native FSEvents delivery remains covered in <code>observe::fs::tests</code>). Optional spot-check on a Mac: edit a tracked file in a linked worktree and confirm the Task Files panel refreshes.</p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <p>Only the OS watcher boundary is mocked. Events travel through the production <code>FsEventQueue</code>, <code>observe-fs</code> worker thread, <code>WatchPaths::relative</code>, <code>TaskFilesWatch::watch</code> callback, <code>PendingPaths</code>, <code>classify_changes</code> (<code>git::ignored_paths</code>), and <code>ReadingClock::Default</code> identity hashing.</p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="fake" title="FakeFsWatch" kicker="Mocked OS boundary" diff="changed">Cache::with_fake_watcher, flush, push</lf-node>
+        <lf-node key="cache" title="observe::Cache + fs" kicker="Aligned ownership" diff="changed">watch_checkout_paths, FsEventQueue</lf-node>
+        <lf-node key="watch" title="TaskFilesWatch" kicker="Regression coverage" diff="changed">observations: Arc&lt;Cache&gt;, main &amp; linked</lf-node>
+        <lf-node key="delivery" title="Subscriptions::files" kicker="Unchanged">ReadingClock::Default frame dedup</lf-node>
+
+        <lf-tier label="Test boundary">fake</lf-tier>
+        <lf-tier label="Observation">cache</lf-tier>
+        <lf-tier label="Task Files">watch</lf-tier>
+        <lf-tier label="Server wire">delivery</lf-tier>
+
+        <lf-edge from="fake" to="cache" diff="changed"/>
+        <lf-edge from="cache" to="watch" diff="changed"/>
+        <lf-edge from="watch" to="delivery"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:fake">
+        <h3>FakeFsWatch &amp; worker barrier</h3>
+        <p><code>Cache::with_fake_watcher()</code> reuses the existing <code>fake_cache()</code> / <code>Backend</code> fake in <code>observe/fs/tests.rs</code>, dropping the pause channels so <code>paths_mut()</code> commits immediately without blocking. <code>flush()</code> synchronizes with the <code>observe-fs</code> worker independently of listener wakes, so access-only events can assert zero wakes without sleeping.</p>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs/tests.rs" lines="45-58">
+          <lf-note line="49">Skip waiting on <code>resume</code> once the pause receiver is dropped, letting cross-module tests commit watch batches immediately.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs/tests.rs" lines="125-161">
+          <lf-note line="132">Reuses <code>fake_cache()</code> instead of adding a second fake backend or exposing <code>FsWatcher</code> internals.</lf-note>
+          <lf-note line="142"><code>flush()</code> waits for the worker to finish queued events and watch reconciliation, independent of whether any callback ran.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:cache">
+        <h3>observe::Cache &amp; FsEventQueue</h3>
+        <p><code>watch_checkout_paths</code> moves from a standalone free function hardcoding <code>Cache::shared()</code> onto <code>Cache</code> alongside <code>hold_checkout_watches</code> and <code>watch_transcripts</code>, and its re-export in <code>observe.rs</code> is removed. A <code>#[cfg(test)]</code> acknowledgment slot on <code>FsEventQueueState</code> powers <code>FakeFsWatch::flush()</code>.</p>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="50-67">
+          <lf-note line="56">Matches <code>hold_checkout_watches</code> and <code>watch_transcripts</code>; eliminates the lone free function calling <code>Cache::shared()</code>.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="118-163">
+          <lf-note line="124">Test-only worker barrier channel; production builds compile it out completely.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="349-363">
+          <lf-note line="358">Signals after both <code>route_fs_events</code> and <code>reconcile_watches</code> complete for the batch.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:watch">
+        <h3>TaskFilesWatch &amp; regression test</h3>
+        <p><code>TaskFilesWatch</code> stores <code>observations: Arc&lt;Cache&gt;</code> (initialized to <code>Cache::shared()</code> in <code>open()</code>, matching <code>read_stream::Reader</code>). The regression test exercises both a main repository (1 watched root) and a linked Git worktree (2 watched roots: worktree + <code>.git/worktrees/&lt;name&gt;</code>).</p>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="39-48">
+          <lf-note line="43">Holds the observation cache on the watcher with zero test-only parameters on <code>TaskFilesWatch::open</code>.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="148-174">
+          <lf-note line="152">Subscribes through <code>self.observations.watch_checkout_paths</code> so tests run the exact production callback and <code>PendingPaths</code> cap.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="277-395">
+          <lf-note line="288">Runs the identical event sequence on both a main checkout and a linked Git worktree.</lf-note>
+          <lf-note line="329">Verifies watch root installation (1 root for main checkout, 2 roots including separate git dir for linked worktree).</lf-note>
+          <lf-note line="346"><code>EventKind::Access</code> is dropped in <code>FsEventQueue::push</code> and produces zero wakes.</lf-note>
+          <lf-note line="357">Ignored <code>.lf/journal/traces/…</code> (via <code>git::exclude</code>), <code>target/…</code> (via <code>.gitignore</code>), and parent folders leave both <code>TaskFilesRevision</code> and its <code>ReadingClock::Default</code> identity unchanged.</lf-note>
+          <lf-note line="379">Follow-up ignored writes after a tracked edit still leave the revision and identity untouched, while mixed ignored+tracked batches and <code>.git/HEAD</code> advance it.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:delivery">
+        <h3>Subscriptions::files &amp; wire frame suppression</h3>
+        <p>Unchanged in this PR: <code>Subscriptions::files</code> calls <code>files.reading()</code> on each wake and publishes to <code>Delivery::run</code>, which deduplicates identical wire frames using <code>ReadingClock::Default</code>. Asserting identical <code>ReadingClock::Default</code> identity in <code>workspace.rs</code> pins that no client refresh is emitted for ignored writes.</p>
+        <lf-file path="rust/loopflow/src/server/subscriptions.rs" lines="810-839">
+          <lf-note line="833"><code>Delivery::run</code> drops frames whose <code>ReadingClock::Default</code> identity matches the last delivered frame.</lf-note>
+        </lf-file>
+      </section>
+    </div>
+  </div>
+
+  <h3>Key types &amp; contracts future work builds on</h3>
+  <table>
+    <thead>
+      <tr><th>Symbol</th><th>Location</th><th>Contract</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>Cache::watch_checkout_paths</code></td><td><code>rust/loopflow-execution/src/observe/fs.rs:56</code></td><td>Instance method on <code>Arc&lt;Cache&gt;</code> registering a checkout + git-dir path callback on that cache’s single <code>FsWatcher</code>.</td></tr>
+      <tr><td><code>Cache::with_fake_watcher</code> / <code>FakeFsWatch</code></td><td><code>rust/loopflow-execution/src/observe/fs/tests.rs:126</code></td><td><code>#[cfg(test)]</code> helper for cross-module filesystem-watch tests: <code>installed()</code> returns committed watch roots, <code>push(event)</code> delivers through <code>FsEventQueue</code> and waits for the worker.</td></tr>
+      <tr><td><code>TaskFilesWatch</code> / <code>TaskFilesRevision</code></td><td><code>rust/loopflow-execution/src/ops/task/workspace.rs:40</code></td><td>Holds <code>observations: Arc&lt;Cache&gt;</code>; splits working-tree/Git <code>revision</code> from <code>scratch_files</code> stamps. Wire shape unchanged.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="trade-offs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>Adding deterministic Rust coverage instead of closing LOO-975 with no code change:</strong> PR #2177 (<code>c777cc5592</code>) already removed the flaky Swift test from <code>main</code>. Rather than leaving the LOO-557 ignored-write invariant covered only by a unit test on <code>classify_changes</code>, this PR exercises the real watcher pipeline on <code>TaskFilesWatch</code>. Fully reversible if no Rust test is wanted.</li>
+    <li><strong>Mocking only <code>notify::Watcher</code> instead of adding test-only path wrappers or sleeping on live FSEvents:</strong> Rejected test-only wrappers around <code>WatchPaths::relative</code> and <code>PendingPaths</code> so the test drives the real worker thread, access filter, and callback path without FSEvents timing flakes.</li>
+    <li><strong>Single multi-path <code>FsEventQueue::push</code> over <code>push_batch</code> (compressed in <code>bca927daae</code>):</strong> Both native watchers and tests push one <code>notify::Event</code> (which already carries multiple paths) at a time, removing test-only batching code from <code>observe/fs.rs</code>.</li>
+    <li><strong>Security &amp; review scope:</strong> No changes to auth, secrets, credential forwarding, telemetry, outbound data, wire DTOs, or SQLite schema. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings &amp; open questions</h2>
+
+  <lf-component name="decision" id="f1" title="1. Align Desktop and Mobile TaskFilesRevision scratch_files handling" recommendation="File Task">
+    <p><code>TaskFilesRevision</code> intentionally separates working-tree <code>revision</code> from <code>scratch_files</code> (which <code>PageReader</code> uses via <code>fileStamp(for:)</code>), but Desktop and Mobile file trees handle <code>scratchFiles</code> inconsistently:</p>
+    <ul>
+      <li><strong>Desktop</strong> (<code>WorkFilesTreeStore.receive</code>) compares the full <code>TaskFilesRevision</code> struct, so any edit to <code>.lf/scratch/plan.md</code> or a compiled page refreshes every expanded directory even when <code>revision</code> did not change.</li>
+      <li><strong>Mobile</strong> (<code>TaskFilesTree.watchFiles</code>) checks only <code>machineID</code>, <code>checkout</code>, and <code>revision</code>, ignoring <code>scratchFiles</code> so new or removed scratch files wait for a working-tree change.</li>
+    </ul>
+    <lf-component name="before-after">
+      <div slot="before">
+        <h4>Desktop (<code>WorkFilesTreeStore.receive</code>)</h4>
+        <lf-file path="swift/LoopflowMac/Work/WorkFilesView.swift" lines="67-73">
+          <lf-note line="69">Compares the whole <code>TaskFilesRevision</code>, triggering a full directory tree refresh on any scratch-file stamp change.</lf-note>
+        </lf-file>
+      </div>
+      <div slot="after">
+        <h4>Mobile (<code>TaskFilesTree.watchFiles</code>)</h4>
+        <lf-file path="swift/LoopflowMobile/TaskFilesTree.swift" lines="178-191">
+          <lf-note line="183">Ignores <code>scratchFiles</code>, so scratch additions/deletions do not refresh the tree until <code>revision</code> moves.</lf-note>
+        </lf-file>
+      </div>
+    </lf-component>
+    <p>Outside this PR because Swift UI changes require the <code>desktop</code>/<code>mobile</code> flow and rendered screenshot verification.</p>
+    <p><button type="button" data-lf='{"kind":"work.create","title":"Align Desktop and Mobile TaskFilesRevision scratch_files handling","request":"Desktop WorkFilesTreeStore.receive (swift/LoopflowMac/Work/WorkFilesView.swift:67-73) compares the full TaskFilesRevision struct so any scratch edit reloads every expanded directory, while Mobile TaskFilesTree.watchFiles (swift/LoopflowMobile/TaskFilesTree.swift:178-191) ignores scratchFiles completely. Align both so working-tree revision changes refresh open directories and scratchFiles path changes refresh only .lf/scratch."}'>File Task</button></p>
+  </lf-component>
+
+  <h3>Dropped notes</h3>
+  <ul>
+    <li><strong><code>Subscriptions::files</code> unchanged-reading <code>publish()</code></strong> (<code>rust/loopflow/src/server/subscriptions.rs:833</code>) — <code>Delivery::run</code> suppresses duplicate wire frames via <code>ReadingClock::Default</code>; drop unless profiling shows wake churn under heavy builds.</li>
+    <li><strong>Bounded-memory overflow fallback</strong> (<code>PendingPaths</code> &gt; 1024 paths / <code>FsEventQueue</code> &gt; 4096 events collapsing to <code>""</code>) — intentional memory bound during large builds, not a feedback loop; drop.</li>
+    <li><strong>Watch-install and macOS FSEvents-restart rescans</strong> (<code>finish_watches</code> emitting <code>""</code> in <code>observe/fs.rs:479-481</code>) — intentional watch-gap closure; drop.</li>
+  </ul>
+
+  <h3>Open question</h3>
+  <div data-choice="c2" data-label="2. Keep Rust TaskFilesWatch regression test">
+    <p><strong>2. Scope confirmation after PR #2177:</strong> since PR #2177 (<code>c777cc5592</code>) already deleted the flaky Swift test on <code>main</code>, should we ship this deterministic Rust regression test?</p>
+    <button type="button" data-value="2a">2a. Ship PR #2407 (recommended — preserves LOO-557 coverage without sleeps)</button>
+    <button type="button" data-value="2b">2b. Drop PR #2407 and close LOO-975 as superseded by PR #2177</button>
+  </div>
+</section>

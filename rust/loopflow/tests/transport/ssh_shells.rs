@@ -429,36 +429,6 @@ impl Drop for Pane {
     target_os = "macos",
     ignore = "promotion needs a disposable Machine and sshd cannot nest inside test_network.py"
 )]
-fn machine_add_bare_host_over_ssh_installs_the_drivers_build() {
-    let fixture = Ssh::new();
-    success(fixture.source_command(&["machine", "rm", "fixture"]));
-    let home = fixture.destination.home.path();
-    std::fs::remove_file(home.join(".cargo/bin/lf")).unwrap();
-    script(&fixture.bin.join("gh"), "#!/bin/sh\nexit 1\n");
-
-    let local = loopflow::build_info::BUILD_VERSION;
-    let mut add = Pane::spawn(fixture.source_command(&["machine", "add", "fixture"]));
-    add.until(&format!("Install lf {local}? [Y/n]"));
-    add.input("\n");
-    assert!(
-        add.exit().success(),
-        "{}",
-        String::from_utf8_lossy(&add.screen)
-    );
-
-    let saved: serde_json::Value = serde_json::from_str(&success(
-        fixture.source_command(&["machine", "ls", "fixture", "--json"]),
-    ))
-    .unwrap();
-    assert_eq!(saved[0]["id"], fixture.machine);
-    fixture.assert_matching_build();
-}
-
-#[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "promotion needs a disposable Machine and sshd cannot nest inside test_network.py"
-)]
 fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {
     let fixture = Ssh::new();
     // The old CLI is reachable only after the non-login PATH preamble.

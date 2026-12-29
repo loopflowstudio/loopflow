@@ -593,7 +593,7 @@ fn open_work_in(
     Ok(work)
 }
 
-fn task_sessions_in(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec<TaskSession>> {
+fn sessions_of_task(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec<TaskSession>> {
     tx.prepare(&format!(
         "SELECT s.id,s.title,s.interactive,{},s.completed_at
             FROM agent_sessions s WHERE {} ORDER BY s.created_at,s.id",
@@ -801,7 +801,7 @@ impl SqliteStore {
     ) -> StoreResult<(TaskWorkRecords, Vec<GraphExecution>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let sessions = task_sessions_in(&tx, task)?;
+        let sessions = sessions_of_task(&tx, task)?;
         let graphs = graphs_of_task(&tx, task)?;
         let wave = if graphs.is_empty() {
             None

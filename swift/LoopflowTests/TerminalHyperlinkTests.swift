@@ -3,6 +3,7 @@ import Foundation
 @testable import Loopflow
 import Synchronization
 import Testing
+import WebKit
 @testable import LoopflowMac
 
 @Suite("Terminal links")
@@ -94,6 +95,59 @@ struct TerminalHyperlinkTests {
     func unsafeMarkdownPathsAreRefused(_ encoded: String) throws {
         let url = try #require(URL(string: encoded))
         #expect(TerminalHyperlink(url: url).refusal != nil)
+    }
+
+    @MainActor @Test(arguments: ["about:blank", "file:///co/page.html"])
+    func reviewLoadsOnlyTheSuppliedDocument(_ base: String) throws {
+        let document = try #require(URL(string: base))
+        let links = ReviewPageLinks(path: "page.html", baseURL: document) { link in
+            Issue.record("Unexpected handoff: \(link)")
+        }
+        let inline = try #require(URL(string: "about:srcdoc"))
+        let anchor = try #require(URL(string: base + "#end"))
+        for type in [WKNavigationType.reload, .formSubmitted, .formResubmitted, .backForward] {
+            #expect(links.decide(type, document, mainFrame: true) == .cancel)
+            #expect(links.decide(type, anchor, mainFrame: true) == .cancel)
+            #expect(links.decide(type, inline, mainFrame: false) == .cancel)
+        }
+        #expect(links.decide(.other, document, mainFrame: nil) == .cancel)
+        #expect(links.decide(.other, document, mainFrame: true) == .allow)
+        #expect(links.decide(.other, document, mainFrame: true) == .cancel)
+        #expect(links.decide(.other, nil, mainFrame: true) == .cancel)
+        #expect(links.decide(.other, inline, mainFrame: true) == .cancel)
+        #expect(links.decide(.other, inline, mainFrame: false) == .allow)
+        #expect(links.decide(.other, URL(string: "about:blank"), mainFrame: false) == .allow)
+        for address in ["file:///co/other.html", "file:///co/page.html?query#end", "about:srcdoc#end",
+                        "https://example.com/", "loopflow://open/task/LOO-1", "data:text/plain,hello"] {
+            let url = try #require(URL(string: address))
+            #expect(links.decide(.other, url, mainFrame: true) == .cancel)
+            #expect(links.decide(.other, url, mainFrame: false) == .cancel)
+        }
+        links.depart(baseURL: document)
+        #expect(links.decide(.other, document, mainFrame: true) == .allow)
+    }
+
+    @MainActor @Test(arguments: ["about:blank", "file:///co/page.html"])
+    func reviewKeepsAnchorsInTheMainFrameAndRoutesLinksFromEveryFrame(_ base: String) throws {
+        let document = try #require(URL(string: base))
+        var opened: [TerminalHyperlink] = []
+        let links = ReviewPageLinks(path: "page.html", baseURL: document) { opened.append($0) }
+        #expect(links.decide(.other, document, mainFrame: true) == .allow)
+        for suffix in base == "about:blank" ? ["#end", "#", "%23end", "%23"] : ["#end", "#"] {
+            let anchor = try #require(URL(string: base + suffix))
+            for type in [WKNavigationType.other, .linkActivated] {
+                #expect(links.decide(type, anchor, mainFrame: true) == .allow)
+                #expect(links.decide(type, anchor, mainFrame: false) == .cancel)
+                #expect(links.decide(type, anchor, mainFrame: nil) == .cancel)
+            }
+        }
+        #expect(opened.isEmpty)
+        let web = try #require(URL(string: "https://example.com/"))
+        for target in [true, false, nil] {
+            #expect(links.decide(.linkActivated, web, mainFrame: target) == .cancel)
+            #expect(opened == [.web(web)])
+            opened.removeAll()
+        }
     }
 
     @Test(arguments: [

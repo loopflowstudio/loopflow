@@ -265,7 +265,7 @@ mod tests {
     use std::sync::{mpsc, Arc};
 
     use loopflow_test_support::TestRepo;
-    use notify::event::{AccessKind, CreateKind, ModifyKind};
+    use notify::event::{AccessKind, ModifyKind};
     use notify::{Event, EventKind};
 
     use super::{
@@ -325,7 +325,7 @@ mod tests {
         }
         assert_eq!(backend.installed(), roots);
 
-        // The install rescan and each subsequent path batch wake the subscription once.
+        // The install rescan and each subsequent change wake the subscription once.
         let mut read = || {
             assert_eq!(wakes.try_iter().count(), 1);
             let reading = watch.reading().unwrap().clone();
@@ -341,134 +341,86 @@ mod tests {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, content).unwrap();
-            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path)
+            path
         };
-        let folder = |path: &str| {
-            Event::new(EventKind::Create(CreateKind::Folder)).add_path(root.join(path))
-        };
-        let access =
-            Event::new(EventKind::Access(AccessKind::Read)).add_path(root.join("tracked.txt"));
-        backend.push_batch([access.clone()]);
+        backend.push(
+            Event::new(EventKind::Access(AccessKind::Read)).add_path(root.join("tracked.txt")),
+        );
         assert!(wakes.try_recv().is_err());
 
-        backend.push_batch([
-            folder(".lf/journal"),
-            folder(".lf/journal/traces"),
-            folder(".lf/journal/traces/first"),
+        let mut changed = |paths| {
+            let mut event = Event::new(EventKind::Modify(ModifyKind::Any));
+            event.paths = paths;
+            backend.push(event);
+            read()
+        };
+        let (ignored, identity) = changed(vec![
+            root.join(".lf/journal"),
+            root.join(".lf/journal/traces"),
+            root.join(".lf/journal/traces/first"),
             write(".lf/journal/traces/first/events.jsonl", "{}\n"),
-            folder("target"),
+            root.join("target"),
             write("target/first", "build"),
-            access,
         ]);
-        let (ignored, identity) = read();
         assert_eq!(ignored, baseline);
         assert_eq!(identity, initial_identity);
 
-        backend.push_batch([write(".lf/scratch/plan.md", "# Plan")]);
-        let (scratch, scratch_identity) = read();
+        let (scratch, scratch_identity) = changed(vec![write(".lf/scratch/plan.md", "# Plan")]);
         assert_eq!(scratch.revision, baseline.revision);
         assert_eq!(scratch.scratch_files.len(), 1);
         assert_eq!(scratch.scratch_files[0].path, ".lf/scratch/plan.md");
         assert_ne!(scratch_identity, initial_identity);
 
-        backend.push_batch([write("tracked.txt", "two\n")]);
-        let (edited, edited_identity) = read();
+        let (edited, edited_identity) = changed(vec![write("tracked.txt", "two\n")]);
         assert_ne!(edited.revision, scratch.revision);
         assert_ne!(edited_identity, scratch_identity);
 
         // A later batch from the resulting read must not trigger another client refresh.
-        backend.push_batch([
+        let (later, identity) = changed(vec![
             write(".lf/journal/traces/second/events.jsonl", "{}\n"),
             write("target/second", "build"),
         ]);
-        let (later, identity) = read();
         assert_eq!(later, edited);
         assert_eq!(identity, edited_identity);
 
-        backend.push_batch([
+        let (mixed, _) = changed(vec![
             write("target/third", "build"),
             write("tracked.txt", "three\n"),
         ]);
-        let (mixed, _) = read();
         assert_ne!(mixed.revision, edited.revision);
 
-        backend.push_batch([
-            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(git.join("HEAD"))
-        ]);
-        let (metadata, _) = read();
+        let (metadata, _) = changed(vec![git.join("HEAD")]);
         assert_ne!(metadata.revision, mixed.revision);
-        assert!(wakes.try_recv().is_err());
     }
 
     #[test]
     fn ignored_scratch_files_refresh_scratch_state_without_bumping_tree_revision() {
         let repo = tempfile::tempdir().unwrap();
-        let git = |args: &[&str]| {
-            assert!(std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo.path())
-                .status()
-                .unwrap()
-                .success())
-        };
-        git(&["init", "-q"]);
-        std::fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
-        crate::git::scratch::ensure(repo.path()).unwrap();
-        let classify = |paths: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo.path())
+            .status()
+            .unwrap()
+            .success());
+        fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+        let scratch_dir = crate::git::scratch::ensure(repo.path()).unwrap();
+        for (paths, tree, scratch) in [
+            (&[][..], false, false),
+            (&["target/out"], false, false),
+            (&[".lf/scratch/.!4312!page.tmp"], false, true),
+            (&[".lf/scratch/page.html"], false, true),
+            (&["target/out", "note.txt"], true, false),
+            (&["target/out", ".git/index"], true, false),
+            (&["target/out", ""], true, true),
+        ] {
             let paths: BTreeSet<_> = paths.iter().map(|p| p.to_string()).collect();
-            classify_changes(repo.path(), &paths, &mut false)
-        };
-        assert_eq!(
-            classify(&[]),
-            ChangeKind {
-                tree: false,
-                scratch: false
-            }
-        );
-        assert_eq!(
-            classify(&["target/out"]),
-            ChangeKind {
-                tree: false,
-                scratch: false
-            }
-        );
-        assert_eq!(
-            classify(&[".lf/scratch/.!4312!page.tmp"]),
-            ChangeKind {
-                tree: false,
-                scratch: true
-            }
-        );
-        assert_eq!(
-            classify(&[".lf/scratch/page.html"]),
-            ChangeKind {
-                tree: false,
-                scratch: true
-            }
-        );
-        assert_eq!(
-            classify(&["target/out", "note.txt"]),
-            ChangeKind {
-                tree: true,
-                scratch: false
-            }
-        );
-        assert_eq!(
-            classify(&["target/out", ".git/index"]),
-            ChangeKind {
-                tree: true,
-                scratch: false
-            }
-        );
-        assert_eq!(
-            classify(&["target/out", ""]),
-            ChangeKind {
-                tree: true,
-                scratch: true
-            }
-        );
+            assert_eq!(
+                classify_changes(repo.path(), &paths, &mut false),
+                ChangeKind { tree, scratch },
+                "{paths:?}"
+            );
+        }
 
-        let scratch = repo.path().join(".lf/scratch");
         for name in [
             "page.html",
             "notes.tmp",
@@ -476,7 +428,7 @@ mod tests {
             "tour.yaml",
             "source.PAGE.HTML",
         ] {
-            std::fs::write(scratch.join(name), "").unwrap();
+            fs::write(scratch_dir.join(name), "").unwrap();
         }
         let first = scan_scratch_files(repo.path()).unwrap();
         assert_eq!(
@@ -491,7 +443,7 @@ mod tests {
             ]
         );
 
-        std::fs::write(scratch.join("page.html"), "<p>v2</p>").unwrap();
+        fs::write(scratch_dir.join("page.html"), "<p>v2</p>").unwrap();
         let second = scan_scratch_files(repo.path()).unwrap();
         assert_eq!(second.len(), first.len());
         assert_ne!(first[0].stamp, second[0].stamp);

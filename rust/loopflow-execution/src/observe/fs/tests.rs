@@ -153,8 +153,8 @@ impl FakeFsWatch {
         self.committed.try_recv().unwrap().added
     }
 
-    pub(crate) fn push_batch(&self, events: impl IntoIterator<Item = Event>) {
-        self.queue.push_batch(events.into_iter().map(Ok));
+    pub(crate) fn push(&self, event: Event) {
+        self.queue.push(Ok(event));
         self.flush();
     }
 }
@@ -369,7 +369,7 @@ fn a_burst_commits_once_and_keeps_working_when_one_root_fails() {
     assert!(failed_event.recv_timeout(WAIT).unwrap().is_err());
 
     let queue = &cache.fs_watcher().unwrap().queue;
-    queue.push_batch([create(b.path().join("after.txt"))]);
+    queue.push(create(b.path().join("after.txt")));
     assert_eq!(
         second_event.recv_timeout(WAIT).unwrap().unwrap(),
         ["after.txt"]
@@ -401,16 +401,14 @@ fn a_blocked_listener_keeps_watches_unlocked_and_overflow_rescans_once() {
     assert_eq!(control.finish_batch().added.len(), 2);
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
 
-    watcher.queue.push_batch([create(index)]);
+    watcher.queue.push(create(index));
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [".git/index"]);
-    watcher
-        .queue
-        .push_batch((0..=FS_EVENT_QUEUE_CAPACITY + 1).map(|_| create(metadata.join("storm.txt"))));
+    for _ in 0..=FS_EVENT_QUEUE_CAPACITY + 1 {
+        watcher.queue.push(create(metadata.join("storm.txt")));
+    }
     resume.send(()).unwrap();
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
-    watcher
-        .queue
-        .push_batch([create(metadata.join("scratch/note.md"))]);
+    watcher.queue.push(create(metadata.join("scratch/note.md")));
     assert_eq!(
         events.recv_timeout(WAIT).unwrap().unwrap(),
         ["scratch/note.md"]
@@ -469,9 +467,7 @@ fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
         find().is_none(),
         "the miss stays cached until a create event"
     );
-    watcher
-        .queue
-        .push_batch([create(path.canonicalize().unwrap())]);
+    watcher.queue.push(create(path.canonicalize().unwrap()));
     wait_for(|| {
         cache.refresh_due_at(SystemTime::now() + TURN_HINTED + Duration::from_millis(10));
         held.changed()

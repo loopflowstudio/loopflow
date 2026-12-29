@@ -125,24 +125,18 @@ struct FsEventQueueState {
 }
 
 impl FsEventQueue {
-    fn push_batch(&self, events: impl IntoIterator<Item = notify::Result<notify::Event>>) {
-        let mut events = events
-            .into_iter()
-            .filter(|event| !event.as_ref().is_ok_and(|event| event.kind.is_access()))
-            .peekable();
-        if events.peek().is_none() {
+    fn push(&self, event: notify::Result<notify::Event>) {
+        if event.as_ref().is_ok_and(|event| event.kind.is_access()) {
             return;
         }
         let mut state = self.state.lock().expect("fs event queue");
         if state.closed || state.overflowed {
             return;
         }
-        for event in events {
-            if state.events.len() == FS_EVENT_QUEUE_CAPACITY {
-                state.events.clear();
-                state.overflowed = true;
-                break;
-            }
+        if state.events.len() == FS_EVENT_QUEUE_CAPACITY {
+            state.events.clear();
+            state.overflowed = true;
+        } else {
             state.events.push(event);
         }
         self.ready.notify_one();
@@ -338,7 +332,7 @@ impl WatchPaths {
 impl FsWatcher {
     fn new(cache: Weak<Cache>) -> io::Result<Arc<Self>> {
         Self::start(cache, |queue| {
-            notify::recommended_watcher(move |event| queue.push_batch([event]))
+            notify::recommended_watcher(move |event| queue.push(event))
         })
     }
 

@@ -37,6 +37,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
     private let path: String
     private weak var page: Browser?
     public private(set) var document: URL
+    private var awaitingInitialLoad = true
     private var fragment: String?
     public var openLink: @MainActor (TerminalHyperlink) -> Void
 
@@ -57,6 +58,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 
     public func depart(baseURL: URL?) {
         page = nil
+        awaitingInitialLoad = true
         document = baseURL ?? URL(string: "about:blank")!
     }
 
@@ -112,6 +114,24 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
         _ = activate(URL(string: href))
     }
 
+    func decide(_ type: WKNavigationType, _ url: URL?, mainFrame: Bool?) -> WKNavigationActionPolicy {
+        if type == .linkActivated {
+            let policy = activate(url)
+            // An anchor targeting a subframe could load the main file from disk.
+            return mainFrame == true ? policy : .cancel
+        }
+        guard type == .other, let url, let mainFrame else { return .cancel }
+        guard mainFrame else {
+            return ["about:blank", "about:srcdoc"].contains(url.absoluteString) ? .allow : .cancel
+        }
+        // A script can navigate back to the same URL before arrive(in:) runs.
+        if awaitingInitialLoad, url == document {
+            awaitingInitialLoad = false
+            return .allow
+        }
+        return url.reviewAnchor(in: document) != nil ? .allow : .cancel
+    }
+
     private func activate(_ url: URL?) -> WKNavigationActionPolicy {
         guard let url else {
             openLink(.refused("Invalid link."))
@@ -127,16 +147,13 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 extension ReviewPageLinks: WebPage.NavigationDeciding {
     public func decidePolicy(for action: WebPage.NavigationAction,
                              preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
-        action.navigationType == .linkActivated ? activate(action.request.url) : .allow
+        decide(action.navigationType, action.request.url, mainFrame: action.target?.isMainFrame)
     }
 }
 #else
 extension ReviewPageLinks: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        if action.navigationType == .linkActivated { return activate(action.request.url) }
-        guard let url = action.request.url else { return .cancel }
-        if url == document { return .allow }
-        return TerminalHyperlink(pageLink: url, from: path, in: document) == nil ? .allow : .cancel
+        decide(action.navigationType, action.request.url, mainFrame: action.targetFrame?.isMainFrame)
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

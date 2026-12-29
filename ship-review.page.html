@@ -1,0 +1,176 @@
+<h1>LOO-460 ship review: disk footprint in <code>lf machine doctor</code></h1>
+
+<p>PR #2375 at <code>b57263e6a</code> adds an allocated-disk <code>footprint</code> check and structured <code>footprint</code> object to <code>lf machine doctor</code> (<code>lf doctor</code>) and the served <code>machine.doctor</code> RPC. No code fixes were needed in this pass; the review tour at <code>.lf/scratch/tour.yaml</code> is current at HEAD.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<p>Try it on any Machine with one command:</p>
+<pre>lf doctor --json | jq '{footprint, check: (.checks[] | select(.name == "footprint"))}'</pre>
+
+<p>Measured against this Machine's live <code>~/.lf</code> with <code>target/debug/lf</code> built from HEAD (exit <code>0</code>):</p>
+<pre>ok    disk          266.0 GB free on the volume holding /Users/jack/.lf; disk cleaner last finished Dec 28 17:19.
+ok    footprint     1416.0 MiB of a 10 GiB limit: store 277.9 MiB, WAL 41.5 MiB, migration backups 205.9 MiB, Session captures 397.8 MiB, binaries 492.9 MiB. Checkouts and build output are not counted: lf doctor --disk.</pre>
+
+<pre>$ lf machine doctor --json | jq .footprint
+{
+  "store_bytes": 291446784,
+  "wal_bytes": 43532288,
+  "migration_backups_bytes": 215867392,
+  "captures_bytes": 417091584,
+  "binaries_bytes": 516800512,
+  "total_bytes": 1484738560,
+  "warning_threshold_bytes": 10737418240,
+  "truncated": false,
+  "unreadable_paths": 0
+}</pre>
+
+<ul>
+  <li><strong>Warns without failing the command:</strong> emits <code>warn</code> (exit <code>0</code>) when <code>total_bytes &gt; 10 GiB</code>, when the bounded scan hits <code>200,000</code> entries or <code>2 s</code> (<code>truncated: true</code>), or when any path cannot be read (<code>unreadable_paths &gt; 0</code>).</li>
+  <li><strong>Safe on a live or broken store:</strong> uses read-only filesystem metadata (<code>lstat</code> / <code>read_dir</code>), never opens or copies SQLite, and still reports sizes when <code>loopflow.db</code> is missing or corrupt.</li>
+  <li><strong>Explicit scope:</strong> reports Loopflow's five state buckets and points to <code>lf doctor --disk</code> for checkouts and build output under <code>workspaces/</code> (and <code>lf doctor --prune</code> when over the 10 GiB limit).</li>
+  <li><strong>Upgrade boundary:</strong> bumps server protocol revision <code>52 → 53</code> (<code>MIN_REVISION = 53</code>), documented in <code>release/unreleased/doctor-footprint.md</code>. Desktop, Mobile, CLI, and Machine servers upgrade as a pair.</li>
+</ul>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="part">
+      <lf-node key="doctor" title="Doctor &amp; RPC" kicker="commands/doctor.rs" delta="+footprint" diff="changed">Adds required <code>footprint</code> field and check to <code>DoctorReport</code>.</lf-node>
+      <lf-node key="observe" title="Observation seam" kicker="observe.rs" delta="uncached" diff="added">Resolves optional install root and keeps the scan out of the fact cache.</lf-node>
+      <lf-node key="scan" title="Footprint &amp; Scan" kicker="disk/footprint.rs + report.rs" delta="shared walker" diff="added">Counts five buckets using <code>Scan</code> and <code>ScanBudget::with_limits</code>.</lf-node>
+      <lf-node key="wire" title="Wire &amp; Clients" kicker="rev 52 → 53" delta="paired upgrade" diff="changed">Bumps Rust/Swift protocol revision, pins DTO fixture and schema.</lf-node>
+      <lf-tier label="Surface">doctor</lf-tier>
+      <lf-tier label="Boundary">observe</lf-tier>
+      <lf-tier label="Engine">scan</lf-tier>
+      <lf-tier label="Contract">wire</lf-tier>
+      <lf-edge from="doctor" to="observe"/>
+      <lf-edge from="observe" to="scan"/>
+      <lf-edge from="doctor" to="wire"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="part:doctor">
+      <h3>DoctorReport &amp; check ordering</h3>
+      <p>Both <code>lf machine doctor</code> and the served <code>machine.doctor</code> RPC call <code>doctor::report_with</code>. The check sentence lives once on <code>Footprint::check</code> so CLI and served JSON cannot diverge.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/doctor.rs">
+        <lf-note line="21">Required field on DoctorReport with no Default or serde default.</lf-note>
+        <lf-note line="113">Computed directly from paths after inspect_store, so a corrupt or missing DB still gets measured.</lf-note>
+      </lf-diff>
+      <lf-file path="rust/loopflow-execution/src/disk/footprint.rs" lines="13-49">
+        <lf-note line="28">Uses disk::size (MiB), the same formatter as lf doctor --disk, so runs/ prints identical digits in both commands.</lf-note>
+        <lf-note line="43">Any of over-limit, truncated, or unreadable_paths forces Status::Warn so incomplete scans never report ok.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="part:observe">
+      <h3>Observation boundary</h3>
+      <p><code>observe::footprint</code> bypasses <code>observe::derived</code> so each run sees live WAL growth, and skips <code>~/.lf-machine/install</code> when a custom <code>LF_HOME</code> is selected so test and disposable homes never include OS-account install artifacts.</p>
+      <lf-diff path="rust/loopflow-execution/src/observe.rs">
+        <lf-note line="1704">Guards against getpwuid-based ~/.lf-machine/install leaking into isolated LF_HOME checkouts.</lf-note>
+        <lf-note line="1710">Counts an unresolvable install root as one unreadable path so the check warns instead of silently undercounting binaries.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="part:scan">
+      <h3>Bounded metadata scan &amp; shared walker</h3>
+      <p><code>footprint_with_budget</code> reuses <code>Scan</code> from <code>disk/report.rs</code> with a <code>200,000</code>-entry / <code>2 s</code> <code>ScanBudget</code>. Hardlink deduplication (<code>(dev, ino)</code> when <code>nlink &gt; 1</code>) lives on <code>Scan</code> across all five buckets; captures run last so the four O(1) buckets stay exact even if <code>runs/</code> truncates.</p>
+      <lf-file path="rust/loopflow-execution/src/disk/footprint.rs" lines="102-167">
+        <lf-note line="116">Store and WAL use symlink_metadata directly without opening SQLite.</lf-note>
+        <lf-note line="142">Captures are scanned last under the shared 200k-entry / 2 s budget.</lf-note>
+      </lf-file>
+      <lf-diff path="rust/loopflow-execution/src/disk/report.rs" lines="92-180">
+        <lf-note line="109">Hardlink dedupe and 512-byte POSIX block allocation in one place for both footprint and --disk.</lf-note>
+        <lf-note line="170">Also checks wall-clock expiry while draining a large directory so a single huge folder cannot blow the 2 s cap.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/store/file_retention.rs"></lf-diff>
+    </section>
+
+    <section data-panel="part:wire">
+      <h3>Wire contract (protocol revision 53)</h3>
+      <p>Zero defaults on <code>Footprint</code>; <code>tests/fixtures/dto/doctor_footprint.json</code> pins the shape and <code>footprint_requires_every_wire_field</code> verifies removing any key fails deserialization. Swift does not decode <code>DoctorReport</code>, so only <code>ServerProtocol.swift</code> revision constants change in <code>swift/</code>.</p>
+      <table>
+        <thead>
+          <tr><th>Field</th><th>Type</th><th>What it counts</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>store_bytes</code></td><td><code>u64</code></td><td><code>loopflow.db</code> and <code>history.db</code></td></tr>
+          <tr><td><code>wal_bytes</code></td><td><code>u64</code></td><td><code>-wal</code> and <code>-shm</code> sidecars for both stores</td></tr>
+          <tr><td><code>migration_backups_bytes</code></td><td><code>u64</code></td><td><code>loopflow.db.backup-*</code> (sidecars and <code>.tmp-*</code> included)</td></tr>
+          <tr><td><code>captures_bytes</code></td><td><code>u64</code></td><td><code>runs/</code> and <code>machines/*/runs/</code></td></tr>
+          <tr><td><code>binaries_bytes</code></td><td><code>u64</code></td><td><code>bin/</code> plus default-Home <code>~/.lf-machine/install/{artifacts,gates}</code></td></tr>
+          <tr><td><code>total_bytes</code></td><td><code>u64</code></td><td>Sum of the five buckets</td></tr>
+          <tr><td><code>warning_threshold_bytes</code></td><td><code>u64</code></td><td><code>10737418240</code> (10 GiB)</td></tr>
+          <tr><td><code>truncated</code></td><td><code>bool</code></td><td>True if 200,000-entry or 2 s budget ran out</td></tr>
+          <tr><td><code>unreadable_paths</code></td><td><code>usize</code></td><td>Count of non-<code>NotFound</code> metadata/read errors (plus install-root lookup error)</td></tr>
+        </tbody>
+      </table>
+      <lf-diff path="rust/loopflow-execution/src/machine/wire.rs"></lf-diff>
+      <lf-diff path="swift/Loopflow/Services/ServerProtocol.swift"></lf-diff>
+      <lf-file path="release/unreleased/doctor-footprint.md"></lf-file>
+    </section>
+  </div>
+</div>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Structured DTO + revision 53 over prose-only check:</strong> A prose-only check would have avoided a protocol bump, but LOO-460 is the measurement retention budgets are judged against; bumping revision 52 → 53 keeps <code>lf doctor --json | jq .footprint</code> exact and typed.</li>
+  <li><strong><code>footprint</code> beside <code>disk</code> instead of folding into <code>disk</code> or naming <code>storage</code>:</strong> <code>disk</code> carries volume free space and the cleaner receipt to <code>lf machine state</code> and Desktop as <code>DiskNotice</code>, while <code>DoctorReport</code> already has a <code>store</code> field and check.</li>
+  <li><strong>One <code>10 GiB</code> constant over per-bucket thresholds or config keys:</strong> Keeps the wire DTO and config surface minimal; all five buckets print on the line so an oversized WAL or backup pile stands out immediately.</li>
+  <li><strong>Exclude <code>workspaces/</code> (and say so) over walking checkouts:</strong> Walking <code>workspaces/</code> (49.4 GiB here) is why <code>lf doctor --disk</code> takes ~32 s. Saying <code>Checkouts and build output are not counted: lf doctor --disk</code> keeps <code>lf doctor</code> fast while preventing the 1.4 GiB total from looking like all of <code>~/.lf</code>.</li>
+  <li><strong>Allocated POSIX blocks (<code>st_blocks * 512</code>) and APFS clones:</strong> Matches <code>du</code> and <code>--disk</code> and avoids counting sparse holes as disk use, with the standard caveat (documented in <code>docs/troubleshooting.md</code>) that APFS clones can share blocks while each reports its full allocation.</li>
+  <li><strong>Security &amp; contract review:</strong> No auth, secrets, credential forwarding, outbound telemetry, or untrusted content parsing; symlinks are never followed and file contents are never read, so <code>lf security-review</code> is not needed. The wire change is a single additive struct on <code>DoctorReport</code> with no schema/storage tables changed, so <code>lf tech-review</code> is not needed.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Count non-workspace Home directories (~445 MiB) and revisit the 10 GiB limit" recommendation="Drop">
+  <p>On this Machine (2026-12-28), the five accepted buckets total <code>1.4 GiB</code> and <code>workspaces/</code> holds <code>49.4 GiB</code>, leaving ~<code>445 MiB</code> outside both (<code>scratch</code> 187 MiB, <code>logs</code> 109 MiB, <code>accounts</code> 99 MiB, <code>context-deliveries</code> 20 MiB, <code>screens</code> 18 MiB, <code>review</code> 12 MiB). Separately, <code>10 GiB</code> is 7× today's heavy-use footprint, so it catches a runaway without flagging doubled captures.</p>
+  <p><strong>Recommendation: Drop</strong> — ship the five acceptance buckets and <code>10 GiB</code> ceiling now; let a retention-budget Task set a tighter limit or add a sixth "other Home" bucket only if uncounted directories actually grow problematic.</p>
+  <button data-lf='{"kind":"work.create","title":"Count non-workspace Home directories in doctor footprint and calibrate warning limit"}'>File follow-up Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Remaining unfiled LOO-390 storage reductions" recommendation="Drop">
+  <p>The LOO-460 brief carried four unfiled items from <code>docs/reviews/storage-footprint.md</code> outside this Task: narrowing the <code>session_driver_exit</code> index (~110 MB), storing each prompt once, Codex account-home retention, and archiving or deleting legacy directories (~23 GiB on Jack's machine). Now that <code>lf doctor</code> measures the baseline, these can either stay in the review doc or be bundled into one follow-up Task.</p>
+  <p><strong>Recommendation: Drop</strong> — keep them in <code>docs/reviews/storage-footprint.md</code> until ready to schedule, rather than creating unscheduled backlog.</p>
+  <button data-lf='{"kind":"work.create","title":"Follow up on LOO-390 storage reductions (index, prompt dedupe, Codex retention, legacy archive)"}'>File bundled Task</button>
+</lf-component>
+
+<h3>Clear drops</h3>
+<ul>
+  <li><strong>Three size units across disk reporting</strong> (<code>disk</code> prints decimal GB, <code>footprint</code> and <code>--disk</code> print MiB, limit prints <code>10 GiB</code>) — cosmetic mismatch; drop unless touching all three commands together.</li>
+  <li><strong>Custom <code>LF_HOME</code> skips <code>~/.lf-machine/install</code></strong> while <code>check_installation</code> still reads it — intentional for test and disposable-home isolation and documented in <code>docs/troubleshooting.md</code>.</li>
+  <li><strong>Missing install root increments <code>unreadable_paths</code></strong> — warning behavior is right and <code>check_installation</code> names the failure on its own line.</li>
+  <li><strong>Uncached capture walk on <code>machine.doctor</code></strong> — ~0.2 s warm for 36.7k entries and nothing subscribes to <code>machine.doctor</code>; keep live so WAL growth is visible.</li>
+  <li><strong>Served parity test compares <code>wal_bytes</code> verbatim</strong> — passed 5/5 runs and asserts no store writes between reads; only blank <code>wal_bytes</code> if it ever flakes.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Scope of doctor footprint">
+  <p>1. Should <code>lf doctor</code> stay on the five acceptance buckets, or add a sixth bucket for the remaining ~445 MiB outside <code>workspaces/</code>?</p>
+  <button data-value="1a">1a. Keep the five buckets as shipped (recommended)</button>
+  <button data-value="1b">1b. File a follow-up Task to add an other-Home bucket and calibrate the warning limit</button>
+</div>
+
+<div data-choice="q2" data-label="2. Unfiled LOO-390 storage reductions">
+  <p>2. What should happen to the four unfiled LOO-390 items (index, prompt dedupe, Codex retention, legacy archive)?</p>
+  <button data-value="2a">2a. Leave them in docs/reviews/storage-footprint.md until prioritized (recommended)</button>
+  <button data-value="2b">2b. File one bundled follow-up Task now that doctor reports the baseline</button>
+</div>
+
+<div data-choice="q3" data-label="3. Warning threshold (10 GiB)">
+  <p>3. Keep <code>10 GiB</code> as the initial warning threshold (7× today's 1.4 GiB heavy-use baseline), or tighten it?</p>
+  <button data-value="3a">3a. Keep 10 GiB until a retention budget sets a tighter target (recommended)</button>
+  <button data-value="3b">3b. Lower FOOTPRINT_WARNING_BYTES (e.g. 3–5 GiB) in a quick follow-up</button>
+</div>
+</section>

@@ -493,8 +493,9 @@ actor WorkFixtureTransport: WorkTransport {
     func workProof(_ work: WorkId, on machine: String?) throws -> WorkProof {
         proofReads.append((work, machine))
         callCount += 1
+        if let proof = workProofs[work] { return proof }
         guard works[work] != nil else { throw FixtureError.missingWork }
-        return workProofs[work] ?? emptyProof
+        return emptyProof
     }
 
     func setWorkProof(_ proof: WorkProof?, for work: WorkId) {
@@ -885,6 +886,12 @@ extension WorkFixtureTransport {
 
     func hasSessionFeed(_ id: String, on machine: String) -> Bool {
         !(sessionFeeds[machine]?[id]?.isEmpty ?? true)
+    }
+
+    func finishSessionFeed(_ id: String, on machine: String, throwing error: (any Error)?) {
+        for feed in sessionFeeds[machine]?[id]?.values ?? [:].values {
+            feed.finish(throwing: error)
+        }
     }
 
     private func publishSession(_ session: Session, on machine: String) {

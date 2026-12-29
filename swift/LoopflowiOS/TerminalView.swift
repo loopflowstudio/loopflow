@@ -136,6 +136,8 @@ struct TerminalView: View {
             }
             .accessibilityLabel(showingKeys ? "Hide keys" : "Arrow and menu keys")
             InputField("Reply", text: draft, lines: .growing(1...6), focus: $replying)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
             Button {
                 guard link.address == address else { return }
                 if !actions.reply(draft.wrappedValue) { replying = true }

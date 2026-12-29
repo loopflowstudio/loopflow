@@ -34,17 +34,17 @@ struct WorkPaletteTests {
         for selected in colors.selectedTextBackgrounds {
             #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(selected.css)")
         }
-        let stage = rgb(colors.stage.color, environment)
-        let unfocused = rgb(colors.stageUnfocused.color, environment)
-        let sheets = [rgb(colors.desk.color, environment), stage, unfocused]
+        let selectionEdge = rgb(palette.selectionEdge, environment)
         for ground in Ground.allCases {
             let base = rgb(colors[ground].color, environment)
-            #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
+            #expect(ratio(selectionEdge, base) >= 3)
             for ink in text {
                 #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(ground) (\(base))")
             }
         }
-        for base in sheets {
+        let stage = rgb(colors.stage.color, environment)
+        let unfocused = rgb(colors.stageUnfocused.color, environment)
+        for base in [rgb(colors.desk.color, environment), stage, unfocused] {
             let selected = composite(rgb(palette.selectionFill, environment), over: base)
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
             for ink in [palette.text, palette.textSecondary] {

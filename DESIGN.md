@@ -66,9 +66,9 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 | **Well** | `.surfaceMuted` (quiet), `.surfaceElement` (hover/pressed), `.codeWell()` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
 | **Float** | `.surface` (dark) / `.stage` (light); `.background` for sheets | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **Publish the ground when painting a surface.** App targets pass one of the seven `Ground` cases above to paint a surface and set `@Environment(\.ground)`. Non-surface palette roles (ink, borders, accents, tones) are not `Ground` cases. The default is the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own.
+- **Publish the ground when painting a surface.** The modifiers below set `@Environment(\.ground)` to the resolved color. It defaults to the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own.
 
-  - Use `.ground(_:)` or `.ground(_:in:)` for a `Ground` surface. With `.ground(raised ? .stageUnfocused : nil)`, `nil` leaves the view clear and inherits the enclosing ground. Toggling keeps state and focus.
+  - Pass a surface from the [`Ground` enum](swift/LoopflowDesign/Tokens/Ground.swift) to `.ground(_:)` or `.ground(_:in:)`. With `.ground(raised ? .stageUnfocused : nil)`, `nil` leaves the view clear and inherits the enclosing ground. Toggling keeps state and focus.
   - Use `.codeWell()` for rounded rows or `.codeWell(in: .rect)` for full-bleed rows. Each layer mixes 5% text ink over the current ground.
   - Use `.listRowGround()` to paint a `List` row with the list’s ground. `.listRowGround(.surface)` overrides the fill for that row and publishes it to descendants. See [MobileRepositoryPicker](swift/LoopflowiOS/MobileRepositoryPicker.swift).
 
@@ -82,7 +82,7 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 
   Here the field’s own well sits inside a second well. Mobile accounts for both layers of ink over the stage when tinting selected text.
 
-  Use `palette.inlineCodeFill` for inline code in `AttributedString` runs. Native hosts can read `palette.definition.surface.nsColor` on macOS or `palette.definition.surface.uiColor` on iOS, and `palette.definition[ground]` resolves any `Ground` case to its `ThemeRGB`.
+  Use `palette.inlineCodeFill` for inline code in `AttributedString` runs. Native hosts can resolve a `Ground` to `ThemeRGB` with `palette.definition[ground]`, then read `.nsColor` on macOS or `.uiColor` on iOS.
 
 - **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
@@ -107,7 +107,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 
 ### Colour invariants
 
-- **≥ 4.5:1 for all readable text**, including meaningful placeholders in enabled controls. For built-in and personal themes, `PaletteDefinition.readabilityErrors` checks `text`, `textSecondary`, and `textTertiary` on every `Ground` case (`desk`, `stage`, `stageUnfocused`, `background`, `surface`, `surfaceMuted`, and `surfaceElement`). It also checks `textTertiary` on `codeWell` and `requestTint`.
+- **≥ 4.5:1 for all readable text**, including meaningful placeholders in enabled controls. For built-in and personal themes, `PaletteDefinition.readabilityErrors` checks `text`, `textSecondary`, and `textTertiary` on every `Ground` case. It also checks `textTertiary` on `codeWell` and `requestTint`.
 - **Row contrast.** Words on a row that can be hovered or selected use `text` or `textSecondary`. Reserve `textTertiary` for separators and glyphs. Over `selectionFill` on `desk`, `stage`, or `stageUnfocused`, the validator requires 4.5:1 for `text` and `textSecondary` and 3:1 for tone inks.
 - **Text selection.** Only `TextSelectionPainter` sets `NSTextView.selectedTextAttributes`. Desktop derives a translucent paint from the stage fill. Use `HighlightedText` for inline code wells, find matches, and changed diff words so they stay visible under a selection. On Mobile, `InputField` and the Chat composer (`.textSelectionTint()`) derive the tint from `@Environment(\.ground)`. Check contrast after compositing. See [selection colors and contrast](swift/LoopflowDesign/Themes/README.md#text-selection) for thresholds and Review page behavior.
 - **Diff fills.** `LoopflowPalette.diffLine` tints additions and removals at 45%. The keyboard cursor uses `selectionFill`. A note takes precedence with 24% `keyboardFocus` and raises gutter ink from `textSecondary` to `text`. Changed words keep their opaque fill throughout. Both inks must reach 4.5:1 on each diff fill (7:1 in Contrast themes). Check `text` on the note tint over both stages and the code well at 4.5:1. See [Diff highlights](swift/LoopflowDesign/Themes/README.md#diff-highlights).

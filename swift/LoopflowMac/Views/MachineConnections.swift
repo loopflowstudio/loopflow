@@ -71,8 +71,7 @@ struct MachineConnections: View {
         SettingsGroup("Connection health") {
             if let failure = connections.failure {
                 InlineCallout("Connections unavailable", machine: failure, tone: .failure)
-            }
-            else if let machines = connections.machines {
+            } else if let machines = connections.machines {
                 if machines.isEmpty { StateView("No registered remote Machines", compact: true) }
                 ForEach(machines.keys.sorted(), id: \.self) { name in
                     MachineConnectionRow(name: name, health: machines[name].flatMap { connections.health[$0.id] } ?? .checking)

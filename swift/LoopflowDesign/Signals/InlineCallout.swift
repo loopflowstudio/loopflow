@@ -21,7 +21,7 @@ public struct InlineCallout<Actions: View>: View {
     @Environment(\.palette) private var palette
 
     public init(_ sentence: String, detail: String? = nil, machine: String? = nil,
-                tone: CalloutTone, @ViewBuilder actions: () -> Actions) {
+                tone: CalloutTone, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
         self.sentence = sentence
         self.detail = detail
         self.machine = machine
@@ -51,11 +51,5 @@ public struct InlineCallout<Actions: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .ground(.surface, in: shape)
         .overlay { shape.strokeBorder(palette.border, lineWidth: Mark.hairline).allowsHitTesting(false) }
-    }
-}
-
-public extension InlineCallout where Actions == EmptyView {
-    init(_ sentence: String, detail: String? = nil, machine: String? = nil, tone: CalloutTone) {
-        self.init(sentence, detail: detail, machine: machine, tone: tone) { EmptyView() }
     }
 }

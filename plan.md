@@ -187,38 +187,7 @@ release note `release/unreleased/memory-wire-by-id.md`. No SQLite migration.
 
 ## Passes
 
-Land as one coherent PR in four ordered passes, starting with the core
-wire/storage contract:
-
-1. **Storage + Rust wire + peer/service invariants:** Add
-   `SqliteStore::list_repository_memory`, synchronous `memory::{list_by_id, read_by_id, save}`,
-   `subscribe_by_id`, private 3-variant `Target`, `Change` on resolved IDs,
-   `StoreError::InvalidAuthority` → `ErrorCode::Invalid` mapping,
-   `Read::MemoryList` / `Write::MemoryAdd` / `Write::MemoryPromote` shapes,
-   `place_peer_read` repository check, and revision `57`. Update and run
-   `cargo test -p loopflow-storage --lib work_memories::` and
-   `cargo test -p loopflow --lib server::service::`.
-2. **Review page shorthand + tests:** Expand omitted `work_id` (page's Work) on
-   `memory.add`, let `default_for_schema` fill omitted `target` with `null` on
-   `memory.promote`, resolve Work addresses in `memory.promote.target` via
-   `work::lookup`, drop `memory::Target` from `page/operations.rs`, update unit
-   tests and `page_tests.rs`, and update `served_reads.rs`. Run
-   `cargo test -p loopflow --lib lf::commands::page::`,
-   `cargo test -p loopflow --test page_tests`, and
-   `cargo test -p loopflow --test served_reads`.
-3. **Schema, fixtures, docs, and release note:** Update `NOT_YET_BY_ID`,
-   regenerate `tests/fixtures/dto/server_schema.json`, rewrite server DTO
-   fixtures (`hello`, `welcome`, `status`, `memory_{list,add,promote}`), update
-   `docs/server.md` and `docs/orchestration.md` (documenting `work_id` and
-   `target` shorthand in place of `{"kind":"ambient"}`), and add
-   `release/unreleased/memory-wire-by-id.md`. Run
-   `cargo test -p loopflow --lib server::schema::`.
-4. **Swift mirrors, `WorkMemorySheet` deletion, and visual check:** Bump
-   `ServerProtocol` to `57`, update `WorkMemory.swift`, `RegistryQuery.swift`,
-   `WorkMemoryView.swift` (including dead `selected == nil` cleanup),
-   `WorkMemoryViewTests.swift`, and `ServerProtocolTests.swift`. Run Swift tests
-   (`ServerProtocolTests`, `WorkMemoryViewTests`) and inspect Desktop screenshots
-   of the Memory sheet.
+Built all four passes in `583d17c7f1` (revision 57). All 42 focused Rust and 49 Swift tests passed, including the checkout-free server and Desktop editor demos. Inspected all three `.lf/scratch/screenshots/memory-*.png` renders. The page tests run under `cargo test -p loopflow --test integration -- page_tests::repository_page_memory`.
 
 ## Deferred findings
 

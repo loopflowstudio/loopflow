@@ -1,0 +1,17 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8b004d-move-memory-ls/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.15s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-641838b10227ce60)
+
+running 9 tests
+test sqlite::work_memories::tests::repository_memory_requires_the_stored_owner_even_when_the_channel_matches ... ok
+test sqlite::work_memories::tests::nested_wave_memory_keeps_retired_notes_in_ancestry_order ... ok
+test sqlite::work_memories::tests::a_repository_locator_resolves_to_the_selected_work ... ok
+test sqlite::work_memories::tests::saved_notes_drop_the_blank_lines_piped_input_brings ... ok
+test sqlite::work_memories::tests::a_reading_names_each_owner_and_puts_the_selected_works_notes_first ... ok
+test sqlite::work_memories::tests::a_task_note_can_be_promoted_to_its_wave_and_inherited_from_there ... ok
+test sqlite::work_memories::tests::retained_repository_work_keeps_its_memory_lineage_without_joining_the_selected_plan ... ok
+test sqlite::work_memories::tests::a_child_in_a_different_project_inherits_memory_from_its_parent_tasks_branch ... ok
+test sqlite::work_memories::tests::scoped_memory_reads_its_owners_by_index_among_ten_thousand_notes ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 615 filtered out; finished in 1.23s
+

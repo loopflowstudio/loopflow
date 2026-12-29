@@ -1,0 +1,16 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/8b004d-move-memory-ls/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.91s
+     Running tests/integration.rs (target/debug/deps/integration-555c5f4343e3ce1e)
+
+running 3 tests
+test config_tests::memory_mutation_prefixes_stay_in_the_current_repository ... ok
+test page_tests::repository_page_memory ... ok
+test page_tests::loopback_serves_page_enforces_admission_and_steers_task ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 684 filtered out; finished in 10.57s
+

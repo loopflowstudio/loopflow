@@ -31,3 +31,5 @@
   `Error::refused(..., ErrorCode::Unavailable)`. `memory.rs` must convert
   `InvalidAuthority` / `InvalidData` to `Error::new(ErrorCode::Invalid, ...)`
   on both served reads and writes.
+- **Desktop screenshots.** The standard screenshot catalog omits the Memory sheet. Captured the mounted `WorkMemoryViewTests` editor fixture with the existing offscreen renderer after deleting its checkout and saving a note. Kept the behavioral test and removed the temporary capture code.
+- **Peer reads.** Matched the sole `Read::MemoryList` case directly in `place_peer_read` since no other caller needs a repository accessor. Read and write registration checks share `in_repository`.

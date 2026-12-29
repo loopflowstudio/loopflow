@@ -1,0 +1,210 @@
+<h1>Ship Review: Host-Portable Review Page <code>data-lf</code> Operations</h1>
+
+<p><strong>Task 91c11c</strong> · PR #2394 · <code>3c76173e31</code> → <code>de57091ca2</code> · Reading order: <code data-path=".lf/scratch/tour.yaml">.lf/scratch/tour.yaml</code></p>
+
+<p>Replaces the three checkout-resolution rules across local Desktop, remote Desktop (<code>localDirectoryOverride</code>), and Mobile — plus browser loopback's trusted <code>#lf-page</code> <code>directory</code> stamp — with one host-owned repository rule. Served <code>memory.{add,edit,promote,retire}</code> writes name a portable <code>RepositoryId</code>, the serving Machine resolves its own registered plan in SQLite, and loopback derives checkout authority strictly from the served file's canonical path on disk.</p>
+
+<hr>
+
+<h2>What Changes for the Person</h2>
+
+<ul>
+  <li><strong>Mobile and remote Desktop memory buttons work across Machines.</strong> Opening a Review page built on Machine B from Mobile (paired to Machine A) or remote Desktop and pressing a <code>memory.*</code> button now succeeds on Machine A as long as Machine A has the repository registered — even if Machine A has no local folder at Machine B's path (or its checkout folder is currently offline). Previously Mobile failed with <code>"Memory changes require a repository checkout"</code>.</li>
+  <li><strong>Task page ambient notes stay on the Task.</strong> Pressing an ambient <code>memory.add</code> button on a remote Task's Review page saves to that Task rather than drifting up to the local main checkout's repository.</li>
+  <li><strong>Upgrade &amp; rebuild requirement (protocol revision 55 → 56).</strong> Update Desktop, Mobile, CLI, and connected Machine servers together (<code>x-revision: 56</code>, <code>x-min-revision: 56</code>; older clients get <code>incompatible</code>). No SQLite migration. Rebuild interactive browser pages and native pages containing <code>memory.*</code> buttons with <code>lf page build</code> (buttons sending the retired <code>directory</code> field are rejected as <code>invalid</code>). See <code data-path="release/unreleased/page-operations-repository.md">release/unreleased/page-operations-repository.md</code>.</li>
+</ul>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Before (rev 55):</strong> Compiled <code>data-lf</code> buttons stamped a Machine-local path and left <code>target</code> ambient.</p>
+    <pre><code>{
+  "kind": "memory.add",
+  "directory": "/Users/build/.lf/workspaces/loopflow/91c11c",
+  "target": { "kind": "ambient" },
+  "body": "Retry budgets reset per Task."
+}</code></pre>
+  </div>
+  <div slot="after">
+    <p><strong>After (rev 56):</strong> Compiled buttons carry a portable <code>RepositoryId</code> and freeze Task-page additions to the page's Work.</p>
+    <pre><code data-no-check>{
+  "kind": "memory.add",
+  "repository": "repo_30115cfb3a8ecb51494082029703a1fa",
+  "target": { "kind": "task", "id": "91c11cba-9ffa-81ed-84fa-c04f6c667700" },
+  "body": "Retry budgets reset per Task."
+}</code></pre>
+  </div>
+</lf-component>
+
+<p><strong>Try it:</strong> Build a page with an ambient <code>memory.add</code> button and inspect the compiled <code>#lf-page</code> operations (no <code>directory</code> field anywhere in the stamp):</p>
+<pre><code>lf page build .lf/scratch/ship-review.page.html &amp;&amp; grep -o 'data-lf=[^&gt;]*' .lf/scratch/ship-review.html</code></pre>
+
+<h3>Desktop visual verification (zero UI regression)</h3>
+
+<p>Swift changes touch only the WebKit bridge and <code>WorkMemoryView</code>'s repository parameter (zero layout, typography, or theme changes). Rendered Desktop captures in <code>Loopflow Dark</code>, <code>Loopflow Light</code>, and <code>Terracotta</code> were inspected for Review and Memory views:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> Sidebar, Review list column, HTML pane, top header, and Steer composer align cleanly with consistent gutters and no clipping.</li>
+  <li><strong>Control styling &amp; hierarchy:</strong> Memory sheet uses <code>LoopflowDesign</code> controls (search field, <code>+ Add note</code> primary button, <code>Done</code> secondary button, <code>Actions</code> borderless menu) with clear heading → content → controls hierarchy.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> Review list displays human titles and Machine labels; Memory rows display scope names (<code>Local · probe</code>) with zero raw paths or <code>repo_</code>/UUID leaks.</li>
+</ul>
+
+<div data-region="screenshots-review">
+  <h4>Work Review — Dark, Light, Terracotta</h4>
+  <img src="portable-review/desktop-work-review-wide-loopflow-dark.png" alt="Desktop Work Review in Loopflow Dark theme">
+  <img src="portable-review/desktop-work-review-wide-loopflow-light.png" alt="Desktop Work Review in Loopflow Light theme">
+  <img src="portable-review/desktop-work-review-wide-terracotta.png" alt="Desktop Work Review in Terracotta theme">
+</div>
+
+<div data-region="screenshots-memory">
+  <h4>Work Memory Sheet — Dark, Light, Terracotta</h4>
+  <img src="portable-review/memory-loopflow-dark.png" alt="Desktop Memory sheet in Loopflow Dark theme">
+  <img src="portable-review/memory-loopflow-light.png" alt="Desktop Memory sheet in Loopflow Light theme">
+  <img src="portable-review/memory-terracotta.png" alt="Desktop Memory sheet in Terracotta theme">
+</div>
+
+<hr>
+
+<h2>How It Works</h2>
+
+<p>Select any stage in the map to inspect the committed diff and invariants for that subsystem.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="stage">
+      <lf-node key="compiler" title="Page Compiler" kicker="page/build.rs · operations.rs" delta="Stamps repository, freezes ambient add" diff="changed">Expands <code>data-lf</code> operations, rejects foreign repos at build, drops <code>directory</code> from <code>#lf-page</code>.</lf-node>
+      <lf-node key="bridges" title="Desktop &amp; Mobile Bridges" kicker="TaskHTMLView · WorkReviewView" delta="Deletes localDirectoryOverride" diff="changed">Forwards compiled operations verbatim after native confirmation; zero path rewriting.</lf-node>
+      <lf-node key="loopback" title="Loopback Grant" kicker="loopback.rs · page_grant.rs" delta="Derives root from file on disk" diff="changed">Derives checkout root via <code>discover_repo_root</code>, shares <code>granted()</code>, binds uploads to verified root.</lf-node>
+      <lf-node key="server" title="Serving Machine Write" kicker="write.rs · memory.rs" delta="Resolves registered plan in SQLite" diff="changed">Looks up active <code>repository_checkout_record</code> with no <code>is_dir()</code> check; enforces peer isolation.</lf-node>
+
+      <lf-tier label="Authoring &amp; Build">compiler</lf-tier>
+      <lf-tier label="Carriers">bridges loopback</lf-tier>
+      <lf-tier label="Execution">server</lf-tier>
+
+      <lf-edge from="compiler" to="bridges"></lf-edge>
+      <lf-edge from="compiler" to="loopback"></lf-edge>
+      <lf-edge from="bridges" to="server"></lf-edge>
+      <lf-edge from="loopback" to="server"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="stage:compiler">
+      <h3>1. Page Compiler — <code>operations.rs</code> &amp; <code>build.rs</code></h3>
+      <p><code>page/build.rs</code> resolves <code>(repo_root, repository)</code> via <code>discover_repo_root</code> (leaving <code>repository: None</code> outside Git so pages never inherit an unrelated cwd's plan) and drops <code>directory</code> from <code>PageActions</code>. <code>operations.rs</code> fills <code>repository</code> on <code>memory.*</code> writes, scopes <code>target</code> defaults by kind, rejects foreign memory repositories at build time, and freezes ambient <code>memory.add</code> after strict decoding.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/page/operations.rs" lines="150-204">
+        <lf-note line="158">Replaces the deleted <code>"directory"</code> fill branch; <code>target</code> is now scoped by <code>kind</code> so <code>memory.promote</code> never inherits a <code>SteerTarget</code>.</lf-note>
+        <lf-note line="186">Post-decode freeze catches both omitted <code>target</code> and explicit <code>{"kind":"ambient","id":null}</code>; unregistered page Work fails the build instead of shipping a dead button.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="stage:bridges">
+      <h3>2. Desktop &amp; Mobile Bridges — <code>WorkReviewView.swift</code> &amp; <code>TaskHTMLView.swift</code></h3>
+      <p>Desktop's <code>localDirectoryOverride</code> closure and <code>files.machine == store.localMachineId</code> branch are deleted. Both Desktop (<code>TaskHTMLView</code>) and Mobile (<code>MobileReviewPage</code>, untouched) now confirm and send the compiled JSON verbatim. <code>WorkMemoryView</code> takes typed <code>repository: WorkId</code> for writes while keeping <code>directory</code> only for <code>watchMemory</code> reads.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="184-198">
+        <lf-note line="192">No local-vs-remote branch remains in <code>WorkReviewView.reader</code>; unused <code>workspace</code> parameter is also removed.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Views/TaskHTMLView.swift" lines="34-46">
+        <lf-note line="41">Native <code>NSAlert</code> still previews the full pretty-printed JSON payload before forwarding to <code>ServerClient.rawOperation</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="stage:loopback">
+      <h3>3. Loopback Grant — <code>loopback.rs</code> &amp; <code>page_grant.rs</code></h3>
+      <p><code>PageGrant::read(path)</code> never trusts <code>#lf-page</code> for location. It discovers the Git root from <code>path.parent()</code>, canonicalizes and verifies <code>path.starts_with(&amp;root)</code>, passes <code>&amp;root</code> into <code>PageActions::from_html</code>, and keeps <code>root</code> bound to upload permits inside <code>uploads: Option&lt;(PathBuf, Arc&lt;Semaphore&gt;)&gt;</code>. Build and grant share one <code>granted()</code> containment check.</p>
+      <lf-diff path="rust/loopflow/src/server/loopback.rs" lines="147-188">
+        <lf-note line="150">Uses <code>discover_repo_root</code> rather than <code>working_directory_in</code> so files outside Git receive zero actions, images, or uploads.</lf-note>
+        <lf-note line="183">Upload checkout path only exists when both a verified Git checkout and a steer grant exist.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/server/page_grant.rs" lines="147-199">
+        <lf-note line="151">Single repository-containment gate for both compiler expansion and loopback grant loading; request-time <code>allows()</code> needs zero SQLite or filesystem I/O.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="stage:server">
+      <h3>4. Serving Machine Write — <code>write.rs</code> &amp; <code>memory.rs</code></h3>
+      <p>All four <code>Write::Memory*</code> variants carry <code>repository: RepositoryId</code>. Forwarded peer writes refuse mismatched repositories with <code>ErrorCode::Invalid</code>. <code>memory::write_repository</code> opens SQLite once, checks <code>work_route::registration</code> for an active non-removed row (no <code>Path::is_dir()</code> check, so offline checkouts still accept planning notes), and runs in <code>Scope::Repository</code> with no cwd.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/write.rs" lines="257-263">
+        <lf-note line="259">Matches <code>check_peer_steer</code>: refuses cross-repository peer writes instead of silently overwriting with <code>sender.repository</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="303-325">
+        <lf-note line="306">Active registration without a folder on disk succeeds; absent or removed registrations return <code>NotFound</code> with <code>reason: "checkout_missing"</code>.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key wire contracts &amp; error surfaces (rev 56)</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Contract</th>
+      <th>Rev 56 shape / rule</th>
+      <th>Failure mode</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>memory.{add,edit,promote,retire}</code></td>
+      <td><code>repository: RepositoryId</code> replaces <code>directory: PathBuf</code>. Swift <code>ServedWrite.memory*</code> uses typed <code>WorkId</code>. <code>NOT_YET_BY_ID</code> shrinks 20 → 16.</td>
+      <td>Old clients: <code>incompatible</code> at handshake. Old pages with <code>directory</code>: <code>invalid</code> (strict decode). Absent/removed repo: <code>not_found</code> (<code>checkout_missing</code>).</td>
+    </tr>
+    <tr>
+      <td><code>#lf-page</code> stamp</td>
+      <td>Drops <code>directory</code>. Keeps <code>work</code>, <code>steer</code>, <code>operations</code>, <code>images</code>.</td>
+      <td>Forged <code>directory</code> ignored; foreign <code>repository</code> stripped at grant load and rejected as <code>invalid</code>.</td>
+    </tr>
+    <tr>
+      <td><code>memory.ls</code> / <code>memory.budget</code></td>
+      <td>Unchanged (still take <code>directory: PathBuf</code>).</td>
+      <td>Tracked as deferred follow-up below.</td>
+    </tr>
+    <tr>
+      <td>Forwarded peer writes (<code>run_here</code>)</td>
+      <td>Requires <code>write.memory_repository() == Some(&amp;sender.repository)</code>.</td>
+      <td>Mismatched repository returns <code>invalid</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>Trade-offs &amp; Security</h2>
+
+<ul>
+  <li><strong>Peer write mismatch refuses instead of overwriting:</strong> Previously <code>run_here</code> overwrote <code>directory</code> from the sender, masking caller bugs. Now mismatched <code>repository</code> returns <code>ErrorCode::Invalid</code>, matching <code>check_peer_steer</code>. Watch server logs after rollout for any unexpected <code>invalid</code> peer memory writes.</li>
+  <li><strong>Ambient <code>memory.add</code> freezes at build time:</strong> An alternative was letting served ambient <code>memory.add</code> always mean the repository, which would quietly promote Task-page notes to the repository. Freezing at build keeps Task-page notes on the Task and fails the build if the page's Work is unregistered. <code>memory.promote</code> keeps <code>{"kind":"ambient"}</code> relative ("one step up").</li>
+  <li><strong>Desktop still executes remote page memory writes locally:</strong> Because memory replicates across Machines via SQLite plan carriers, executing on the local server keeps Desktop and Mobile bridges uniform with zero Machine-routing logic. Only fails if the local Machine hasn't registered that repository.</li>
+  <li><strong>Writes-only scope in rev 56:</strong> Keeping <code>Read::MemoryList</code> (<code>memory.ls</code>) out of this PR avoided widening into <code>read.rs</code>, <code>subscribe_list</code>, and <code>WorkMemorySheet</code>, at the cost of a temporary dual <code>(repository, directory)</code> on <code>WorkMemoryView</code> and a future <code>56 → 57</code> exact-match bump if <code>memory.ls</code> moves later.</li>
+  <li><strong>Security boundary tightened:</strong> Removing <code>PageActions.directory</code> closes a loopback bypass where a forged <code>#lf-page</code> stamp could claim another checkout's directory and repository. No changes to Modal/Daytona credential forwarding, telemetry, outbound data, Mobile/Tailscale auth, or install/release publishing (<code>lf security-review</code> not required; <code>lf tech-review</code> is optional if expanding further <code>memory.*</code> wire contracts).</li>
+  <li><strong>Unverified locally:</strong> Physical two-Machine + Mobile click-through was not run in this single-host checkout (unit, integration, and Swift tests cover the wire contract, offline checkout writes, forged-stamp rejection, and verbatim bridge). On PR #2394, 7 CI checks passed (including <code>rust-lint</code>, <code>e2e-smoke</code>, <code>architecture-check</code>, <code>migration-check</code>, and <code>python-test</code>) with zero failures; macOS/Swift and <code>rust-build</code> jobs were still running when this page was built.</li>
+</ul>
+
+<hr>
+
+<h2>Outside Findings &amp; Open Questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Follow-up: move Read::MemoryList (memory.ls) to RepositoryId and tighten wire MemoryTarget" recommendation="File Task">
+  <p>Two related <code>memory.*</code> wire cleanups were intentionally left outside 91c11c. Both break the exact-match protocol revision, so bundling them into <strong>one</strong> follow-up Task avoids spending two separate protocol bumps (<code>56 → 57 → 58</code>):</p>
+  <ul>
+    <li><strong><code>Read::MemoryList</code> (<code>memory.ls</code>) → <code>repository: RepositoryId</code>:</strong> Mirrors <code>memory::write_repository</code>, deletes the 30-line <code>WorkMemorySheet</code> wrapper and <code>WorkMemoryView.directory</code>, and drops <code>memory.ls</code> from <code>NOT_YET_BY_ID</code> (16 → 15).</li>
+    <li><strong>Tighten wire <code>MemoryTarget</code>:</strong> On the wire, <code>Wave(String)</code> and <code>Task(String)</code> run the identical <code>work_at</code> query while <code>Ambient</code> carries three meanings across CLI, served <code>memory.add</code>, and <code>memory.promote</code>. Wire <code>memory.add</code> can take <code>work_id: WorkId</code> and <code>memory.promote</code> can take <code>target: Option&lt;WorkId&gt;</code> while <code>page/operations.rs</code> expands authoring shorthand.</li>
+  </ul>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Move memory.ls to RepositoryId and tighten wire MemoryTarget","request":"Bundle two wire-breaking memory.* follow-ups from 91c11c into one protocol revision bump: (1) move Read::MemoryList (memory.ls) from directory: PathBuf to repository: RepositoryId, deleting WorkMemorySheet and WorkMemoryView.directory and removing memory.ls from NOT_YET_BY_ID; (2) simplify wire MemoryTarget so memory.add takes work_id: WorkId and memory.promote takes target: Option<WorkId> while keeping shorthand expansion in page/operations.rs."}'>File bundled follow-up Task</button>
+  </p>
+  <div data-choice="q1" data-label="1. Memory wire follow-up">
+    <p>How should we handle the remaining <code>memory.ls</code> + <code>MemoryTarget</code> wire cleanups?</p>
+    <button data-value="1a">1a. File one bundled Task for both (one rev 56→57 bump)</button>
+    <button data-value="1b">1b. File memory.ls → RepositoryId only (drop MemoryTarget cleanup)</button>
+    <button data-value="1c">1c. Drop both — leave memory.ls on directory and MemoryTarget as-is</button>
+  </div>
+</lf-component>
+
+<div data-choice="q2" data-label="2. Headless behavioral calls">
+  <p>Confirm the two behavioral calls made during headless execution (recorded in <code data-path=".lf/scratch/questions.md">.lf/scratch/questions.md</code>):</p>
+  <button data-value="2a">2a. Keep both — refuse mismatched peer repository with invalid, and keep Desktop running remote page memory writes on the local server</button>
+  <button data-value="2b">2b. Change one before merge (specify which in reply)</button>
+</div>
+
+<p><strong>Dropped:</strong> Passing a retained non-selected <code>RepositoryId</code> (<code>repository_plans.selected = 0</code>) to <code>memory.*</code> fails with <code>InvalidAuthority("Repository selection changed")</code> from <code>MemoryRepository::check_selected</code> — intentional isolation across re-bound plans.</p>

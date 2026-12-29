@@ -1,0 +1,8 @@
+at: 45dc3045af5f01c0bf980b34dce0711fb071c4a9
+first:
+  - path: swift/LoopflowDesign/Controls/Controls.swift
+    why: InputField literal default, .prose() opt-in
+  - path: DESIGN.md
+    why: the rule as documented
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: tests pinning literal vs prose

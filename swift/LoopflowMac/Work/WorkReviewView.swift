@@ -30,23 +30,19 @@ struct WorkReviewView: View {
             default: false
             }
             VStack(alignment: .leading, spacing: 0) {
-                if wide || !readingPage, !review.unavailableMachines.isEmpty {
-                    let names = review.unavailableMachines.map(store.machineName).formatted()
-                    InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
-                        Button("Retry") {
-                            store.retryFleet()
-                            reload()
-                        }
+                if wide || !readingPage, !review.unavailable.isEmpty {
+                    ReviewUnavailableCallout(review.unavailable) {
+                        store.retryFleet()
+                        reload()
                     }
-                    .padding(Spacing.sm)
                 }
                 if !review.hasAnswer {
                     if loading { StateView("Loading Review…") }
-                    else if review.unavailableMachines.isEmpty {
+                    else if review.unavailable.isEmpty {
                         StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
                     }
                 } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
-                    if review.unavailableMachines.isEmpty {
+                    if review.unavailable.isEmpty {
                         let name = store.projection.title(for: .work(work))
                         StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
                     }

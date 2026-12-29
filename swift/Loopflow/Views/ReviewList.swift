@@ -15,6 +15,14 @@ public struct ReviewPageItem: Identifiable, Sendable {
             && !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
     }
 
+    func comesBefore(_ other: Self) -> Bool {
+        let first = modified?.rawValue ?? .min
+        let second = other.modified?.rawValue ?? .min
+        if first != second { return first > second }
+        return (path, address.machine, address.workspace.rawValue)
+            < (other.path, other.address.machine, other.address.workspace.rawValue)
+    }
+
     public var id: ViewAddress.Target {
         .page(machineId: address.machine, workspace: address.workspace, path: path)
     }
@@ -107,6 +115,25 @@ public struct ReviewGroups {
         resumeAfter = ended(next.workId) == false
             ? landed.last(where: { !$0.row.open })?.id ?? openMerged.last?.id
             : next.workId
+    }
+}
+
+public struct ReviewUnavailableCallout: View {
+    let sentence: String
+    let tone: WorkTone
+    private let retry: () -> Void
+
+    public init(_ unavailable: [ReviewContents.Unavailable], retry: @escaping () -> Void) {
+        sentence = "Review unavailable on \(unavailable.map(\.name).formatted())"
+        tone = unavailable.contains(where: \.failed) ? .failure : .stopped
+        self.retry = retry
+    }
+
+    public var body: some View {
+        InlineCallout(sentence, detail: "Some pages and PR details may be missing.", tone: tone) {
+            Button("Retry", action: retry)
+        }
+        .padding(Spacing.sm)
     }
 }
 

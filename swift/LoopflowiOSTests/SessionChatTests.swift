@@ -182,14 +182,14 @@ final class SessionChatTests: XCTestCase {
         let root = WorkId(HeldServer.repository)
         let query = fixture.client.query
         var review = await ReviewContents.load(
-            machines: fixture.feed.machines.keys, isLive: fixture.feed.liveMachines.contains, local: fixture.client.machineID,
+            machines: fixture.feed.machines, local: fixture.client.machineID,
             checkpoints: tree.reviewCheckpoints(in: root).pages, parentName: { tree.rows[$0]?.displayName }
         ) { machine in
             try await query.workReview(root, after: nil, on: machine)
         }
         let reads = await fixture.server.reviewReads
         XCTAssertEqual(reads.map { $0["machine"] }, [.string(fixture.client.machineID)])
-        XCTAssertEqual(review.unavailableMachines, ["mini"])
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
         let page = try XCTUnwrap(review.pages.first)
         XCTAssertEqual(page.work, WorkId(fixture.task.id))
         XCTAssertEqual(page.title, "Draft recovery")
@@ -523,6 +523,27 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testReturningToReviewWhilePeerIsAway() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            await fixture.server.setPeerOnline(true)
+            try await Self.until { fixture.feed.liveMachines.contains("mini") }
+            @Bindable var selection = ReviewSelection()
+            selection.target = .page(machineId: "mini", workspace: nil, path: "study.html")
+            let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
+            try await capture(view, name: "review-peer-away-list-\(theme.name)", width: 375) { window in
+                let page = try await Self.reviewPage(in: window)
+                let height = page.bounds.height
+                await fixture.server.setPeerOnline(false)
+                try await Self.until { page.bounds.height < height }
+                selection.target = .review
+                try await Self.until { page.window == nil }
+            }
+        }
+    }
+
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -532,7 +553,7 @@ final class SessionChatTests: XCTestCase {
         let root = WorkId(HeldServer.repository)
         let machine = fixture.client.machineID
         let query = fixture.client.query
-        let contents = await ReviewContents.load(machines: [machine], isLive: { _ in true },
+        let contents = await ReviewContents.load(machines: feed.machines,
                                                  local: machine, checkpoints: [], parentName: { _ in "fixture" }) {
             try await query.workReview(root, after: nil, on: $0)
         }
@@ -1758,9 +1779,11 @@ final class SessionChatTests: XCTestCase {
         }
         XCTAssertEqual(TaskFeed(client: fixture.server.client()).ready.receipts.count, 1)
         workspace.sheet.dismissAll()
-        try await capture(view, name: "read-only-winner")
-        XCTAssertTrue(TaskFeed(client: fixture.server.client()).ready.receipts.isEmpty)
-        XCTAssertNoThrow(try workspace.inspect().find(text: "You chose Publish for review"))
+        let client = fixture.server.client()
+        try await capture(view, name: "read-only-winner") { _ in
+            try await Self.until { TaskFeed(client: client).ready.receipts.isEmpty }
+            XCTAssertNoThrow(try workspace.inspect().find(text: "You chose Publish for review"))
+        }
     }
 
     func testWaitingStorageRetryLoadsTheSavedAttemptWithoutSendingIt() async throws {

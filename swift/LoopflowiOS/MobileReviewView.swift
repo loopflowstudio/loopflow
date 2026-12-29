@@ -27,8 +27,8 @@ struct MobileReviewView: View {
 
     var body: some View {
         let tree = feed.tree
-        let machines = feed.machines.keys
-        let live = feed.liveMachines
+        let machines = feed.machines
+        let reach = machines.mapValues { $0.stateReach.isLive }
         let selected = review.hasAnswer ? review.selection(target, wide: false) : nil
         let readingPage = switch selected {
         case .page, .retainedPage: true
@@ -37,16 +37,12 @@ struct MobileReviewView: View {
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? ReviewCheckpoints()
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
-            if !readingPage, !review.unavailableMachines.isEmpty {
-                let names = review.unavailableMachines.map(feed.machineName).formatted()
-                InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
-                    Button("Retry", action: retry)
-                }
-                .padding(Spacing.sm)
+            if !readingPage, !review.unavailable.isEmpty {
+                ReviewUnavailableCallout(review.unavailable, retry: retry)
             }
             if !review.hasAnswer {
                 if loading { StateView("Loading Review…") }
-                else if review.unavailableMachines.isEmpty {
+                else if review.unavailable.isEmpty {
                     StateView("No Machine reports yet") { Button("Retry", action: retry) }
                 }
             } else if let selected {
@@ -66,7 +62,7 @@ struct MobileReviewView: View {
                 .padding(Spacing.sm)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if review.pages.isEmpty && review.landed.isEmpty {
-                if review.unavailableMachines.isEmpty {
+                if review.unavailable.isEmpty {
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
                 }
             } else {
@@ -76,8 +72,7 @@ struct MobileReviewView: View {
                     .refreshable { reload() }
             }
         }
-        .onChange(of: machines) { reload() }
-        .onChange(of: live) { reload() }
+        .onChange(of: reach) { reload() }
         .onChange(of: connectionRetry) { reload() }
         .onChange(of: checkpoints.listed) { reload() }
         .task(id: request) { [request, query] in
@@ -85,7 +80,7 @@ struct MobileReviewView: View {
             let after = request.earlier ? groups.resumeAfter : nil
             let root = work
             let window = await ReviewContents.load(
-                machines: machines, isLive: live.contains, local: feed.client.machineID,
+                machines: machines, local: feed.client.machineID,
                 checkpoints: checkpoints.pages, parentName: { tree?.rows[$0]?.displayName }
             ) { machine in
                 try await query.workReview(root, after: after, on: machine)

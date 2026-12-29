@@ -1,7 +1,7 @@
 use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::{LfProcessId, TraceId, WaveId};
 use loopflow_storage::execution::GraphProcessFilter;
-use loopflow_storage::graph_process::RunOwner;
+use loopflow_storage::graph_process::{Execution, RunOwner};
 use loopflow_storage::session::SessionFilter;
 use rusqlite::params;
 use std::num::NonZeroU32;
@@ -428,7 +428,7 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
             },
             None,
             NonZeroU32::new(100).unwrap(),
-            loopflow_storage::graph_process::Execution::result,
+            Execution::result,
         )
         .unwrap();
     assert_eq!(graphs.entries, work.graph_processes);
@@ -491,6 +491,9 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
     store.execute_history(
         "INSERT INTO session_history(session_id,receipt_key,lf_process_id,observed_at,payload) VALUES('history','taskless-graph',?1,3,'{}')", [&taskless]).unwrap();
     assert_eq!(graph_ids(&task), enclosing);
-    let (_, entry) = store.graph_process(taskless.as_str()).unwrap().unwrap();
+    let (_, entry) = store
+        .graph_process(taskless.as_str(), Execution::result)
+        .unwrap()
+        .unwrap();
     assert_eq!(entry.summary.task_id, None);
 }

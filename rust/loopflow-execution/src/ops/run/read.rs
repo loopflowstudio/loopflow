@@ -452,7 +452,11 @@ mod tests {
         ] {
             let attempt = store.test_graph("build", "/repo", &[("gate", None)], None);
             let run = store.run_id_for_attempt(&attempt).unwrap().unwrap();
-            let graph = store.graph_process(attempt.as_str()).unwrap().unwrap().0;
+            let graph = store
+                .graph_process(attempt.as_str(), Execution::result)
+                .unwrap()
+                .unwrap()
+                .0;
             store
                 .finish_run(
                     RunOwner::GraphStep,

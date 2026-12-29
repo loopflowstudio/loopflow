@@ -169,3 +169,46 @@ fn recovery_leaves_exits_to_spawners_until_the_whole_run_dies() {
     );
     assert_eq!(settle(), 0);
 }
+
+#[tokio::test]
+async fn a_dead_attempt_reads_stopped_beside_its_replacement_before_recovery() {
+    use loopflow_model::id::LfProcessId;
+    use loopflow_storage::graph_process::ExecutionStart;
+    use loopflow_storage::session::GraphProcessSummaryState::{Current, Stopped};
+
+    let (_home, sqlite, task) = loopflow_storage::test_fixture::store_with_task();
+    let killed = LfProcessId::new();
+    let replacement = LfProcessId::new();
+    for (id, pid) in [(&killed, exited_pid()), (&replacement, std::process::id())] {
+        sqlite
+            .record_graph(
+                id,
+                &loopflow_storage::graph::CompiledGraph {
+                    name: "proof".into(),
+                    steps: vec![],
+                },
+                Some(&task),
+                &ExecutionStart {
+                    started_at: time::OffsetDateTime::now_utc().unix_timestamp(),
+                    pid: Some(pid),
+                    os_started_at: None,
+                    caller_session: None,
+                },
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    let work = super::task_work::task_work(&sqlite, &task, |_| false).unwrap();
+    let (overview, details) = super::task_work::task_overview(&sqlite, &task, |_| false).unwrap();
+    let store = super::Store::from_sqlite_for_test(sqlite);
+    let detail = store.graph_detail(killed.as_str()).await.unwrap().unwrap();
+    assert_eq!(detail.entry.ended_at, None);
+    assert_eq!(detail.entry.summary.state, Stopped);
+    assert_eq!(details[0].entry, detail.entry);
+    assert_eq!(overview.graph_processes, work.graph_processes);
+    assert_eq!(work.graph_processes[0], detail.entry);
+    assert_eq!(work.graph_processes[1].summary.state, Current);
+}

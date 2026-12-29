@@ -21,11 +21,11 @@ pub struct Execution {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RunOwner {
-    /// `graph_processes`: a Graph run.
+    /// `run_attempts`: a Graph run.
     GraphRun,
-    /// `graph_process_steps`: one step a Graph run spawned.
+    /// `run_steps`: one step a Graph run spawned.
     GraphStep,
-    /// `task_graphs`: the lf carrying a Task's run. It records no result of
+    /// `runs`: the lf carrying a Task's run. It records no result of
     /// its own; its Graph run's is the Task's.
     TaskCarrier,
 }

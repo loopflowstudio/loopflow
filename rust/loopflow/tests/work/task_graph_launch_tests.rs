@@ -4996,6 +4996,34 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     wait_for("the carried run to stop at review", || {
         at_breakpoint(&task.graph()["position"], "review")
     });
+    let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
+    let assert_stopped = |index: usize| {
+        let output = task.run(&["task", "status", "INF-123", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let status: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let graphs = status["graph_processes"].as_array().unwrap();
+        assert_eq!(graphs[index]["state"], "stopped", "{graphs:?}");
+        assert!(graphs.iter().all(|graph| graph["state"] != "current"));
+        let id = graphs[index]["id"].as_str().unwrap();
+        let text = task.text_status();
+        assert!(
+            text.contains(&format!("Graph: {id}  carried  Stopped")),
+            "{text}"
+        );
+        let settled: bool = db
+            .query_row(
+                "SELECT a.ended_at IS NOT NULL AND a.pid IS NULL AND a.os_started_at IS NULL
+                    AND a.exit_code IS NULL AND s.ended_at IS NOT NULL AND s.pid IS NULL
+                    AND s.os_started_at IS NULL
+             FROM run_attempts a JOIN run_steps s ON s.graph_lf_process_id=a.lf_process_id
+             WHERE a.lf_process_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(settled, "{id}");
+    };
+    assert_stopped(0);
     assert!(task.status()["auto"].is_null());
     let graphs = support::recorded_graphs(task.home.path()).len();
     assert_eq!(graphs, 2, "one Graph killed, one carried again");
@@ -5012,16 +5040,26 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
         .unwrap();
     });
     fs::remove_file(task.home.path().join("hold")).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let execution = loop {
-        let execution = task.status()["execution"].clone();
-        if (execution["state"] == "blocked" && !execution["died"].is_null())
-            || Instant::now() > deadline
-        {
-            break execution;
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    };
+    wait_for("recovery to record the exhausted carrier's death", || {
+        db.query_row(
+            "SELECT run_pid IS NULL AND run_os_started_at IS NULL AND run_died_at IS NOT NULL
+             FROM primary_runs WHERE task_id=?1",
+            [task.registered.task.id.as_str()],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    });
+    assert_stopped(2);
+    assert_ne!(
+        task.registered
+            .store
+            .sqlite
+            .task_state(&task.registered.task.id)
+            .unwrap(),
+        loopflow_storage::execution::TaskState::Moving
+    );
+    let execution = task.status()["execution"].clone();
+    assert!(execution["died"]["at"].is_string(), "{execution}");
     // The conversation's words: what it left it for, then the command.
     let reason = execution["reason"].as_str().unwrap_or_default();
     assert!(

@@ -33,9 +33,9 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
             return (await document.reply(to: payload), nil)
 
         case "operation":
-            guard let rawOperation = payload["operation"],
-                  let operation = try? Self.jsonValue(from: rawOperation),
-                  case .object = operation else {
+            guard let rawOperation = payload["operation"] as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: rawOperation),
+                  let operation = try? JSONDecoder().decode(JSONValue.self, from: data) else {
                 return (["error": "Invalid operation payload"], nil)
             }
             do {
@@ -52,14 +52,6 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
         default:
             return (nil, "Unknown bridge message type: \(type)")
         }
-    }
-
-    private static func jsonValue(from object: Any) throws -> JSONValue {
-        guard JSONSerialization.isValidJSONObject(object) else {
-            throw RegistryQueryError("Expected a JSON object or array")
-        }
-        let data = try JSONSerialization.data(withJSONObject: object)
-        return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
     private static func confirmOperation(_ operation: JSONValue, in window: NSWindow?) async -> Bool {

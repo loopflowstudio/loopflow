@@ -227,12 +227,6 @@ macro_rules! writes {
                             return Err(admission_destination_conflict(expected, &here).into());
                         }
                     }
-                    Self::MemoryAdd { repository, .. }
-                    | Self::MemoryEdit { repository, .. }
-                    | Self::MemoryPromote { repository, .. }
-                    | Self::MemoryRetire { repository, .. } if repository != &sender.repository => {
-                        return Err(Error::new(ErrorCode::Invalid, "Memory change belongs to a different repository").into());
-                    }
                     Self::RunAnswer { work_id: None, .. } => {
                         return Err(Error::new(ErrorCode::Invalid, "A forwarded checkpoint reply requires work").into());
                     }
@@ -261,6 +255,9 @@ macro_rules! writes {
                         super::work_route::require_peer_work(&sender.repository, work)?;
                     }
                     _ => {}
+                }
+                if self.memory_repository().is_some_and(|id| id != &sender.repository) {
+                    return Err(Error::new(ErrorCode::Invalid, "Memory change belongs to a different repository").into());
                 }
                 if let Some(workspace) = self.workspace_id() {
                     super::work_route::require_peer_workspace(&sender.repository, workspace)?;
@@ -957,6 +954,16 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    pub(crate) fn memory_repository(&self) -> Option<&RepositoryId> {
+        match self {
+            Self::MemoryAdd { repository, .. }
+            | Self::MemoryEdit { repository, .. }
+            | Self::MemoryPromote { repository, .. }
+            | Self::MemoryRetire { repository, .. } => Some(repository),
+            _ => None,
+        }
+    }
+
     /// Check the sender's scope before even a warm steer receipt can be read.
     pub(crate) fn check_peer_steer(&self, sender: &Sender) -> anyhow::Result<()> {
         let Self::SteerSend {

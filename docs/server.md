@@ -1039,14 +1039,14 @@ the local Unix socket to mint a per-page 32-byte random capability URL
 active grants per server lifetime) and opens it in your browser so `⌘↩` and
 declared action buttons speak directly to `lf server` over WebSocket.
 
-- Each page token serves only its minted HTML build over HTTP (`404` for any
-  other path or changed file). Run `lf page show` again after rebuilding. The
-  token restricts its WebSocket to the page's stamped dock steer
-  target and the `data-lf` operations compiled into `#lf-page` (only
-  `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted,
-  confined to the repository of the served file's checkout on disk,
-  and page-granted `steer.send` requests must set `sender_session_id: null`;
-  pages without `#lf-page` receive zero WebSocket operations).
+- Each token serves the page and its verified scratch images. Changed files
+  and other paths return `404`. Run `lf page show` again after rebuilding.
+- The server derives the checkout from the served file's canonical path.
+  Without a Git checkout or a `#lf-page` stamp, the token grants no WebSocket
+  operations. Within the checkout's repository, the token allows the stamped
+  dock target and declared `work.create` (without `run` or an adopted Session),
+  `work.update`, `steer.send`, and memory writes. Page steers must set
+  `sender_session_id: null`.
 - `lf server status` never prints tokens, and tokens are never written to disk.
 - Restarting or stopping the server invalidates all page tokens. Any open
   browser tab shows a banner

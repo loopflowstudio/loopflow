@@ -172,11 +172,11 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
 
 /// Server writes sent by Desktop or iOS, encoded as Rust's `Write`.
 public enum ServedWrite: Equatable, Sendable, Encodable {
-    case memoryAdd(repository: String, target: MemoryTarget, body: String)
-    case memoryEdit(repository: String, id: String, body: String)
+    case memoryAdd(repository: WorkId, target: MemoryTarget, body: String)
+    case memoryEdit(repository: WorkId, id: String, body: String)
     /// `.ambient` moves the note one step up.
-    case memoryPromote(repository: String, id: String, target: MemoryTarget)
-    case memoryRetire(repository: String, id: String)
+    case memoryPromote(repository: WorkId, id: String, target: MemoryTarget)
+    case memoryRetire(repository: WorkId, id: String)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
     case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
     case workComplete(work: WorkId, children: TaskChildPolicy?)

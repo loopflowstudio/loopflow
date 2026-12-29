@@ -242,11 +242,11 @@ struct WorkMemoryView: View {
                             Button("Edit") { draft = Draft(entry) }
                             if !entry.owner.isRepository {
                                 Button("Promote to parent") {
-                                    write(.memoryPromote(repository: repository.rawValue, id: entry.id, target: .ambient), verb: "promoted")
+                                    write(.memoryPromote(repository: repository, id: entry.id, target: .ambient), verb: "promoted")
                                 }
                             }
                             Button("Retire") {
-                                write(.memoryRetire(repository: repository.rawValue, id: entry.id), verb: "retired")
+                                write(.memoryRetire(repository: repository, id: entry.id), verb: "retired")
                             }
                         }
                         .menuStyle(.borderlessButton)
@@ -266,9 +266,9 @@ struct WorkMemoryView: View {
     private func submit(_ submitted: Draft) {
         let update: ServedWrite
         if let id = submitted.entryID {
-            update = .memoryEdit(repository: repository.rawValue, id: id, body: submitted.body)
+            update = .memoryEdit(repository: repository, id: id, body: submitted.body)
         } else {
-            update = .memoryAdd(repository: repository.rawValue, target: target, body: submitted.body)
+            update = .memoryAdd(repository: repository, target: target, body: submitted.body)
         }
         saving = true
         draft = nil

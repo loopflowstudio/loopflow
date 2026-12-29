@@ -38,7 +38,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
 
-use super::page_grant::{repository_work, PageActions};
+use super::page_grant::PageActions;
 use super::service::{self, Greeting, Messages, Server};
 use super::ticket::Admission;
 use super::wire::MAX_BULK;
@@ -159,16 +159,11 @@ impl PageGrant {
         else {
             return Ok(grant);
         };
-        let repository = repository_work(&root);
-        grant.actions = PageActions::from_html(&bytes, repository.as_ref());
+        grant.actions = PageActions::from_html(&bytes, &root);
         let Some(page) = &mut grant.actions else {
             return Ok(grant);
         };
-        if page.steer.is_some() {
-            grant.uploads = Some((root.clone(), Arc::new(Semaphore::new(MAX_ATTACHMENTS))));
-        }
-        let images = std::mem::take(&mut page.images);
-        for image in images {
+        for image in page.images.drain(..) {
             let absolute = root.join(&image.path);
             if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&absolute) {
                 continue;
@@ -184,6 +179,9 @@ impl PageGrant {
                     limit: MAX_BINARY_DATA_BYTES,
                 },
             );
+        }
+        if page.steer.is_some() {
+            grant.uploads = Some((root, Arc::new(Semaphore::new(MAX_ATTACHMENTS))));
         }
         Ok(grant)
     }

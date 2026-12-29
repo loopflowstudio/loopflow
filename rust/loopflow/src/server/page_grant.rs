@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::lf::commands::page::images::StampedImage;
 use crate::lf::commands::write::Write;
 use loopflow_model::contract::SteerTarget;
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 
 use super::wire::Operation;
@@ -36,7 +37,7 @@ pub(crate) enum WorkStamp {
 }
 
 impl PageActions {
-    pub(super) fn from_html(bytes: &[u8], repository: Option<&WorkId>) -> Option<Self> {
+    pub(super) fn from_html(bytes: &[u8], root: &Path) -> Option<Self> {
         use scraper::{ElementRef, Html, Selector};
         let html = Html::parse_document(std::str::from_utf8(bytes).ok()?);
         let selector = Selector::parse("#lf-page").expect("static page stamp selector");
@@ -54,15 +55,17 @@ impl PageActions {
             return None;
         }
         let mut actions: Self = serde_json::from_str(&stamp.text().collect::<String>()).ok()?;
-        actions.steer = actions.steer.filter(|target| steers_in(repository, target));
+        let repository = checkout_repository(root);
+        actions.steer = actions
+            .steer
+            .filter(|target| steers_in(repository.as_ref(), target));
         actions.operations = actions
             .operations
             .into_iter()
             .filter_map(|value| {
                 let operation = serde_json::from_value(value).ok()?;
-                declared(actions.steer.as_ref(), &operation)
+                granted(repository.as_ref(), actions.steer.as_ref(), &operation)
             })
-            .filter(|value| in_repository(repository, value))
             .collect();
         Some(actions)
     }
@@ -71,7 +74,10 @@ impl PageActions {
         if self.allows_dock(operation) {
             return true;
         }
-        let Some(requested) = declared(self.steer.as_ref(), operation) else {
+        if declared(self.steer.as_ref(), operation).is_none() {
+            return false;
+        }
+        let Ok(requested) = serde_json::to_value(operation) else {
             return false;
         };
         self.operations.iter().any(|entry| {
@@ -105,47 +111,21 @@ impl PageActions {
     }
 }
 
-/// The Work this Machine's plan holds for the checkout's repository.
-pub(crate) fn repository_work(directory: &Path) -> Option<WorkId> {
-    let repo = loopflow_execution::repository::containing(directory)
-        .ok()
-        .flatten()?;
+/// The selected repository of a Git checkout, including linked worktrees.
+pub(crate) fn checkout_repository(root: &Path) -> Option<RepositoryId> {
+    let repo = loopflow_execution::repository::discover(root).ok()?;
     let store = loopflow_execution::store::read_existing_registry()
         .ok()
         .flatten()?;
-    let identity = store
-        .sqlite
-        .repository_identity(&repo.to_string())
-        .ok()
-        .flatten()?;
-    WorkId::parse(identity.id.as_str()).ok()
+    store.sqlite.repository_id(&repo.to_string()).ok()?
 }
 
-/// A page grants Work operations only for Work in its own repository.
-pub(crate) fn in_repository(repository: Option<&WorkId>, operation: &Value) -> bool {
-    let named = match operation["kind"].as_str() {
-        Some("memory.add" | "memory.edit" | "memory.promote" | "memory.retire") => {
-            return repository.is_some_and(|id| operation["repository"] == id.as_str());
-        }
-        Some("work.create") => "parent_id",
-        Some("work.update") => "work_id",
-        _ => return true,
-    };
-    operation[named]
-        .as_str()
-        .and_then(|id| WorkId::parse(id).ok())
-        .is_some_and(|work| holds_work(repository, &work))
-}
-
-fn holds_work(repository: Option<&WorkId>, work: &WorkId) -> bool {
+fn holds_work(repository: Option<&RepositoryId>, work: &WorkId) -> bool {
     repository
-        .and_then(WorkId::to_repository_id)
-        .is_some_and(|repository| {
-            crate::lf::commands::work_route::require_peer_work(&repository, work).is_ok()
-        })
+        .is_some_and(|id| crate::lf::commands::work_route::require_peer_work(id, work).is_ok())
 }
 
-fn steers_in(repository: Option<&WorkId>, target: &SteerTarget) -> bool {
+fn steers_in(repository: Option<&RepositoryId>, target: &SteerTarget) -> bool {
     match target {
         SteerTarget::Work { work_id } => holds_work(repository, work_id),
         SteerTarget::Session { session_id } => {
@@ -157,73 +137,66 @@ fn steers_in(repository: Option<&WorkId>, target: &SteerTarget) -> bool {
                 .flatten()
                 .and_then(|store| {
                     let session = store.sqlite.session(session_id.as_str()).ok().flatten()?;
-                    store
-                        .sqlite
-                        .repository_identity(&session.repo?)
-                        .ok()
-                        .flatten()
+                    store.sqlite.repository_id(&session.repo?).ok().flatten()
                 })
-                .is_some_and(|identity| identity.id.as_str() == repository.as_str())
+                .as_ref()
+                == Some(repository)
         }
         _ => false,
     }
 }
 
-/// A review page may file and steer Work and edit memory, nothing else; the
-/// browser carrier never grants Session operations. Recheck even a hand-written
-/// stamp. A steer goes to the page's own target. `in_repository` checks
-/// repository containment both at build and at grant.
-pub(crate) fn declared(steer: Option<&SteerTarget>, operation: &Operation) -> Option<Value> {
+/// Check repository membership when compiling or loading a stamp. Matching a
+/// request against those grants needs no store access.
+pub(crate) fn granted(
+    repository: Option<&RepositoryId>,
+    steer: Option<&SteerTarget>,
+    operation: &Operation,
+) -> Option<Value> {
+    let allowed = match declared(steer, operation)? {
+        PageTarget::Work(work) => holds_work(repository, work),
+        PageTarget::Memory(id) => Some(id) == repository,
+        PageTarget::Dock => true,
+    };
+    if !allowed {
+        return None;
+    }
+    serde_json::to_value(operation).ok()
+}
+
+enum PageTarget<'a> {
+    Work(&'a WorkId),
+    Memory(&'a RepositoryId),
+    Dock,
+}
+
+fn declared<'a>(steer: Option<&SteerTarget>, operation: &'a Operation) -> Option<PageTarget<'a>> {
     let Operation::Write(change) = operation else {
         return None;
     };
-    let value = serde_json::to_value(operation).ok()?;
-    let allowed = match change {
+    match change {
         Write::WorkCreate {
+            parent_id,
             run: false,
             session_id: None,
             ..
-        }
-        | Write::WorkUpdate { .. }
-        | Write::MemoryAdd { .. }
-        | Write::MemoryEdit { .. }
-        | Write::MemoryPromote { .. }
-        | Write::MemoryRetire { .. } => true,
+        } => Some(PageTarget::Work(parent_id)),
+        Write::WorkUpdate { work_id, .. } => Some(PageTarget::Work(work_id)),
         Write::SteerSend {
             sender_session_id: None,
             target,
             work_id: None,
             machine: None,
             ..
-        } => steer == Some(target),
-        _ => false,
-    };
-    allowed.then_some(value)
+        } if steer == Some(target) => Some(PageTarget::Dock),
+        _ => change.memory_repository().map(PageTarget::Memory),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{PageActions, WorkStamp};
     use crate::server::wire::ClientMessage;
-
-    #[test]
-    fn memory_requires_the_served_repository() {
-        let repo =
-            loopflow_model::id::WorkId::parse("repo_33333333333333333333333333333333").unwrap();
-        let other =
-            loopflow_model::id::WorkId::parse("repo_44444444444444444444444444444444").unwrap();
-        for kind in [
-            "memory.add",
-            "memory.edit",
-            "memory.promote",
-            "memory.retire",
-        ] {
-            let value = serde_json::json!({"kind": kind, "repository": repo});
-            assert!(super::in_repository(Some(&repo), &value));
-            assert!(!super::in_repository(Some(&other), &value));
-            assert!(!super::in_repository(None, &value));
-        }
-    }
 
     #[test]
     fn neither_the_dock_nor_a_stamped_action_can_exclude_a_session() {
@@ -274,7 +247,15 @@ mod tests {
             };
             assert!(!page(Vec::new()).allows(&operation), "unstamped: {value}");
             if page(vec![value.clone()]).allows(&operation) {
-                grantable.insert(value["kind"].as_str().unwrap().to_owned());
+                let kind = value["kind"].as_str().unwrap();
+                grantable.insert(kind.to_owned());
+                if kind.starts_with("memory.") {
+                    let repo = serde_json::from_value(value["repository"].clone()).unwrap();
+                    let other = super::RepositoryId::new();
+                    assert_eq!(super::granted(Some(&repo), None, &operation), Some(value));
+                    assert!(super::granted(Some(&other), None, &operation).is_none());
+                    assert!(super::granted(None, None, &operation).is_none());
+                }
             }
         }
         assert_eq!(

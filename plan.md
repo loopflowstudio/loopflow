@@ -7,11 +7,11 @@ When `lf session resume <id>` resumes a held Session whose provider (or Codex `-
 **Headless acceptance checks:**
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow-execution --lib \
+  cargo test -p loopflow-execution --lib -- \
   harness::exit::tests:: harness::agent_process::tests:: transport::lifetime::tests:: < /dev/null
 
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test context_launch_tests \
+  cargo test -p loopflow --test integration \
   codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay < /dev/null
 ```
 
@@ -95,19 +95,14 @@ No SQLite migrations, no wire DTO changes, no new persistent state.
 
 ## Passes
 
-**Pass 1 (single end-to-end pass):**
-1. Delete `exit::attachment_lost` and update `observe_exit` (`exit.rs`), `NativeOutcome::capture_outcome` and Chat `--remote` polling (`native_session.rs`), and `lifetime::Client::check` (`lifetime.rs`) so only a recorded `Departure` triggers takeover semantics.
-2. Thread `held: impl Fn(&LfSessionId) -> bool` through `server/recovery.rs` → `ops::recovery::settle` → `reap_agent_processes` / `reap_in` (sharing one `held` closure across `settle` and `recover_conversations`), and register `self.live` before `record_opened` in `registry::launch_terminal`.
-3. Handle `ended_exit` and `registry::Waiting` on initial `attach_with_terminal` in `relay.rs` identically to reconnect, and fix `reconnect_held` so non-TTY/closed stdin does not detach as `Ok(None)` (exit 0).
-4. Add deterministic unit tests covering:
-   - `exit::tests`: `reap_in` racing before `settle_exit` (both `client: true` Codex and `client: false` direct provider) still returns exit 24, `"{provider} exited with 24."`, `agent_exit_code = 24`, failed step, and `"failed"` capture.
-   - `agent_process::tests`: `reap_in` skips a dead held-terminal agent while `held` is `true`, and reaps it once `held` is `false`.
-   - `lifetime::tests`: attachment loss without `Departure` returns `Ok(false)` with `take_departure() == None`.
-   - `registry_tests` / `relay::tests`: initial attach hitting `Answered::Waiting` (during in-flight exit settlement) with non-TTY/EOF stdin waits until settlement commits and returns `CommandExit(code)` instead of `Ok(())`.
-5. Restore the `fail-terminal` resume sub-case in `codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay` (`context_launch_tests.rs`) and run the focused unit and integration test suites.
+Pass 1 complete in 67db1b4c8. The restored Codex resume case passed with exit 24 and its diagnostic after fixing the empty 800 ms fallback. Focused recovery, attachment, takeover, and settlement tests passed.
 
 ## Deferred findings
 
 - **Overloaded `attached_pid` column on held terminals (separate outcome, not filed):** `attached_pid` stores the launching `lf` PID for direct launches and `child.pid` for held terminals (read by `held_task_conversations`, `can_retire_held_task`, `resident_sessions`, `idle_conversations`, `recorded_lfs`, and `prepare_resume`). Threading `Registry::held_terminal` into `reap_in` cleanly separates live server ownership from crashed-server orphans without a staged SQLite migration.
 - **`Pass::Ended` (>800 ms `SETTLE_WAIT`) and `Command::Resolved` settlement window (speculative note):** When SQLite contention exceeds `SETTLE_WAIT` (800 ms) so `Pass::Ended` removes the terminal from `live` while `settling.linger()` runs, or when a slow pending holder resolves via `Command::Resolved` before `StoreWork::Settle` finishes `Unsettled::record`, `held_terminal` is briefly `None`. Layer 1 (`Departure`-only takeover) already guarantees the real exit code and `agent_exit_code` survive; only a rare unbound interactive session could receive premature `completed_at`.
 - **`registry::Waiting` vs. broader `ConnectError` enum (minor note):** Adding internal `registry::Waiting` beside `registry::OtherRevision` preserves `registry_tests`'s `!err.is::<engine::Error>()` assertion without refactoring every `registry::connect` error path.
+
+## Implementation findings
+
+The restored CLI case first returned 24 with only the Left line and error status. The plan assumed the 800 ms settlement fallback preserved the diagnostic. It built an empty list of lines. Use the same provider result for both paths and test an expired deadline. Live messages arrive on stdout and stored exits on stderr. Cargo collects context_launch_tests under --test integration. AgentProcessState.session_id was String, so decode it as LfSessionId.

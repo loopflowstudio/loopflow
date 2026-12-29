@@ -1,0 +1,20 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1095-report-a-failed/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 52.89s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-bad22e7a28c5e3b2)
+
+running 10 tests
+test transport::lifetime::tests::release_without_a_move_leaves_the_exit_to_the_child ... ok
+test transport::lifetime::tests::client_retirement_waits_for_a_readable_store_and_keeps_its_move_notice ... ok
+test transport::tests::slow_exit_recording_keeps_the_failure_line_or_observed_move ... ok
+test harness::exit::tests::settlement_preserves_takeover_capture_and_new_attachment ... ok
+test harness::exit::tests::settlement_without_a_store_keeps_the_providers_own_exit ... ok
+test harness::native_session::tests::recorded_native_move_returns_cleanly_without_stop_receipts ... ok
+test transport::lifetime::tests::viewer_state_retries_after_a_store_failure_without_another_viewer_change ... ok
+test transport::registry::tests::attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code ... ok
+test harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so has been running for over 60 seconds
+test transport::registry::tests::initial_attach_waits_for_settlement_even_with_closed_stdin has been running for over 60 seconds
+test transport::registry::tests::initial_attach_waits_for_settlement_even_with_closed_stdin ... ok
+test harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 2033 filtered out; finished in 97.28s
+

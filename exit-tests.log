@@ -1,0 +1,30 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1095-report-a-failed/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1095-report-a-failed/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.38s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-bad22e7a28c5e3b2)
+
+running 20 tests
+test harness::agent_process::tests::a_bare_launch_carries_only_a_store_steer_capability ... ok
+test harness::agent_process::tests::native_cleanup_failed_wait_retains_unknown_exit ... ok
+test harness::agent_process::tests::a_reservation_under_a_killed_holder_is_not_live_and_the_next_pass_ends_it ... ok
+test harness::agent_process::tests::move_after_agent_death_preserves_unknown_outcome ... ok
+test harness::agent_process::tests::headless_spawn_retains_attempts_and_refuses_stale_attachments ... ok
+test harness::agent_process::tests::native_cleanup_records_wait_without_touching_a_replacement_or_remote_provider ... ok
+test harness::agent_process::tests::a_stop_records_where_the_conversation_went_for_the_attachment_it_ended ... ok
+test harness::agent_process::tests::native_spawn_retains_identity_and_fences_effects_after_takeover ... ok
+test harness::agent_process::tests::native_move_uses_process_identity_and_clears_the_terminal ... ok
+test transport::lifetime::tests::client_retirement_waits_for_a_readable_store_and_keeps_its_move_notice ... ok
+test transport::lifetime::tests::release_without_a_move_leaves_the_exit_to_the_child ... ok
+test harness::agent_process::tests::detached_agent_is_reaped_but_duplicate_historical_identity_is_not_signal_authority ... ok
+test harness::agent_process::tests::observed_agent_death_settles_only_a_provably_dead_attachment ... ok
+test harness::agent_process::tests::reaping_retires_only_unlaunched_reservations_with_dead_owners ... ok
+test harness::agent_process::tests::recovery_leaves_a_finished_headless_provider_to_its_live_launcher ... ok
+test harness::exit::tests::settlement_preserves_takeover_capture_and_new_attachment ... ok
+test harness::exit::tests::settlement_without_a_store_keeps_the_providers_own_exit ... ok
+test transport::lifetime::tests::viewer_state_retries_after_a_store_failure_without_another_viewer_change ... ok
+test transport::registry::tests::attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code ... ok
+test harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so has been running for over 60 seconds
+test harness::exit::tests::a_failed_provider_exit_carries_its_own_code_and_says_so ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 2022 filtered out; finished in 66.76s
+

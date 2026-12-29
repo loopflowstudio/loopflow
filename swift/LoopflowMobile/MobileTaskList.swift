@@ -67,7 +67,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         guard !livePlacements.isEmpty else { return self }
         var row = self
         for (index, placement) in placements.enumerated() {
-            if case .cached(let date) = machines[placement.machine]?.stateReach {
+            if let date = machines[placement.machine]?.cachedAt {
                 row.placements[index].cachedAt = date
             }
         }
@@ -186,7 +186,7 @@ public struct MobileWorkTree: Equatable, Sendable {
         machines = MachineReport.merge(fleet.machines, holding: [:])
         for reading in fleet.machines {
             guard let report = machines[reading.machine], let state = report.state else { continue }
-            let cachedAt = report.stateReach.cachedAt(observedAt: state.observedAt)
+            let cachedAt = report.cachedAt
             for execution in state.works {
                 placements[execution.workId, default: []].append(.init(machine: reading.machine, execution: execution, cachedAt: cachedAt))
             }

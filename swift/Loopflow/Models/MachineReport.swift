@@ -8,14 +8,6 @@ public struct MachineReport: Codable, Equatable, Sendable {
         case unreachable(lastSeenAt: UnixSeconds?, reason: String)
 
         public var isLive: Bool { self == .live }
-
-        public func cachedAt(observedAt: UnixSeconds) -> UnixSeconds? {
-            switch self {
-            case .live: nil
-            case .cached(let at): at ?? observedAt
-            case .unreachable: observedAt
-            }
-        }
     }
 
     public let label: String
@@ -44,14 +36,23 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.state = state
     }
 
+    /// When the held state was read. Nil while live or when no timestamp is available.
+    public var cachedAt: UnixSeconds? {
+        switch stateReach {
+        case .live: nil
+        case .cached(let at): at ?? state?.observedAt
+        case .unreachable: state?.observedAt
+        }
+    }
+
     public var freshness: String { staleness ?? "live" }
 
     public var staleness: String? {
         switch stateReach {
         case .live:
             return nil
-        case .cached(let at):
-            return (at ?? state?.observedAt).map(Self.asOf) ?? "awaiting report"
+        case .cached:
+            return cachedAt.map(Self.asOf) ?? "awaiting report"
         case .unreachable(let lastSeenAt, let reason):
             let latest = [state?.observedAt, lastSeenAt].compactMap { $0 }.max { $0.rawValue < $1.rawValue }
             let message = "unreachable: \(reason)"

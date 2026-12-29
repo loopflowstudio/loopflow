@@ -64,34 +64,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-### Pass 1: Align `Cache::watch_checkout_paths` and add deterministic `TaskFilesWatch` ignored-write regression test
-
-1. **`rust/loopflow-execution/src/observe/fs.rs` & `rust/loopflow-execution/src/observe.rs`**:
-   - Move `watch_checkout_paths` onto `Cache::watch_checkout_paths(self: &Arc<Self>, checkout: &Path, changed: impl Fn(notify::Result<Vec<String>>) + Send + Sync + 'static) -> anyhow::Result<FsWatchGuard>` alongside `hold_checkout_watches` and `watch_transcripts`.
-   - Remove the free-function `watch_checkout_paths` re-export from `observe.rs` and update `observe/fs/tests.rs:254` to call `Cache::shared().watch_checkout_paths(...)`.
-   - Under `#[cfg(test)]`, expose a crate-internal fake-backend helper on `observe::fs` (e.g., `pub(crate) fn fake_watch_cache() -> (Arc<Cache>, FakeFsWatch)`) using `FsWatcher::start` with an immediate-commit `notify::Watcher` backend (no `resume` block so teardown never waits) and:
-     - `next_batch(&self) -> HashSet<PathBuf>` returning the roots added by the latest `reconcile_watches` commit,
-     - `push_batch(&self, events: impl IntoIterator<Item = notify::Result<notify::Event>>)` acquiring `FsEventQueue.state` once, applying the same `is_access()` filter and capacity cap as `push`, and calling `ready.notify_one()` once so the worker routes the entire batch into one deterministic `callback` + `wake()` cycle.
-2. **`rust/loopflow-execution/src/ops/task/workspace.rs`**:
-   - Add `observations: Arc<crate::observe::Cache>` to `TaskFilesWatch`, initialized to `crate::observe::Cache::shared()` in `TaskFilesWatch::open` (matching `read_stream::Reader`), and call `self.observations.watch_checkout_paths(checkout, ...)` in `TaskFilesWatch::watch`.
-   - Add a `#[cfg(test)]` `TaskFilesWatch::open_with(record, store, observations, wake)` helper (or construct with `watching: None` and `current.checkout: None` in `mod tests`) so `follow_record()` transitions `None → Some(checkout)` and calls real `TaskFilesWatch::watch(checkout)`.
-3. **`rust/loopflow-execution/src/ops/task/workspace.rs` (`mod tests`)**:
-   - Add `ignored_writes_from_reads_never_advance_revision` covering both a main repository checkout (`TestRepo::new()`) and a linked Git worktree (`repo.create_named_worktree("files")`):
-     - Exclude `.lf/journal/` via `crate::git::exclude(checkout, ".lf/journal/")`, exclude `.lf/scratch/` via `crate::git::scratch::ensure(checkout)`, add `target/\n` to `.gitignore`, and commit `tracked.txt`.
-     - Open an ephemeral SQLite store (`crate::store::opening::open_ephemeral`), register the repository and a bound workspace row pointing at `checkout`, create `(cache, fs) = fake_watch_cache()`, and open `TaskFilesWatch` with an `mpsc` `wake` channel.
-     - Exercise the real pipeline end to end:
-       1. First `reading()` calls real `follow_record()` → `watch(checkout)`. Assert `fs.next_batch()` installed 1 root for the main repo and 2 roots (checkout + `<main>/.git/worktrees/files`) for the linked worktree. Receive the real initial `""` rescan on `wake_rx`, then call `reading()` to settle baseline `revision = Some(R0)` and `ReadingClock::Default` identity `I0`.
-       2. Create ignored writes (`.lf/journal/traces/<id>/events.jsonl`, its parent `.lf/journal/traces/<id>`, `target/<id>`, and `target`) and deliver their canonicalized create/modify events plus an `EventKind::Access` event on `tracked.txt` in one `fs.push_batch(...)` → wait on `wake_rx` → `reading()`. Assert `revision == Some(R0)`, `scratch_files` unchanged, and `ReadingClock::Default` identity `== I0`.
-       3. Write `.lf/scratch/plan.md` and deliver its canonicalized event via `fs.push_batch(...)` → wait on `wake_rx` → `reading()`. Assert `revision == Some(R0)` (unchanged) while `scratch_files` now contains `.lf/scratch/plan.md`, and capture identity `I1`.
-       4. Write `"two\n"` to `tracked.txt` and deliver its canonicalized event → wait on `wake_rx` → `reading()`. Assert `revision == Some(R1)` with `R1 != R0` and identity `I2 != I1`.
-       5. Deliver new ignored writes (`.lf/journal/traces/<id2>/events.jsonl` and `target/<id2>`) → wait on `wake_rx` → `reading()`. Assert `revision == Some(R1)` and identity `== I2`.
-       6. Deliver a mixed batch (`target/<id3>` + `tracked.txt`) → wait on `wake_rx` → `reading()`. Assert `revision == Some(R2)` with `R2 != R1`.
-       7. Deliver the checkout's Git metadata `HEAD` path (`.git/HEAD` for main repo; `<main>/.git/worktrees/files/HEAD` for linked worktree) → wait on `wake_rx` → `reading()`. Assert `revision == Some(R3)` with `R3 != R2`.
-       8. Assert no stray wakes remain (`wake_rx.try_recv().is_err()`).
-4. **Verification:**
-   - `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::task::workspace:: < /dev/null`
-   - `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib observe::fs::tests:: < /dev/null`
-   - `cargo fmt --check`
+Pass 1 complete in `2535fdbdbc`. The fake watcher drives `TaskFilesWatch` on both checkout layouts. Treating journal writes as tree changes made the regression fail. With the classifier restored, macOS passed both workspace tests in 0.56 s, all seven watcher tests in 0.92 s, `cargo fmt --check` and `git diff --check`. Linux remains for CI.
 
 ## Deferred findings
 

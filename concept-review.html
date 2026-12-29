@@ -1153,7 +1153,7 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: Mobile <code>InputField</code> literal by default</h1>
 
-<p><strong>Area &amp; setup:</strong> Swift text input controls and typing rules (<code>LoopflowDesign</code>’s <code>InputField</code>, <code>VerbatimTyping</code>, <code>keepTypedText()</code>, <code>DesignDisciplineTests</code>, and <code>DESIGN.md</code>) for one developer operating Loopflow Desktop (macOS) and Loopflow Mobile (iOS) against one or more Machines. This is a pre-implementation plan review on <code>328222</code> against base <code>ea5987771e</code>; all clear conceptual fixes have been folded directly into <code>.lf/scratch/plan.md</code>.</p>
+<p><strong>Area &amp; setup:</strong> Swift text input controls and typing rules (<code>LoopflowDesign</code>’s <code>InputField</code>, <code>VerbatimTyping</code>, <code>keepTypedText()</code>, shared/Mobile/Desktop views, <code>DesignDisciplineTests</code>, and <code>DESIGN.md</code>) for one developer operating Loopflow Desktop (macOS) and Loopflow Mobile (iOS) against one or more Machines. This is the built concept review against <code>HEAD</code> (<code>d684d163b6</code>, base <code>ea5987771e</code>); all three plan-review refinements landed cleanly and zero blocking mismatches remain.</p>
 
 <section>
   <h2>Domain vs. code concepts</h2>
@@ -1164,56 +1164,138 @@ button.lf-mark-number {
       <tr>
         <th>Concept</th>
         <th>Domain model</th>
-        <th>Current code at <code>ea5987771e</code></th>
-        <th>Planned model (<code>328222</code>)</th>
+        <th>Base (<code>ea5987771e</code>)</th>
+        <th>Built code (<code>d684d163b6</code>)</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><strong>Default typing mode</strong></td>
         <td>Literal everywhere on both platforms; prose is the explicit exception on iOS.</td>
-        <td><strong>Mismatch:</strong> macOS is literal everywhere, but Mobile defaults to prose and relies on callers remembering <code>.asTyped()</code> (three PRs in a row chasing missed fields).</td>
-        <td><strong>Aligned:</strong> both macOS and Mobile <code>InputField</code> default to literal; Mobile prose sites opt in with <code>.prose()</code>.</td>
+        <td><strong>Mismatch:</strong> macOS was literal everywhere, while Mobile defaulted to prose and relied on callers remembering <code>.asTyped()</code> (three PRs in a row chasing missed fields).</td>
+        <td><strong>Aligned:</strong> both macOS and Mobile <code>InputField</code> default to literal; the four Mobile/shared prose sites opt in with <code>.prose()</code>, and zero <code>asTyped</code> references remain.</td>
       </tr>
       <tr>
         <td><strong>Input kind / role</strong></td>
         <td>One semantic role per field: plain literal, prose, search, or code.</td>
         <td><code>private enum Role { case plain, search, code }</code> plus an external <code>asTyped() -&gt; some View</code> wrapper.</td>
-        <td><strong>Aligned (fixed in plan):</strong> collapse <code>prose</code> into <code>private enum Role { case plain, prose, search, code }</code> instead of adding a second <code>Bool</code> property.</td>
+        <td><strong>Aligned:</strong> single <code>private enum Role { case plain, prose, search, code }</code> routed through one private <code>withRole(_:)</code> helper — no separate <code>Bool</code> flag and zero unrepresentable states.</td>
       </tr>
       <tr>
         <td><strong>Modifier ordering &amp; illegal combinations</strong></td>
         <td>Invalid combinations (<code>search</code>/<code>code</code> + prose, or late modifier ordering) cannot compile.</td>
-        <td><strong>Mismatch:</strong> <code>.asTyped()</code> returned <code>some View</code> and required a prose caveat in <code>DESIGN.md</code> to call it before other modifiers.</td>
-        <td><strong>Aligned:</strong> <code>public func prose() -&gt; InputField</code> enforces ordering at compile time; <code>InputField.search</code> and <code>InputField.code</code> keep <code>-&gt; some View</code> so <code>.prose()</code> cannot compile on them.</td>
+        <td><strong>Mismatch:</strong> <code>.asTyped()</code> returned <code>some View</code> and relied on a prose caveat in <code>DESIGN.md</code> to call it before other modifiers.</td>
+        <td><strong>Aligned:</strong> <code>public func prose() -&gt; Self</code> enforces calling <code>.prose()</code> directly on <code>InputField</code>; <code>InputField.search</code> and <code>InputField.code</code> return <code>some View</code> so <code>.prose()</code> cannot compile on them.</td>
       </tr>
       <tr>
         <td><strong>iOS prose autocorrection</strong></td>
-        <td>Respect the person’s iOS Auto-Correction setting (<code>.default</code> / <code>.sentences</code>) while keeping straight punctuation.</td>
+        <td>Respect the device’s iOS Auto-Correction setting (<code>.default</code> / <code>.sentences</code>) while keeping straight punctuation.</td>
         <td>Untouched UIKit defaults + <code>VerbatimTyping</code>.</td>
-        <td><strong>Aligned:</strong> branch on <code>role == .prose</code> rather than <code>.autocorrectionDisabled(false)</code>, because SwiftUI maps <code>false</code> to explicit autocorrection ON instead of <code>nil</code> / <code>.default</code>.</td>
+        <td><strong>Aligned:</strong> <code>platformControl</code> branches on <code>role == .prose</code> (avoiding <code>.autocorrectionDisabled(false)</code>, which forces autocorrection ON instead of <code>nil</code> / <code>.default</code>) while <code>VerbatimTyping</code> still disables smart punctuation on every role.</td>
       </tr>
       <tr>
         <td><strong>Native editors (<code>keepTypedText()</code>)</strong></td>
         <td>macOS native editors are literal; Mobile’s sole native editor (<code>ChatComposerInputIOS</code>) is a prose composer with straight punctuation.</td>
-        <td><code>NSTextView.keepTypedText()</code> disables spelling correction + punctuation; <code>UITextView.keepTypedText()</code> disables punctuation only; <code>DESIGN.md:220</code> says both apply “the same platform rule.”</td>
-        <td><strong>Aligned (fixed in plan):</strong> keep <code>UITextView.keepTypedText()</code> punctuation-only (no dead literal branch for zero callers) and update <code>DESIGN.md:220</code> to state the true per-platform contract.</td>
+        <td><strong>Mismatch:</strong> <code>DESIGN.md</code> claimed <code>keepTypedText()</code> applied “the same platform rule” across <code>NSTextView</code> and <code>UITextView</code>.</td>
+        <td><strong>Aligned:</strong> <code>UITextView.keepTypedText()</code> stays punctuation-only (no dead literal branch for zero callers) and <code>DESIGN.md</code> states the distinct per-platform contract.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section>
-  <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>The primary conceptual mismatch at <code>HEAD</code> is the inverted iOS default (<code>asTyped()</code> opt-in instead of literal default), compounded in the first draft of <code>plan.md</code> by introducing a separate <code>private var prose = false</code> alongside <code>private enum Role { case plain, search, code }</code>. Collapsing <code>prose</code> into <code>Role</code> eliminates the illegal <code>search + prose</code> and <code>code + prose</code> states in the data model itself while keeping the public <code>.prose() -&gt; InputField</code> API unchanged.</p>
+  <h2>Before &amp; after: <code>InputField</code> role and platform typing</h2>
+  <p>The primary conceptual mismatch at base <code>ea5987771e</code> was the inverted iOS default (<code>.asTyped()</code> opt-in returning <code>some View</code>). At <code>d684d163b6</code>, literal typing is the default inside <code>platformControl</code>, <code>prose</code> lives inside <code>Role</code> alongside <code>plain</code>, <code>search</code>, and <code>code</code>, and all three role setters share <code>withRole(_:)</code>.</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Current code (<code>Controls.swift</code> at <code>ea5987771e</code>)</h4>
+      <h4>Base (<code>Controls.swift</code> at <code>ea5987771e</code>)</h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:253-263 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="253"><td class="lf-ln lf-ln-single">253</td><td>    private enum Role { case plain, search, code }</td></tr>
+<tr class="lf-code-row" data-old-line="254"><td class="lf-ln lf-ln-single">254</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="255"><td class="lf-ln lf-ln-single">255</td><td>    let placeholder: String</td></tr>
+<tr class="lf-code-row" data-old-line="256"><td class="lf-ln lf-ln-single">256</td><td>    @Binding var text: String</td></tr>
+<tr class="lf-code-row" data-old-line="257"><td class="lf-ln lf-ln-single">257</td><td>    let lines: Lines</td></tr>
+<tr class="lf-code-row" data-old-line="258"><td class="lf-ln lf-ln-single">258</td><td>    let style: Style</td></tr>
+<tr class="lf-code-row" data-old-line="259"><td class="lf-ln lf-ln-single">259</td><td>    let onSubmit: (() -&gt; Void)?</td></tr>
+<tr class="lf-code-row" data-old-line="260"><td class="lf-ln lf-ln-single">260</td><td>    let focus: FocusState&lt;Bool&gt;.Binding?</td></tr>
+<tr class="lf-code-row" data-old-line="261"><td class="lf-ln lf-ln-single">261</td><td>    private var role: Role = .plain</td></tr>
+<tr class="lf-code-row" data-old-line="262"><td class="lf-ln lf-ln-single">262</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-old-line="263"><td class="lf-ln lf-ln-single">263</td><td>    @FocusState private var isFocused: Bool</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:305-365 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="305"><td class="lf-ln lf-ln-single">305</td><td>    @ViewBuilder private var input: some View {</td></tr>
+<tr class="lf-code-row" data-old-line="306"><td class="lf-ln lf-ln-single">306</td><td>        let field = control</td></tr>
+<tr class="lf-code-row" data-old-line="307"><td class="lf-ln lf-ln-single">307</td><td>            #if os(macOS)</td></tr>
+<tr class="lf-code-row" data-old-line="308"><td class="lf-ln lf-ln-single">308</td><td>            .autocorrectionDisabled()</td></tr>
+<tr class="lf-code-row" data-old-line="309"><td class="lf-ln lf-ln-single">309</td><td>            #else</td></tr>
+<tr class="lf-code-row" data-old-line="310"><td class="lf-ln lf-ln-single">310</td><td>            .textSelectionTint()</td></tr>
+<tr class="lf-code-row" data-old-line="311"><td class="lf-ln lf-ln-single">311</td><td>            #endif</td></tr>
+<tr class="lf-code-row" data-old-line="312"><td class="lf-ln lf-ln-single">312</td><td>            .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }</td></tr>
+<tr class="lf-code-row" data-old-line="313"><td class="lf-ln lf-ln-single">313</td><td>        if let onSubmit, lines != .editor {</td></tr>
+<tr class="lf-code-row" data-old-line="314"><td class="lf-ln lf-ln-single">314</td><td>            field.onSubmit(onSubmit)</td></tr>
+<tr class="lf-code-row" data-old-line="315"><td class="lf-ln lf-ln-single">315</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-old-line="316"><td class="lf-ln lf-ln-single">316</td><td>            field</td></tr>
+<tr class="lf-code-row" data-old-line="317"><td class="lf-ln lf-ln-single">317</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="318"><td class="lf-ln lf-ln-single">318</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="319"><td class="lf-ln lf-ln-single">319</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="320"><td class="lf-ln lf-ln-single">320</td><td>    @ViewBuilder private var control: some View {</td></tr>
+<tr class="lf-code-row" data-old-line="321"><td class="lf-ln lf-ln-single">321</td><td>        let prompt = Text(verbatim: placeholder).foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-code-row" data-old-line="322"><td class="lf-ln lf-ln-single">322</td><td>        switch lines {</td></tr>
+<tr class="lf-code-row" data-old-line="323"><td class="lf-ln lf-ln-single">323</td><td>        case .one:</td></tr>
+<tr class="lf-code-row" data-old-line="324"><td class="lf-ln lf-ln-single">324</td><td>            TextField(placeholder, text: $text, prompt: prompt).textFieldStyle(.plain)</td></tr>
+<tr class="lf-code-row" data-old-line="325"><td class="lf-ln lf-ln-single">325</td><td>        case .growing(let range):</td></tr>
+<tr class="lf-code-row" data-old-line="326"><td class="lf-ln lf-ln-single">326</td><td>            TextField(placeholder, text: $text, prompt: prompt, axis: .vertical)</td></tr>
+<tr class="lf-code-row" data-old-line="327"><td class="lf-ln lf-ln-single">327</td><td>                .textFieldStyle(.plain)</td></tr>
+<tr class="lf-code-row" data-old-line="328"><td class="lf-ln lf-ln-single">328</td><td>                .lineLimit(range)</td></tr>
+<tr class="lf-code-row" data-old-line="329"><td class="lf-ln lf-ln-single">329</td><td>        case .editor:</td></tr>
+<tr class="lf-code-row" data-old-line="330"><td class="lf-ln lf-ln-single">330</td><td>            TextEditor(text: $text)</td></tr>
+<tr class="lf-code-row" data-old-line="331"><td class="lf-ln lf-ln-single">331</td><td>                .scrollContentBackground(.hidden)</td></tr>
+<tr class="lf-code-row" data-old-line="332"><td class="lf-ln lf-ln-single">332</td><td>                .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)</td></tr>
+<tr class="lf-code-row" data-old-line="333"><td class="lf-ln lf-ln-single">333</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="334"><td class="lf-ln lf-ln-single">334</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="335"><td class="lf-ln lf-ln-single">335</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="336"><td class="lf-ln lf-ln-single">336</td><td>    /// Preserve words and capitalization for commands, tokens, and search terms.</td></tr>
+<tr class="lf-code-row" data-old-line="337"><td class="lf-ln lf-ln-single">337</td><td>    /// macOS already disables automatic correction for every field.</td></tr>
+<tr class="lf-code-row" data-old-line="338"><td class="lf-ln lf-ln-single">338</td><td>    public func asTyped() -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="339"><td class="lf-ln lf-ln-single">339</td><td>        #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-old-line="340"><td class="lf-ln lf-ln-single">340</td><td>        textInputAutocapitalization(.never).autocorrectionDisabled()</td></tr>
+<tr class="lf-code-row" data-old-line="341"><td class="lf-ln lf-ln-single">341</td><td>        #else</td></tr>
+<tr class="lf-code-row" data-old-line="342"><td class="lf-ln lf-ln-single">342</td><td>        self</td></tr>
+<tr class="lf-code-row" data-old-line="343"><td class="lf-ln lf-ln-single">343</td><td>        #endif</td></tr>
+<tr class="lf-code-row" data-old-line="344"><td class="lf-ln lf-ln-single">344</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="345"><td class="lf-ln lf-ln-single">345</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="346"><td class="lf-ln lf-ln-single">346</td><td>    public static func search(_ prompt: String, text: Binding&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="347"><td class="lf-ln lf-ln-single">347</td><td>                              focus: FocusState&lt;Bool&gt;.Binding? = nil, onSubmit: (() -&gt; Void)? = nil) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="348"><td class="lf-ln lf-ln-single">348</td><td>        var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)</td></tr>
+<tr class="lf-code-row" data-old-line="349"><td class="lf-ln lf-ln-single">349</td><td>        field.role = .search</td></tr>
+<tr class="lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-single">350</td><td>        return field.asTyped()</td></tr>
+<tr class="lf-code-row" data-old-line="351"><td class="lf-ln lf-ln-single">351</td><td>            #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-single">352</td><td>            .submitLabel(.search)</td></tr>
+<tr class="lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-single">353</td><td>            #endif</td></tr>
+<tr class="lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-single">354</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="355"><td class="lf-ln lf-ln-single">355</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="356"><td class="lf-ln lf-ln-single">356</td><td>    /// A monospaced editor for structured text such as YAML.</td></tr>
+<tr class="lf-code-row" data-old-line="357"><td class="lf-ln lf-ln-single">357</td><td>    public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="358"><td class="lf-ln lf-ln-single">358</td><td>        var field = InputField(label, text: text, lines: .editor)</td></tr>
+<tr class="lf-code-row" data-old-line="359"><td class="lf-ln lf-ln-single">359</td><td>        field.role = .code</td></tr>
+<tr class="lf-code-row" data-old-line="360"><td class="lf-ln lf-ln-single">360</td><td>        return field.asTyped()</td></tr>
+<tr class="lf-code-row" data-old-line="361"><td class="lf-ln lf-ln-single">361</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="362"><td class="lf-ln lf-ln-single">362</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="363"><td class="lf-ln lf-ln-single">363</td><td>    public static func trigger(_ title: String, shortcut: String, action: @escaping () -&gt; Void) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="364"><td class="lf-ln lf-ln-single">364</td><td>        InputTrigger(title: title, shortcut: shortcut, action: action)</td></tr>
+<tr class="lf-code-row" data-old-line="365"><td class="lf-ln lf-ln-single">365</td><td>    }</td></tr>
+</tbody></table></div></div>
+    
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+      <h4>Committed (<code>Controls.swift</code> at <code>d684d163b6</code>)</h4>
       <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:253-263</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>    private enum Role { case plain, search, code }</td></tr>
+<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>    private enum Role { case plain, prose, search, code }</td></tr>
 <tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td></td></tr>
 <tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>    let placeholder: String</td></tr>
 <tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>    @Binding var text: String</td></tr>
@@ -1225,125 +1307,73 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>    @Environment(\.palette) private var palette</td></tr>
 <tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>    @FocusState private var isFocused: Bool</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:305-362</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:305-369</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>    @ViewBuilder private var input: some View {</td></tr>
-<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>        let field = control</td></tr>
-<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>            #if os(macOS)</td></tr>
-<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>            .autocorrectionDisabled()</td></tr>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            #else</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>            .textSelectionTint()</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>            #endif</td></tr>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>            .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>        if let onSubmit, lines != .editor {</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>            field.onSubmit(onSubmit)</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>            field</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td></td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>    @ViewBuilder private var control: some View {</td></tr>
-<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        let prompt = Text(verbatim: placeholder).foregroundStyle(palette.textSecondary)</td></tr>
-<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>        switch lines {</td></tr>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>        case .one:</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>            TextField(placeholder, text: $text, prompt: prompt).textFieldStyle(.plain)</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        case .growing(let range):</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>            TextField(placeholder, text: $text, prompt: prompt, axis: .vertical)</td></tr>
-<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>                .textFieldStyle(.plain)</td></tr>
-<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>                .lineLimit(range)</td></tr>
-<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>        case .editor:</td></tr>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>            TextEditor(text: $text)</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>                .scrollContentBackground(.hidden)</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>                .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td></td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>    /// Preserve words and capitalization for commands, tokens, and search terms.</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>    /// macOS already disables automatic correction for every field.</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>    public func asTyped() -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>        #if os(iOS)</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        textInputAutocapitalization(.never).autocorrectionDisabled()</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        #else</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        self</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>        #endif</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td></td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>    public static func search(_ prompt: String, text: Binding&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>                              focus: FocusState&lt;Bool&gt;.Binding? = nil, onSubmit: (() -&gt; Void)? = nil) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>        var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>        field.role = .search</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>        return field.asTyped()</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>            #if os(iOS)</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>            .submitLabel(.search)</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>            #endif</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td></td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    /// A monospaced editor for structured text such as YAML.</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>    public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        var field = InputField(label, text: text, lines: .editor)</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>        field.role = .code</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>        return field.asTyped()</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td></td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>        let field = platformControl</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>            .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>        if let onSubmit, lines != .editor {</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            field.onSubmit(onSubmit)</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>            field</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td></td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>    @ViewBuilder private var platformControl: some View {</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>        #if os(macOS)</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>        control.autocorrectionDisabled()</td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>        #else</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>        let field = control.textSelectionTint()</td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        if role == .prose {</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>            field</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>            field.textInputAutocapitalization(.never).autocorrectionDisabled()</td></tr>
+<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        #endif</td></tr>
+<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td></td></tr>
+<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>    @ViewBuilder private var control: some View {</td></tr>
+<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>        let prompt = Text(verbatim: placeholder).foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>        switch lines {</td></tr>
+<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>        case .one:</td></tr>
+<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>            TextField(placeholder, text: $text, prompt: prompt).textFieldStyle(.plain)</td></tr>
+<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        case .growing(let range):</td></tr>
+<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>            TextField(placeholder, text: $text, prompt: prompt, axis: .vertical)</td></tr>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>                .textFieldStyle(.plain)</td></tr>
+<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>                .lineLimit(range)</td></tr>
+<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>        case .editor:</td></tr>
+<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>            TextEditor(text: $text)</td></tr>
+<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>                .scrollContentBackground(.hidden)</td></tr>
+<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>                .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)</td></tr>
+<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td></td></tr>
+<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    private func withRole(_ role: Role) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>        var field = self</td></tr>
+<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>        field.role = role</td></tr>
+<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>        return field</td></tr>
+<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td></td></tr>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>    /// Keep iOS defaults for autocorrection and sentence capitalization. No effect on macOS.</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    public func prose() -&gt; Self { withRole(.prose) }</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td></td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>    public static func search(_ prompt: String, text: Binding&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>                              focus: FocusState&lt;Bool&gt;.Binding? = nil, onSubmit: (() -&gt; Void)? = nil) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>            .withRole(.search)</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>            #if os(iOS)</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>            .submitLabel(.search)</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>            #endif</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td></td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>    /// A monospaced editor for structured text such as YAML.</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>    public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>        InputField(label, text: text, lines: .editor).withRole(.code)</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td></td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>    public static func trigger(_ title: String, shortcut: String, action: @escaping () -&gt; Void) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        InputTrigger(title: title, shortcut: shortcut, action: action)</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>    }</td></tr>
 </tbody></table></div></div>
-    
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-      <h4>Proposed model (applied to <code>plan.md</code>)</h4>
-      <pre><code>// Proposed (not yet implemented)
-private enum Role { case plain, prose, search, code }
-
-@ViewBuilder private var input: some View {
-    let field = platformControl
-        .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
-    if let onSubmit, lines != .editor {
-        field.onSubmit(onSubmit)
-    } else {
-        field
-    }
-}
-
-@ViewBuilder private var platformControl: some View {
-    #if os(macOS)
-    control.autocorrectionDisabled()
-    #else
-    if role == .prose {
-        control.textSelectionTint()
-    } else {
-        control
-            .textSelectionTint()
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-    }
-    #endif
-}
-
-/// Keep iOS autocorrection and sentence capitalization for words written to people.
-/// macOS keeps automatic correction off for every field.
-public func prose() -&gt; InputField {
-    var field = self
-    field.role = .prose
-    return field
-}
-
-public static func search(_ prompt: String, text: Binding&lt;String&gt;,
-                          focus: FocusState&lt;Bool&gt;.Binding? = nil,
-                          onSubmit: (() -&gt; Void)? = nil) -&gt; some View {
-    var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
-    field.role = .search
-    return field
-        #if os(iOS)
-        .submitLabel(.search)
-        #endif
-}
-
-/// A monospaced editor for structured text such as YAML.
-public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some View {
-    var field = InputField(label, text: text, lines: .editor)
-    field.role = .code
-    return field
-}</code></pre>
     
   </div>
 </div>
@@ -1351,62 +1381,89 @@ public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some
 </section>
 
 <section>
-  <h2>Secondary mismatch: <code>keepTypedText()</code> contract in <code>DESIGN.md</code></h2>
-  <p>Once Mobile <code>InputField</code> defaults to literal, <code>DESIGN.md:220</code>’s claim that <code>keepTypedText()</code> applies “the same platform rule” on <code>NSTextView</code> and <code>UITextView</code> stops holding: <code>UITextView.keepTypedText()</code> intentionally disables smart punctuation only so its sole iOS caller (<code>ChatComposerInputIOS</code>) keeps prose autocorrection.</p>
+  <h2>Committed diff: docs, callers, and discipline guard</h2>
+  <p>The docs and all ten Mobile/shared call sites now follow one rule: drop <code>.asTyped()</code> on the six literal sites (<code>InputField.search</code>, <code>InputField.code</code>, <code>ChatFindBar</code>, <code>ChatCommandList</code>, <code>TerminalView</code>, <code>MachineConnectionView</code>) and opt the four prose sites in with <code>.prose()</code> (<code>ChatPageCard</code>, <code>ChatTurnDiffCard</code>, <code>LandedDetail</code>, <code>MobileNewTaskView</code>).</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Current <code>VerbatimTyping.swift</code> &amp; <code>DESIGN.md</code></h4>
-      <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/VerbatimTyping.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/VerbatimTyping.swift</span><span class="lf-codeblock-range">:7-16</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>public extension NSTextView {</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    /// Preserve typed punctuation and words without changing spell-check underlines.</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    func keepTypedText() {</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        isAutomaticQuoteSubstitutionEnabled = false</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        isAutomaticDashSubstitutionEnabled = false</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        isAutomaticTextReplacementEnabled = false</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        isAutomaticSpellingCorrectionEnabled = false</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td></td></tr>
-</tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/VerbatimTyping.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/VerbatimTyping.swift</span><span class="lf-codeblock-range">:51-55</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>public extension UITextView {</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    /// Preserve punctuation and spacing. Each field chooses its own autocorrection.</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    func keepTypedText() { applyVerbatimTyping() }</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td></td></tr>
-</tbody></table></div></div>
-      <div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range">:217-221</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>  - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged.</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>  - On Mobile, every `InputField` preserves straight quotes, double hyphens, and spacing. Prose keeps autocorrection and autocapitalization. For commands, addresses, tokens, and search terms, call `.asTyped()` before other modifiers to disable both. `InputField.search` and `InputField.code` already do this.</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>  - In native editors such as Chat and terminal Find, call `keepTypedText()` on the `NSTextView` or `UITextView` to apply the same platform rule.</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>  - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.</td></tr>
+      <h4>Base <code>DESIGN.md</code> (<code>ea5987771e</code>)</h4>
+      <div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range">:208-221 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>  ```swift</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>  InputField(&quot;Reply&quot;, text: $draft, lines: .growing(1...6), focus: $replying)</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>      .asTyped()</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>  InputField(&quot;Work instructions&quot;, text: $prompt, lines: .editor, style: .bare, focus: $editing)</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>      .modifier(BorderedSurface())</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>  InputField.search(&quot;Find a file&quot;, text: $term, focus: $searching) { openFirstMatch() }</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>  InputField.code(&quot;Agent overrides&quot;, text: $yaml)</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>  ```</td></tr>
+<tr class="lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-single">216</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="217"><td class="lf-ln lf-ln-single">217</td><td>  - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.</td></tr>
+<tr class="lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-single">218</td><td>  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged.</td></tr>
+<tr class="lf-code-row" data-old-line="219"><td class="lf-ln lf-ln-single">219</td><td>  - On Mobile, every `InputField` preserves straight quotes, double hyphens, and spacing. Prose keeps autocorrection and autocapitalization. For commands, addresses, tokens, and search terms, call `.asTyped()` before other modifiers to disable both. `InputField.search` and `InputField.code` already do this.</td></tr>
+<tr class="lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-single">220</td><td>  - In native editors such as Chat and terminal Find, call `keepTypedText()` on the `NSTextView` or `UITextView` to apply the same platform rule.</td></tr>
+<tr class="lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-single">221</td><td>  - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.</td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>Proposed <code>DESIGN.md</code> contract (applied to <code>plan.md</code>)</h4>
-      <pre><code>- On macOS, every `InputField` disables smart quotes, smart dashes,
-  text replacement, and automatic spelling correction. Spell-check
-  underlines are unchanged.
-- On Mobile, every `InputField` preserves straight quotes, double
-  hyphens, spacing, words, and capitalization by default (including
-  `InputField.search` and `InputField.code`). Call `.prose()` on
-  fields for words written to people to keep iOS autocorrection and
-  sentence capitalization.
-- In native editors, `NSTextView.keepTypedText()` applies the macOS
-  literal rule (Chat and terminal Find); `UITextView.keepTypedText()`
-  disables smart punctuation and spacing only, leaving autocorrection
-  to the editor (used by `ChatComposerInputIOS` for prose).</code></pre>
+      <h4>Committed <code>DESIGN.md</code> (<code>d684d163b6</code>)</h4>
+      <div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range">:209-222</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>  ```swift</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>  InputField(&quot;Reply&quot;, text: $draft, lines: .growing(1...6), focus: $replying)</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>  InputField(&quot;Work instructions&quot;, text: $prompt, lines: .editor, style: .bare, focus: $editing)</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>      .prose()</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>      .modifier(BorderedSurface())</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>  InputField.search(&quot;Find a file&quot;, text: $term, focus: $searching) { openFirstMatch() }</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>  InputField.code(&quot;Agent overrides&quot;, text: $yaml)</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>  ```</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td></td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>  - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>  - On Mobile, autocorrection and autocapitalization are off by default. Call `.prose()` for Work instructions, diff notes, follow-up reasons, and Review answers to keep iOS defaults for autocorrection and sentence capitalization. All fields preserve straight quotes, double hyphens, and spacing.</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged. `.prose()` has no effect.</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>  - In native editors, `NSTextView.keepTypedText()` applies the macOS rule. `UITextView.keepTypedText()` preserves punctuation and spacing and leaves autocorrection to the editor.</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>  - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.</td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
+
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileNewTaskView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileNewTaskView.swift</span><span class="lf-codeblock-range">:26-36</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -28,6 +28,7 @@ struct MobileNewTaskView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>                        InputField(&quot;Work instructions&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>                                   text: Binding(get: { model.instructions }, set: { model.editText($0) }),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>                                   lines: .editor, style: .bare, focus: $editing)</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>                            .prose()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="32"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>                            .font(Typography.lede)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="33"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>                            .frame(minHeight: 170)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="34"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>                            .padding(Spacing.sm)</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/TerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TerminalView.swift</span><span class="lf-codeblock-range">:135-143</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -136,7 +136,6 @@ struct TerminalView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>            .accessibilityLabel(showingKeys ? &quot;Hide keys&quot; : &quot;Arrow and menu keys&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign"> </td><td>            InputField(&quot;Reply&quot;, text: draft, lines: .growing(1...6), focus: $replying)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .asTyped()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="139"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign"> </td><td>            Button {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="140"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign"> </td><td>                guard link.address == address else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="141"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td>                if !actions.reply(draft.wrappedValue) { replying = true }</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/DesignDisciplineTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/DesignDisciplineTests.swift</span><span class="lf-codeblock-range">:140-150</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -141,7 +141,8 @@ struct DesignDisciplineTests {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td>        let calls = try Self.violations(in: Self.inputTargets, [</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign"> </td><td>            (#&quot;(?:\b(?:TextField|TextEditor|SecureField)|\.searchable)\s*\(&quot;#, &quot;use InputField&quot;, false),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>            (#&quot;\.textSelectionTint\s*\(&quot;#, &quot;InputField owns selection tint&quot;, false),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (#&quot;\b(?:autocorrectionDisabled|textInputAutocapitalization)\s*\(&quot;#, &quot;use InputField.asTyped()&quot;, false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>            (#&quot;\b(?:autocorrectionDisabled|textInputAutocapitalization)\s*\(&quot;#,</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>             &quot;InputField is literal by default. Use .prose() for prose.&quot;, false),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="146"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>        ]).filter { !$0.hasPrefix(&quot;LoopflowDesign/Controls/Controls.swift:&quot;) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="147"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="148"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>        let composer = try #require(calls.count == 1 ? calls.first : nil, &quot;\(calls.joined(separator: &quot;\n&quot;))&quot;)</td></tr>
+</tbody></table></div></div>
 </section>
 
 <section>
@@ -1423,21 +1480,21 @@ public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some
       <tr>
         <td><code>InputField.asTyped()</code></td>
         <td><strong>Deleted</strong></td>
-        <td>Replaced by default <code>InputField</code> behavior; removes 6 caller lines and the opt-in footgun.</td>
+        <td>Replaced by default <code>InputField</code> behavior; removed 6 caller lines and the opt-in footgun.</td>
       </tr>
       <tr>
-        <td><code>InputField.prose</code> (proposed <code>Bool</code>)</td>
-        <td><strong>Collapsed</strong> into <code>Role.prose</code></td>
-        <td>One concept, one enum (<code>plain</code>, <code>prose</code>, <code>search</code>, <code>code</code>); eliminates two unrepresentable combinations.</td>
+        <td><code>InputField.Role.prose</code></td>
+        <td><strong>Collapsed</strong> into <code>Role</code></td>
+        <td>One concept, one enum (<code>plain</code>, <code>prose</code>, <code>search</code>, <code>code</code>) shared via <code>withRole(_:)</code>; eliminates <code>search + prose</code> and <code>code + prose</code> in the type and data model.</td>
       </tr>
       <tr>
-        <td><code>InputField.prose() -&gt; InputField</code></td>
+        <td><code>InputField.prose() -&gt; Self</code></td>
         <td><strong>Survives</strong> (new)</td>
-        <td>Opts Mobile prose fields back into untouched UIKit defaults while enforcing modifier order in the type system.</td>
+        <td>Opts Mobile prose fields back into untouched UIKit defaults while enforcing modifier order in the compiler; documented no-op on macOS.</td>
       </tr>
       <tr>
         <td><code>InputField.search</code> / <code>InputField.code</code></td>
-        <td><strong>Collapsed</strong> (drops <code>.asTyped()</code>)</td>
+        <td><strong>Collapsed</strong> (dropped <code>.asTyped()</code>)</td>
         <td>Inherit literal default; keep <code>-&gt; some View</code> so <code>.prose()</code> cannot compile on them.</td>
       </tr>
       <tr>
@@ -1448,7 +1505,7 @@ public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some
       <tr>
         <td><code>DesignDisciplineTests.everyTextInputIsAnInputField</code></td>
         <td><strong>Survives</strong> (message updated)</td>
-        <td>Still rejects raw <code>autocorrectionDisabled</code> / <code>textInputAutocapitalization</code> outside <code>Controls.swift</code>.</td>
+        <td>Rejects raw <code>autocorrectionDisabled</code> / <code>textInputAutocapitalization</code> outside <code>Controls.swift</code> and points authors to the literal default and <code>.prose()</code>.</td>
       </tr>
     </tbody>
   </table>
@@ -1456,19 +1513,17 @@ public static func code(_ label: String, text: Binding&lt;String&gt;) -&gt; some
 
 <section>
   <h2>Findings &amp; open questions</h2>
-  <p>No irreversible choices or open blockers remain. All three in-scope conceptual refinements were applied directly to <code>.lf/scratch/plan.md</code>.</p>
+  <p><strong>Verdict: <code>advance</code>.</strong> All three conceptual fixes from plan review are committed and verified; no blocking findings or irreversible open questions remain. Non-blocking notes below wait in <code>.lf/scratch/plan.md</code> under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
 
   <ol>
-    <li><strong>Collapse <code>private var prose</code> into <code>InputField.Role.prose</code></strong> — <em>this work (0 extra lines, applied to <code>plan.md</code>).</em> Keeps one state enum (<code>plain</code>, <code>prose</code>, <code>search</code>, <code>code</code>) with zero illegal states.</li>
-    <li><strong>Clarify <code>UITextView.keepTypedText()</code> in <code>DESIGN.md:220</code> and add <code>.prose()</code> to <code>DESIGN.md:72</code></strong> — <em>this work (~4 doc lines, applied to <code>plan.md</code>).</em> Prevents <code>DESIGN.md</code> from claiming <code>UITextView.keepTypedText()</code> matches the new literal-by-default <code>InputField</code> rule and keeps the prose diff-note snippet consistent with <code>ChatTurnDiffCard.swift:196</code>.</li>
-    <li><strong>Assert traits on mounted <code>MobileNewTaskView</code> in <code>MobileTaskCreationTests</code></strong> — <em>this work (~5 test lines, applied to <code>plan.md</code>).</em> <code>testCreationSheetAndRowsAcrossThemesAndLargeText</code> already mounts <code>MobileNewTaskView</code> in a <code>UIWindow</code>; asserting <code>.default</code> / <code>.sentences</code> and smart traits <code>.no</code> there verifies the dictation-heavy Work instructions editor directly at zero extra simulator cost.</li>
-    <li><strong>Unifying <code>UITextView.keepTypedText(prose: Bool = false)</code></strong> — <em>separate outcome (note; low cost, speculative).</em> Only one iOS caller exists (<code>ChatComposerInputIOS</code>, prose). Adding a <code>false</code> branch now creates untested dead code; revisit only if a literal native <code>UITextView</code> is ever added on iOS.</li>
-    <li><strong>Mounted iOS trait test for <code>ChatPageCard</code></strong> — <em>separate outcome (note; small cost).</em> Three of the four Mobile prose sites (<code>FollowUpForm</code>, <code>ChatTurnDiffFile</code>, <code>MobileNewTaskView</code>) are verified mounted on iOS; <code>ChatPageCard</code> currently has macOS state tests only and can get a mounted iOS UI test in a Review-page iOS pass.</li>
-    <li><strong>macOS-only prose sites (<code>WorkChangesView</code>, <code>WorkSessionComposerView</code>, <code>WorkMemoryView</code>)</strong> — <em>note (no action needed).</em> <code>.prose()</code> is a no-op on macOS; add it only if any of these views move into shared <code>swift/Loopflow/</code> for Mobile.</li>
+    <li><strong><code>UITextView.keepTypedText(prose: Bool = false)</code> unification</strong> — <em>separate outcome (note; low cost, speculative).</em> Only one iOS caller exists (<code>ChatComposerInputIOS</code>, prose). Adding a <code>false</code> branch now would introduce dead code with zero production callers; revisit only if a literal native <code>UITextView</code> is added on iOS.</li>
+    <li><strong>Mounted iOS trait test for <code>ChatPageCard</code></strong> — <em>separate outcome (low cost).</em> Three of the four Mobile prose sites (<code>FollowUpForm</code>, <code>ChatTurnDiffFile</code>, <code>MobileNewTaskView</code>) are verified mounted on iOS via <code>assertTyping(_:_:)</code>; <code>ChatPageCard</code> currently has macOS state tests only and can gain a mounted iOS trait check in a broader Review-page iOS pass.</li>
+    <li><strong><code>SessionChatTests.testComposerKeepsTypedTextVerbatim</code> prose trait assertion</strong> — <em>separate outcome (note; trivial).</em> Currently asserts <code>smartQuotesType</code>, <code>smartDashesType</code>, and <code>smartInsertDeleteType</code> are <code>.no</code> on <code>ChatComposerInputIOS</code>; switching to <code>assertTyping(editor, .prose)</code> would also pin <code>autocorrectionType == .default</code> and <code>autocapitalizationType == .sentences</code> in one line.</li>
+    <li><strong>macOS-only prose <code>InputField</code>s (<code>WorkChangesView</code>, <code>WorkSessionComposerView</code>, <code>WorkMemoryView</code>)</strong> — <em>note (no action needed).</em> <code>.prose()</code> has no effect on macOS; add it only if any of those views move into shared <code>swift/Loopflow/</code> for Mobile.</li>
   </ol>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield","work":{"kind":"task","issue":"328222"},"steer":{"kind":"work","work_id":"3282221d-174b-8479-9e13-3dd96c667700"},"operations":[],"images":[],"base":"ea5987771ebad2a02977dffa3ce0ae13ab7973d9","head":"ea5987771e","path":".lf/scratch/concept-review.html","build_id":"b9e423fdda08fad8","controls":[],"protocol":{"revision":54,"min_revision":54}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/328222-make-mobile-inputfield","work":{"kind":"task","issue":"328222"},"steer":{"kind":"work","work_id":"3282221d-174b-8479-9e13-3dd96c667700"},"operations":[],"images":[],"base":"ea5987771e","head":"d684d163b6","path":".lf/scratch/concept-review.html","build_id":"092fe24d4c6fffdb","controls":[],"protocol":{"revision":54,"min_revision":54}}</script>
 <script>
 (function () {
   "use strict";

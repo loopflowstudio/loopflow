@@ -1,0 +1,19 @@
+<h1>QA: Mobile InputField literal by default</h1>
+<h2>Scenarios run (iOS Simulator, fresh)</h2>
+<ul>
+<li>MachineThemeTests.testInputsAreLiteralUnlessProse — passed. Literal fields: autocorrection .no, autocapitalization .none; .prose() fields: sentence capitalization, UIKit default autocorrection.</li>
+<li>Follow-up and diff-note selection fields — passed.</li>
+<li>SessionChatTests find and command fields keep typed words — passed.</li>
+<li>SessionTerminalTests reply field — passed.</li>
+<li>MobileTaskCreationTests agent choice across themes and large text (Work instructions prose) — passed.</li>
+<li><code>rg '\basTyped\b' swift DESIGN.md</code> — zero matches.</li>
+</ul>
+<h2>Rendered</h2>
+<p>Literal fields: <code>lf worktree create "auth probe" --stack</code> stays lowercase (red marks are spell-check hints, not rewrites).</p>
+<img src="screenshots/input-punctuation.png" width="300">
+<p>Prose field, Terracotta (sentence capitalization kept):</p>
+<img src="screenshots/new-task-terracotta.png" width="300">
+<h2>Not reached</h2>
+<ul><li>Physical iPhone keyboard autocorrect behavior (trait assertions only on Simulator).</li>
+<li>Desktop tests not re-run this pass; the earlier run (18 tests, 2 suites) passed.</li></ul>
+<h2>Still broken</h2><p>Nothing found; no fixes needed.</p>

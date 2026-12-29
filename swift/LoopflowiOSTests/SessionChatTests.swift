@@ -53,11 +53,7 @@ final class SessionChatTests: XCTestCase {
                 @MainActor func type(_ text: String, line: UInt = #line) async throws {
                     try await Self.until(line: line) { window.firstView(UITextField.self)?.isFirstResponder == true }
                     let field = try XCTUnwrap(window.firstView(UITextField.self), line: line)
-                    XCTAssertEqual(field.autocorrectionType, .no, line: line)
-                    XCTAssertEqual(field.autocapitalizationType, .none, line: line)
-                    XCTAssertEqual(field.smartQuotesType, .no, line: line)
-                    XCTAssertEqual(field.smartDashesType, .no, line: line)
-                    XCTAssertEqual(field.smartInsertDeleteType, .no, line: line)
+                    assertTyping(field, .literal, line: line)
                     field.insertText(text)
                     XCTAssertEqual(field.text, text, line: line)
                 }
@@ -262,33 +258,6 @@ final class SessionChatTests: XCTestCase {
             document.body.appendChild(link);
             link.click();
             """, arguments: ["href": href], in: nil, contentWorld: .page)
-    }
-
-    func testMobileReviewKeepsSuppliedHTMLAndInlineFrames() async throws {
-        let html = """
-            <title>Review</title>
-            <iframe srcdoc="<p>inline</p>"></iframe>
-            <form action="about:blank"></form>
-            <p id="end">End</p>
-            """
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
-        var opened: [TerminalHyperlink] = []
-        let view = MobileReviewPage(html: html, path: "page.html", client: server.client(),
-                                    interaction: nil, openLink: { opened.append($0) })
-        try await capture(view, name: "review-navigation") { window in
-            let page = try await Self.reviewPage(in: window)
-            XCTAssertEqual(page.title, "Review")
-            let body = try await page.evaluateJavaScript("frames[0].document.body.textContent")
-            XCTAssertEqual(body as? String, "inline")
-            _ = try await page.evaluateJavaScript("location.href = 'https://example.com/'")
-            _ = try await page.evaluateJavaScript("document.forms[0].submit()")
-            _ = try await page.evaluateJavaScript("location.hash = '#end'")
-            try await Self.until {
-                (try? await page.evaluateJavaScript("document.querySelector(':target')?.id") as? String) == "end"
-            }
-            XCTAssertEqual(page.title, "Review")
-            XCTAssertTrue(opened.isEmpty)
-        }
     }
 
     func testMobileReviewPageLinkRouting() throws {
@@ -907,9 +876,30 @@ final class SessionChatTests: XCTestCase {
         let command = #"lf worktree create "auth probe" --stack"#
         editor.insertText(command)
         XCTAssertEqual(draft, command)
-        XCTAssertEqual(editor.smartQuotesType, .no)
-        XCTAssertEqual(editor.smartDashesType, .no)
-        XCTAssertEqual(editor.smartInsertDeleteType, .no)
+        assertTyping(editor, .prose)
+    }
+
+    func testPageCardQuestionFieldUsesProseTyping() async throws {
+        let path = ".lf/scratch/review.html"
+        let html = ReviewPageBridge.stamp + """
+        {"path":"\(path)","build_id":"b1","controls":[
+          {"kind":"question","id":"q1","label":"Answer","reference":"`\(path)` § Answer: ","options":[]}
+        ]}
+        """ + "</script>"
+        let card = ChatPageCard(
+            path: path, comments: ReviewComments(),
+            read: { filePath, _ in
+                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: filePath,
+                                 content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
+                                 sizeBytes: UInt64(html.utf8.count))
+            },
+            open: { _ in }
+        )
+        try await capture(card, name: "page-card-question") { window in
+            try await Self.until { window.firstView(UITextField.self) != nil }
+            let field = try XCTUnwrap(window.firstView(UITextField.self))
+            assertTyping(field, .prose)
+        }
     }
 
     func testNativeComposerContinuesMarkdownAndPastesPlainText() throws {

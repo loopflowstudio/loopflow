@@ -209,6 +209,7 @@ struct FollowUpForm: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             InputField(reverting ? "Reason (optional)" : "What needs following up?", text: $note, focus: $focused)
+                .prose()
             if let failure {
                 InlineCallout("Could not confirm creation", detail: failure)
             }

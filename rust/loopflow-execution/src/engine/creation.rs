@@ -295,7 +295,7 @@ fn start_conversation(
     store: &crate::store::SharedStore,
     receipt: TaskCreateReceipt,
 ) -> Result<Created> {
-    let task = receipt.task.clone();
+    let work_id = receipt.task.id.clone();
     let session = receipt
         .session_id
         .as_ref()
@@ -322,10 +322,27 @@ fn start_conversation(
     let mut created = answered(store, receipt)?;
     let main = crate::git::worktrees::main_repo_root(&input.directory)?;
     let span = tracing::Span::current();
+    let store = store.clone();
     let sync = move || {
         let _creation = span.enter();
         step("sync_planning", || {
-            crate::ops::task::sync_admitted(&main, &task.id)
+            if crate::journal::request::active() {
+                crate::runtime::block_on(crate::ops::task_ownership::sync_claim(
+                    &store, &main, &work_id,
+                ));
+            } else if crate::ops::tracker::local_tracker(&store.sqlite, &main).is_some() {
+                let target = crate::machine::wire::TrackerSyncTarget::Claim {
+                    work_id: work_id.clone(),
+                };
+                if let Err(error) = crate::ops::tracker::request_sync(&main, target) {
+                    tracing::warn!(task = %work_id, error = %format!("{error:#}"), "planning sync after creation failed");
+                }
+            }
+            if let Err(error) = crate::git::integration_base(&main)
+                .and_then(|base| crate::git::fetch_tracking_ref(&main, &base))
+            {
+                tracing::warn!(%error, "default branch fetch after creation failed");
+            }
         })
     };
     created.after = crate::journal::request::after_reply(sync).map(|sync| After(Box::new(sync)));

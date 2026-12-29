@@ -1324,7 +1324,7 @@ pub(crate) async fn stage_moved_task_checkout(
     })
 }
 
-fn task_not_found(issue: &str) -> OpsError {
+pub(super) fn task_not_found(issue: &str) -> OpsError {
     task_error(format!("Task {issue:?} not found"))
 }
 
@@ -1981,7 +1981,7 @@ pub fn task_create(
 
 /// File the Task with its Graph and primary conversation in one transaction,
 /// from retained planning and with no network. Planning exchange follows the
-/// answer (`sync_admitted`); the conversation makes the checkout.
+/// answer; the conversation makes the checkout.
 #[allow(clippy::too_many_arguments)]
 pub fn admit_task(
     repo: &Path,
@@ -2019,25 +2019,6 @@ pub fn admit_task(
         )
         .await
     })
-}
-
-/// Planning exchange and the assignee check for a Task filed by `admit_task`
-/// and claimed here. Failures are logged; the Task and its conversation stand.
-pub(crate) fn sync_admitted(main: &Path, task: &loopflow_model::durable::TaskId) {
-    let synced = block_on_task(async {
-        let store = Arc::new(super::planning_sync::planning_store().await?);
-        super::task_ownership::sync_claim(&store, main, task).await;
-        // The next Task's base and ready checkout start from this fetch.
-        if let Err(error) = crate::git::integration_base(main)
-            .and_then(|base| crate::git::fetch_tracking_ref(main, &base))
-        {
-            tracing::warn!(%error, "default branch fetch after creation failed");
-        }
-        Ok(())
-    });
-    if let Err(error) = synced {
-        tracing::warn!(%task, %error, "planning sync after creation failed");
-    }
 }
 
 /// A creation's receipt, and for a started one what its admission commits.
@@ -3018,132 +2999,6 @@ pub fn sync_plan(repo: &Path) -> OpsResult<String> {
 
 fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
     super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
-}
-
-/// `lf work link sync` on the hub: exchange the Task with its tracker now. Linear
-/// and Asana look for every sent action and resend what the tracker lacks.
-pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
-    block_on_task(async move {
-        let repository = crate::repository::discover(repo).map_err(task_error)?;
-        let root = repository.as_path();
-        let Some(store) = existing_task_store().await? else {
-            let tracker = super::tracker::configured_tracker(root)
-                .map_err(task_error)?
-                .ok_or_else(|| task_not_found(issue))?;
-            let provider = tracker.as_str().parse().map_err(task_error)?;
-            return Err(super::linear::missing_credential(provider));
-        };
-
-        let repo = root.to_string_lossy();
-        let lookup = || store.sqlite.work_at(&repo, issue).map_err(task_error);
-        let work = match lookup()? {
-            Some(work) => work,
-            None => {
-                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
-                lookup()?.ok_or_else(|| task_not_found(issue))?
-            }
-        };
-        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {
-            return Ok(format!("{}: nothing unsent", work.identifier));
-        };
-        let id = work.id;
-        let task = store
-            .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
-            .map_err(task_error)?
-            .ok_or_else(|| task_error("Task is missing"))?;
-        let owns_project = store
-            .sqlite
-            .work_project(&id, tracker)
-            .map_err(task_error)?
-            .is_some();
-        let area = task.tracker_id.is_none() && work.short_name.is_some();
-        if owns_project || area {
-            super::tracker_events::refresh_repository(
-                &store,
-                &repo,
-                super::tracker::drain::Scope::First(&ActionOwner::Project(id.clone())),
-            )
-            .await;
-            if owns_project && tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
-                super::linear::refresh_work_inventory(&store, &repo, id).await?;
-            }
-            if area {
-                return Ok(format!("{}: refreshed planning", task.identifier));
-            }
-        } else if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
-            // A held issue can need a new assignee write even with an empty queue.
-            let (local, ownership) = store
-                .sqlite
-                .saved_task_ownership(&task.id)
-                .map_err(task_error)?;
-            if ownership
-                .owner
-                .is_some_and(|holder| holder.machine.id == Some(local))
-            {
-                super::tracker_events::try_check_scope(&store, &repo, 0).await;
-            }
-        }
-        sync_tracked_task(&store, &repo, &task, tracker).await
-    })
-}
-
-async fn sync_tracked_task(
-    store: &Store,
-    repo: &str,
-    task: &Task,
-    tracker: loopflow_storage::planning_sync::TrackerKind,
-) -> OpsResult<String> {
-    let project = store
-        .sqlite
-        .inherited_project(&task.id, tracker)
-        .map_err(task_error)?
-        .map(ActionOwner::Project);
-    let owner = ActionOwner::Task(task.id.clone());
-    for owner in project.iter().chain([&owner]) {
-        super::tracker::drain::drain_repository(
-            store,
-            repo,
-            super::tracker::drain::Scope::Only(owner),
-            None,
-        )
-        .await?;
-    }
-    let saved = store
-        .get_task(&task.id)
-        .await
-        .map_err(task_error)?
-        .ok_or_else(|| task_error("Task is missing"))?;
-    if saved.tracker_id.is_none() {
-        let sync = store.task_tracker_sync(&saved.id).map_err(task_error)?;
-        let reason = sync
-            .actions
-            .iter()
-            .find_map(|action| action.error.as_deref())
-            .map(|error| format!(": {error}"))
-            .unwrap_or_default();
-        return Err(task_error(format!(
-            "Task publication to {} remains pending{reason}",
-            tracker.display_name()
-        )));
-    }
-    synced(store, &task.id).await
-}
-
-/// What `lf work link sync` prints once the exchange ran: each open action and recent retirement, else
-/// that the Task is in sync.
-async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> OpsResult<String> {
-    let saved = store
-        .get_task(task)
-        .await
-        .map_err(task_error)?
-        .ok_or_else(|| task_error("Task is missing"))?;
-    let open = store.task_tracker_sync(task).map_err(task_error)?.lines();
-    Ok(if open.is_empty() {
-        format!("{}: nothing open", saved.identifier)
-    } else {
-        format!("{}: {}", saved.identifier, open.join("\n"))
-    })
 }
 
 /// What the hub has yet to take of the repository’s plan.

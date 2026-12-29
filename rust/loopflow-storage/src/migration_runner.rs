@@ -4899,6 +4899,37 @@ mod tests {
     }
 
     #[test]
+    fn clear_confirmed_tracker_action_errors_preserves_pending_and_retired_reasons() {
+        let conn = open();
+        let slug = "clear_confirmed_tracker_action_errors";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected)
+             VALUES('repo_11111111111111111111111111111111','/repo',1);
+             INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+             VALUES('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','lf-123456',1);
+             INSERT INTO tracker_actions(id,task_id,kind,value_json,phase,tracker,error)
+             SELECT column1,'task_11111111111111111111111111111111','comment','{}',column1,'linear','reason'
+             FROM (VALUES ('queued'),('sent'),('confirmed'),('retired'));"
+        ).unwrap();
+        apply_draft(&conn, slug);
+        for phase in ["queued", "sent", "confirmed", "retired"] {
+            let error: Option<String> = conn
+                .query_row(
+                    "SELECT error FROM tracker_actions WHERE phase=?1",
+                    [phase],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                error.as_deref(),
+                (phase != "confirmed").then_some("reason"),
+                "{phase}"
+            );
+        }
+    }
+
+    #[test]
     fn work_create_receipt_kind_preserves_retry_identity_and_recovery() {
         use crate::sqlite::creation::{CreationIdentity, RecoveryDisposition, WORK_CREATE_KIND};
         let conn = open();

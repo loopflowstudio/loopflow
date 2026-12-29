@@ -50,11 +50,11 @@ struct MachineConnectionRow: View {
             SettingRow(name) { Text("Reachable").foregroundStyle(palette.textSecondary) }
         case .error(let detail):
             SettingRow(name) {} details: {
-                InlineCallout("Connection error", machine: detail)
+                InlineCallout("Connection error", machine: detail, tone: .failure)
             }
         case .endedRental(let detail):
             SettingRow(name) {} details: {
-                InlineCallout("Ended rental", detail: detail, tone: .stopped)
+                InlineCallout("Ended rental", detail: detail, tone: .neutral)
             }
         }
     }
@@ -69,7 +69,9 @@ struct MachineConnections: View {
 
     var body: some View {
         SettingsGroup("Connection health") {
-            if let failure = connections.failure { InlineCallout("Connections unavailable", machine: failure) }
+            if let failure = connections.failure {
+                InlineCallout("Connections unavailable", machine: failure, tone: .failure)
+            }
             else if let machines = connections.machines {
                 if machines.isEmpty { StateView("No registered remote Machines", compact: true) }
                 ForEach(machines.keys.sorted(), id: \.self) { name in

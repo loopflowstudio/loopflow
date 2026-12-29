@@ -25,7 +25,9 @@ struct WorkWorkflowView: View {
             if let active {
                 let report = reports.first { $0.machine == active }
                 if let report, report.cachedAt != nil {
-                    InlineCallout(workEvidence(report)) { Button("Retry") { window.store.retryFleet() } }
+                    InlineCallout(workEvidence(report), tone: .neutral) {
+                        Button("Retry") { window.store.retryFleet() }
+                    }
                 }
                 let primary = report?.value.primaryRun
                 WorkflowHistory(query: query, work: work, machine: active, primary: primary?.id, cachedAt: report?.cachedAt) {

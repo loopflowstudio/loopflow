@@ -192,7 +192,7 @@ struct SettingsWindow: View {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     let failures = [personal, project].compactMap { $0.reading.failure }
                     ForEach(Array(Set(failures)).sorted(), id: \.self) { error in
-                        InlineCallout("Settings unavailable", machine: error) {
+                        InlineCallout("Settings unavailable", machine: error, tone: .failure) {
                             Button("Refresh settings") {
                                 for scope in [personal, project] where scope.reading.failure == error { scope.refresh() }
                             }

@@ -17,10 +17,10 @@ struct ThemeChooser: View {
     var body: some View {
         Group {
             if let failure = appearance.readFailure {
-                InlineCallout("Appearance settings unavailable", machine: failure)
+                InlineCallout("Appearance settings unavailable", machine: failure, tone: .failure)
             }
             if let failure = appearance.failure {
-                InlineCallout("Theme couldn’t be updated", machine: failure)
+                InlineCallout("Theme couldn’t be updated", machine: failure, tone: .failure)
             }
             if appearance.editing {
                 ThemeEditor(appearance: appearance)

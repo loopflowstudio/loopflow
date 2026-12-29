@@ -1,15 +1,27 @@
 import SwiftUI
 
+public enum CalloutTone: Sendable {
+    case failure, warning, neutral
+
+    func ink(in palette: LoopflowPalette) -> Color {
+        switch self {
+        case .failure: palette.failure
+        case .warning: palette.warning
+        case .neutral: palette.textSecondary
+        }
+    }
+}
+
 public struct InlineCallout<Actions: View>: View {
     let sentence: String
     let detail: String?
     let machine: String?
-    let tone: WorkTone
+    let tone: CalloutTone
     let actions: Actions
     @Environment(\.palette) private var palette
 
     public init(_ sentence: String, detail: String? = nil, machine: String? = nil,
-                tone: WorkTone = .failure, @ViewBuilder actions: () -> Actions) {
+                tone: CalloutTone, @ViewBuilder actions: () -> Actions) {
         self.sentence = sentence
         self.detail = detail
         self.machine = machine
@@ -43,7 +55,7 @@ public struct InlineCallout<Actions: View>: View {
 }
 
 public extension InlineCallout where Actions == EmptyView {
-    init(_ sentence: String, detail: String? = nil, machine: String? = nil, tone: WorkTone = .failure) {
+    init(_ sentence: String, detail: String? = nil, machine: String? = nil, tone: CalloutTone) {
         self.init(sentence, detail: detail, machine: machine, tone: tone) { EmptyView() }
     }
 }

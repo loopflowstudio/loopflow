@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -238,6 +239,50 @@ class Subscription:
             self.reader.join(timeout=5)
 
 
+@contextmanager
+def _machine_server(fixture: dict, env: dict):
+    log_path = Path(fixture["home"]) / "server.log"
+    with log_path.open("ab") as log:
+        process = subprocess.Popen(
+            [fixture["lf"], "server", "run"],
+            cwd=fixture["repo"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+        )
+        try:
+
+            def ready() -> bool:
+                if process.poll() is not None:
+                    raise AssertionError(
+                        f"Machine server exited ({process.returncode}):\n{log_path.read_text()}"
+                    )
+                status = subprocess.run(
+                    [fixture["lf"], "server", "status"],
+                    cwd=fixture["repo"],
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                try:
+                    return bool(json.loads(status.stdout).get("ready"))
+                except json.JSONDecodeError:
+                    return False
+
+            _await(ready, "Machine server did not start")
+            yield
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
 def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) -> None:
     root, repo = Path(fixture["home"]), Path(fixture["repo"])
     db = sqlite3.connect(root / "loopflow.db", timeout=5)
@@ -259,11 +304,12 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
     def refresh_until(check, message: str) -> None:
         """Refresh named Work planning until `check` holds."""
         deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            run("work", "sync", fixture["wave"])
-            if check():
-                return
-            time.sleep(1)
+        with _machine_server(fixture, env):
+            while time.monotonic() < deadline:
+                run("work", "sync", fixture["wave"])
+                if check():
+                    return
+                time.sleep(1)
         raise AssertionError(message)
 
     def elapse_comment_resend_window(comment_id: str) -> None:
@@ -278,7 +324,8 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert sent == 1, "the offline comment did not leave a sent action"
 
     # Acquire a real baseline before the outage, not an invented provider revision.
-    run("work", "sync", fixture["wave"])
+    with _machine_server(fixture, env):
+        run("work", "sync", fixture["wave"])
     remote_id = db.execute(
         "SELECT id FROM tasks WHERE external_issue_id=?", (server.state["issues"][2]["id"],)
     ).fetchone()[0]

@@ -269,6 +269,7 @@ impl Drop for PlanningEnvironment {
 }
 
 /// Refresh through the actual refresh path, then retain its input for replay.
+#[cfg(test)]
 pub(crate) async fn refresh_task_input(
     repo: &std::path::Path,
     selector: &str,

@@ -433,6 +433,27 @@ struct WorkCompanionTests {
         #expect(host.axElement("Show more") == nil)
     }
 
+    @Test func sourceNumbersBlankLinesButNotTheFinalTerminator() throws {
+        for (source, count) in [("a\nb\n", 2), ("\n", 1), ("a\n\n", 2), ("a\r\nb", 2)] {
+            let view = try CodeSurface(source: source, path: "file.txt", line: nil).inspect()
+            #expect(view.findAll(ViewType.HStack.self).count == count)
+            _ = try view.find(text: String(count))
+        }
+    }
+
+    @Test func sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() async throws {
+        let wide = String(repeating: "x", count: 120)
+        let palette = LoopflowPalette.dark
+        let surface = CodeSurface(source: "// Title\n\(wide)\n", path: "file.swift", line: 2, inset: Spacing.md)
+            .environment(\.palette, palette)
+        let code = try surface.inspect().find(text: wide)
+        #expect(try code.foregroundStyleShapeStyle(Color.self) == palette.text)
+        let row = try code.find(ViewType.HStack.self, relation: .parent)
+        #expect(try row.background().color().value() == palette.selectionFill)
+
+        try await expectHorizontalOverflow(surface, showing: wide)
+    }
+
     @Test func changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() async throws {
         let prefix = String(repeating: "x", count: 1_200)
         let diff = try Fixture.diff(path: "data", base: "abc", head: "def", patch: """
@@ -454,13 +475,17 @@ struct WorkCompanionTests {
             try expectHighlights(code, [(word, fill)])
         }
 
+        try await expectHorizontalOverflow(surface, showing: "\(prefix) new")
+    }
+
+    private func expectHorizontalOverflow(_ surface: some View, showing line: String) async throws {
         var width: CGFloat = 0
         let measured = surface.onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, value in
             width = value
         }
         let (window, host) = Fixture.mount(measured, width: 600, height: 108)
         defer { window.contentView = nil }
-        try await host.waitForAX("\(prefix) new")
+        try await host.waitForAX(line)
         try await eventually {
             window.layoutIfNeeded()
             return width > host.bounds.width

@@ -1,0 +1,21 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 16:14:43.905.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 16:14:43.906.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 16:14:43.906.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 16:14:43.906.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-held", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1101940cc).Scene.reviewHeld, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+✘ Test writesDetailedTwoTimesPNGInEachTheme(surface:) recorded an issue with 1 argument surface → Surface(group: "desktop", name: "work-review-held", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1101940cc).Scene.reviewHeld, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) at OffscreenSnapshotHarnessTests.swift:341:9: Expectation failed: surface.viewports.allSatisfy { backgrounds[$0.name]?.count == themes.count }
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1101940cc).Scene.reviewUnread, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-read-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1101940cc).Scene.reviewReadFailure, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+✘ Test writesDetailedTwoTimesPNGInEachTheme(surface:) recorded an issue with 1 argument surface → Surface(group: "desktop", name: "work-review-read-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1101940cc).Scene.reviewReadFailure, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) at OffscreenSnapshotHarnessTests.swift:341:9: Expectation failed: surface.viewports.allSatisfy { backgrounds[$0.name]?.count == themes.count }
+✘ Test writesDetailedTwoTimesPNGInEachTheme(surface:) with 3 test cases failed after 6.177 seconds with 2 issues.
+✘ Suite "Offscreen UI snapshots" failed after 6.178 seconds with 2 issues.
+↳ // AppKit layout, WebKit painting and the shared Ghostty theme belong to one capture at a time.
+✘ Test run with 1 test in 1 suite failed after 6.178 seconds with 2 issues.

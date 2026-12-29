@@ -1,0 +1,18 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 16:15:13.967.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 16:15:13.968.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 16:15:13.968.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 16:15:13.968.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-held", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $11205849c).Scene.reviewHeld, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $11205849c).Scene.reviewUnread, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-read-failure", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $11205849c).Scene.reviewReadFailure, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 1000, height: 720)]) to writesDetailedTwoTimesPNGInEachTheme(surface:) started.
+✔ Test writesDetailedTwoTimesPNGInEachTheme(surface:) with 3 test cases passed after 5.544 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 5.544 seconds.
+✔ Test run with 1 test in 1 suite passed after 5.545 seconds.

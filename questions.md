@@ -48,3 +48,9 @@ under Review pages. Desktop can keep a loaded page open, but a first remote
 read needs the Machine. The reconnect section now covers both cases.
 The 18 page captures in .lf/scratch/screenshots/compress/ match the earlier
 review/ PNGs byte for byte after moving GeometryReader around the whole pane.
+
+CI repair — measure theme colors in the Review pane header. The shared pixel
+at (20, 1000) falls inside the embedded page at narrow widths, where WebKit
+uses the document's color scheme. Keep the snapshot assertions and both pane
+widths. Limit the local test arguments to the affected Review scenes and
+restore the catalog before committing.

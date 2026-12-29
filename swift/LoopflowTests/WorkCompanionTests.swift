@@ -446,7 +446,7 @@ struct WorkCompanionTests {
             """)
         let patch = try CompanionPatch(diff.decode(TaskDiffSnapshot.self))
         let palette = LoopflowPalette.dark
-        let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, cursor: nil, selected: []) { _ in }
+        let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, inset: Spacing.md)
             .environment(\.palette, palette)
         let view = try surface.inspect()
         for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {

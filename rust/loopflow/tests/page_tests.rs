@@ -113,6 +113,12 @@ async fn repository_page_memory() {
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let run = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
     run(&["work", "create", "--name", "parent"]);
+    isolated_read(
+        other.path(),
+        home.path(),
+        &["work", "create", "--name", "elsewhere"],
+        None,
+    );
     let foreign = isolated_read(
         other.path(),
         home.path(),
@@ -148,41 +154,58 @@ async fn repository_page_memory() {
 
     // "mem_" matches one note in each channel until the declared add runs.
     let edit = |id: &str, body: &str| json!({"kind":"memory.edit","id":id,"body":body});
-    let promote =
-        |id: &str, kind: &str| json!({"kind":"memory.promote","id":id,"target":{"kind":kind}});
+    let promote = |id: &str| json!({"kind":"memory.promote","id":id,"target":null});
     let retire = |id: &str| json!({"kind":"memory.retire","id":id});
     let edits = [
         (edit("mem_", "Revised"), &child),
-        (promote(local.as_str(), "ambient"), &parent),
-        (promote(local.as_str(), "repository"), &root),
+        (
+            json!({"kind":"memory.promote","id":local,"target":"parent"}),
+            &parent,
+        ),
+        (promote(local.as_str()), &root),
     ];
-    let add = json!({"kind":"memory.add","target":{"kind":"task","id":child},"body":"New"});
+    let add = json!({"kind":"memory.add","work_id":"parent","body":"New"});
     let missing = "No memory entry";
-    let mut refused = vec![
+    let refused = [
         (retire("mem_"), "ambiguous"),
         (edit(local.as_str(), "Retired"), "is retired"),
         (edit("", "Empty"), "Supply a memory ID"),
         (edit(personal.as_str(), "Wrong owner"), missing),
-        (promote(personal.as_str(), "ambient"), missing),
+        (promote(personal.as_str()), missing),
         (retire(personal.as_str()), missing),
         (retire(outside.id.as_str()), missing),
         (edit("mem_unknown", "Missing"), missing),
     ];
     let retire_local = retire(local.as_str());
-    for owner in [&original.owner, &outside.owner] {
-        let target = json!({"kind":"task","id":owner});
-        refused.push((
-            json!({"kind":"memory.add","target":target,"body":"Outside"}),
-            "not registered",
-        ));
-        refused.push((
-            json!({"kind":"memory.promote","id":local,"target":target}),
-            "not registered",
-        ));
+    let foreign_actions = [&original.owner, &outside.owner].map(|owner| {
+        [
+            json!({"kind":"memory.add","work_id":owner,"body":"Outside"}),
+            json!({"kind":"memory.promote","id":local,"target":owner}),
+        ]
+    });
+    for action in [
+        json!({"kind":"memory.add","work_id":"missing","body":"Outside"}),
+        json!({"kind":"memory.promote","id":local,"target":"elsewhere"}),
+    ] {
+        fs::write(
+            repo.path().join("invalid.page.html"),
+            format!("<button data-lf='{action}'>Save</button>"),
+        )
+        .unwrap();
+        let output = lf_cmd(repo.path(), home.path())
+            .args(["page", "build", "invalid.page.html", "--base", "HEAD"])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains("names no Work here"),
+            "{error}"
+        );
     }
-    let source: String = edits
+    let source: String = foreign_actions
         .iter()
-        .map(|(action, _)| action)
+        .flatten()
+        .chain(edits.iter().map(|(action, _)| action))
         .chain([&add, &retire_local, &retire_local])
         .chain(refused.iter().map(|(action, _)| action))
         .map(|action| format!("<button data-lf='{action}'>Save</button>"))
@@ -199,6 +222,11 @@ async fn repository_page_memory() {
         let (index, operation) = operations.next().unwrap();
         let mut stamped = expected.clone();
         stamped["repository"] = json!(root);
+        for field in ["work_id", "target"] {
+            if stamped[field] == "parent" {
+                stamped[field] = json!(parent);
+            }
+        }
         assert_eq!(*operation, stamped);
         let request = json!({"type":"request", "id":format!("save-{index}"), "operation":operation,
             "idempotency_key":format!("page-memory-{index}")});
@@ -213,6 +241,21 @@ async fn repository_page_memory() {
         assert_eq!(note.id.as_str(), id);
         note
     };
+    let revision = store.planning_revision().unwrap();
+    for action in foreign_actions.iter().flatten() {
+        let reply = send(action).await;
+        assert!(
+            matches!(
+                reply,
+                ServerMessage::Error {
+                    code: loopflow_execution::engine::ErrorCode::Invalid,
+                    ..
+                }
+            ),
+            "{action}: {reply:?}"
+        );
+    }
+    assert_eq!(store.planning_revision().unwrap(), revision);
     for (action, owner) in edits {
         let note = saved(send(&action).await);
         assert_eq!(note.id, local);
@@ -221,7 +264,7 @@ async fn repository_page_memory() {
         assert_eq!(note.retired_at, None);
     }
     let added = saved(send(&add).await);
-    assert_eq!(added.owner, child);
+    assert_eq!(added.owner, parent);
     assert_eq!(added.body, "New");
     assert_eq!(added.retired_at, None);
     let retired = saved(send(&retire_local).await);
@@ -533,7 +576,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let foreign_id = foreign["task"]["id"].as_str().unwrap();
     let foreign_repo = foreign["task"]["parent_id"].as_str().unwrap();
     let foreign_actions = [
-        serde_json::json!({"kind":"memory.add","repository":foreign_repo,"target":{"kind":"repository"},"body":"Taken over"}),
+        serde_json::json!({"kind":"memory.add","repository":foreign_repo,"work_id":foreign_id,"body":"Taken over"}),
         serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
         serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": foreign_id},
             "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),

@@ -51,7 +51,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case flowLs(directory: String)
     case machineLs
     case repoTracker(directory: String)
-    case memoryLs(directory: String, args: MemoryListArgs)
+    case memoryLs(repository: WorkId, workId: WorkId, local: Bool, retired: Bool)
     case workLinkResolve(directory: String, url: String)
     case repoPath(id: String)
     case machineDoctor
@@ -139,8 +139,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .flowLs(let directory): TaggedFields("flow.ls", ["directory": directory])
         case .machineLs: TaggedFields("machine.ls")
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
-        case .memoryLs(let directory, let args):
-            TaggedFields("memory.ls", ["directory": directory, "args": args])
+        case .memoryLs(let repository, let workId, let local, let retired):
+            TaggedFields("memory.ls", ["repository": repository, "work_id": workId, "local": local, "retired": retired])
         case .workLinkResolve(let directory, let url):
             TaggedFields("work.link.resolve", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
@@ -172,10 +172,10 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
 
 /// Server writes sent by Desktop or iOS, encoded as Rust's `Write`.
 public enum ServedWrite: Equatable, Sendable, Encodable {
-    case memoryAdd(repository: WorkId, target: MemoryTarget, body: String)
+    case memoryAdd(repository: WorkId, workId: WorkId, body: String)
     case memoryEdit(repository: WorkId, id: String, body: String)
-    /// `.ambient` moves the note one step up.
-    case memoryPromote(repository: WorkId, id: String, target: MemoryTarget)
+    /// `nil` moves the note one step up.
+    case memoryPromote(repository: WorkId, id: String, target: WorkId?)
     case memoryRetire(repository: WorkId, id: String)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
     case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
@@ -239,8 +239,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .workspaceSync(let workspace):
             TaggedFields("workspace.sync", ["workspace_id": workspace, "machine": String?.none, "onto": String?.none,
                 "preview": false, "manual": false, "continue": false, "abort": false, "adopt": false])
-        case .memoryAdd(let repository, let target, let body):
-            TaggedFields("memory.add", ["repository": repository, "target": target, "body": body])
+        case .memoryAdd(let repository, let workId, let body):
+            TaggedFields("memory.add", ["repository": repository, "work_id": workId, "body": body])
         case .memoryEdit(let repository, let id, let body):
             TaggedFields("memory.edit", ["repository": repository, "id": id, "body": body])
         case .memoryPromote(let repository, let id, let target):
@@ -540,8 +540,8 @@ public struct RegistryQuery: Sendable {
                                                  expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
-    public func watchMemory(directory: String, args: MemoryListArgs) throws -> ServerWatch<SubscriptionFrame<WorkMemoryReading>> {
-        try watch(.memoryLs(directory: directory, args: args))
+    public func watchMemory(repository: WorkId, workId: WorkId) throws -> ServerWatch<SubscriptionFrame<WorkMemoryReading>> {
+        try watch(.memoryLs(repository: repository, workId: workId, local: false, retired: false))
     }
 
     private func watch<Value: Decodable & Sendable>(_ read: ServedRead) throws -> ServerWatch<SubscriptionFrame<Value>> {

@@ -25,43 +25,9 @@ struct WorkMemoryButton: View {
             .accessibilityIdentifier("work-memory")
             .background {
                 Color.clear.sheet(isPresented: $isPresented, onDismiss: closed) {
-                    WorkMemorySheet(work: work, repository: repository, query: query)
+                    WorkMemoryView(repository: repository, work: work.id, name: work.title, query: query)
                 }
             }
-    }
-}
-
-/// Memory is read in a checkout, so the sheet finds the repository's first.
-private struct WorkMemorySheet: View {
-    let work: Work
-    let repository: WorkId
-    let query: RegistryQuery
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var directory: String?
-    @State private var failure: String?
-
-    var body: some View {
-        if let directory {
-            WorkMemoryView(repository: repository, directory: directory,
-                           target: work.isRepository ? .repository : .task(work.id.rawValue),
-                           name: work.title, query: query)
-        } else {
-            VStack(spacing: Spacing.md) {
-                if let failure {
-                    InlineCallout("Memory did not load.", machine: failure) { Button("Done") { dismiss() } }
-                } else {
-                    MemoryLoading()
-                }
-            }
-            .padding(Spacing.xl)
-            .frame(width: 550, height: 460)
-            .task {
-                do { directory = try await query.repositoryPath(repository.rawValue) } catch {
-                    failure = error.localizedDescription
-                }
-            }
-        }
     }
 }
 
@@ -78,8 +44,7 @@ struct WorkMemoryView: View {
     }
 
     let repository: WorkId
-    let directory: String
-    let target: MemoryTarget
+    let work: WorkId
     let name: String
     let query: RegistryQuery
 
@@ -96,10 +61,9 @@ struct WorkMemoryView: View {
     @State private var pending: PendingChanges
     @State private var notices = NoticeCenter()
 
-    init(repository: WorkId, directory: String, target: MemoryTarget, name: String, query: RegistryQuery) {
+    init(repository: WorkId, work: WorkId, name: String, query: RegistryQuery) {
         self.repository = repository
-        self.directory = directory
-        self.target = target
+        self.work = work
         self.name = name
         self.query = query
         _pending = State(initialValue: PendingChanges(send: { try await query.change($0, requestID: $1) }))
@@ -154,8 +118,7 @@ struct WorkMemoryView: View {
         readingID = key
         pending.report(to: notices)
         do {
-            let args = MemoryListArgs(target: target, local: false, retired: false)
-            let stream = try query.watchMemory(directory: directory, args: args)
+            let stream = try query.watchMemory(repository: repository, workId: work)
             defer { stream.cancel() }
             subscription = stream
             for try await frame in stream.updates {
@@ -196,7 +159,7 @@ struct WorkMemoryView: View {
         if let hub = reading.hub {
             return "Notes travel through hub \(hub.machine) and enter descendant agents’ prompts."
         }
-        if reading.selected == nil || reading.planError != nil {
+        if reading.planError != nil {
             return "Notes travel through the configured hub and enter descendant agents’ prompts."
         }
         return "Notes stay on this Machine and enter descendant agents’ prompts."
@@ -226,15 +189,15 @@ struct WorkMemoryView: View {
                 (text.isEmpty || entry.body.localizedCaseInsensitiveContains(text))
         }
         if entries.isEmpty {
-            let empty = value.selected == nil ? "No notes in this repository." : "No notes on this Work or its ancestors."
-            Text(text.isEmpty ? empty : "No matching notes.").font(Typography.text).foregroundStyle(palette.textSecondary)
+            Text(text.isEmpty ? "No notes on this Work or its ancestors." : "No matching notes.")
+                .font(Typography.text).foregroundStyle(palette.textSecondary)
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
                         let relation = value.isLocal(entry) ? "Local" : "Inherited"
-                        Text(value.selected == nil ? entry.ownerName : "\(relation) · \(entry.ownerName)")
+                        Text("\(relation) · \(entry.ownerName)")
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
@@ -242,7 +205,7 @@ struct WorkMemoryView: View {
                             Button("Edit") { draft = Draft(entry) }
                             if !entry.owner.isRepository {
                                 Button("Promote to parent") {
-                                    write(.memoryPromote(repository: repository, id: entry.id, target: .ambient), verb: "promoted")
+                                    write(.memoryPromote(repository: repository, id: entry.id, target: nil), verb: "promoted")
                                 }
                             }
                             Button("Retire") {
@@ -268,7 +231,7 @@ struct WorkMemoryView: View {
         if let id = submitted.entryID {
             update = .memoryEdit(repository: repository, id: id, body: submitted.body)
         } else {
-            update = .memoryAdd(repository: repository, target: target, body: submitted.body)
+            update = .memoryAdd(repository: repository, workId: work, body: submitted.body)
         }
         saving = true
         draft = nil

@@ -29,20 +29,16 @@ pub fn present(
     id: &MachineId,
     config: &crate::config::Config,
 ) -> StoreResult<Option<Machine>> {
-    let mut declared = false;
-    let mut label = None;
-    for (name, declaration) in &config.machines {
-        if declaration.id == *id {
-            declared = true;
-            if !name.trim().is_empty() {
-                label = Some(name.clone());
-                break;
-            }
-        }
-    }
-    if saved.is_none() && !declared {
+    let mut aliases = config
+        .machines
+        .iter()
+        .filter_map(|(name, declaration)| (&declaration.id == id).then_some(name))
+        .peekable();
+    if saved.is_none() && aliases.peek().is_none() {
         return Ok(None);
     }
+    // A blank key declares the Machine but must not hide a usable alias.
+    let label = aliases.find(|name| !name.trim().is_empty()).cloned();
     let (local, created, observed) = saved
         .map(|row| (row.local, row.created_at, row.observed_at))
         .unwrap_or((false, 0, 0));
@@ -72,7 +68,7 @@ pub fn registered_machine(
     let Some(id) = &machine.id else {
         return Ok(None);
     };
-    Ok(machine_by_id(store, id)?.filter(|machine| machine.configured_label().is_some()))
+    Ok(machine_by_id(store, id)?.filter(|machine| machine.label.is_some()))
 }
 
 pub fn local_machine(store: &SqliteStore) -> StoreResult<Machine> {
@@ -222,7 +218,6 @@ pub fn copied_history(
 mod tests {
     use super::{add_machine, display_label, machines, present};
     use crate::config::{placement::MachineDeclaration, Config};
-
     use loopflow_model::durable::MachineId;
 
     #[test]

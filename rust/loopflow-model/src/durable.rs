@@ -525,15 +525,14 @@ mod tests {
             created_at: OffsetDateTime::UNIX_EPOCH,
             observed_at: OffsetDateTime::UNIX_EPOCH,
         };
-        for label in [None, Some(""), Some("   "), Some("mini"), Some(" mini ")] {
+        for label in [None, Some(""), Some("   ")] {
             machine.label = label.map(str::to_owned);
-            let expected = match label {
-                None | Some("" | "   ") => None,
-                name => name,
-            };
-            assert_eq!(machine.configured_label(), expected);
-            assert_eq!(machine.name(), expected.unwrap_or(machine.id.as_str()));
+            assert_eq!(machine.configured_label(), None);
+            assert_eq!(machine.name(), machine.id.as_str());
         }
+        machine.label = Some(" mini ".into());
+        assert_eq!(machine.configured_label(), Some(" mini "));
+        assert_eq!(machine.name(), " mini ");
     }
 
     #[test]

@@ -711,30 +711,36 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
 }
 
 #[test]
-fn a_blank_alias_still_allows_checking_the_peer_by_id() {
+fn listings_skip_blank_aliases_and_checks_can_still_target_the_id() {
     let fixture = Machines::new();
     let id = "home_11111111111111111111111111111111";
     let config = fixture.root.path().join("local/config.yaml");
-    let declaration = format!("machines:\n  '   ': {{id: {id}}}\n");
-    fs::write(&config, &declaration).unwrap();
+    fs::write(&config, format!("machines:\n  '   ': {{id: {id}}}\n")).unwrap();
     let listed = fixture.run(&["machine", "ls", id]);
     assert_success(&listed);
     assert_eq!(String::from_utf8(listed.stdout).unwrap().trim_end(), id);
 
-    fs::write(
-        &config,
-        format!("{declaration}connections:\n  {id}: mini\n"),
-    )
-    .unwrap();
-    let listed = fixture.run(&["machine", "ls", id]);
-    assert_success(&listed);
-    let text = String::from_utf8(listed.stdout).unwrap();
-    assert_eq!(text.trim_end(), format!("mini  {id}"));
+    let host = loopflow_execution::store::ownership::local_label();
+    for (key, listing, check) in [("   ", "mini", id), (" Mini ", "Mini  mini", "Mini")] {
+        fs::write(
+            &config,
+            format!("machines:\n  '{key}': {{id: {id}}}\nconnections:\n  {id}: mini\n"),
+        )
+        .unwrap();
+        let listed = fixture.run(&["machine", "ls"]);
+        assert_success(&listed);
+        let text = String::from_utf8(listed.stdout).unwrap();
+        assert!(text.starts_with(&format!("{listing}  {id}\n")), "{text}");
+        assert!(
+            text.contains(&format!("{host} (this machine)  local  ")),
+            "{text}"
+        );
 
-    let checked = fixture.run(&["machine", "ls", "--check", id]);
-    assert_success(&checked);
-    let text = String::from_utf8(checked.stdout).unwrap();
-    assert!(text.starts_with(&format!("{id}  reachable  ")), "{text}");
+        let checked = fixture.run(&["machine", "ls", "--check", id]);
+        assert_success(&checked);
+        let text = String::from_utf8(checked.stdout).unwrap();
+        assert!(text.starts_with(&format!("{check}  reachable  ")), "{text}");
+    }
 }
 
 #[test]

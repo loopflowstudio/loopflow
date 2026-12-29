@@ -435,13 +435,26 @@ mod tests {
             Error::new(ErrorCode::Incompatible, "protocol mismatch"),
         );
         let reply = format!("echo '{}'", serde_json::to_string(&refusal).unwrap());
-        for (action, expected) in [
-            ("exit 0", "Machine closed the connection before answering"),
-            ("exit 1", "remote lf exited with status 1 before answering"),
-            ("echo failed >&2; exit 101", "remote lf exited with status 101 before answering; the destination said: failed"),
-            ("exit 2", "Machine runs lf 0.17.0: lf does not support `server connect`\n  Install its build here: lf install --version 0.17.0"),
-            (reply.as_str(), "Machine runs lf 0.17.0: protocol mismatch\n  Install its build here: lf install --version 0.17.0"),
+        for (label, action, expected) in [
+            (None, "exit 0", "Machine closed the connection before answering"),
+            (Some(""), "exit 1", "remote lf exited with status 1 before answering"),
+            (
+                Some("   "),
+                "echo failed >&2; exit 101",
+                "remote lf exited with status 101 before answering; the destination said: failed",
+            ),
+            (
+                None,
+                "exit 2",
+                "Machine runs lf 0.17.0: lf does not support `server connect`\n  Install its build here: lf install --version 0.17.0",
+            ),
+            (
+                Some("   "),
+                reply.as_str(),
+                "Machine runs lf 0.17.0: protocol mismatch\n  Install its build here: lf install --version 0.17.0",
+            ),
         ] {
+            peer.label = label.map(str::to_owned);
             let _path = ssh_script(home.path(), format!(r#"#!/bin/sh
 case "$*" in
   *--version*) echo 'lf 0.17.0'; echo '{}'; exit 0 ;;
@@ -449,15 +462,12 @@ esac
 IFS= read -r hello
 {action}
 "#, peer.id));
-            for label in [None, Some(""), Some("   ")] {
-                peer.label = label.map(str::to_owned);
-                let row = super::read_peer(&super::PeerPool::default(), &peer);
-                let MachineReadingValue::Unreachable { reason, .. } = row.reading else {
-                    panic!("expected unreachable peer");
-                };
-                assert_eq!(row.label, None);
-                assert_eq!(reason, expected);
-            }
+            let row = super::read_peer(&super::PeerPool::default(), &peer);
+            let MachineReadingValue::Unreachable { reason, .. } = row.reading else {
+                panic!("expected unreachable peer");
+            };
+            assert_eq!(row.label, None);
+            assert_eq!(reason, expected);
         }
     }
 

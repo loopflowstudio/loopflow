@@ -206,6 +206,8 @@ def main() -> int:
             parser.error("--screenshots manages -resultBundlePath")
 
     env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
+    if options.screenshots:
+        env["TEST_RUNNER_LOOPFLOW_TEST_SCREENSHOTS"] = "1"
     signal.signal(signal.SIGTERM, _terminate)
 
     if options.action == "prepare-simulator":

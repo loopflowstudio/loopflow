@@ -604,9 +604,10 @@ workflow alongside it.
       reason, then starts a Run to open a revert PR for review. Links to
       both kinds of Work sync across Machines through the hub. A merged revert
       shows **Reverted by #N**.
-    - If a Machine cannot answer, **Review unavailable on …** offers **Retry**
-      above the list. Other Machines can still show synced landings. In a
-      narrow pane, opening a page hides the list warning so you see only
+    - **Review unavailable on Mini** means Mini didn’t answer. Its pages
+      stay in the list, and you can choose **Retry** above it. The notice
+      turns red only if a live Machine fails to answer. In a narrow pane,
+      opening a page hides the list notice so you see only
       [the page’s own notice](#keep-reading-through-a-reconnect). If a live
       Machine fails to load a page, Review shows its error verbatim.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
@@ -1196,12 +1197,15 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   quotes and file references, while you wait to send it.
 - **Changes**, **Files**, and **Workflow** keep the last content they
   loaded. If a refresh fails, use **Retry** above the content.
-- **Review** updates the list using the Machines that still answer. If none
-  answer, the last loaded list stays visible. If the Machine hosting your
-  selected page goes away, you keep your scroll position under a notice such as
-  `Mini is away; showing what was last read`. A page that hasn’t loaded yet
+- **Review** keeps a Machine’s pages until it answers again or leaves the
+  fleet. Other Machines still update their pages and synced landings. If
+  none answer, the last landings stay visible. When Mini goes away, you
+  keep your scroll position under `Mini is away; showing what was last read`.
+  A wide pane keeps the row selected. In a narrow pane, **‹ All N** still
+  counts Mini’s pages and takes you back to them. A page that hasn’t loaded yet
   shows **Page unavailable** and names the Machine. In either case, you can
-  **Retry** or wait for the page to reload automatically when the Machine returns.
+  **Retry** or wait for the list and page to reload automatically when the
+  Machine returns.
 
 If automatic retries stop or the process exits, see
 [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).
@@ -1535,7 +1539,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   Tap a merged PR to read its summary, read-only retained pages and receipts,
   or choose **File follow-up** or **Revert…**. **Show earlier** loads older
   merges. Use **‹ All N** or **Back to landed Work** to return. If a Machine
-  can’t answer, tap **Retry** above the list. Other results stay visible.
+  goes away, **‹ All N** still counts its pages. Tap **Retry** above the list
+  to refresh it.
 - **Agents.** Tap the summary row at any level to show or hide the grid in
   place. Changing levels or opening Work folds it again. The grid shows
   **Waiting**, **Working** and **Stopped** Work below you, most pressing first.
@@ -1710,9 +1715,10 @@ steering and switching Work preserve the terminal grid on your Machine.
 
   An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
   The `···` menu shows the last report time in place of Run controls until a
-  longer outage hides Work edits. **Companion → Review** keeps the page list,
-  clears waiting marks, and shows **Review unavailable on …** on the list and
-  landed-Work detail.
+  longer outage hides Work edits. **Companion → Review** clears waiting marks
+  for away Machines but keeps their pages until they answer again or leave
+  the fleet. **Review unavailable on …** appears on the list and landed-Work
+  detail. It turns red only if a live Machine fails to answer.
 
   An open Review page keeps your scroll position, even if you followed a link
   to get there. If your phone disconnects, the connection line is the only

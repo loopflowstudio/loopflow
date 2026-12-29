@@ -283,8 +283,7 @@ jobs:
           echo "device=$device" >> "$GITHUB_OUTPUT"
         timeout-minutes: 5
       - name: Test the iOS app on Simulator
-        # Keep the Review data tests here. WebKit capture
-        # needs a responsive compositor and runs from .lf/qa/iphone-simulator.md.
+        # Keep Review behavior here. Optional captures use test_ios.py --screenshots.
         # Keep XCTest results without collecting Simulator-wide diagnostics,
         # which can exhaust the step's time budget after the tests finish.
         env:
@@ -301,7 +300,6 @@ jobs:
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -skip-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
-            -collect-test-diagnostics never \
             -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
         timeout-minutes: 10
       - name: Delete the disposable iOS Simulator

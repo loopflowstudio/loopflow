@@ -9,14 +9,13 @@ use loopflow_harness::{transcript, HarnessKind};
 use loopflow_test_support::TestRepo;
 
 use super::{
-    watch_checkout_paths, Cache, FsEvent, FsWatchGuard, FsWatcher, RootWatcher, Sink, Watch,
-    WatchPaths, FS_EVENT_QUEUE_CAPACITY,
+    watch_checkout_paths, Cache, FsEvent, FsWatchGuard, FsWatcher, PathChanges, RootWatcher, Sink,
+    Watch, WatchPaths, FS_EVENT_QUEUE_CAPACITY,
 };
 use crate::observe::{
-    derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot,
+    derived, git, read_to_string, thread_spawns, transcript_turn, Dependencies, Derived,
+    SharedSlot, PROCESS_CACHE, TURN_HINTED,
 };
-
-use crate::observe::{transcript_turn, PROCESS_CACHE, TURN_HINTED};
 
 const WAIT: Duration = Duration::from_secs(8);
 
@@ -113,12 +112,23 @@ fn settle_checkout(cache: &Cache, checkout: &Path, slot: &SharedSlot, checked_be
 fn paths_watch(
     cache: &Arc<Cache>,
     paths: WatchPaths,
-    changed: impl Fn(Result<Vec<String>, String>) + Send + Sync + 'static,
+    changed: impl Fn(PathChanges) + Send + Sync + 'static,
 ) -> FsWatchGuard {
     cache
         .fs_watcher()
         .unwrap()
         .register([Watch::new(paths, Sink::Paths(Arc::new(changed)))])
+}
+
+fn path_events(
+    cache: &Arc<Cache>,
+    paths: WatchPaths,
+) -> (FsWatchGuard, mpsc::Receiver<PathChanges>) {
+    let (send, events) = mpsc::channel();
+    let guard = paths_watch(cache, paths, move |event| {
+        let _ = send.send(event);
+    });
+    (guard, events)
 }
 
 fn create(path: PathBuf) -> FsEvent {
@@ -260,29 +270,17 @@ fn a_failed_root_does_not_interrupt_other_watches() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let (cache, control) = fake_cache();
-    let (first, first_event) = mpsc::channel();
-    let _a = paths_watch(&cache, WatchPaths::root(a.path()).unwrap(), move |event| {
-        let _ = first.send(event);
-    });
+    let (_a, first_event) = path_events(&cache, WatchPaths::root(a.path()).unwrap());
     assert_eq!(control.installing(), a.path().canonicalize().unwrap());
-    let (second, second_event) = mpsc::channel();
-    let _b = paths_watch(&cache, WatchPaths::root(b.path()).unwrap(), move |event| {
-        let _ = second.send(event);
-    });
-    let (failure, failed_event) = mpsc::channel();
-    let missing = b.path().join("missing");
-    std::fs::create_dir(&missing).unwrap();
-    let prepared = WatchPaths::root(&missing).unwrap();
-    let missing = missing.canonicalize().unwrap();
-    let _missing = paths_watch(&cache, prepared, move |event| {
-        let _ = failure.send(event);
-    });
+    let (_b, second_event) = path_events(&cache, WatchPaths::root(b.path()).unwrap());
+    let failing = tempfile::tempdir_in(b.path()).unwrap();
+    let (_failed, failed_event) = path_events(&cache, WatchPaths::root(failing.path()).unwrap());
 
     control.start();
     assert_eq!(first_event.recv_timeout(WAIT).unwrap().unwrap(), [""]);
     for _ in 0..2 {
         let path = control.installing();
-        if path == missing {
+        if path == failing.path().canonicalize().unwrap() {
             control
                 .resume
                 .send(Err("stream start failed".into()))
@@ -447,14 +445,7 @@ fn neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits() {
     let (slot, held_a) = hold_git(&cache, a.path());
     let checked_before = slot.entry.lock().unwrap().checked;
     settle_checkout(&cache, a.path(), &slot, checked_before);
-    let (send, events) = mpsc::channel();
-    let _files = paths_watch(
-        &cache,
-        WatchPaths::checkout(a.path()).unwrap(),
-        move |event| {
-            let _ = send.send(event);
-        },
-    );
+    let (_files, events) = path_events(&cache, WatchPaths::checkout(a.path()).unwrap());
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
     let checked = slot.entry.lock().unwrap().checked;
     let before = thread_spawns();
@@ -479,14 +470,7 @@ fn neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits() {
             .all(|path| !cache.is_checkout_watched(path))
     });
     // A new registration on A shares its root and fences prior removals on observe-fs.
-    let (send, barrier) = mpsc::channel();
-    let _second = paths_watch(
-        &cache,
-        WatchPaths::checkout(a.path()).unwrap(),
-        move |event| {
-            let _ = send.send(event);
-        },
-    );
+    let (_second, barrier) = path_events(&cache, WatchPaths::checkout(a.path()).unwrap());
     assert_eq!(barrier.recv_timeout(WAIT).unwrap().unwrap(), [""]);
     let before = thread_spawns();
     cache.refresh_due_at(SystemTime::now() + Duration::from_secs(4));
@@ -524,10 +508,7 @@ fn a_scoped_rescan_preserves_other_paths_in_the_same_batch() {
     let b = tempfile::tempdir().unwrap();
     let (cache, control) = fake_cache();
     let listen = |root: &Path| {
-        let (send, events) = mpsc::channel();
-        let guard = paths_watch(&cache, WatchPaths::root(root).unwrap(), move |event| {
-            let _ = send.send(event);
-        });
+        let (guard, events) = path_events(&cache, WatchPaths::root(root).unwrap());
         assert_eq!(control.installing(), root.canonicalize().unwrap());
         control.start();
         assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
@@ -610,14 +591,7 @@ fn failed_stream_keeps_status_polling_and_reports_to_files_until_a_root_is_freed
         neighbor.path().canonicalize().unwrap()
     );
     let (slot, _held) = hold_git(&cache, repo.path());
-    let (send, events) = mpsc::channel();
-    let _files = paths_watch(
-        &cache,
-        WatchPaths::checkout(repo.path()).unwrap(),
-        move |event| {
-            let _ = send.send(event);
-        },
-    );
+    let (_files, events) = path_events(&cache, WatchPaths::checkout(repo.path()).unwrap());
     control.start();
     let root = repo.path().canonicalize().unwrap();
     assert_eq!(control.installing(), root);
@@ -670,10 +644,7 @@ fn linked_checkout_observes_its_external_head_in_status_and_task_files() {
         .unwrap();
     let checked = slot.entry.lock().unwrap().checked;
     settle_checkout(&cache, &checkout, &slot, checked);
-    let (send, events) = mpsc::channel();
-    let _files = paths_watch(&cache, paths, move |event| {
-        let _ = send.send(event);
-    });
+    let (_files, events) = path_events(&cache, paths);
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
     let checked = slot.entry.lock().unwrap().checked;
     let (_, other) = hold_git(&cache, &neighbor);

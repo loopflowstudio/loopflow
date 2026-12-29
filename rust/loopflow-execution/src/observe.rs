@@ -562,7 +562,7 @@ type SharedSlot = Arc<FactSlot>;
 /// and releases checkout filesystem watches when dropped.
 struct Hold {
     slots: Vec<SharedSlot>,
-    fs_watcher: Option<Weak<FsWatcher>>,
+    fs_watcher: Weak<FsWatcher>,
 }
 
 impl std::fmt::Debug for Hold {
@@ -577,14 +577,11 @@ impl Drop for Hold {
     fn drop(&mut self) {
         let mut removed = false;
         for slot in &self.slots {
-            if slot.holders.fetch_sub(1, Ordering::AcqRel) == 1
-                && slot.fact.checkout_root().is_some()
-            {
-                removed = true;
-            }
+            let last = slot.holders.fetch_sub(1, Ordering::AcqRel) == 1;
+            removed |= last && slot.fact.checkout_root().is_some();
         }
         if removed {
-            if let Some(watcher) = self.fs_watcher.as_ref().and_then(Weak::upgrade) {
+            if let Some(watcher) = self.fs_watcher.upgrade() {
                 watcher.wanted_changed();
             }
         }
@@ -1100,21 +1097,14 @@ impl Cache {
         let mut collected = HashMap::new();
         dependencies.collect_slots(&mut collected);
         let slots: Vec<_> = collected.into_values().collect();
-        // Any overlapping capture can be the last to drop, including one
-        // that did not acquire the first hold on a slot.
-        let fs_watcher = if self.watch_held_checkouts
-            && slots.iter().any(|slot| slot.fact.checkout_root().is_some())
-        {
-            self.fs_watcher()
-        } else {
-            None
-        };
+        let mut fs_watcher = None;
         let mut added = false;
         for slot in &slots {
-            if slot.holders.fetch_add(1, Ordering::AcqRel) == 0
-                && slot.fact.checkout_root().is_some()
-            {
-                added = true;
+            let first = slot.holders.fetch_add(1, Ordering::AcqRel) == 0;
+            if self.watch_held_checkouts && slot.fact.checkout_root().is_some() {
+                // Any overlapping capture can be the last to drop.
+                fs_watcher = fs_watcher.or_else(|| self.fs_watcher());
+                added |= first;
             }
             if let Some(watcher) = &watcher {
                 slot.add_watcher(watcher.clone());
@@ -1122,7 +1112,7 @@ impl Cache {
         }
         dependencies.0.lock().expect("observed dependencies").hold = Some(Hold {
             slots,
-            fs_watcher: fs_watcher.map(Arc::downgrade),
+            fs_watcher: fs_watcher.map(Arc::downgrade).unwrap_or_default(),
         });
         if added {
             if let Some(watcher) = fs_watcher {

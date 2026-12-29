@@ -9,9 +9,9 @@ use anyhow::Context;
 
 mod macos;
 #[cfg(target_os = "macos")]
-use macos::MacOsFsEvents as NativeWatcher;
+use macos::native_watcher;
 #[cfg(not(target_os = "macos"))]
-use notify::{RecommendedWatcher as NativeWatcher, Watcher};
+use notify::{RecommendedWatcher, Watcher};
 
 use super::{scope, stat_stamp, Cache, StatStamp};
 use crate::transcript::watch::TranscriptHints;
@@ -19,7 +19,7 @@ use crate::transcript::watch::TranscriptHints;
 impl Cache {
     pub(super) fn fs_watcher(self: &Arc<Self>) -> Option<&Arc<FsWatcher>> {
         self.fs_watcher
-            .get_or_init(|| FsWatcher::new(Arc::downgrade(self)).ok())
+            .get_or_init(|| FsWatcher::start(Arc::downgrade(self), native_watcher).ok())
             .as_ref()
     }
 
@@ -90,7 +90,7 @@ impl Drop for FsWatchGuard {
 /// before registration. Backend failures after registration arrive through `changed`.
 pub(crate) fn watch_checkout_paths(
     checkout: &Path,
-    changed: impl Fn(Result<Vec<String>, String>) + Send + Sync + 'static,
+    changed: impl Fn(PathChanges) + Send + Sync + 'static,
 ) -> anyhow::Result<FsWatchGuard> {
     let paths = WatchPaths::checkout(checkout)?;
     let cache = Cache::shared();
@@ -117,7 +117,7 @@ trait RootWatcher {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn native_watcher(queue: Arc<FsEventQueue>) -> Result<NativeWatcher, String> {
+fn native_watcher(queue: Arc<FsEventQueue>) -> Result<RecommendedWatcher, String> {
     notify::recommended_watcher(move |result: notify::Result<notify::Event>| match result {
         Err(error) => queue.push(FsEvent::Error(error.to_string())),
         Ok(event) if event.need_rescan() => queue.push(FsEvent::Rescan(None)),
@@ -133,7 +133,7 @@ fn native_watcher(queue: Arc<FsEventQueue>) -> Result<NativeWatcher, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-impl RootWatcher for NativeWatcher {
+impl RootWatcher for RecommendedWatcher {
     fn watch_root(&mut self, path: &Path) -> Result<(), String> {
         self.watch(path, notify::RecursiveMode::Recursive)
             .map_err(|error| error.to_string())
@@ -236,7 +236,8 @@ enum WatchState {
     Failed,
 }
 
-type PathCallback = Arc<dyn Fn(Result<Vec<String>, String>) + Send + Sync>;
+type PathChanges = Result<Vec<String>, String>;
+type PathCallback = Arc<dyn Fn(PathChanges) + Send + Sync>;
 
 enum Sink {
     Checkout,
@@ -351,12 +352,6 @@ impl WatchPaths {
 }
 
 impl FsWatcher {
-    fn new(cache: Weak<Cache>) -> io::Result<Arc<Self>> {
-        #[cfg(target_os = "macos")]
-        let native_watcher = NativeWatcher::new;
-        Self::start(cache, native_watcher)
-    }
-
     fn start<W: RootWatcher>(
         cache: Weak<Cache>,
         backend: impl FnOnce(Arc<FsEventQueue>) -> Result<W, String> + Send + 'static,
@@ -447,19 +442,13 @@ fn prepare_checkouts(watches: &Mutex<FsWatches>, cache: &Weak<Cache>) {
         let mut watches = watches.lock().expect("fs watches");
         watches.checkouts.retain(|path, _| held.contains(path));
         held.into_iter()
-            .filter_map(|path| {
-                let stamp = match watches.checkouts.get(&path) {
-                    Some(Ok(_)) => return None,
-                    Some(Err(stamp)) => Some(stamp.clone()),
-                    None => None,
-                };
-                Some((path, stamp))
+            .filter_map(|path| match watches.checkouts.get(&path) {
+                Some(Ok(_)) => None,
+                Some(Err(stamp)) => Some((path, Some(stamp.clone()))),
+                None => Some((path, None)),
             })
             .collect()
     };
-    if missing.is_empty() {
-        return;
-    }
 
     // Both stat and Git can block. Keep them off readers and outside all locks.
     let mut prepared = Vec::new();
@@ -487,10 +476,8 @@ fn prepare_checkouts(watches: &Mutex<FsWatches>, cache: &Weak<Cache>) {
     // another reconcile, so only install roots still held from this batch.
     let held = cache.held_checkouts();
     let mut watches = watches.lock().expect("fs watches");
+    watches.checkouts.extend(prepared);
     watches.checkouts.retain(|path, _| held.contains(path));
-    watches
-        .checkouts
-        .extend(prepared.into_iter().filter(|(path, _)| held.contains(path)));
 }
 
 fn reconcile_watches<W: RootWatcher>(
@@ -539,32 +526,32 @@ fn finish_watches(
     {
         let mut watches = watches.lock().expect("fs watches");
         for watch in watches.all_mut() {
-            let was_installed = watch.state == WatchState::Installed;
+            // An installed watch keeps all its roots until the watch itself is removed.
+            if watch.state == WatchState::Installed {
+                continue;
+            }
             if watch.paths.roots().all(|path| installed.contains(path)) {
                 watch.state = WatchState::Installed;
-                if !was_installed && matches!(watch.sink, Sink::Transcripts { .. }) {
+                if matches!(watch.sink, Sink::Transcripts { .. }) {
                     transcript_roots.push(watch.paths.root.original.clone());
                 }
-                if !was_installed {
-                    routed.rescan(watch, None);
-                }
-            } else if let Some((path, error)) = watch
+                routed.rescan(watch, None);
+                continue;
+            }
+            if watch.state == WatchState::Failed {
+                continue;
+            }
+            // Registrations added during installation may still be pending.
+            if let Some((path, error)) = watch
                 .paths
                 .roots()
-                .find_map(|path| failures.get(path).map(|error| (path, error)))
+                .find_map(|path| failures.get_key_value(path))
             {
-                if watch.state != WatchState::Failed {
-                    errors.push((path.clone(), error.clone()));
-                    if let Sink::Paths(callback) = &watch.sink {
-                        routed.paths.push((callback.clone(), Err(error.clone())));
-                    }
-                }
                 watch.state = WatchState::Failed;
-                if was_installed && matches!(watch.sink, Sink::Checkout) {
-                    routed.checkout.insert(watch.paths.root.original.clone());
+                errors.push((path, error));
+                if let Sink::Paths(callback) = &watch.sink {
+                    routed.paths.push((callback.clone(), Err(error.clone())));
                 }
-            } else {
-                watch.state = WatchState::Pending;
             }
         }
     }
@@ -579,7 +566,7 @@ fn finish_watches(
 
 #[derive(Default)]
 struct RoutedEvents {
-    paths: Vec<(PathCallback, Result<Vec<String>, String>)>,
+    paths: Vec<(PathCallback, PathChanges)>,
     checkout: HashSet<PathBuf>,
     rescan_transcripts: bool,
     transcripts: TranscriptHints,

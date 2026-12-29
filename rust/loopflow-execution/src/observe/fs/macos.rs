@@ -15,20 +15,18 @@ pub(super) struct MacOsFsEvents {
     queue: Arc<FsEventQueue>,
 }
 
-impl MacOsFsEvents {
-    pub(super) fn new(queue: Arc<FsEventQueue>) -> Result<Self, String> {
-        // SAFETY: A static label and null attributes create a serial queue.
-        let dispatch =
-            unsafe { dispatch_queue_create(c"studio.loopflow.observe-fs".as_ptr(), ptr::null()) };
-        if dispatch.is_null() {
-            return Err("could not create FSEvents dispatch queue".into());
-        }
-        Ok(Self {
-            streams: HashMap::new(),
-            dispatch,
-            queue,
-        })
+pub(super) fn native_watcher(queue: Arc<FsEventQueue>) -> Result<MacOsFsEvents, String> {
+    // SAFETY: A static label and null attributes create a serial queue.
+    let dispatch =
+        unsafe { dispatch_queue_create(c"studio.loopflow.observe-fs".as_ptr(), ptr::null()) };
+    if dispatch.is_null() {
+        return Err("could not create FSEvents dispatch queue".into());
     }
+    Ok(MacOsFsEvents {
+        streams: HashMap::new(),
+        dispatch,
+        queue,
+    })
 }
 
 impl Drop for MacOsFsEvents {
@@ -252,7 +250,7 @@ mod tests {
     #[test]
     fn a_missing_root_is_not_a_started_stream() {
         let dir = tempfile::tempdir().unwrap();
-        let mut watcher = MacOsFsEvents::new(Arc::default()).unwrap();
+        let mut watcher = native_watcher(Arc::default()).unwrap();
         let path = dir.path().join("missing");
         assert!(watcher.watch_root(&path).unwrap_err().contains("missing"));
         assert!(watcher.streams.is_empty());

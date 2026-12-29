@@ -227,7 +227,6 @@ extension PaletteDefinition {
     }
 
     public var readabilityErrors: [String] {
-        let surfaces = [desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement]
         let tones = [workingTone, warningTone, availableTone, failureTone, successTone, stoppedTone]
         var errors: [String] = []
         func check(_ label: String, _ ink: ThemeRGB, on base: ThemeRGB, ratio: Double = 4.5) {
@@ -235,13 +234,15 @@ extension PaletteDefinition {
                 errors.append("App \(label) requires \(ratio):1 contrast (\(ink.css) on \(base.css)).")
             }
         }
-        let opacity = min(1, max(0, selectionFill.opacity))
-        for base in Set(surfaces).sorted(by: { $0.hex < $1.hex }) {
-            for ink in [text, textSecondary, textTertiary, emphasisInk, accentInk, workingTone.inkRGB,
-                        warningTone.inkRGB, availableTone.inkRGB, failureTone.inkRGB, successTone.inkRGB] {
+        let surfaces = Set(Ground.allCases.map { self[$0] })
+        let inks = [text, textSecondary, textTertiary, emphasisInk, accentInk, workingTone.inkRGB,
+                    warningTone.inkRGB, availableTone.inkRGB, failureTone.inkRGB, successTone.inkRGB]
+        for base in surfaces.sorted(by: { $0.hex < $1.hex }) {
+            for ink in inks {
                 check("text", ink, on: base)
             }
         }
+        let opacity = min(1, max(0, selectionFill.opacity))
         for base in [desk, stage, stageUnfocused] {
             check("link text", linkInk, on: base)
             let selected = base.mixed(with: selectionFill.rgb, amount: opacity)

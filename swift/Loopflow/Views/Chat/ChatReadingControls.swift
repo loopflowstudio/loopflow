@@ -96,7 +96,7 @@ struct ChatFindBar: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
         .frame(maxWidth: 320)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong, lineWidth: Mark.hairline) }
         .onGeometryChange(for: CGSize.self, of: \.size) { pillSize = $0 }
         .offset(x: moved.x - center.x, y: moved.y - center.y)
@@ -157,7 +157,7 @@ struct ChatCommandList: View {
                                     }
                                     .padding(.horizontal, Spacing.sm)
                                     .frame(minHeight: HitTarget.control)
-                                    .ground(offset == index ? \.surfaceMuted : nil,
+                                    .ground(offset == index ? .surfaceMuted : nil,
                                             in: RoundedRectangle(cornerRadius: CornerRadius.row))
                                     .contentShape(Rectangle())
                                 }
@@ -174,7 +174,7 @@ struct ChatCommandList: View {
         .font(Typography.text)
         .padding(Spacing.sm)
         .frame(maxWidth: 360, maxHeight: 320)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong) }
         .accessibilityAddTraits(.isModal)
         .task { if enabled { focused = true } }

@@ -109,7 +109,7 @@ public struct CheckpointCard: View {
         .padding(.horizontal, Spacing.paneInset)
         .padding(.vertical, Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ground(\.stage)
+        .ground(.stage)
         .overlay(alignment: .top) {
             Rectangle().fill(palette.border).frame(height: Mark.hairline)
         }

@@ -78,7 +78,7 @@ struct TerminalView: View {
                     .id(address)
             }
         }
-        .ground(\.background)
+        .ground(.background)
     }
 
     /// Shown only when the terminal is not live here; a healthy terminal has no status chrome.
@@ -111,7 +111,7 @@ struct TerminalView: View {
         StateView(title, sentence: sentence) {
             Button(action, action: perform).buttonStyle(LoopflowButtonStyle(.accent))
         }
-        .ground(\.background)
+        .ground(.background)
     }
 
     private var keys: some View {

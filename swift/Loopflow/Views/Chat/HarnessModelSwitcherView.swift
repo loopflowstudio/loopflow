@@ -225,7 +225,7 @@ struct HarnessModelPicker: View {
         .font(Typography.meta)
         .foregroundStyle(palette.text)
         .padding(Spacing.md)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay {
             RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong)
                 .allowsHitTesting(false)

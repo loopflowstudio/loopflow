@@ -241,7 +241,7 @@ private struct GutterSpecimen: View {
             EmptyView()
         } canvas: {
             VStack(spacing: 0) {
-                if headerGap > 0 { Color.clear.frame(height: headerGap).ground(\.desk) }
+                if headerGap > 0 { Color.clear.frame(height: headerGap).ground(.desk) }
                 Pane(isFocused: true) { Color.clear }
             }
         }

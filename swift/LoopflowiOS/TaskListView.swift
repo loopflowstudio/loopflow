@@ -392,7 +392,7 @@ struct TaskListView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(MobileListSearch(prompt: "Search Work", text: $feed.search))
-        .ground(\.stage)
+        .ground(.stage)
         .sheet(item: $creation, onDismiss: {
             if let created { open(created) }
             created = nil

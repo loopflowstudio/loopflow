@@ -114,7 +114,7 @@ private struct AppearanceProbe: View {
 
     var body: some View {
         let _ = observe(scheme, palette.text)
-        Text("Work").foregroundStyle(palette.text).ground(\.surface)
+        Text("Work").foregroundStyle(palette.text).ground(.surface)
     }
 }
 #endif

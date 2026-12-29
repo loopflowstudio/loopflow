@@ -20,7 +20,7 @@ struct MobileSheetContainerView<Content: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .ground(\.background)
+        .ground(.background)
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled()
     }

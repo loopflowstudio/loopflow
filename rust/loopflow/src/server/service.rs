@@ -954,17 +954,11 @@ fn admit(spec: &OperationSpec, local_authority: bool, origin: &Origin) -> Result
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
 pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
-    if let Read::MemoryList {
-        repository: requested,
-        ..
-    } = &read
-    {
-        if requested != repository {
-            return Err(Error::new(
-                ErrorCode::Invalid,
-                "Memory belongs to another repository",
-            ));
-        }
+    if matches!(&read, Read::MemoryList { repository: requested, .. } if requested != repository) {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "Memory belongs to another repository",
+        ));
     }
     if let Some(work) = read.routing_work() {
         crate::lf::commands::work_route::require_peer_task(repository, work)
@@ -6311,50 +6305,38 @@ mod tests {
             let other = loopflow_test_support::TestRepo::new();
             let foreign = create_task(&store, &other, "Foreign");
             let owner = WorkId::parse(foreign.id.as_str()).unwrap();
-            let reply = read_request(&mut client, "foreign", query(owner.clone())).await;
-            assert!(
-                matches!(
-                    reply,
-                    ServerMessage::Error {
-                        code: ErrorCode::Invalid,
-                        ..
-                    }
-                ),
-                "{reply:?}"
-            );
-            let reply = write_request(
-                &mut client,
-                "foreign-add",
-                Write::MemoryAdd {
-                    repository: task.repository_id.clone(),
-                    work_id: owner,
-                    body: "Outside".into(),
-                },
-            )
-            .await;
-            assert!(
-                matches!(
-                    reply,
-                    ServerMessage::Error {
-                        code: ErrorCode::Invalid,
-                        ..
-                    }
-                ),
-                "{reply:?}"
-            );
+            let foreign_add = Write::MemoryAdd {
+                repository: task.repository_id.clone(),
+                work_id: owner.clone(),
+                body: "Outside".into(),
+            };
+            for reply in [
+                read_request(&mut client, "foreign", query(owner)).await,
+                write_request(&mut client, "foreign-add", foreign_add).await,
+            ] {
+                assert!(
+                    matches!(
+                        reply,
+                        ServerMessage::Error {
+                            code: ErrorCode::Invalid,
+                            ..
+                        }
+                    ),
+                    "{reply:?}"
+                );
+            }
 
             assert!(store.remove_registration(path).unwrap());
             let revision = store.planning_revision().unwrap();
-            let reply = read_request(&mut client, "removed-read", list).await;
-            assert!(
-                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
-                "{reply:?}"
-            );
-            let reply = write_request(&mut client, "removed", add(task.repository_id)).await;
-            assert!(
-                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
-                "{reply:?}"
-            );
+            for reply in [
+                read_request(&mut client, "removed-read", list).await,
+                write_request(&mut client, "removed", add(task.repository_id)).await,
+            ] {
+                assert!(
+                    matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
+                    "{reply:?}"
+                );
+            }
             assert_eq!(store.planning_revision().unwrap(), revision);
         });
     }

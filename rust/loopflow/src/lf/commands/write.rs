@@ -7,7 +7,7 @@
 use crate::server::catalog::{self, PeerContext, Runs};
 use std::path::{Path, PathBuf};
 
-use super::memory::{self, Change as MemoryChange, MemorySaved};
+use super::memory::{self, MemorySaved};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -18,6 +18,7 @@ use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_execution::ops::work;
 use loopflow_execution::repository::location;
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
@@ -27,6 +28,7 @@ use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_model::revisions::Revisions;
 use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
+use loopflow_storage::sqlite::work_memories::MemoryLookup;
 use loopflow_storage::sqlite::work_tree::WorkLink;
 use loopflow_storage::steer::SteerMessage;
 
@@ -352,10 +354,8 @@ writes! {
         work_id: WorkId,
         body: String,
     } => MemorySaved;
-    { work_id, body, repository } => memory::write_repository(repository, MemoryChange::Add {
-        owner: work_id,
-        text: body,
-        source: "server",
+    { work_id, body, repository } => memory::write_repository(repository, |store, repo| {
+        work::add_repository_memory(store, repo, work_id, body, "server")
     })?,
 
     /// `lf memory edit`: replace a note's text.
@@ -365,7 +365,9 @@ writes! {
         id: String,
         body: String,
     } => MemorySaved;
-    { id, body, repository } => memory::write_repository(repository, MemoryChange::Edit { id, text: body })?,
+    { id, body, repository } => memory::write_repository(repository, |store, repo| {
+        work::edit_memory(store, MemoryLookup::Prefix(repo, id), body)
+    })?,
 
     /// `lf memory promote`: move a note to the selected ancestor; null moves it one step up.
     #[serde(rename = "memory.promote")]
@@ -375,12 +377,16 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         target: Option<WorkId>,
     } => MemorySaved;
-    { id, target, repository } => memory::write_repository(repository, MemoryChange::Promote { id, target: target.as_ref() })?,
+    { id, target, repository } => memory::write_repository(repository, |store, repo| {
+        work::promote_memory(store, MemoryLookup::Prefix(repo, id), target.as_ref())
+    })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.
     #[serde(rename = "memory.retire")]
     MemoryRetire { repository: RepositoryId, id: String } => MemorySaved;
-    { id, repository } => memory::write_repository(repository, MemoryChange::Retire { id })?,
+    { id, repository } => memory::write_repository(repository, |store, repo| {
+        work::retire_memory(store, MemoryLookup::Prefix(repo, id))
+    })?,
 
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]

@@ -276,15 +276,12 @@ impl SqliteStore {
         local: bool,
         retired: bool,
     ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
-        self.read_memory(
-            repo,
-            selected,
-            MemoryFilter {
-                local,
-                retired,
-                text: None,
-            },
-        )
+        let filter = MemoryFilter {
+            local,
+            retired,
+            text: None,
+        };
+        self.read_memory(repo, None, selected, filter)
     }
 
     pub fn list_repository_memory(
@@ -294,21 +291,12 @@ impl SqliteStore {
         local: bool,
         retired: bool,
     ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        repository.check_selected(&snapshot)?;
-        let (resolved, entries) = read_memory_in(
-            &snapshot,
-            repository.path,
-            selected,
-            MemoryFilter {
-                local,
-                retired,
-                text: None,
-            },
-        )?;
-        repository.check_owner(&snapshot, repository.path, Some(&resolved))?;
-        Ok((resolved, entries))
+        let filter = MemoryFilter {
+            local,
+            retired,
+            text: None,
+        };
+        self.read_memory(repository.path, Some(repository.id), selected, filter)
     }
 
     /// Resolve an ID or unique prefix within one planning channel.
@@ -345,7 +333,7 @@ impl SqliteStore {
                 retired,
                 text: Some(text),
             };
-            return Ok(self.read_memory(repo, selected, filter)?.1);
+            return Ok(self.read_memory(repo, None, selected, filter)?.1);
         }
         self.repository_memory(repo, Some(text), retired)
     }
@@ -454,33 +442,31 @@ impl SqliteStore {
     fn read_memory(
         &self,
         repo: &str,
+        expected: Option<&RepositoryId>,
         selected: &WorkId,
         filter: MemoryFilter<'_>,
     ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        read_memory_in(&snapshot, repo, selected, filter)
+        let repository = expected.map(|id| MemoryRepository { path: repo, id });
+        if let Some(repository) = repository {
+            repository.check_selected(&snapshot)?;
+        }
+        let mut chain = WorkAncestry::new(&snapshot, repo).ancestors(selected)?;
+        let Some(resolved) = chain.first().cloned() else {
+            return Err(StoreError::InvalidData(
+                "memory owner is unresolved in this repository".into(),
+            ));
+        };
+        if let Some(repository) = repository {
+            repository.check_owner(&snapshot, repo, Some(&resolved))?;
+        }
+        if filter.local {
+            chain.truncate(1);
+        }
+        let entries = scoped_entries(&snapshot, repo, &chain, chain.last(), filter)?;
+        Ok((resolved, entries))
     }
-}
-
-fn read_memory_in(
-    snapshot: &Connection,
-    repo: &str,
-    selected: &WorkId,
-    filter: MemoryFilter<'_>,
-) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
-    let ancestry = WorkAncestry::new(snapshot, repo);
-    let mut chain = ancestry.ancestors(selected)?;
-    let Some(resolved) = chain.first().cloned() else {
-        return Err(StoreError::InvalidData(
-            "memory owner is unresolved in this repository".into(),
-        ));
-    };
-    if filter.local {
-        chain.truncate(1);
-    }
-    let entries = scoped_entries(snapshot, repo, &chain, chain.last(), filter)?;
-    Ok((resolved, entries))
 }
 
 /// Drops the newlines around a body, such as the one piped input ends with.
@@ -545,16 +531,12 @@ mod tests {
             .work_context_walk(Some(repo), &[owner.as_str()], None)
             .unwrap();
         let id = store.repository_id(repo).unwrap().unwrap();
+        let repository = MemoryRepository {
+            path: repo,
+            id: &id,
+        };
         let (_, listed) = store
-            .list_repository_memory(
-                MemoryRepository {
-                    path: repo,
-                    id: &id,
-                },
-                &owner,
-                false,
-                false,
-            )
+            .list_repository_memory(repository, &owner, false, false)
             .unwrap();
         assert_eq!(listed, walk.memories);
         let notes = walk.memories;

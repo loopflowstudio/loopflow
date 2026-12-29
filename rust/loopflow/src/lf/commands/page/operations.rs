@@ -157,9 +157,6 @@ fn compile_operation(
             "work_id" if kind == "memory.add" => match checkout.steer {
                 Some(SteerTarget::Work { work_id }) => Some(Value::from(work_id.as_str())),
                 Some(SteerTarget::Session { .. }) => repository(),
-                _ if checkout.repository.is_some() => bail!(
-                    "line {line}: <{elem} data-lf=…> `{kind}` requires `work_id` because the page's Work is unregistered"
-                ),
                 _ => None,
             },
             "target" if kind == "steer.send" => {

@@ -1,28 +1,21 @@
-# `memory.ls`, `memory.add`, and `memory.promote` address Work by ID in protocol revision 57
+# Memory uses repository and Work IDs in protocol revision 57
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together to protocol revision 57 (`x-revision: 57`,
-`x-min-revision: 57`). Older clients receive `incompatible` at handshake. No
-SQLite migration is required.
+servers together. Revision 57 requires an exact match. Older clients receive
+`incompatible`. No SQLite migration is required.
 
-Before rebuilding interactive Review pages, replace any `{"kind":…}` target
-objects in `data-lf` with a Work address or ID. Use `work_id` for `memory.add`
-and `target` for `memory.promote`. For an ambient target, omit the field to
-save to the page's Work or promote one level up. Run `lf page build` so the
-browser sends the new protocol revision.
+Rebuild interactive browser pages and any native Review pages with memory
+buttons using `lf page build`. In `data-lf`, replace tagged memory targets with
+a Work address or ID in `memory.add.work_id` or `memory.promote.target`. Omit
+the field to save to the page's Work or promote one level up. Compiled
+`#lf-page` stamps omit `directory`. Browser loopback derives the checkout
+and repository from the served file's canonical path.
 
-For custom clients:
+Custom clients must send `repository` (`RepositoryId`) in place of `directory`
+for memory writes and `memory.ls`. The serving Machine uses the registered
+plan even if the checkout folder is missing.
 
-- `memory.ls` replaces `directory` and nested `args` with flat fields:
-  `{ repository, work_id, local, retired }` (`RepositoryId`, `WorkId`, `bool`,
-  `bool`), served from the Machine's registered plan even when the checkout
-  folder is missing on disk.
-- `memory.add` replaces `target` with `work_id` (`WorkId`):
-  `{ repository, work_id, body }`.
-- `memory.promote` replaces tagged `target` objects with a required-nullable
-  `target` (`WorkId` or `null`, where `null` promotes one level up):
-  `{ repository, id, target }`.
-- A `work_id` or `target` outside `repository`, a changed repository selection,
-  or a forwarded peer read/write whose `repository` does not match the peer's
-  repository returns `invalid`. A removed or unknown registration returns
-  `not_found` with reason `checkout_missing`.
+- Move `local` and `retired` out of `memory.ls.args` and supply `work_id` (`WorkId`).
+- Replace `memory.add`'s `target` with `work_id` (`WorkId`).
+- Always send `target` on `memory.promote`. Use an ancestor's `WorkId` or
+  `null` to promote one level up.

@@ -59,29 +59,35 @@ pub(crate) fn history(ring: &VecDeque<u8>, range: Range<usize>, out: &mut Vec<u8
     out.extend(ring.range(retained));
 }
 
-/// Whether output left a viewer on the alternate screen. Only exit that
+/// Modes the viewer maintains across output frames. Only exit the alternate
 /// screen when it is active, since 1049-reset restores a saved cursor.
 #[derive(Debug, Default)]
-pub struct AlternateScreen {
-    pub entered: bool,
+pub struct ViewerModes {
+    pub alternate_screen: bool,
+    pub focus_reporting: bool,
     scanner: Scanner<64>,
 }
 
-impl AlternateScreen {
+impl ViewerModes {
+    /// A relay can insert its own controls only between complete sequences.
+    pub fn at_ground(&self) -> bool {
+        self.scanner.len == 0
+    }
+
     pub fn observe(&mut self, bytes: &[u8]) {
         for &byte in bytes {
             match self.scanner.scan(byte) {
-                Event::Escape(b'c') if self.scanner.finished == 2 => self.entered = false,
+                Event::Escape(b'c') if self.scanner.finished == 2 => *self = Self::default(),
                 Event::Csi(final_byte @ (b'h' | b'l')) => {
                     if let Some(params) =
                         self.scanner.data().and_then(|data| data.strip_prefix(b"?"))
                     {
-                        if params
-                            .split(|&b| b == b';')
-                            .filter_map(number)
-                            .any(|mode| matches!(mode, 47 | 1047 | 1049))
-                        {
-                            self.entered = final_byte == b'h';
+                        for mode in params.split(|&b| b == b';').filter_map(number) {
+                            match mode {
+                                47 | 1047 | 1049 => self.alternate_screen = final_byte == b'h',
+                                1004 => self.focus_reporting = final_byte == b'h',
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -89,4 +95,19 @@ impl AlternateScreen {
             }
         }
     }
+}
+
+#[test]
+fn viewer_modes_follow_split_controls_and_terminal_reset() {
+    let mut modes = ViewerModes::default();
+    for byte in b"\x1b[?1049;1004h" {
+        modes.observe(&[*byte]);
+    }
+    assert!(modes.alternate_screen && modes.focus_reporting);
+    modes.observe(b"\x1b[?1004l\x1b[");
+    assert!(modes.alternate_screen && !modes.focus_reporting);
+    assert!(!modes.at_ground());
+    modes.observe(b"?1004h\x1bc");
+    assert!(modes.at_ground());
+    assert!(!modes.alternate_screen && !modes.focus_reporting);
 }

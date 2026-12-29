@@ -968,13 +968,10 @@ struct ViewerState {
     // ViewerTerminal restores modes before this announces any diagnostics.
     output: crate::terminal_output::TerminalOutput,
     original: Option<libc::termios>,
-    alternate: terminal::AlternateScreen,
+    modes: terminal::ViewerModes,
     restored: bool,
     /// This viewer took over a caller's terminal and reported a directory.
     retire_directory: bool,
-    /// The terminal reports focus to this view (DEC mode 1004), even after
-    /// the agent turns its own focus reports off.
-    reports_focus: bool,
 }
 
 impl ViewerState {
@@ -991,11 +988,11 @@ impl ViewerState {
     fn reset_display(&mut self) -> io::Result<()> {
         // Kitty keyboard state belongs to each screen; reset both when leaving.
         self.output.stdout.write_all(terminal::RESET_MODES)?;
-        if self.alternate.entered {
+        if self.modes.alternate_screen {
             self.output.stdout.write_all(b"\x1b[?1049l")?;
-            self.alternate.entered = false;
             self.output.stdout.write_all(terminal::RESET_MODES)?;
         }
+        self.modes = Default::default();
         self.output.stdout.write_all(terminal::RESET_DRAWING)
     }
 
@@ -1038,10 +1035,9 @@ impl ViewerTerminal {
         let state = Arc::new(Mutex::new(ViewerState {
             output,
             original,
-            alternate: Default::default(),
+            modes: Default::default(),
             restored: false,
             retire_directory: false,
-            reports_focus: false,
         }));
         let cleanup = Arc::downgrade(&state);
         crate::agent::register_interrupt_cleanup(move || {
@@ -1090,10 +1086,13 @@ impl ViewerTerminal {
     }
 
     /// Ask the terminal to report focus in and out; restoring it turns that off.
-    fn report_focus(&mut self) -> io::Result<()> {
+    fn ensure_focus_reporting(&mut self) -> io::Result<()> {
         let mut state = self.state.lock().expect("viewer terminal lock poisoned");
-        state.reports_focus = true;
-        state.screen(1).write_all(FOCUS_ON)
+        if !state.modes.focus_reporting && state.modes.at_ground() {
+            state.screen(1).write_all(FOCUS_ON)?;
+            state.modes.focus_reporting = true;
+        }
+        Ok(())
     }
 
     fn handoff(&mut self) -> io::Result<()> {
@@ -1106,20 +1105,11 @@ impl ViewerTerminal {
     fn write(&mut self, stream: u8, bytes: &[u8]) -> io::Result<()> {
         // An interrupt cannot restore the terminal midway through an output write.
         let mut state = self.state.lock().expect("viewer terminal lock poisoned");
-        state.alternate.observe(bytes);
-        state.screen(stream).write_all(bytes)?;
-        // An agent that stops its own focus reports leaves this view's on.
-        if stream != 2 && state.reports_focus && contains(bytes, b"\x1b[?1004l") {
-            state.screen(stream).write_all(FOCUS_ON)?;
-        }
-        Ok(())
+        state.modes.observe(bytes);
+        state.screen(stream).write_all(bytes)
     }
 }
 const FOCUS_ON: &[u8] = b"\x1b[?1004h";
-
-fn contains(bytes: &[u8], needle: &[u8]) -> bool {
-    bytes.windows(needle.len()).any(|window| window == needle)
-}
 
 /// Input on either side of a focus report must reach the holder in that order.
 fn focus_reports(mut bytes: &[u8]) -> impl Iterator<Item = (&[u8], Option<bool>)> {
@@ -1211,7 +1201,7 @@ fn relay_with_preview(
         state.output.configure_child(&mut command)?;
         command.env(
             RELAY_PREVIEW_ENV,
-            if state.alternate.entered {
+            if state.modes.alternate_screen {
                 "alternate"
             } else {
                 "primary"

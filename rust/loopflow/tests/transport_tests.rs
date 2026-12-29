@@ -1940,10 +1940,12 @@ done
     assert!(!fixture.home.path().join("winch").exists());
 
     second.request(json!({"kind":"focus","focused":true}));
+    second.request(json!({"kind":"focus","focused":true}));
     until_owner(&mut first, &second.id);
     first.request(json!({"kind":"focus","focused":false}));
     first.request(json!({"kind":"controlled"}));
     first.until_reply();
+    second.request(json!({"kind":"focus","focused":false}));
     second.request(json!({"kind":"focus","focused":false}));
     second.input("second\n");
     until_out(&mut second, "24 80");

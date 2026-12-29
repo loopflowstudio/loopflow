@@ -43,8 +43,8 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
             .state
             .lock()
             .expect("viewer terminal lock poisoned")
-            .alternate
-            .entered = screen == "alternate";
+            .modes
+            .alternate_screen = screen == "alternate";
         Some(terminal)
     } else {
         None
@@ -193,7 +193,7 @@ impl RelayInput {
         }
     }
 
-    fn discard(&mut self, bytes: &[u8]) {
+    pub(super) fn discard(&mut self, bytes: &[u8]) {
         self.paste.observe(bytes);
         for (input, report) in focus_reports(bytes) {
             self.observe_keys(input);
@@ -463,6 +463,8 @@ fn view(
     };
     let mut decoder = Decoder::default();
     let mut attached = false;
+    let mut reports_focus = false;
+    let mut focus_pending = false;
     let mut returning = None;
     let mut stdin_open = true;
     let mut title = id.map(crate::terminal_title::ViewerTitle::new);
@@ -504,6 +506,7 @@ fn view(
             heartbeat = last_response + HEARTBEAT_INTERVAL;
             decoder = Decoder::default();
             attached = false;
+            focus_pending = false;
             recovering = true;
             resume_input = true;
             previous_size = size();
@@ -555,6 +558,13 @@ fn view(
             last_response = Instant::now();
             decoder.extend(&bytes[..n]);
             while let Some((tag, payload)) = decoder.next()? {
+                // A snapshot can reset modes in one frame and restore them in
+                // another. Wait for its end (usually Position) before intervening.
+                if tag != Tag::Snapshot && std::mem::take(&mut focus_pending) {
+                    if let Some(terminal) = &mut terminal {
+                        terminal.ensure_focus_reporting()?;
+                    }
+                }
                 match tag {
                     Tag::Reply | Tag::Aside | Tag::Close => {}
                     Tag::Position => {
@@ -636,6 +646,7 @@ fn view(
                                         terminal.handoff()?;
                                     }
                                 }
+                                reports_focus = is_terminal;
                                 if is_terminal {
                                     if terminal.is_none() {
                                         terminal = Some(ViewerTerminal::enter()?);
@@ -644,7 +655,11 @@ fn view(
                                     terminal.make_raw()?;
                                     // Focus retakes the size; the agent hears it only
                                     // when it asked for focus reports itself.
-                                    terminal.report_focus()?;
+                                    if continued {
+                                        terminal.ensure_focus_reporting()?;
+                                    } else {
+                                        focus_pending = true;
+                                    }
                                 }
                                 if let Some(route) = &mut route {
                                     route.status.connected(route.connector.shell());
@@ -767,6 +782,13 @@ fn view(
                                 eprintln!("{text}");
                             }
                         }
+                    }
+                }
+                if reports_focus && attached {
+                    if tag == Tag::Snapshot {
+                        focus_pending = true;
+                    } else if let Some(terminal) = &mut terminal {
+                        terminal.ensure_focus_reporting()?;
                     }
                 }
             }

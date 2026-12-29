@@ -83,6 +83,7 @@ pub(super) struct Hosted {
     /// viewers. Queries through this position have already had their chance.
     replayed_through: Option<u64>,
     nudge_restore_at: Option<Instant>,
+    reported_focus: Option<bool>,
     /// Editing input that arrived after the last turn boundary.
     draft: Option<Instant>,
 }
@@ -150,6 +151,7 @@ impl Hosted {
             reported_status: None,
             replayed_through: None,
             nudge_restore_at: None,
+            reported_focus: None,
             draft: None,
             id,
         };
@@ -305,6 +307,7 @@ impl Hosted {
                 viewers,
                 writer,
                 sizing,
+                reported_focus,
                 pending_input,
                 output,
                 client,
@@ -366,9 +369,14 @@ impl Hosted {
                                 if focused {
                                     sizing.touch(viewer);
                                 }
-                                if sizing.held_by(viewer) && output.terminal.focus_reporting() {
+                                if sizing.held_by(viewer)
+                                    && output.terminal.focus_reporting()
+                                    && *reported_focus != Some(focused)
+                                {
                                     let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
-                                    let _ = pending_input.push(report);
+                                    if pending_input.push(report) {
+                                        *reported_focus = Some(focused);
+                                    }
                                 }
                             }
                             Request::Controlled { ready } => {
@@ -534,6 +542,7 @@ impl Hosted {
         let mut at = child.position();
         let chunks = child.read(16);
         if child.pid() != child_pid {
+            self.reported_focus = None;
             self.read_provider();
         }
         let mut gap = false;
@@ -750,6 +759,9 @@ impl Hosted {
             return;
         }
         let replies = self.output.terminal.write(bytes, answering);
+        if !self.output.terminal.focus_reporting() {
+            self.reported_focus = None;
+        }
         if let Some(screen) = &mut self.screen {
             screen.write(bytes);
         }

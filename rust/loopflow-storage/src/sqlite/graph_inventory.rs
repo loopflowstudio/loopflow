@@ -111,6 +111,9 @@ pub(super) fn graphs_in(
             })
         })?
         .collect::<StoreResult<Vec<_>>>()?;
+    if graphs.is_empty() {
+        return Ok(graphs);
+    }
     // Fetch all selected Graphs' steps in launch order with one more statement.
     let mut steps: HashMap<_, _> = graphs
         .iter_mut()

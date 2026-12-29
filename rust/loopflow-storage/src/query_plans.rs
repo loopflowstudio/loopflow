@@ -577,7 +577,8 @@ mod tests {
 
     #[test]
     fn session_lookups_and_steer_reads_plan_by_index() {
-        let (_home, store, _task, _viewer) = fixture();
+        let (_home, store, task, _viewer) = fixture();
+        store.test_graph("build", "/repo.task", &[("gate", None)], None);
         // A Machine's worth of Sessions and steers outside this read.
         for other in 0..20 {
             store.test_session(
@@ -609,6 +610,7 @@ mod tests {
             .unwrap();
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
+                assert_eq!(store.task_graphs(&task).unwrap().len(), 1);
                 store
                     .sessions_for_agent_session(&loopflow_model::id::AgentSessionId::from("thread"))
                     .unwrap();

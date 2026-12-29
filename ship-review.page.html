@@ -1,0 +1,104 @@
+<h1>Ship Review: Build release packages with <code>--locked</code> (LOO-1122)</h1>
+
+<p><strong>Pull request:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2392">#2392</a> (<code>e3358c6086</code> on <code>jack/loo-1122-build-release-packages-with-locked</code>) · <strong>Reading order:</strong> <code>.lf/scratch/tour.yaml</code></p>
+
+<h2>What changes for the person</h2>
+
+<p>Release and development package builds now refuse to resolve or update Rust dependencies silently when <code>Cargo.lock</code> disagrees with any workspace <code>Cargo.toml</code>. If a commit ever drifts out of sync with the checked-in lockfile, packaging fails immediately instead of shipping unreviewed crate versions in the four-target <code>lf</code> tarballs or the ARM64 <code>lf</code> binary bundled into <code>Loopflow.dmg</code>.</p>
+
+<ul>
+  <li><strong>CI package builds (<code>main-packages.yml</code> and <code>release.yml</code>):</strong> both <code>native-packages</code> (4-target <code>cargo build --release --locked</code>) and <code>acceptance</code> (<code>cargo test --locked</code>) in <code>.github/workflows/package-build.yml</code> require an up-to-date <code>Cargo.lock</code>.</li>
+  <li><strong>Local macOS release builds:</strong> running <code>scripts/release-loopflow.py</code> without <code>LF_RELEASE_BINARY</code> now builds <code>lf</code> with <code>cargo build --release --locked</code> and aborts with <code>Failed to build bundled control binaries</code> if Cargo exits non-zero.</li>
+</ul>
+
+<p>Check lockfile agreement and the workflow/script guard locally in one line:</p>
+
+<pre><code>cargo metadata --locked --format-version 1 &gt; /dev/null &amp;&amp; uv run pytest python/tests/test_release_automation.py -k lockfile python/tests/test_release_loopflow.py -k locked</code></pre>
+
+<pre><code>$ cargo metadata --locked --format-version 1 &gt; /dev/null &amp;&amp; echo "exit $?"
+exit 0</code></pre>
+
+<h2>How it works</h2>
+
+<p>No new types, flags, schemas, wire formats, or database tables are introduced. <code>Cargo.lock</code> remains the single source of truth; the diff adds <code>--locked</code> to every Cargo entry point in the package-building path and pins that invariant in tests.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Packaging surface</th>
+      <th>Lockfile</th>
+      <th>Command</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>package-build.yml</code> → <code>native-packages</code> (4 targets)</td>
+      <td><code>Cargo.lock</code></td>
+      <td><code>cargo build --release --locked --target ${{ matrix.target }} -p loopflow --bin lf</code></td>
+    </tr>
+    <tr>
+      <td><code>package-build.yml</code> → <code>acceptance</code> (main builds)</td>
+      <td><code>Cargo.lock</code></td>
+      <td><code>cargo test --locked -p loopflow-execution --lib …</code></td>
+    </tr>
+    <tr>
+      <td><code>scripts/release-loopflow.py</code> → <code>_copy_bundled_tools</code></td>
+      <td><code>Cargo.lock</code></td>
+      <td><code>cargo build --release --locked --bin lf</code> (when <code>LF_RELEASE_BINARY</code> is unset)</td>
+    </tr>
+    <tr>
+      <td><code>package-build.yml</code> → <code>desktop-app</code></td>
+      <td><code>uv.lock</code> + prebuilt <code>lf</code></td>
+      <td><code>LF_RELEASE_BINARY="$PWD/package/lf" uv run --locked python scripts/release-loopflow.py</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Workflow and packaging script changes</h3>
+
+<lf-diff path=".github/workflows/package-build.yml">
+  <lf-note line="43">Pins the main-package acceptance smoke test to <code>Cargo.lock</code> alongside the release binary build.</lf-note>
+  <lf-note line="77">Applies across all four matrix targets (<code>aarch64/x86_64-apple-darwin</code>, <code>x86_64/aarch64-unknown-linux-gnu</code>) for both <code>main-packages.yml</code> and <code>release.yml</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="scripts/release-loopflow.py">
+  <lf-note line="260">Local fallback when <code>LF_RELEASE_BINARY</code> is unset; CI supplies <code>package/lf</code> from <code>native-packages</code>. Also removes the redundant single-item <code>("lf",)</code> loop.</lf-note>
+</lf-diff>
+
+<h3>Guard tests</h3>
+
+<lf-diff path="python/tests/test_release_automation.py">
+  <lf-note line="84">Scans every job and step in <code>package-build.yml</code> so adding a new <code>cargo</code> command without <code>--locked</code> fails tests, even outside <code>native-packages</code> and <code>acceptance</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="python/tests/test_release_loopflow.py">
+  <lf-note line="53">Verifies the local fallback invokes <code>cargo build --release --locked --bin lf</code> and stops packaging on non-zero exit.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Intentional behavior change:</strong> a commit on <code>main</code> or a local release checkout whose <code>Cargo.toml</code> disagrees with <code>Cargo.lock</code> now stops packaging immediately instead of resolving fresh versions. Fix by committing the updated <code>Cargo.lock</code> and re-running.</li>
+  <li><strong>Sibling Cargo entry points included:</strong> adding <code>--locked</code> to <code>acceptance</code> and <code>scripts/release-loopflow.py</code> alongside <code>native-packages</code> closes every Cargo invocation in the release package builder with two reversible one-line edits.</li>
+  <li><strong>SwiftPM left out of this Cargo Task:</strong> <code>swift build -c release</code> in <code>scripts/release-loopflow.py:333</code> still runs without <code>--only-use-versions-from-resolved-file</code>; locking it requires macOS CI verification against the <code>swift/.build</code> cache and <code>GhosttyKit</code> binary target, so it is surfaced below as a separate follow-up.</li>
+  <li><strong>PR CI and developer worktree builds left unchanged:</strong> <code>ci.yml</code> already checks <code>cargo fetch --locked</code> in <code>python-test</code>, and <code>scripts/install.py local</code> is a developer worktree build rather than release packaging.</li>
+  <li><strong>Workflow guard kept in <code>test_release_automation.py</code>:</strong> avoids a global <code>check_repo_rules.py</code> rule that would force <code>--locked</code> onto non-release Cargo invocations.</li>
+  <li><strong>Security &amp; release publishing:</strong> this change strictly narrows Cargo build behavior and touches no signing secrets, protected environments (<code>signing</code>, <code>release</code>, <code>website</code>), or artifact upload boundaries. Because it modifies release packaging (<code>.github/workflows/package-build.yml</code> and <code>scripts/release-loopflow.py</code>), run <code>lf security-review</code> if a full release-pipeline security pass is desired before cutting a release.</li>
+  <li><strong>Left to CI / next release run:</strong> PR CI on <a href="https://github.com/loopflowstudio/loopflow/pull/2392">#2392</a> is still in progress, <code>main-packages.yml</code> only runs after merge to <code>main</code>, and a full local <code>release-loopflow.py</code> DMG build was not executed here.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Lock SwiftPM release builds to Package.resolved" recommendation="File Task">
+  <p><code>scripts/release-loopflow.py</code> builds both halves of <code>Loopflow.dmg</code> and then runs <code>scripts/third_party.py package</code>, which already hashes <code>Cargo.lock</code> and <code>swift/Package.resolved</code> together. With LOO-1122 landed, <code>uv</code> and <code>cargo</code> fail immediately on lockfile drift while <code>swift build -c release</code> (line 333, and <code>.github/workflows/macos.yml</code> lines 72 and 77) still resolves unlocked and only fails late in <code>third_party.py</code> after compiling (unlike <code>scripts/build_xcode_ci.py</code>, which passes <code>-disableAutomaticPackageResolution</code>).</p>
+  <lf-file path="scripts/release-loopflow.py" lines="330-341"/>
+  <p><strong>Choices:</strong> <strong>1a</strong> File a small follow-up Task under <code>LOO-1172</code> to pass <code>--only-use-versions-from-resolved-file</code> and verify on macOS CI with the <code>swift/.build</code> cache and <code>GhosttyKit</code> binary target (<em>Recommended</em>) · <strong>1b</strong> Drop and rely on <code>third_party.py package</code> catching drift after compile.</p>
+  <p><button type="button" data-lf='{"kind":"work.create","parent_id":"LOO-1172","title":"Lock SwiftPM release builds to Package.resolved","request":"Pass --only-use-versions-from-resolved-file to swift build -c release in scripts/release-loopflow.py and verify macOS CI SwiftPM builds (.github/workflows/macos.yml) with the swift/.build cache and GhosttyKit binary target."}'>File follow-up Task under LOO-1172</button></p>
+</lf-component>
+
+<h3>Dropped notes</h3>
+
+<ul>
+  <li><strong>Wrapped <code>cargo</code> lines in <code>test_package_cargo_commands_use_the_checked_in_lockfile</code></strong> (<code>python/tests/test_release_automation.py:84-88</code>) — checks <code>line.lstrip().startswith("cargo ")</code>, which matches every current <code>package-build.yml</code> step; matching future <code>/usr/bin/time</code> or inline <code>ENV=1</code> wrappers is speculative today.</li>
+  <li><strong>Local dev builder and PR CI Cargo commands</strong> (<code>scripts/install.py:135</code>, <code>ci.yml</code>, <code>macos.yml</code>) — <code>install.py local</code> is a developer worktree build and PR CI already enforces <code>Cargo.lock</code> via <code>cargo fetch --locked</code> in <code>ci.yml</code>.</li>
+</ul>

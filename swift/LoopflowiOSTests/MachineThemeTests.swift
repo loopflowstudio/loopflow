@@ -7,6 +7,7 @@ import UIKit
 import XCTest
 @testable import LoopflowDesign
 @testable import LoopflowiOS
+import LoopflowMobile
 
 @MainActor
 final class MachineThemeTests: XCTestCase {
@@ -243,6 +244,38 @@ final class MachineThemeTests: XCTestCase {
                 search.selectAll(nil)
             }
             try checkSelection(image, theme: theme)
+        }
+    }
+
+    func testTaskDiffViewRendersDiffSurfaceAcrossThemes() async throws {
+        let server = try HeldServer(machineID: machineID)
+        let path = HeldServer.changedPath
+        await server.showTruncatedHunk("""
+            @@ -40,5 +40,6 @@
+             func reconnect() async throws {
+            -    let mode = Mode.offline
+            +    let mode = Mode.automatic
+                 try await connect(mode)
+            +    log("Connection restored after retrying the previous request")
+             }
+            """)
+        let client = server.client()
+        let task = try await client.task(id: HeldServer.task(1))
+        let sheet = MobileSheetStack()
+        sheet.present(.diff(path: path, line: 42))
+        let view = MobileSheetContainerView(stack: sheet) { _ in
+            TaskDiffView(client: client, task: task, path: path, line: 42, sheet: sheet, machine: client.machineID)
+        }
+        for theme in try captureThemes() {
+            let image = try await capturePixels(themed(view, theme), name: "task-diff-\(theme.name)") { window in
+                try await Self.until {
+                    window.firstView(UIScrollView.self) { $0.contentSize.width > $0.bounds.width } != nil
+                }
+            }
+            let palette = theme.palette.definition
+            try checkColor(image, fill: palette.diffRemoved, theme: theme)
+            try checkColor(image, fill: palette.diffAdded, theme: theme)
+            try checkColor(image, fill: palette.selectionFill.over(palette.stage), theme: theme)
         }
     }
 

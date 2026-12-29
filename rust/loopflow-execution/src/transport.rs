@@ -557,6 +557,7 @@ struct Viewer {
     /// Tags this viewer's events; a program printing the same bytes lacks it.
     nonce: String,
     attached: bool,
+    placement: Option<hosted::LocalPlacement>,
     /// When this view last received input or focus, on its terminal's
     /// clock; the most recent live view sizes the terminal.
     active: u64,
@@ -592,6 +593,7 @@ impl Viewer {
             id: token()[..12].to_owned(),
             nonce: token()[..16].to_owned(),
             attached: false,
+            placement: None,
             active: 0,
             ready: false,
             heartbeat_at: Instant::now(),

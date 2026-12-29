@@ -292,6 +292,7 @@ struct DesignCatalogView: View {
             InlineCallout("Connection unavailable", machine: "Stream closed.", tone: .failure) {
                 Button("Retry") {}
             }
+            InlineCallout("Session feed closed", tone: .neutral)
             StateView("No matching Work", compact: true)
         }
     }

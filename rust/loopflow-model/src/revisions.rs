@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// One counter per kind of displayed change. Equal revisions mean nothing a
-/// workspace surface reads from that domain was committed in between.
+/// One counter per store_revisions domain, plus history.db.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreRevisions {
     pub planning: i64,
@@ -11,9 +10,25 @@ pub struct StoreRevisions {
     pub graphs: i64,
     pub runs: i64,
     pub processes: i64,
+    pub task_updates: i64,
     /// Session history and turns in `history.db`. Moves at every turn's
     /// start and end; only a read that names `history.*` waits on it.
     pub history: i64,
+}
+
+impl StoreRevisions {
+    /// Changes in loopflow.db, independent of the history database.
+    pub fn state(self) -> Self {
+        Self { history: 0, ..self }
+    }
+
+    /// Task update delivery alone does not change a workspace reading.
+    pub fn displayed(self) -> Self {
+        Self {
+            task_updates: 0,
+            ..self.state()
+        }
+    }
 }
 
 /// A reading carries the revisions it saw in its snapshot. A write answers
@@ -45,6 +60,7 @@ impl Revisions {
             graphs: domain("graphs"),
             runs: domain("runs"),
             processes: domain("processes"),
+            task_updates: domain("task_updates"),
             history: domain("history"),
         }
     }

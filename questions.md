@@ -22,3 +22,4 @@
 ## CI repair
 
 - Keep the Review test's live-panel coverage and remove the offscreen pixel-offset assertion. The same assertion failed after earlier fixes waited for restoration and removed a competing DOM anchor. The CI log shows the panel arrived and gives no evidence of a scroll failure in a visible window.
+- Move the CI Simulator's first boot before cache restores and the Desktop and iOS builds. The failed runner spent its five-minute boot step in first-boot setup despite both builds succeeding. A local disposable boot and cleanup completed in 35 seconds. Booting on a fresh runner avoids resource pressure from the builds and keeps both deadlines and the XCTest selection.

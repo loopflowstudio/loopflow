@@ -1,12 +1,18 @@
 import Foundation
 
 public struct ReviewContents: Sendable {
+    public struct Unavailable: Equatable, Sendable {
+        public let machine: String
+        public let name: String
+        public let failed: Bool
+    }
+
     public init() {}
 
     public private(set) var pages: [ReviewPageItem] = []
     public private(set) var landed: [ReviewLanding] = []
     public private(set) var next: LandedRow?
-    public private(set) var unavailableMachines: [String] = []
+    public private(set) var unavailable: [Unavailable] = []
     public private(set) var hasAnswer = false
 
     public func selection(_ target: ViewAddress.Target, wide: Bool) -> ViewAddress.Target? {
@@ -35,25 +41,34 @@ public struct ReviewContents: Sendable {
     }
 
     public mutating func apply(_ window: Self, appending: Bool) {
-        guard window.hasAnswer else {
-            unavailableMachines = window.unavailableMachines
-            return
+        // Only an answer or departure replaces a Machine's last page list.
+        let silent = Set(window.unavailable.map(\.machine))
+        let kept = silent.isEmpty ? [] : pages.filter { silent.contains($0.address.machine) }
+        unavailable = window.unavailable
+        pages = window.pages
+        if !kept.isEmpty {
+            pages += kept
+            pages.sort { $0.comesBefore($1) }
         }
-        let previous = landed
-        self = window
+
+        guard window.hasAnswer else { return }
+        hasAnswer = true
+        next = window.next
         if appending {
-            var seen = Set(previous.map(\.id))
-            landed = previous + window.landed.filter { seen.insert($0.id).inserted }
+            var seen = Set(landed.map(\.id))
+            landed += window.landed.filter { seen.insert($0.id).inserted }
+        } else {
+            landed = window.landed
         }
     }
 
     @MainActor
-    public static func load(machines: some Sequence<String>, isLive: (String) -> Bool, local: String?,
+    public static func load(machines: [String: MachineReport], local: String?,
                             checkpoints: [ReviewPageItem], parentName: (WorkId) -> String?,
                             read: @escaping @Sendable (String) async throws -> WorkReview) async -> Self {
-        let ids = machines.sorted()
+        let fleet = machines.sorted { $0.key < $1.key }
         let replies = await withTaskGroup(of: (String, WorkReview?).self) { group in
-            for id in ids where isLive(id) {
+            for (id, report) in fleet where report.stateReach.isLive {
                 group.addTask {
                     (id, try? await read(id))
                 }
@@ -64,7 +79,13 @@ public struct ReviewContents: Sendable {
         }
 
         var result = ReviewContents()
-        result.unavailableMachines = ids.filter { replies[$0] == nil }
+        result.unavailable = fleet.compactMap { id, report in
+            guard replies[id] == nil else { return nil }
+            // machines.state uses the ID as the label for an unnamed peer.
+            let name = report.label == id ? "another Machine" : report.label
+            return Unavailable(machine: id, name: name, failed: report.stateReach.isLive)
+        }
+        let ids = fleet.map(\.key)
         let order = ids.filter { $0 == local } + ids.filter { $0 != local }
         let reports = order.compactMap { id in
             replies[id].map { (machine: id, review: $0) }
@@ -113,13 +134,7 @@ public struct ReviewContents: Sendable {
         for pointer in checkpoints where replies[pointer.address.machine] != nil {
             if pages[pointer.id] == nil { pages[pointer.id] = pointer }
         }
-        return pages.values.sorted { a, b in
-            let first = a.modified?.rawValue ?? .min
-            let second = b.modified?.rawValue ?? .min
-            if first != second { return first > second }
-            return (a.path, a.address.machine, a.address.workspace.rawValue)
-                < (b.path, b.address.machine, b.address.workspace.rawValue)
-        }
+        return pages.values.sorted { $0.comesBefore($1) }
     }
 }
 

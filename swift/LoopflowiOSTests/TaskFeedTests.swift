@@ -952,7 +952,7 @@ final class TaskFeedTests: XCTestCase {
         let repo = WorkId(HeldServer.repository)
         let query = feed.client.query
         func load() async -> ReviewContents {
-            await ReviewContents.load(machines: feed.machines.keys, isLive: feed.liveMachines.contains,
+            await ReviewContents.load(machines: feed.machines,
                                       local: feed.client.machineID, checkpoints: feed.tree?.reviewCheckpoints(in: repo).pages ?? [],
                                       parentName: { _ in nil }) { machine in
                 try await query.workReview(repo, after: nil, on: machine)
@@ -965,11 +965,24 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(live.pages.map(\.id), [page.id])
         XCTAssertEqual(live.waiting, [page.id])
 
+        await server.setPeerOnline(true)
+        try await until { feed.liveMachines.contains("mini") }
+        review.apply(await load(), appending: false)
+        let pages = review.pages.map(\.id)
+        XCTAssertEqual(review.pages.map(\.address.machine), [feed.client.machineID, "mini"])
+
+        await server.setPeerOnline(false)
+        try await until { feed.liveMachines == [feed.client.machineID] }
+        review.apply(await load(), appending: false)
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
+        XCTAssertEqual(review.pages.map(\.id), pages)
+
         feed.pendingChanges.linkLost()
         review.apply(await load(), appending: false)
-        XCTAssertEqual(review.unavailableMachines, [feed.client.machineID])
-        XCTAssertEqual(review.pages.map(\.id), [page.id])
-        XCTAssertEqual(review.pages.map(\.title), ["Draft recovery"])
+        XCTAssertEqual(review.unavailable.map(\.machine), [feed.client.machineID, "mini"])
+        XCTAssertEqual(ReviewUnavailableCallout(review.unavailable) {}.tone, .stopped)
+        XCTAssertEqual(review.pages.map(\.id), pages)
+        XCTAssertEqual(review.pages.map(\.title), ["Draft recovery", "Draft recovery"])
         let offline = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
         XCTAssertTrue(offline.pages.isEmpty)
         XCTAssertTrue(offline.waiting.isEmpty)

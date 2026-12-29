@@ -111,6 +111,71 @@ struct WorkReviewTests {
         }
     }
 
+    @Test func reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() async throws {
+        let local = try WorkFixtureTransport.reviewWindow()
+        let newer = try WorkFixtureTransport.reviewWindow { fields in
+            var page = try #require((fields["pages"] as? [Fields])?.first)
+            page["modified_at"] = 1800000000
+            fields["pages"] = [page]
+        }
+        let empty = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+        var machines = ["local": MachineReport(label: "Studio", state: nil),
+                        "peer": MachineReport(label: "Mini", state: nil)]
+        machines["local"]?.stateReach = .live
+        machines["peer"]?.stateReach = .live
+        func load(peer: WorkReview?) async -> ReviewContents {
+            await ReviewContents.load(machines: machines, local: "local", checkpoints: [], parentName: { _ in nil }) { id in
+                if id == "local" { return local }
+                guard let peer else { throw RegistryQueryError("Offline") }
+                return peer
+            }
+        }
+
+        var review = await load(peer: newer)
+        let first = try #require(review.pages.first)
+        #expect(first.address.machine == "peer")
+        machines["peer"]?.stateReach = .cached(at: nil)
+        review.apply(await load(peer: empty), appending: false)
+        #expect(review.pages.map(\.address.machine) == ["peer", "local"])
+        #expect(review.selection(.review, wide: true) == first.id)
+        #expect(review.unavailable == [.init(machine: "peer", name: "Mini", failed: false)])
+        var disconnected = review
+        machines["peer"] = nil
+        machines["local"]?.stateReach = .cached(at: nil)
+        let banner = ReviewUnavailableCallout(review.unavailable) {}
+        #expect(banner.sentence == "Review unavailable on Mini")
+        #expect(banner.tone == .stopped)
+        disconnected.apply(await load(peer: nil), appending: false)
+        #expect(disconnected.pages.map(\.address.machine) == ["local"])
+        #expect(disconnected.hasAnswer)
+        #expect(disconnected.landed.map(\.row) == local.landed)
+        #expect(disconnected.next?.workId == local.landedNext)
+
+        machines["local"]?.stateReach = .live
+        review.apply(await load(peer: nil), appending: false)
+        #expect(review.pages.map(\.address.machine) == ["local"])
+        machines["peer"] = MachineReport(label: "Mini", state: nil)
+        machines["peer"]?.stateReach = .live
+        review.apply(await load(peer: newer), appending: false)
+        review.apply(await load(peer: nil), appending: true)
+        #expect(review.pages.map(\.address.machine) == ["peer", "local"])
+        #expect(review.unavailable == [.init(machine: "peer", name: "Mini", failed: true)])
+        #expect(ReviewUnavailableCallout(review.unavailable) {}.tone == .failure)
+        review.apply(await load(peer: empty), appending: false)
+        #expect(review.pages.map(\.address.machine) == ["local"])
+        #expect(review.unavailable.isEmpty)
+    }
+
+    @Test func reviewDoesNotShowTheServerFallbackIDForAnUnnamedMachine() async {
+        let id = "home_123456789abcdef"
+        let review = await ReviewContents.load(machines: [id: MachineReport(label: id, state: nil)],
+                                               local: nil, checkpoints: [], parentName: { _ in nil }) { _ in
+            throw RegistryQueryError("Offline")
+        }
+        let banner = ReviewUnavailableCallout(review.unavailable) {}
+        #expect(banner.sentence == "Review unavailable on another Machine")
+    }
+
     @Test func failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
@@ -126,7 +191,7 @@ struct WorkReviewTests {
             }
             let checkpoints = store.projection.reviewCheckpoints(in: repository).pages
             var partial = await store.review(repository, after: nil, checkpoints: checkpoints)
-            #expect(partial.unavailableMachines == [peer])
+            #expect(partial.unavailable.map(\.machine) == [peer])
             #expect(partial.pages.map(\.address.machine) == [local])
             #expect(partial.landed.map(\.row) == first.landed)
             #expect(partial.landed.first?.proofMachine == local)
@@ -135,7 +200,10 @@ struct WorkReviewTests {
             let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(!failure.hasAnswer)
             partial.apply(failure, appending: false)
-            #expect(Set(partial.unavailableMachines) == [peer, local])
+            let banner = ReviewUnavailableCallout(partial.unavailable) {}
+            let names = [peer, local].sorted().map(store.machineName).formatted()
+            #expect(banner.sentence == "Review unavailable on \(names)")
+            #expect(banner.tone == .failure)
             #expect(partial.landed.map(\.row) == first.landed)
         }
     }

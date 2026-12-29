@@ -12761,6 +12761,61 @@
         },
         {
           "additionalProperties": false,
+          "description": "Local tracker exchange. Returns the Work report or null for a claim.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "tracker.sync",
+              "target": {
+                "kind": "claim",
+                "work_id": "task_11111111111111111111111111111111"
+              }
+            },
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "tracker.sync",
+              "target": {
+                "kind": "work",
+                "selector": "LOO-12"
+              }
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "tracker.sync",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/TrackerSyncTarget"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "target"
+          ],
+          "type": "object",
+          "x-audience": "internal",
+          "x-callers": [
+            "local"
+          ],
+          "x-effect": "write",
+          "x-replay": "body",
+          "x-result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "x-result-example": null,
+          "x-runs": "here",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
           "description": "Apply changed fields in the hub’s order.",
           "examples": [
             {
@@ -17327,6 +17382,44 @@
         "actions"
       ],
       "type": "object"
+    },
+    "TrackerSyncTarget": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "work",
+              "type": "string"
+            },
+            "selector": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "selector"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "claim",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/TaskId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "TranscriptContent": {
       "oneOf": [
@@ -22183,8 +22276,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 54,
-  "x-revision": 54,
+  "x-min-revision": 55,
+  "x-revision": 55,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

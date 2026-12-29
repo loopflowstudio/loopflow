@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 54 requires sender_session_id on steer.send.
-pub const REVISION: u32 = 54;
-pub const MIN_REVISION: u32 = 54;
+/// Revision 55 adds local tracker.sync.
+pub const REVISION: u32 = 55;
+pub const MIN_REVISION: u32 = 55;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -238,6 +238,17 @@ impl JsonSchema for Secrets {
             "additionalProperties": { "type": "string" },
         })
     }
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TrackerSyncTarget {
+    Work {
+        selector: String,
+    },
+    Claim {
+        work_id: loopflow_model::durable::TaskId,
+    },
 }
 
 /// Operations the server owns rather than a shared read or write.
@@ -460,6 +471,13 @@ pub enum ServerOperation {
     PlanSync {
         #[serde(deserialize_with = "Option::deserialize")]
         directory: Option<std::path::PathBuf>,
+    },
+    /// Local tracker exchange. Returns the Work report or null for a claim.
+    #[serde(rename = "tracker.sync")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<String>>()))]
+    TrackerSync {
+        directory: std::path::PathBuf,
+        target: TrackerSyncTarget,
     },
     /// Apply changed fields in the hub’s order.
     #[serde(rename = "plan.apply")]

@@ -328,6 +328,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     answer("steer.preview").runs(OnSteerTarget),
     answer("session.steers").runs(OnMachineOrWork),
     change("plan.sync").only(Callers::LOCAL).internal(),
+    change("tracker.sync").only(Callers::LOCAL).internal(),
     change("plan.apply").only(Callers::PEER).internal(),
     answer("plan.changes").only(Callers::PEER).internal(),
     answer("plan.tracker").only(Callers::PEER).internal(),
@@ -436,6 +437,7 @@ mod tests {
                 "page.url",
                 "session.boundary",
                 "plan.sync",
+                "tracker.sync",
                 "server.diagnostics",
             ]
         );

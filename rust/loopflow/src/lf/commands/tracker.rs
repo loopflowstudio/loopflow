@@ -6,8 +6,8 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 
 use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
-use loopflow_execution::ops::task;
-use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
+use loopflow_execution::machine::wire::TrackerSyncTarget;
+use loopflow_execution::ops::{plan_hub, tracker};
 use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
     ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
@@ -131,34 +131,48 @@ fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
 
 /// Synchronize the spoke's edits before the hub drains the Task's tracker queue.
 pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
-    if let Some(store) = loopflow_execution::store::read_existing_registry()? {
-        if let Some(hub) = remote_hub(&store)? {
-            let path = status_repository(directory)?;
-            // The first exchange can replace a temporary identifier with the
-            // tracker's number. Address a Task we hold by its shared ID.
-            let saved = store.sqlite.work_at(&path.to_string_lossy(), issue)?;
-            let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
-            plan_hub::sync(&store.sqlite, &path)?;
-            let repo = repository_id(&store, &path)?;
-            let args = ["work", "link", "sync", selector].map(str::to_owned);
-            let output = loopflow_execution::runtime::block_on(ssh::request_at(
-                &hub.id,
-                &hub.route,
-                &args,
-                None,
-                Duration::from_secs(90),
-                &[(ssh::REPO_ID_ENV, repo.as_str())],
-                false,
-            ))?;
-            if let Err(error) = plan_hub::sync(&store.sqlite, &path) {
-                loopflow_execution::journal::request::diagnostic(format_args!(
-                    "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
-                ));
-            }
-            return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
+    let store = loopflow_execution::store::read_existing_registry()?;
+    let path = status_repository(directory)?;
+    let Some(store) = store else {
+        return Err(tracker::fresh_home_error(&path, issue).into());
+    };
+    if let Some(hub) = remote_hub(&store)? {
+        // The first exchange can replace a temporary identifier with the
+        // tracker's number. Address a Task we hold by its shared ID.
+        let saved = store.sqlite.work_at(&path.to_string_lossy(), issue)?;
+        let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
+        plan_hub::sync(&store.sqlite, &path)?;
+        let repo = repository_id(&store, &path)?;
+        let args = ["work", "link", "sync", selector].map(str::to_owned);
+        let output = loopflow_execution::runtime::block_on(ssh::request_at(
+            &hub.id,
+            &hub.route,
+            &args,
+            None,
+            Duration::from_secs(90),
+            &[(ssh::REPO_ID_ENV, repo.as_str())],
+            false,
+        ))?;
+        if let Err(error) = plan_hub::sync(&store.sqlite, &path) {
+            loopflow_execution::journal::request::diagnostic(format_args!(
+                "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
+            ));
         }
+        return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
     }
-    Ok(task::task_sync(directory, issue)?)
+    if loopflow_execution::journal::request::active() {
+        return Ok(tracker::sync_work(&path, issue)?);
+    }
+    if tracker::local_tracker(&store.sqlite, &path).is_none() {
+        return Ok(tracker::local_report(&store, &path, issue)?);
+    }
+    tracker::request_sync(
+        &path,
+        TrackerSyncTarget::Work {
+            selector: issue.to_owned(),
+        },
+    )?
+    .ok_or_else(|| anyhow!("Machine server returned no tracker report"))
 }
 
 /// `lf repo tracker --subscribe`: `lf repo tracker --json` now and each time
@@ -247,7 +261,7 @@ pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let Some(store) = store else {
         return Ok(TrackerStatus {
-            tracker: configured_tracker(Path::new(repo))?
+            tracker: tracker::configured_tracker(Path::new(repo))?
                 .map(|tracker| tracker.as_str().to_owned()),
             hub: None,
             actions: Vec::new(),
@@ -304,7 +318,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
 }
 
 pub(crate) fn local_tracker_reading(store: &SqliteStore, repo: &str) -> Result<TrackerReading> {
-    let Some(tracker) = configured_tracker(Path::new(repo))? else {
+    let Some(tracker) = tracker::configured_tracker(Path::new(repo))? else {
         return Ok(empty_tracker_reading());
     };
     let provider: Provider = tracker.as_str().parse()?;
@@ -328,7 +342,7 @@ fn saved_tracker_reading(
     repo: &str,
     carrier: &mut HubCarrier,
 ) -> Result<TrackerReading> {
-    let expected = configured_tracker(Path::new(repo))?;
+    let expected = tracker::configured_tracker(Path::new(repo))?;
     let saved = store.hub_tracker_reading(repo, &carrier.machine_id)?;
     let refresh_error = saved.as_ref().and_then(|saved| saved.error.as_deref());
     if let Some(error) = refresh_error {

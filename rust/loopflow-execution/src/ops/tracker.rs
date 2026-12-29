@@ -9,18 +9,22 @@ pub mod drain;
 
 use std::path::Path;
 
+use super::task::{fetch_from_tracker, task_not_found};
 use crate::asana::AsanaClient;
 use crate::config::TrackerConfig;
 use crate::linear::LinearClient;
+use crate::machine::wire::{ServerOperation, TrackerSyncTarget};
 use crate::store::Store;
+use anyhow::Context;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::linear_events::IssueRead;
-use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
+use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TrackerAction};
 use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::work::task::Task;
 
 use super::{OpsError, OpsResult};
 use serde::{Deserialize, Serialize};
@@ -250,6 +254,150 @@ pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
 
 pub fn connected(repo: &str) -> bool {
     queued_tracker(Path::new(repo)).is_some()
+}
+
+pub fn request_sync(directory: &Path, target: TrackerSyncTarget) -> anyhow::Result<Option<String>> {
+    let response = crate::machine::client::Connection::open_at(&crate::machine::socket_path()?)
+        .context("only the Machine server syncs with the tracker")?
+        .request(ServerOperation::TrackerSync {
+            directory: directory.to_owned(),
+            target,
+        })?;
+    Ok(serde_json::from_value(response.result)?)
+}
+
+pub fn sync_target(directory: &Path, target: TrackerSyncTarget) -> OpsResult<Option<String>> {
+    match target {
+        TrackerSyncTarget::Work { selector } => sync_work(directory, &selector).map(Some),
+        TrackerSyncTarget::Claim { work_id } => crate::runtime::block_on(async {
+            let store = super::task::task_store().await?;
+            super::task_ownership::sync_claim(&store, directory, &work_id).await;
+            Ok(None)
+        }),
+    }
+}
+
+pub fn fresh_home_error(root: &Path, issue: &str) -> OpsError {
+    match configured_tracker(root) {
+        Ok(Some(tracker)) => tracker
+            .as_str()
+            .parse()
+            .map_or_else(message, super::linear::missing_credential),
+        Ok(None) => task_not_found(issue),
+        Err(error) => message(error),
+    }
+}
+
+pub fn local_report(store: &Store, root: &Path, issue: &str) -> OpsResult<String> {
+    let work = store
+        .sqlite
+        .work_at(&root.to_string_lossy(), issue)
+        .map_err(message)?
+        .ok_or_else(|| task_not_found(issue))?;
+    Ok(format!("{}: nothing unsent", work.identifier))
+}
+
+/// `lf work link sync` on the hub: exchange the Task with its tracker now. Linear
+/// and Asana look for every sent action and resend what the tracker lacks.
+pub fn sync_work(repo: &Path, issue: &str) -> OpsResult<String> {
+    crate::runtime::block_on(async move {
+        let repository = crate::repository::discover(repo).map_err(message)?;
+        let root = repository.as_path();
+        let store = super::task::task_store().await?;
+        let Some(tracker) = local_tracker(&store.sqlite, root) else {
+            return local_report(&store, root, issue);
+        };
+
+        let repo = root.to_string_lossy();
+        let lookup = || store.sqlite.work_at(&repo, issue).map_err(message);
+        let work = match lookup()? {
+            Some(work) => work,
+            None => {
+                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
+                lookup()?.ok_or_else(|| task_not_found(issue))?
+            }
+        };
+        let id = work.id;
+        let task = store
+            .sqlite
+            .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+            .map_err(message)?
+            .ok_or_else(|| message("Task is missing"))?;
+        let owns_project = store
+            .sqlite
+            .work_project(&id, tracker)
+            .map_err(message)?
+            .is_some();
+        let area = task.tracker_id.is_none() && work.short_name.is_some();
+        if owns_project || area {
+            super::tracker_events::refresh_repository(
+                &store,
+                &repo,
+                drain::Scope::First(&ActionOwner::Project(id.clone())),
+            )
+            .await;
+            if owns_project && tracker == TrackerKind::Linear {
+                super::linear::refresh_work_inventory(&store, &repo, id).await?;
+            }
+            if area {
+                return Ok(format!("{}: refreshed planning", task.identifier));
+            }
+        } else if tracker == TrackerKind::Linear {
+            // A held issue can need a new assignee write even with an empty queue.
+            let (local, ownership) = store
+                .sqlite
+                .saved_task_ownership(&task.id)
+                .map_err(message)?;
+            if ownership
+                .owner
+                .is_some_and(|holder| holder.machine.id == Some(local))
+            {
+                super::tracker_events::try_check_scope(&store, &repo, 0).await;
+            }
+        }
+        sync_tracked_task(&store, &repo, &task, tracker).await
+    })
+}
+
+async fn sync_tracked_task(
+    store: &Store,
+    repo: &str,
+    task: &Task,
+    tracker: TrackerKind,
+) -> OpsResult<String> {
+    let project = store
+        .sqlite
+        .inherited_project(&task.id, tracker)
+        .map_err(message)?
+        .map(ActionOwner::Project);
+    let owner = ActionOwner::Task(task.id.clone());
+    for owner in project.iter().chain([&owner]) {
+        drain::drain_repository(store, repo, drain::Scope::Only(owner), None).await?;
+    }
+    let saved = store
+        .get_task(&task.id)
+        .await
+        .map_err(message)?
+        .ok_or_else(|| message("Task is missing"))?;
+    let sync = store.task_tracker_sync(&saved.id).map_err(message)?;
+    if saved.tracker_id.is_none() {
+        let reason = sync
+            .actions
+            .iter()
+            .find_map(|action| action.error.as_deref())
+            .map(|error| format!(": {error}"))
+            .unwrap_or_default();
+        return Err(message(format!(
+            "Task publication to {} remains pending{reason}",
+            tracker.display_name()
+        )));
+    }
+    let open = sync.lines();
+    Ok(if open.is_empty() {
+        format!("{}: nothing open", saved.identifier)
+    } else {
+        format!("{}: {}", saved.identifier, open.join("\n"))
+    })
 }
 
 /// The checkout's tracker, when this Machine carries its plan.

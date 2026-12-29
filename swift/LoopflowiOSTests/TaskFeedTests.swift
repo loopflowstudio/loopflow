@@ -1,5 +1,6 @@
 import Foundation
 @testable import Loopflow
+@testable import LoopflowDesign
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -874,7 +875,16 @@ final class TaskFeedTests: XCTestCase {
         let run = try XCTUnwrap(row.runningRun)
         XCTAssertEqual(row.status?.word, "Working")
         feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), issue: row.issue, verb: "paused")
-        XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows.first?.status?.word, "Stopped")
+        feed.filter = .working
+        let shown = feed.shown(in: WorkId(HeldServer.repository))
+        XCTAssertEqual(shown.rows.first?.status, .pending("Pausing…"))
+        let agent = try XCTUnwrap(shown.agents.first)
+        let status = try XCTUnwrap(agent.status)
+        XCTAssertEqual(status, .pending("Pausing…"))
+        XCTAssertEqual(status.mark, .none)
+        XCTAssertEqual(shown.agents.agentStatusFacts.map(\.text), ["1 working"])
+        XCTAssertEqual(feed.row(work)?.runningRun?.status, run.status)
+        XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
     }
 
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {

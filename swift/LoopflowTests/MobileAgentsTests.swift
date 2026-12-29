@@ -22,10 +22,10 @@ struct MobileAgentsTests {
         #expect(live.agentLabel == "Codex · gpt-6.2-sol")
         #expect(try row(1, session: "chat", machine: "local").agentLabel == nil)
 
-        // A pending pause can change the status before the next Machine reading.
         for status in [WorkExecutionStatus.stopped, .waiting, .idle] {
-            var changed = live
-            changed.placements[0].execution.status = status
+            let report = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(status) }
+            let changed = MobileTaskRow(id: live.id, title: live.title,
+                                        placements: [.init(machine: "local", execution: report)])
             #expect(changed.agentLabel == nil)
         }
         var cached = live

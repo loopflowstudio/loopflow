@@ -6,7 +6,7 @@ import Loopflow
 public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public struct Placement: Equatable, Sendable {
         public let machine: String
-        public var execution: WorkExecution
+        public let execution: WorkExecution
         var cachedAt: UnixSeconds?
 
         public init(machine: String, execution: WorkExecution, cachedAt: UnixSeconds? = nil) {
@@ -34,6 +34,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public var owned: Bool
     public var auto: Bool
     public var attended: Bool
+    private var pausing = false
 
     public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil,
                 shortName: String? = nil, repository: WorkId? = nil,
@@ -82,6 +83,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         unread = nil
         auto = false
         attended = false
+        pausing = false
     }
 
     /// The Session to open: the Work's saved primary, else one running now, else
@@ -124,8 +126,16 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     /// The most pressing of the Machines' answers.
-    fileprivate var execution: WorkExecution? {
-        livePlacements.lazy.map(\.execution).max { $0.statusPriority < $1.statusPriority }
+    private var activePlacement: Placement? {
+        livePlacements.max { $0.execution.statusPriority < $1.execution.statusPriority }
+    }
+
+    fileprivate var execution: WorkExecution? { activePlacement?.execution }
+
+    fileprivate mutating func markPausing(run: RunId, machine: String?) {
+        guard let active = activePlacement, active.execution.primaryRun?.id == run,
+              machine == nil || active.machine == machine else { return }
+        pausing = true
     }
 
     public var state: WorkExecutionStatus? { execution?.status }
@@ -148,7 +158,8 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     public var status: TaskRowStatus? {
         if let unread { return .unavailable(unread) }
-        return visibleExecution.flatMap(TaskRowStatus.init)
+        guard let visibleExecution else { return nil }
+        return pausing ? .pending("Pausing…") : TaskRowStatus(visibleExecution)
     }
 
     /// The Machine's sentence while something is happening or asked.
@@ -276,7 +287,7 @@ public struct MobileWorkTree: Equatable, Sendable {
 
     public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {
         let candidates = summary.agents(under: scope).compactMap { rows[$0.workId] }
-        // A pending pause changes priority. Completion or unassign can remove a tile.
+        // Completion or unassign can remove a tile.
         return changes(candidates).compactMap { row -> (MobileTaskRow, Int)? in
             guard !row.ended, let execution = row.execution, execution.status.isAgent else { return nil }
             return (row, execution.statusPriority)
@@ -303,12 +314,8 @@ extension PendingChanges {
                 case .workUnassign(work): rows[index].unassign()
                 case .workAuto(work, let on, _, _): rows[index].auto = on
                 case .workAttend(work, let on, _): rows[index].attended = on
-                case .runPause(work, _, false, _):
-                    for placement in rows[index].placements.indices {
-                        rows[index].placements[placement].execution.status = .stopped
-                        rows[index].placements[placement].execution.failed = false
-                        rows[index].placements[placement].execution.statusWord = "Stopped"
-                    }
+                case .runPause(work, let run, false, let machine):
+                    rows[index].markPausing(run: run, machine: machine)
                 default: break
                 }
             }

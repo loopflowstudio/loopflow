@@ -28,7 +28,8 @@ struct MobileReadyTests {
         #expect(execution.sessions.first?.availability == .available)
         var row = MobileTaskRow(id: execution.workId, title: "Change", placements: [.init(machine: "mini", execution: execution)])
         for status: WorkExecutionStatus in [.idle, .stopped, .waiting, .working] {
-            row.placements[0].execution.status = status
+            let report = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(status) }
+            row.placements = [.init(machine: "mini", execution: report)]
             #expect(WorkStatusFilter.allCases.filter(row.belongs).map(\.rawValue) == ["all", status.rawValue])
         }
         row.placements[0].cachedAt = state.observedAt

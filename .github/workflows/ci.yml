@@ -325,8 +325,7 @@ jobs:
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/installation-cargo"
           fi
 
-  # Needs the full history: the check compares every migration against the last
-  # release tag, which is how an edited shipped migration is caught before publish.
+  # The checker uses main's first-parent history to order and date migrations.
   migration-check:
     needs: [merge-proof]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.merge-proof.outputs.reuse != 'true' }}
@@ -334,11 +333,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Fetch canonical migration history
-        run: git fetch --no-tags origin main:refs/remotes/origin/main
+        run: git fetch --unshallow --no-tags origin main:refs/remotes/origin/main
       - name: Verify migration namespaces
         env:
           LOOPFLOW_REQUIRE_ORIGIN_MAIN: "1"

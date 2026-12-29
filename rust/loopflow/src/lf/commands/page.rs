@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use loopflow_execution::{git::scratch, journal, store};
+use loopflow_model::id::LfProcessId;
+
 use crate::lf::{Cli, PageCommand, PageHost};
 use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
@@ -42,47 +45,56 @@ fn open(page: &Path, host: PageHost, print_only: bool) -> Result<()> {
     }
 
     let resolved = resolve_existing_file(page)?;
-    let route = if print_only {
-        OpenRoute::PrintQuiet
-    } else {
-        decide_open_route(host)
+    let caller = journal::agent_caller();
+    let open_browser = match (host, &caller) {
+        _ if print_only => false,
+        (PageHost::Browser, _) | (_, None) => true,
+        (PageHost::Auto, Some(agent)) => {
+            load_session(&agent.session_id).is_some_and(|session| session.interactive)
+        }
     };
     let url = mint_loopback_url(&resolved)?;
-    if route == OpenRoute::Browser {
+    if open_browser {
         loopflow_execution::platform::open_url_checked(&url)
             .with_context(|| format!("Could not open {} in the browser", page.display()))?;
+    }
+    let origin = caller.map(|agent| agent.origin_lf_process_id);
+    if let Err(error) = record_step_page(&resolved, origin) {
+        tracing::warn!(%error, "could not record the Run step's review page");
     }
     println!("{url}");
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OpenRoute {
-    Browser,
-    PrintQuiet,
-}
-
-/// A headless agent prints the URL; a person or an interactive conversation
-/// gets the browser.
-fn decide_open_route(host: PageHost) -> OpenRoute {
-    if host == PageHost::Browser {
-        return OpenRoute::Browser;
+fn record_step_page(page: &Path, origin: Option<LfProcessId>) -> Result<()> {
+    if !scratch::is_compiled_page(page) {
+        return Ok(());
     }
-    let Some(caller) = loopflow_execution::journal::agent_caller() else {
-        return OpenRoute::Browser;
+    // Direct Flow commands reach page show before journal admission.
+    let Some(process) = origin
+        .or_else(|| LfProcessId::parse(&std::env::var(journal::LF_EXECUTION_ID_ENV).ok()?).ok())
+    else {
+        return Ok(());
     };
-    match load_session(&caller.session_id) {
-        Some(session) if session.interactive => OpenRoute::Browser,
-        _ => OpenRoute::PrintQuiet,
+    let database = store::database_path_from_env()?;
+    if !database.try_exists()? {
+        return Ok(());
     }
+    let sqlite = store::open_sqlite(&database)?;
+    let Some(checkout) = sqlite.open_step_checkout(&process)? else {
+        return Ok(());
+    };
+    let root = std::fs::canonicalize(checkout)?;
+    if let Some(relative) = page.strip_prefix(root).ok().and_then(Path::to_str) {
+        sqlite.record_step_page(&process, relative)?;
+    }
+    Ok(())
 }
 
 pub(super) fn load_session(
     session_id: &loopflow_model::id::LfSessionId,
 ) -> Option<loopflow_execution::session::LfSession> {
-    let store = loopflow_execution::store::read_existing_registry()
-        .ok()
-        .flatten()?;
+    let store = store::read_existing_registry().ok().flatten()?;
     store.sqlite.session(session_id).ok().flatten()
 }
 

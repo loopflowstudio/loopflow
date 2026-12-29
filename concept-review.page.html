@@ -1,0 +1,329 @@
+<header>
+  <h1>LOO-1095 Concept Review: Held-Terminal Exit Observation &amp; Recovery Ownership</h1>
+  <p>
+    <strong>Area &amp; setup:</strong> Held-terminal provider exit observation, attachment ownership, and Machine server recovery
+    (<code>harness::{exit, native_session, agent_process}</code>, <code>transport::{lifetime, registry, hosted, relay}</code>,
+    <code>ops::recovery</code>, <code>server::recovery</code>) serving one laptop running <code>lf session resume</code> against a local
+    Machine server and holder daemon (plus optional multi-Machine takeover).
+  </p>
+  <p>
+    <strong>Review stage:</strong> Pre-code plan review against <code>HEAD</code> (no branch diff yet; clear conceptual fixes applied directly to <code>.lf/scratch/plan.md</code>).
+  </p>
+</header>
+
+<section>
+  <h2>Domain vs. code concepts</h2>
+  <p>
+    A provider launch ends for exactly one of four domain reasons: <strong>clean exit</strong> (status 0),
+    <strong>caller interrupt</strong> (local terminal signal or armed wake), <strong>recorded takeover</strong>
+    (another terminal, switch, or Machine wrote <code>Departure</code> for this attachment token), or
+    <strong>provider failure</strong> (non-zero status, not interrupted, not moved). Every live takeover already writes
+    <code>agent_sessions.departed_attachment = expected.token</code> and <code>departure</code> atomically before rotating
+    <code>attachment_token</code>.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Domain concept</th>
+        <th>Where code matches</th>
+        <th>Exact mismatch on HEAD</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Takeover proof</strong></td>
+        <td><code>stop_session_agent</code> &rarr; <code>SessionTransfer::finish</code> writes <code>departed_attachment</code> + <code>departure</code> in one transaction; <code>store.attachment_departure</code> queries it by token.</td>
+        <td><code>exit::observe_exit</code>, <code>lifetime::Client::check</code>, and Chat's <code>run_provider</code> poll treat <em>any</em> attachment change (<code>attachment_lost</code>) as a takeover/interrupt even when <code>departure</code> is <code>None</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Held-terminal owner</strong></td>
+        <td><code>server/recovery.rs</code> already asks <code>terminals.held_terminal(session).is_some()</code> inside <code>recover_conversations</code> so auto-restart waits for <code>Registry</code>.</td>
+        <td>18 lines above it, <code>ops::recovery::settle()</code> runs <code>reap_in</code> without that predicate. Because held terminals store <code>child.pid</code> in <code>attached_pid</code>, <code>holder_dead</code> flips <code>true</code> the instant the child exits and <code>reap_in</code> strips the attachment before <code>settle_exit</code> runs.</td>
+      </tr>
+      <tr>
+        <td><strong>Launch-to-live handoff</strong></td>
+        <td><code>Registry::open</code> adopts and settles dead startup exits before recovery runs.</td>
+        <td><code>Registry::launch_terminal</code> writes <code>attached_pid = child.pid</code> in <code>record_opened</code> <em>before</em> inserting <code>(terminal, session)</code> into <code>self.live</code>, leaving a race window for fast-exiting children.</td>
+      </tr>
+      <tr>
+        <td><strong>Ended / settling terminal attach</strong></td>
+        <td><code>relay::view</code>'s reconnect path handles <code>ended_exit</code>, and its main loop sets <code>stdin_open = false</code> on stdin EOF without detaching.</td>
+        <td><code>attach_with_terminal</code> rejects both <code>ended_exit</code> and <code>Answered::Waiting</code>. Routing <code>Waiting</code> into <code>reconnect_held</code> as proposed in kickoff hits a second mismatch: <code>reconnect_held</code> returns <code>Ok(None)</code> (exit 0, empty stderr) on stdin EOF (<code>/dev/null</code> in tests and scripts).</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>System map</h2>
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="departure" title="Departure vs attachment_lost" kicker="Layer 1 · Exit &amp; Client" diff="changed">
+          Collapse all takeover checks onto <code>attachment_departure</code> and delete <code>exit::attachment_lost</code>.
+        </lf-node>
+        <lf-node key="reaper" title="Recovery &amp; reap_in" kicker="Layer 2 · Server" diff="changed">
+          Share one <code>held(&amp;LfSessionId)</code> predicate across <code>settle</code> and <code>recover_conversations</code>.
+        </lf-node>
+        <lf-node key="registry" title="Registry::launch_terminal" kicker="Layer 2 · Registry" diff="changed">
+          Register <code>self.live</code> before <code>record_opened</code> writes <code>attached_pid</code>.
+        </lf-node>
+        <lf-node key="relay" title="Relay attach &amp; reconnect_held" kicker="Layer 3 · Viewer" diff="changed">
+          Share <code>ended_exit</code> handling and stop treating non-TTY stdin EOF as detach.
+        </lf-node>
+        <lf-tier label="Exit judgment">departure</lf-tier>
+        <lf-tier label="Ownership">reaper registry</lf-tier>
+        <lf-tier label="Terminal attach">relay</lf-tier>
+        <lf-edge from="reaper" to="departure" diff="changed" />
+        <lf-edge from="registry" to="reaper" diff="changed" />
+        <lf-edge from="registry" to="relay" diff="changed" />
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:departure">
+        <h3>1. Collapse takeover checks onto <code>Departure</code> &amp; delete <code>attachment_lost</code></h3>
+        <p>
+          On <code>HEAD</code>, three separate call sites conflate &ldquo;the attachment row changed&rdquo; with &ldquo;a mover took over&rdquo;:
+          <code>observe_exit</code> (<code>exit.rs:166</code>), <code>lifetime::Client::check</code> (<code>lifetime.rs:78</code>), and Chat-mode
+          <code>run_provider</code> (<code>native_session.rs:917</code> — missed in the kickoff plan).
+        </p>
+        <lf-file path="rust/loopflow-execution/src/harness/exit.rs" lines="154-177"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="901-922"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/transport/lifetime.rs" lines="70-100"></lf-file>
+      </section>
+
+      <section data-panel="node:reaper">
+        <h3>2. Share one <code>held(&amp;LfSessionId)</code> predicate across the recovery pass</h3>
+        <p>
+          In <code>server/recovery.rs</code>, <code>recover_conversations</code> already asks <code>terminals.held_terminal(session).is_some()</code>,
+          but <code>ops::recovery::settle()</code> 18 lines above runs <code>reap_in</code> blind to live held terminals. Using
+          <code>&amp;LfSessionId</code> (the existing domain newtype on <code>AgentProcessState.session_id</code> and <code>Registry::held_terminal</code>)
+          lets both halves share the exact same closure.
+        </p>
+        <lf-file path="rust/loopflow/src/server/recovery.rs" lines="176-200"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/harness/agent_process.rs" lines="549-592"></lf-file>
+      </section>
+
+      <section data-panel="node:registry">
+        <h3>3. Register <code>Registry::live</code> before <code>record_opened</code></h3>
+        <p>
+          <code>record_opened</code> calls <code>record_attachment_holder</code>, replacing the live server PID in <code>attached_pid</code>
+          with <code>child.pid</code> and bumping <code>store_revisions</code> (waking <code>recovery-wake</code>). Inserting
+          <code>(terminal, meta.session)</code> into <code>self.live</code> beforehand (and removing it if <code>Entry::new</code> or <code>send</code> fails)
+          closes the launch-to-live window.
+        </p>
+        <lf-file path="rust/loopflow-execution/src/transport/registry.rs" lines="989-1007"></lf-file>
+      </section>
+
+      <section data-panel="node:relay">
+        <h3>4. Initial attach &amp; the hidden stdin-EOF bug in <code>reconnect_held</code></h3>
+        <p>
+          Routing <code>Answered::Waiting</code> on initial attach into <code>reconnect_held</code> without fixing line 914 would
+          <strong>re-introduce exit 0 with empty stderr</strong> whenever stdin is <code>/dev/null</code> or a closed pipe
+          (as in <code>Command::output()</code> and CI tests): <code>poll(fd 0)</code> fires immediately, <code>read()</code> returns
+          <code>Ok(0)</code>, and <code>reconnect_held</code> exits <code>Ok(None)</code> before settlement completes.
+        </p>
+        <lf-file path="rust/loopflow-execution/src/transport/relay.rs" lines="250-285"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/transport/relay.rs" lines="876-925"></lf-file>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Biggest mismatch &amp; recommendation</h2>
+  <p>
+    <strong>Mismatch:</strong> <code>attachment_lost</code> (a boolean meaning &ldquo;the SQLite row changed for any reason&rdquo;) masquerades as
+    <code>Departure</code> (a recorded takeover) in exit judgment and remote-client polling. When <code>reap_in</code> sweeps a dead
+    held child before <code>settle_exit</code> runs, <code>attachment_lost</code> becomes <code>true</code> with <code>departure == None</code>,
+    poisoning <code>NativeOutcome.interrupted</code> and silently turning exit 24 into exit 0 with empty stderr.
+  </p>
+  <p>
+    <strong>Recommendation:</strong> Delete <code>exit::attachment_lost</code> completely. Make <code>attachment_departure</code> the single source
+    of truth for moves across <code>observe_exit</code>, <code>lifetime::Client::check</code>, and Chat <code>run_provider</code>; collapse
+    <code>NativeOutcome::capture_outcome()</code> to <code>!self.failed()</code>; and pair that with sharing <code>terminals.held_terminal</code>
+    into <code>reap_in</code> and fixing <code>reconnect_held</code>'s stdin-EOF detach.
+  </p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Existing code on HEAD (<code>exit.rs</code> + <code>native_session.rs</code>)</h4>
+      <lf-file path="rust/loopflow-execution/src/harness/exit.rs" lines="155-177"></lf-file>
+      <lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="401-413"></lf-file>
+    </div>
+    <div slot="after">
+      <h4>Proposed shape (no <code>attachment_lost</code>; single takeover source)</h4>
+      <pre><code>// Proposed — exit.rs (attachment_lost deleted; 1 SQLite lookup instead of 2)
+pub(crate) fn observe_exit(
+    owner: Option&lt;&amp;Recording&gt;,
+    client: bool,
+    status: ExitStatus,
+    interrupted: bool,
+) -&gt; crate::harness::native_session::NativeOutcome {
+    if let (Some(owner), false) = (owner, client) {
+        if let Err(error) = record_exit(owner) {
+            tracing::warn!(%error, session = %owner.session, "cannot record the provider's exit");
+        }
+    }
+    crate::harness::native_session::NativeOutcome {
+        status,
+        interrupted,
+        moved: owner.and_then(departure),
+    }
+}
+
+// Proposed — native_session.rs
+impl NativeOutcome {
+    pub fn capture_outcome(&amp;self) -&gt; &amp;'static str {
+        if self.failed() { "failed" } else { "completed" }
+    }
+}
+// Proposed — native_session.rs:917 (Chat Codex --remote poll)
+if exit::departure(attachment).is_some() {
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+}</code></pre>
+    </div>
+  </lf-component>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Existing <code>reconnect_held</code> on HEAD (<code>relay.rs</code>)</h4>
+      <lf-file path="rust/loopflow-execution/src/transport/relay.rs" lines="900-923"></lf-file>
+    </div>
+    <div slot="after">
+      <h4>Proposed <code>reconnect_held</code> (stdin EOF does not detach non-TTY callers)</h4>
+      <pre><code>// Proposed — relay.rs
+// Only poll fd 0 while stdin is an open TTY (so interactive Ctrl+] still cancels).
+// When stdin is /dev/null or already at EOF, sleep `left` and wait for the server's
+// Answered::Hosted or Answered::Ended (with recorded exit_code).
+let mut watch_stdin = stdin_open &amp;&amp; io::stdin().is_terminal();
+while let Some(left) = until.checked_duration_since(Instant::now()) {
+    if !watch_stdin {
+        std::thread::sleep(left);
+        break;
+    }
+    let mut fd = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+    wait_for_activity(std::slice::from_mut(&amp;mut fd), Some(left));
+    if fd.revents == 0 {
+        continue;
+    }
+    let mut bytes = [0; 8192];
+    match io::stdin().read(&amp;mut bytes) {
+        Ok(0) =&gt; watch_stdin = false,
+        Ok(n) =&gt; {
+            if input.paste.detaches(&amp;bytes[..n]) {
+                return Ok(None);
+            }
+            input.discard(&amp;bytes[..n]);
+        }
+        Err(e) if e.kind() == io::ErrorKind::Interrupted =&gt; {}
+        Err(e) =&gt; return Err(e.into()),
+    }
+}</code></pre>
+    </div>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Noun inventory verdict</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Noun</th>
+        <th>Verdict</th>
+        <th>Distinct behavior / reason</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>exit::attachment_lost</code></td>
+        <td><strong>Delete</strong></td>
+        <td>False proxy for <code>Departure</code> with zero callers left once <code>observe_exit</code> and Chat's <code>run_provider</code> poll read <code>departure(owner)</code> directly.</td>
+      </tr>
+      <tr>
+        <td><code>NativeOutcome</code></td>
+        <td><strong>Survives</strong> (tightened)</td>
+        <td>Distinctly represents exit status, local caller interrupt (<code>interrupted</code>), and recorded takeover (<code>moved</code>); <code>capture_outcome()</code> collapses to <code>!self.failed()</code>.</td>
+      </tr>
+      <tr>
+        <td><code>Departure</code></td>
+        <td><strong>Survives</strong></td>
+        <td>Single canonical, token-fenced proof of takeover across all move paths (<code>Terminal</code> and <code>Machine</code>).</td>
+      </tr>
+      <tr>
+        <td><code>lifetime::Client</code></td>
+        <td><strong>Survives</strong> (tightened)</td>
+        <td>Off-loop watcher for Codex <code>--remote</code> takeovers; stops polling on non-departure detachment without manufacturing a synthetic <code>Settled</code> or sending <code>SIGTERM</code>.</td>
+      </tr>
+      <tr>
+        <td><code>reap_in</code> / <code>ops::recovery::settle</code></td>
+        <td><strong>Survives</strong> (reshaped)</td>
+        <td>Accepts <code>held: impl Fn(&amp;LfSessionId) -&gt; bool</code> directly (matching <code>Registry::held_terminal</code> and <code>recover_conversations</code>) — no wrapper functions or string conversions.</td>
+      </tr>
+      <tr>
+        <td><code>registry::Waiting</code></td>
+        <td><strong>Survives</strong> (new internal error)</td>
+        <td>Separates server-answered <code>Answered::Waiting</code> from &ldquo;server not running&rdquo; while staying a non-<code>engine::Error</code> for existing <code>registry_tests</code>.</td>
+      </tr>
+      <tr>
+        <td><code>relay::finish_ended_exit</code> &amp; <code>reconnect_held</code></td>
+        <td><strong>Collapsed / tightened</strong></td>
+        <td>Unifies initial attach and reconnect ended-exit handling; fixes non-TTY stdin EOF in <code>reconnect_held</code> to match <code>view()</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Findings &amp; open questions</h2>
+  <p>No irreversible choices (no SQLite migrations, no wire DTO changes, no CLI flag changes). All plan-level conceptual fixes are applied directly to <code>.lf/scratch/plan.md</code>.</p>
+
+  <lf-component name="decision" id="f1" title="This work · Delete exit::attachment_lost and align Chat Codex polling (native_session.rs:917)" recommendation="Fix here">
+    <p><strong>Cost:</strong> Small (net negative lines in <code>exit.rs</code> and <code>native_session.rs</code>).</p>
+    <p>
+      Kickoff left <code>attachment_lost</code> alive and missed its second caller in <code>native_session.rs:917</code>.
+      Replacing both callers with <code>departure(owner)</code> removes the split concept completely so neither held terminals nor Chat sessions
+      can confuse non-departure attachment loss with a move. Applied to <code>plan.md</code>.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="This work · Fix stdin-EOF detach in relay::reconnect_held before routing Waiting into it" recommendation="Fix here">
+    <p><strong>Cost:</strong> Small (~10 lines in <code>relay.rs</code> + 1 unit test).</p>
+    <p>
+      Kickoff proposed routing initial <code>registry::Waiting</code> into <code>reconnect_held</code>, but <code>reconnect_held</code> treats
+      <code>stdin.read() == Ok(0)</code> as user detach (<code>Ok(None)</code> &rarr; exit 0, empty stderr). Under piped/<code>/dev/null</code> stdin
+      (including <code>context_launch_tests</code>), hitting <code>Waiting</code> would immediately re-trigger LOO-1095.
+      Aligning <code>reconnect_held</code> with <code>view()</code>'s <code>stdin_open</code> handling eliminates the trap. Applied to <code>plan.md</code>.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="This work · Type the held predicate as Fn(&amp;LfSessionId) -&gt; bool" recommendation="Fix here">
+    <p><strong>Cost:</strong> Trivial (cleaner signature, zero extra conversions).</p>
+    <p>
+      <code>AgentProcessState.session_id</code>, <code>Registry::held_terminal</code>, and <code>recover_conversations</code> all take
+      <code>&amp;LfSessionId</code>. Using <code>&amp;LfSessionId</code> instead of <code>&amp;str</code> lets <code>server/recovery.rs</code> define
+      one <code>held</code> closure and pass it to both <code>ops::recovery::settle</code> and <code>recover_conversations</code>. Applied to <code>plan.md</code>.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="Separate outcome (Note) · Overloaded attached_pid column on held terminals" recommendation="Drop">
+    <p><strong>Cost:</strong> High (touches 6 queries across <code>session_recovery</code>, <code>session_idle</code>, <code>steers</code>, <code>processes</code>, <code>attachment</code>, plus a staged migration).</p>
+    <p>
+      <code>attached_pid</code> holds <code>lf_pid</code> for direct launches and <code>child.pid</code> for held terminals. That overload is why
+      <code>holder_dead</code> misread held terminals as abandoned. Threading <code>Registry::held_terminal</code> into <code>reap_in</code> cleanly
+      separates live server ownership from crashed-server orphans without a schema migration; no separate Task needed now. Recorded under <code>## Deferred findings</code>.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f5" title="Speculative note · Pass::Ended (&gt;800 ms SETTLE_WAIT) and Command::Resolved settlement window" recommendation="Drop">
+    <p><strong>Cost:</strong> Medium (risks complicating <code>Registry::live</code> semantics used by <code>session.open</code> and <code>session_terminal_for</code>).</p>
+    <p>
+      If SQLite stays locked past <code>SETTLE_WAIT</code> (800 ms) so <code>Pass::Ended</code> removes the terminal from <code>live</code> while
+      <code>settling.linger()</code> still runs, or when a slow pending holder resolves via <code>Command::Resolved</code> before <code>StoreWork::Settle</code>
+      finishes, <code>held_terminal</code> is briefly <code>None</code>. Layer 1 (<code>Departure</code>-only takeover) already guarantees the real exit code
+      and <code>agent_exit_code</code> survive even if <code>reap_in</code> runs in that window; only a rare unbound interactive session could get premature
+      <code>completed_at</code>. Kept as a deferred note, not a fix here.
+    </p>
+  </lf-component>
+</section>

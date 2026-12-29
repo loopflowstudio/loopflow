@@ -47,13 +47,14 @@ Earlier PRs checked:
 
 | Noun | Disposition | Reason / behavior |
 |---|---|---|
-| `NativeOutcome` (`status`, `interrupted`, `moved`) | **survives** (behavior tightened) | Distinctly models exit status, caller/signal interrupt (`interrupted`), and recorded takeover (`moved`). `interrupted` no longer absorbs non-departure `attachment_lost`; `capture_outcome()` collapses to `!self.failed()`. |
-| `Departure` (`Terminal`, `Machine`) | **survives** | Single canonical proof that a mover took over an attachment; every live takeover via `stop_session_agent` writes it (including `Terminal { to: None }`, which formats to a non-empty notice). |
+| `exit::attachment_lost` | **deleted** | False proxy for `Departure` with zero callers left once `observe_exit` and Chat's `run_provider` poll read `departure(owner)` directly. |
+| `NativeOutcome` (`status`, `interrupted`, `moved`) | **survives** (behavior tightened) | Distinctly models exit status, caller/signal interrupt (`interrupted`), and recorded takeover (`moved`). `interrupted` no longer absorbs non-departure attachment loss; `capture_outcome()` collapses to `if self.failed() { "failed" } else { "completed" }`. |
+| `Departure` (`Terminal`, `Machine`) | **survives** | Single canonical, token-fenced proof that a mover took over an attachment; every live takeover via `stop_session_agent` writes it (including `Terminal { to: None }`, which formats to a non-empty notice). |
 | `ExitSettlement` / `Settled` | **survives** | Unchanged wire/file receipt and settlement output; no schema or receipt format change. |
-| `lifetime::Client` | **survives** (behavior tightened) | Watches Codex `--remote` attachment for genuine moves (`notice.is_some()`); drops synthetic `Settled { code: 0, moved: false, lines: [] }` when no `Departure` was recorded. |
-| `reap_in` / `ops::recovery::settle` | **survives** (parameter reshaped) | Takes the live held-Session predicate (`terminals.held_terminal(session).is_some()`) directly—no wrapper functions—so `reap_in` skips agents whose held terminal `Registry` currently owns. |
+| `lifetime::Client` | **survives** (behavior tightened) | Watches Codex `--remote` attachment for genuine moves (`notice.is_some()`); stops polling on non-departure detachment without manufacturing `Settled { code: 0, moved: false, lines: [] }` or waking/SIGTERMing `Hosted`. |
+| `reap_in` / `ops::recovery::settle` | **survives** (parameter reshaped) | Takes `held: impl Fn(&LfSessionId) -> bool` directly (matching `AgentProcessState.session_id`, `Registry::held_terminal`, and `recover_conversations`)—no wrapper functions or string conversions—so `reap_in` skips agents whose held terminal `Registry` currently owns. |
 | `registry::Waiting` | **survives** (new internal error beside `OtherRevision`) | Lets `relay::attach_with_terminal` distinguish server-answered `Answered::Waiting` (retry via `reconnect_held`) from "Loopflow server is not running" (fail immediately), while remaining a non-`engine::Error` for existing `registry_tests`. |
-| `relay::finish_ended_exit` | **collapsed** | Unifies the ended-terminal exit handling already in `relay::view` so initial `attach_with_terminal` and reconnect behave identically. |
+| `relay::finish_ended_exit` & `reconnect_held` | **collapsed / tightened** | Unifies the ended-terminal exit handling already in `relay::view` so initial `attach_with_terminal` and reconnect behave identically, and aligns `reconnect_held`'s stdin-EOF handling with `view()` so non-TTY/piped callers wait out `Answered::Waiting` instead of returning `Ok(None)` (exit 0). |
 
 No SQLite migrations, no wire DTO changes, no new persistent state.
 
@@ -64,19 +65,19 @@ No SQLite migrations, no wire DTO changes, no new persistent state.
   - `Registry::live` and `Registry::pending` (in-memory ownership of active held terminals on the running Machine server).
   - `held_terminals` (`ended_at`, `exit_code`) for post-exit `registry::ended` responses.
 - **Affected code:**
-  - `rust/loopflow-execution/src/harness/exit.rs`: `observe_exit` keeps `interrupted` strictly as caller-interrupted (`moved` alone suppresses failure on takeover).
-  - `rust/loopflow-execution/src/harness/native_session.rs`: `NativeOutcome::capture_outcome` returns `"failed"` iff `self.failed()`, keeping moved takeovers `"completed"` and unmoved failures `"failed"`.
+  - `rust/loopflow-execution/src/harness/exit.rs`: delete `attachment_lost`; `observe_exit` keeps `interrupted` strictly as caller-interrupted and reads `moved: owner.and_then(departure)` directly (1 indexed lookup instead of 2).
+  - `rust/loopflow-execution/src/harness/native_session.rs`: `NativeOutcome::capture_outcome` returns `"failed"` iff `self.failed()`, keeping moved takeovers `"completed"` and unmoved failures `"failed"`; Chat-mode Codex `--remote` polling in `run_provider` (`CLIENT_ATTACHMENT_CHECK`) checks `exit::departure(attachment).is_some()` instead of `attachment_lost` so non-departure attachment loss cannot SIGTERM a live client into a spurious exit 143.
   - `rust/loopflow-execution/src/transport/lifetime.rs`: `Client::check` clears `state.attached` and returns `Ok(false)` (no `state.departure`, no wake/SIGTERM) when `attachment_departure` is `None`.
-  - `rust/loopflow-execution/src/harness/agent_process.rs`: `reap_agent_processes` and `reap_in` accept `held: impl Fn(&str) -> bool` and skip agents whose Session is currently held by the live `Registry`.
-  - `rust/loopflow-execution/src/ops/recovery.rs` & `rust/loopflow/src/server/recovery.rs`: thread `held` (`terminals.held_terminal(session).is_some()`) into `ops::recovery::settle` (and update the two `wake.rs` test callers).
+  - `rust/loopflow-execution/src/harness/agent_process.rs`: `reap_agent_processes` and `reap_in` accept `held: impl Fn(&LfSessionId) -> bool` and skip agents at the top of the loop when `held(&agent.session_id)` is `true` (covering both reservations and live/just-exited children).
+  - `rust/loopflow-execution/src/ops/recovery.rs` & `rust/loopflow/src/server/recovery.rs`: define one `let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();` closure in `server/recovery.rs` and pass `&held` into both `ops::recovery::settle(&held)` and `recover_conversations` (and update the two `wake.rs` test callers to pass `|_| false`).
   - `rust/loopflow-execution/src/transport/registry.rs`: insert `(terminal, session)` into `self.live` before `record_opened` writes `attached_pid = child.pid` (rolling back `self.live` if `Entry::new` or `send` fails), closing the launch-to-`live` race window; return `registry::Waiting` on `Answered::Waiting`.
-  - `rust/loopflow-execution/src/transport/relay.rs`: share ended-exit handling between `attach_with_terminal` and `view` reconnect, and retry `registry::Waiting` via `reconnect_held`.
+  - `rust/loopflow-execution/src/transport/relay.rs`: share ended-exit handling (`finish_ended_exit`) between `attach_with_terminal` and `view` reconnect, retry `registry::Waiting` via `reconnect_held`, and fix `reconnect_held` so stdin EOF (`Ok(0)` on `/dev/null` or a closed pipe) stops polling `fd 0` and sleeps `left` instead of returning `Ok(None)` (exit 0 with empty stderr); only interactive TTY `Ctrl+]` detaches.
   - `rust/loopflow/tests/context_launch_tests.rs`: restore the `fail-terminal` resume sub-case in `codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay` asserting exit code 24 and `"codex exited with 24."`.
 - **Absent / error states:**
   - Store unavailable in `settle_exit`: `owner` is `None`, provider's own exit code stands.
-  - `attachment_lost` read error: treated as `false`, provider's own exit code stands.
-  - `attachment_lost == true` with `departure == None`: treated as unmoved (`failed() == !status.success()`), provider's own exit code stands, `finish_attachment` ignores `InvalidAuthority`, and `record_agent_exit_code` still stamps the real exit code on `attachment.agent_process_id`.
-  - `attachment_lost == true` with `departure == Some(notice)`: treated as moved (`code = 0`, `moved = true`, capture `"completed"`, `agent_exit_code` untouched).
+  - `attachment_departure` read error: logged and treated as `None`, provider's own exit code stands.
+  - Attachment changed/released with `departure == None`: treated as unmoved (`failed() == !status.success()`), provider's own exit code stands, `finish_attachment` ignores `InvalidAuthority`, and `record_agent_exit_code` still stamps the real exit code on `attachment.agent_process_id`.
+  - Attachment released with `departure == Some(notice)`: treated as moved (`code = 0`, `moved = true`, capture `"completed"`, `agent_exit_code` untouched).
 
 ## Boundaries & security
 
@@ -85,7 +86,7 @@ No SQLite migrations, no wire DTO changes, no new persistent state.
 
 ## What goes & passed-over approaches
 
-- **Removed:** No files, symbols, or fixtures deleted; the single-marker simplification from PR #1968 in `context_launch_tests.rs` is replaced by the restored `["close-terminal", "fail-terminal"]` loop.
+- **Removed:** `exit::attachment_lost` (deleted — replaced everywhere by `departure(owner)`); the single-marker simplification from PR #1968 in `context_launch_tests.rs` is replaced by the restored `["close-terminal", "fail-terminal"]` loop.
 - **Passed over:**
   - *Recording the Machine server PID in `attached_pid` instead of `child.pid`:* rejected because `held_task_conversations`, `can_retire_held_task`, `end_for_idle`, and `prepare_resume` rely on `attached_pid` identifying the foreground child.
   - *Fixing only `observe_exit` without guarding `reap_in`:* rejected because `reap_in` would still race `finish_attachment` and prematurely stamp `completed_at` on failed unbound interactive sessions hosted in held terminals.
@@ -95,11 +96,18 @@ No SQLite migrations, no wire DTO changes, no new persistent state.
 ## Passes
 
 **Pass 1 (single end-to-end pass):**
-1. Update `observe_exit` (`exit.rs`), `NativeOutcome::capture_outcome` (`native_session.rs`), and `lifetime::Client::check` (`lifetime.rs`) so attachment loss without a recorded `Departure` never masks a non-zero exit.
-2. Thread the live `Registry` held-Session predicate through `server/recovery.rs` → `ops::recovery::settle` → `reap_agent_processes` / `reap_in`, and register `self.live` before `record_opened` in `registry::launch_terminal`.
-3. Handle `ended_exit` and `registry::Waiting` on initial `attach_with_terminal` in `relay.rs` identically to reconnect.
+1. Delete `exit::attachment_lost` and update `observe_exit` (`exit.rs`), `NativeOutcome::capture_outcome` and Chat `--remote` polling (`native_session.rs`), and `lifetime::Client::check` (`lifetime.rs`) so only a recorded `Departure` triggers takeover semantics.
+2. Thread `held: impl Fn(&LfSessionId) -> bool` through `server/recovery.rs` → `ops::recovery::settle` → `reap_agent_processes` / `reap_in` (sharing one `held` closure across `settle` and `recover_conversations`), and register `self.live` before `record_opened` in `registry::launch_terminal`.
+3. Handle `ended_exit` and `registry::Waiting` on initial `attach_with_terminal` in `relay.rs` identically to reconnect, and fix `reconnect_held` so non-TTY/closed stdin does not detach as `Ok(None)` (exit 0).
 4. Add deterministic unit tests covering:
    - `exit::tests`: `reap_in` racing before `settle_exit` (both `client: true` Codex and `client: false` direct provider) still returns exit 24, `"{provider} exited with 24."`, `agent_exit_code = 24`, failed step, and `"failed"` capture.
    - `agent_process::tests`: `reap_in` skips a dead held-terminal agent while `held` is `true`, and reaps it once `held` is `false`.
    - `lifetime::tests`: attachment loss without `Departure` returns `Ok(false)` with `take_departure() == None`.
+   - `registry_tests` / `relay::tests`: initial attach hitting `Answered::Waiting` (during in-flight exit settlement) with non-TTY/EOF stdin waits until settlement commits and returns `CommandExit(code)` instead of `Ok(())`.
 5. Restore the `fail-terminal` resume sub-case in `codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay` (`context_launch_tests.rs`) and run the focused unit and integration test suites.
+
+## Deferred findings
+
+- **Overloaded `attached_pid` column on held terminals (separate outcome, not filed):** `attached_pid` stores the launching `lf` PID for direct launches and `child.pid` for held terminals (read by `held_task_conversations`, `can_retire_held_task`, `resident_sessions`, `idle_conversations`, `recorded_lfs`, and `prepare_resume`). Threading `Registry::held_terminal` into `reap_in` cleanly separates live server ownership from crashed-server orphans without a staged SQLite migration.
+- **`Pass::Ended` (>800 ms `SETTLE_WAIT`) and `Command::Resolved` settlement window (speculative note):** When SQLite contention exceeds `SETTLE_WAIT` (800 ms) so `Pass::Ended` removes the terminal from `live` while `settling.linger()` runs, or when a slow pending holder resolves via `Command::Resolved` before `StoreWork::Settle` finishes `Unsettled::record`, `held_terminal` is briefly `None`. Layer 1 (`Departure`-only takeover) already guarantees the real exit code and `agent_exit_code` survive; only a rare unbound interactive session could receive premature `completed_at`.
+- **`registry::Waiting` vs. broader `ConnectError` enum (minor note):** Adding internal `registry::Waiting` beside `registry::OtherRevision` preserves `registry_tests`'s `!err.is::<engine::Error>()` assertion without refactoring every `registry::connect` error path.

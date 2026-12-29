@@ -1,8 +1,8 @@
-# `memory.*` writes take `repository` in protocol revision 56
+# `memory.*` writes take `repository`
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together to protocol revision 56 (`x-revision: 56`,
-`x-min-revision: 56`). Older clients receive `incompatible` at handshake. No
+servers together to protocol revision 57 (`x-revision: 57`,
+`x-min-revision: 57`). Older clients receive `incompatible` at handshake. No
 SQLite migration is required.
 
 Run `lf page build` again for interactive browser pages. The browser sends

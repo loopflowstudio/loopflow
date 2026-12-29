@@ -20,8 +20,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case name, state }
 
     public init(_ row: MachineReading<MachineState>, holding state: MachineState?) {
-        // machines.state uses the Machine ID as the label for an unnamed peer.
-        name = Self.normalized(row.label, machine: row.machine)
+        name = Self.normalized(row.label)
         switch row.reading {
         case .live(let value):
             self.state = value
@@ -39,9 +38,9 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.state = state
     }
 
-    private static func normalized(_ raw: String?, machine: String? = nil) -> String? {
+    private static func normalized(_ raw: String?) -> String? {
         guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !name.isEmpty, name != machine else { return nil }
+              !name.isEmpty else { return nil }
         return name
     }
 

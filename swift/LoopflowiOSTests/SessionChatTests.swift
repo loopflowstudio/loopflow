@@ -398,7 +398,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let id = "home_unnamed"
-        fixture.feed.ready.apply([.init(machine: id, label: id, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
+        fixture.feed.ready.apply([.init(machine: id, label: nil, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
         let target = ViewAddress.Target.page(machineId: id, workspace: nil, path: "study.html")
         let view = fixture.review(.constant(target)).detail(target)
         _ = try view.inspect().find(text: "This page opens when the Machine reconnects.")

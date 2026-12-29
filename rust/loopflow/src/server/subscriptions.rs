@@ -475,8 +475,9 @@ impl Producer {
     }
 
     async fn machines(&self, mut revisions: watch::Receiver<Option<StoreRevisions>>) -> Result<()> {
-        use super::machines::{held, named, resolve, roster, PeerWatch, Roster, RECONNECT};
+        use super::machines::{named, resolve, roster, PeerWatch, Roster, RECONNECT};
         use loopflow_execution::observe::Cache;
+        use loopflow_model::contract::MachineReadingValue;
         use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
         let mut last_planning = revisions.borrow_and_update().map(|rev| rev.planning);
@@ -560,7 +561,7 @@ impl Producer {
                     };
                     if let Some(answer) = answer {
                         local = Some(resolve(&local_machine, answer, || {
-                            local.as_ref().and_then(held).cloned()
+                            local.as_ref().and_then(MachineReadingValue::held).cloned()
                         }));
                         fleet_changed = true;
                     }

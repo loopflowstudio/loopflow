@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 54 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 57 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -158,11 +158,11 @@ or `{"kind":"inline","yaml":"..."}`.
 one-shot reads and subscriptions from local clients, returning `FleetState`
 (`{ machines: Vec<MachineReading<MachineState>>, set_aside: SetAside }`).
 `machines` lists this Machine first, then registered peers sorted by
-`MachineId`, excluding ended rentals and blank routes. Each entry puts `machine`
-and `label` at the top level beside `reading` (`live | cached | unreachable`);
-`MachineState` carries no inner `machine` field. `set_aside` is computed over
-the unfiltered fleet readings and planning ancestry before any `status` filter
-applies to `machines`.
+`MachineId`, excluding ended rentals and blank routes. Each entry carries
+`machine`, `label` (required, `null` when unnamed), and `reading`
+(`live | cached | unreachable`). `MachineState` carries no inner `machine`
+field. The server computes `set_aside` from all readings and planning
+ancestry before filtering by `status`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,

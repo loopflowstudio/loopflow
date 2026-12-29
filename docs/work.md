@@ -749,6 +749,8 @@ If a peer is offline, its [last saved reading](server.md#machine-routing) keeps
 stale repositories set aside across server restarts. If any Machine has no usable
 reading, including after an SSH identity mismatch, the CLI prints the full
 tree followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+The CLI shows one unnamed peer as `another Machine`. It groups several as
+`<n> other Machines` when they share a set-aside reason or are all unread.
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 

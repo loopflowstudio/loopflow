@@ -20,18 +20,9 @@ pub fn fold(
     let mut current = HashSet::new();
     let mut active = HashSet::new();
     for machine in readings {
-        let state = match &machine.reading {
-            MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-                value
-            }
-            MachineReadingValue::Unreachable { reason, .. } => {
-                unread.push(format!("{} (unreachable: {reason})", machine.label));
-                continue;
-            }
-            _ => {
-                unread.push(machine.label.clone());
-                continue;
-            }
+        let Some(state) = machine.reading.held() else {
+            unread.push(machine);
+            continue;
         };
         for registration in &state.repositories {
             if registration.standing == RegistrationStanding::Current {
@@ -44,7 +35,7 @@ pub fn fold(
     }
     if !unread.is_empty() {
         return Ok(SetAside::Unknown {
-            sentence: format!("No reading from {}", unread.join(", ")),
+            sentence: format!("No reading from {}", describe_machines(&unread)),
         });
     }
     candidates.retain(|id| !current.contains(id));
@@ -56,6 +47,30 @@ pub fn fold(
     let mut repositories: Vec<_> = candidates.into_iter().cloned().collect();
     repositories.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
     Ok(SetAside::Known { repositories })
+}
+
+/// List Machines sharing a set-aside reason, keeping a single unread peer's diagnosis.
+pub fn describe_machines(machines: &[&MachineReading<MachineState>]) -> String {
+    let describe = |name: &str, machine: &MachineReading<MachineState>| match &machine.reading {
+        MachineReadingValue::Unreachable { reason, .. } => {
+            format!("{name} (unreachable: {reason})")
+        }
+        _ => name.to_owned(),
+    };
+    let mut names = Vec::new();
+    let mut unnamed = Vec::new();
+    for &machine in machines {
+        match machine.trimmed_label() {
+            Some(name) => names.push(describe(name, machine)),
+            None => unnamed.push(machine),
+        }
+    }
+    match unnamed.as_slice() {
+        [] => {}
+        [only] => names.push(describe(only.display_name(), only)),
+        many => names.push(format!("{} other Machines", many.len())),
+    }
+    names.join(", ")
 }
 
 #[cfg(test)]
@@ -84,6 +99,25 @@ mod tests {
         assert_eq!(
             fold(&fleet.machines, |_| panic!("no ancestry needed")).unwrap(),
             fleet.set_aside
+        );
+    }
+
+    #[test]
+    fn unnamed_machines_are_counted_after_named_machines() {
+        let mut fleet = readings();
+        let machines = &mut fleet.machines;
+        machines[2].label = Some("  \n".into());
+        assert_eq!(
+            fold(machines, |_| panic!("no ancestry needed")).unwrap(),
+            SetAside::Unknown {
+                sentence: "No reading from 2 other Machines".into()
+            }
+        );
+        machines[0].label = None;
+        machines[1].label = Some("  Mini ".into());
+        assert_eq!(
+            describe_machines(&[&machines[0], &machines[1]]),
+            "Mini, another Machine"
         );
     }
 

@@ -203,12 +203,11 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
-- **`InputField`** owns SwiftUI text input across Desktop, Mobile, shared views, and the design catalog. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField`, and `.searchable` outside `Controls.swift`. Only `ChatComposerInputIOS` may call `.textSelectionTint()` elsewhere.
+- **`InputField`** owns SwiftUI text input across Desktop, Mobile, shared views, and the design catalog. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField`, `.searchable`, `.autocorrectionDisabled`, and `.textInputAutocapitalization` outside `Controls.swift`. Only `ChatComposerInputIOS` may call `.textSelectionTint()` elsewhere.
 
   ```swift
   InputField("Reply", text: $draft, lines: .growing(1...6), focus: $replying)
-      .textInputAutocapitalization(.never)
-      .autocorrectionDisabled()
+      .asTyped()
   InputField("Work instructions", text: $prompt, lines: .editor, style: .bare, focus: $editing)
       .modifier(BorderedSurface())
   InputField.search("Find a file", text: $term, focus: $searching) { openFirstMatch() }
@@ -217,7 +216,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 
   - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.
   - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged.
-  - On Mobile, every `InputField` preserves straight quotes, double hyphens, and spacing. Keep autocorrection and autocapitalization for prose. For commands and tokens, including Machine addresses, disable both as shown in the Reply example.
+  - On Mobile, every `InputField` preserves straight quotes, double hyphens, and spacing. Keep autocorrection and autocapitalization for prose. For commands, tokens, and search terms (such as Reply, Machine addresses, and Chat Find or command fields), chain `.asTyped()` directly on `InputField(...)` before general `View` modifiers so input like `lf status` stays lowercase and uncorrected on Mobile without `#if os(iOS)`.
   - In native editors such as Chat and terminal Find, call `keepTypedText()` on the `NSTextView` or `UITextView` to apply the same platform rule.
   - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
   - `InputField.search` shows a magnifier and, while the field has text, a clear button. Pass `focus` and `onSubmit` as needed. Callers handle Escape so Settings can clear the field and sheets can dismiss. Mobile shows the search keyboard without autocorrection or autocapitalization. Apply `.ground(_:)` after `.modifier(MobileListSearch(...))` so the opaque search bar below navigation inherits the list’s ground.

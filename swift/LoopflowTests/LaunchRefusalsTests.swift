@@ -1,6 +1,7 @@
 @testable import Loopflow
 import Foundation
 import Testing
+import ViewInspector
 @testable import LoopflowMac
 
 func missingCheckout(on machine: String? = "away", repository: WorkId = WorkId("repo_app"),
@@ -38,15 +39,32 @@ struct LaunchRefusalsTests {
         let current = try report(.current)
         let repo = try #require(current.state?.repositories.first?.repositoryId)
         #expect(refusals.take(missingCheckout(repository: repo), for: work))
-        func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
-            MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
-        }
         #expect(callout(current) == nil)
         #expect(try callout(report(.temporary)) == nil)
         #expect(try callout(report(.unreadable)) != nil)
         #expect(try callout(report(.removed)) != nil)
         #expect(callout(current.cached) != nil)
         #expect(callout(nil) != nil)
+    }
+
+    @Test func missingCheckoutShowsCachedTimeAndOmitsLiveStatus() throws {
+        let machines = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing).machines
+        let live = try #require(machines["away"])
+        let repo = try #require(live.state?.repositories.first?.repositoryId)
+        #expect(refusals.take(missingCheckout(repository: repo), for: work))
+        func labels(_ report: MachineReport) throws -> [String] {
+            let view = try #require(callout(report))
+            return try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+        }
+        let cached = live.cached
+        #expect(try labels(cached).contains(cached.freshness))
+        let liveLabels = try labels(live)
+        #expect(!liveLabels.contains("live"))
+        #expect(!liveLabels.contains(cached.freshness))
+    }
+
+    private func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
+        MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {

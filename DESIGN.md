@@ -209,11 +209,11 @@ Signals render inside the declared slot of the smallest scope containing their c
   InputField.code("Agent overrides", text: $yaml)
   ```
 
-  - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.
+  - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label. On macOS, `.editor` disables smart quotes, smart dashes, text replacement, and automatic spelling correction so text like `lf worktree create "auth probe" --stack` stays as typed.
   - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
   - `InputField.search` shows a magnifier and, while the field has text, a clear button. Pass `focus` and `onSubmit` as needed. Callers handle Escape so Settings can clear the field and sheets can dismiss. Mobile shows the search keyboard. Apply `.ground(_:)` after `.modifier(MobileListSearch(...))` so the opaque search bar below navigation inherits the list’s ground.
   - Use `InputField.trigger("Search", shortcut: "⌘K") { openSearch() }` for a button with a magnifier and keycap.
-  - `InputField.code` uses `Typography.mono` and disables spelling correction for structured text such as YAML. On macOS it disables smart quotes, smart dashes, and text replacement so `args: ["--fast"]` stays as typed. On Mobile it disables autocapitalization.
+  - `InputField.code` uses `.editor` with `Typography.mono` for structured text such as YAML. On Mobile it disables autocorrection and autocapitalization.
 - **Switches, menus & settings (`SegmentedSwitch`, `DropdownMenu`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **`SectionHeading`** pairs a quiet section title with an optional trailing detail.
 
@@ -224,9 +224,9 @@ each theme's ground, ink, and fills. The check excludes individual semantic
 marks with a one-device-pixel margin (ignoring zero-size anchors from dropped
 `MetaLine` facts), and an injected stripe verifies that excess color fails.
 
-When a shared control replaces app-local styling, update the affected target's
-count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
-`DesignRatchetTests` rejects increases and stale counts.
+After any `swift/` edit or refactor, run
+`scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`
+and commit any lowered count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
 
 ## Motion, haptics & copy
 

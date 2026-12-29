@@ -547,8 +547,7 @@ final class WorkStore {
     }
 
     func machineFreshness(_ id: String) -> String {
-        guard let machine = machines[id] else { return "awaiting report" }
-        return machine.stateReach.freshness(observedAt: machine.state?.observedAt)
+        machines[id]?.freshness ?? "awaiting report"
     }
 
     func canSteer(_ target: SteerTarget, on machine: String?) -> Bool {

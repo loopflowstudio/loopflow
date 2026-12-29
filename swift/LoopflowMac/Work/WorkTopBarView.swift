@@ -147,8 +147,7 @@ struct WorkHealthSummary: Equatable {
             case .unreachable: kind = .unreachable
             }
             rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.label,
-                            sentence: machine.stateReach.freshness(observedAt: machine.state?.observedAt),
-                            evidence: nil))
+                            sentence: machine.freshness, evidence: nil))
             return rows
         }
     }

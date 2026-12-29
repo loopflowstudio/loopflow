@@ -865,9 +865,5 @@ fn local_command(argv: &[&str]) -> Command {
 }
 
 pub(crate) fn name(machine: &Machine) -> String {
-    match &machine.label {
-        Some(label) => label.clone(),
-        None if machine.is_local() => crate::store::ownership::local_label(),
-        None => machine.route.clone(),
-    }
+    crate::store::machines::display_label(machine).unwrap_or_else(|| machine.route.clone())
 }

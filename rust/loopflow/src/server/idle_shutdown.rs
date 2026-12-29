@@ -6,6 +6,7 @@ use anyhow::Result;
 use loopflow_execution::config::{self, SessionConfig};
 use loopflow_execution::ops::session;
 use loopflow_execution::transport::registry::Registry;
+use loopflow_model::revisions::StoreRevisions;
 use loopflow_storage::sqlite::session_idle::ResidentSession;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -14,7 +15,7 @@ const MIN_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Watcher {
-    seen: Option<((i64, i64), SystemTime)>,
+    seen: Option<((i64, i64, i64), SystemTime)>,
     next_at: Option<i64>,
 }
 
@@ -36,14 +37,9 @@ impl Watcher {
         }
     }
 
-    fn read_pass(
-        &mut self,
-        store: &SqliteStore,
-        terminals: &Registry,
-        now: SystemTime,
-    ) -> Result<()> {
-        let revisions = store.revisions()?;
-        let revisions = (revisions.planning, revisions.sessions);
+    fn begin_pass(&mut self, revisions: StoreRevisions, now: SystemTime) -> bool {
+        // Viewer holds live on held_terminals, which advances processes.
+        let revisions = (revisions.planning, revisions.sessions, revisions.processes);
         let at = unix(now);
         if self.seen.is_some_and(|(seen, read)| {
             now.duration_since(read).is_ok_and(|elapsed| {
@@ -58,10 +54,23 @@ impl Watcher {
             if self.seen.is_some_and(|(seen, _)| seen != revisions) {
                 self.next_at = Some(at);
             }
-            return Ok(());
+            return false;
         }
         self.seen = Some((revisions, now));
         self.next_at = None;
+        true
+    }
+
+    fn read_pass(
+        &mut self,
+        store: &SqliteStore,
+        terminals: &Registry,
+        now: SystemTime,
+    ) -> Result<()> {
+        if !self.begin_pass(store.revisions()?, now) {
+            return Ok(());
+        }
+        let at = unix(now);
         let settings = config::resolved(None, None)?;
         let policy = &settings.config.session;
         if policy.idle_shutdown_seconds == 0 && policy.max_resident.is_none() {
@@ -145,6 +154,29 @@ mod tests {
             observed_at: observed,
             viewer_absent_at: detached,
         }
+    }
+
+    #[test]
+    fn viewer_changes_wake_idle_shutdown_but_task_updates_and_history_do_not() {
+        let mut watcher = Watcher::default();
+        let mut revisions = loopflow_model::revisions::Revisions::default().to_store_revisions();
+        let start = SystemTime::UNIX_EPOCH;
+        assert!(watcher.begin_pass(revisions, start));
+
+        let now = start + MIN_INTERVAL;
+        revisions.task_updates += 1;
+        assert!(!watcher.begin_pass(revisions, now));
+        revisions.history += 1;
+        assert!(!watcher.begin_pass(revisions, now));
+
+        revisions.processes += 1;
+        assert!(watcher.begin_pass(revisions, now));
+
+        // A second viewer change during the rate limit still schedules a pass.
+        revisions.processes += 1;
+        assert!(!watcher.begin_pass(revisions, now));
+        assert_eq!(watcher.wait(now), MIN_INTERVAL);
+        assert!(watcher.begin_pass(revisions, now + MIN_INTERVAL));
     }
 
     #[test]

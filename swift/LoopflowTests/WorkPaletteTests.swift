@@ -45,14 +45,17 @@ struct WorkPaletteTests {
         let stage = rgb(colors.stage.color, environment)
         let unfocused = rgb(colors.stageUnfocused.color, environment)
         for base in [rgb(colors.desk.color, environment), stage, unfocused] {
-            let selected = composite(rgb(palette.selectionFill, environment), over: base)
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
+        }
+        for ground in Ground.selectedRow {
+            let base = rgb(colors[ground].color, environment)
+            let selected = composite(rgb(palette.selectionFill, environment), over: base)
             for ink in [palette.text, palette.textSecondary] {
-                #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selection")
+                #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selected \(ground)")
             }
             for ink in [palette.selectionEdge, palette.keyboardFocus, palette.working, palette.available,
                         palette.warning, palette.failure, palette.success, palette.stoppedTone.ink] {
-                #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selection")
+                #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selected \(ground)")
             }
         }
         let well = composite(rgb(palette.codeWell, environment), over: stage)
@@ -99,14 +102,32 @@ struct WorkPaletteTests {
         #expect(!colors.readabilityErrors.isEmpty)
     }
 
-    @Test("A selected row unreadable on a sheet or bordered surface invalidates a theme",
-          arguments: [false, true], [Ground.surface, .background])
-    func selectedRowOffStage(dark: Bool, ground: Ground) {
+    @Test("Only the selected row on a sheet or bordered surface fails contrast", arguments: [false, true])
+    func selectedRowOffStage(dark: Bool) {
         var colors = (dark ? LoopflowPalette.dark : .light).definition
-        let base = colors.textSecondary
-        if ground == .surface { colors.surface = base } else { colors.background = base }
-        let selected = base.mixed(with: colors.selectionFill.rgb, amount: colors.selectionFill.opacity)
-        #expect(colors.readabilityErrors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        if dark {
+            colors.selectionFill.opacity = 0.18
+        } else {
+            colors.background = ThemeRGB(0xE3E3E3)
+            colors.textSelectionFill = ThemeRGB(0xBCBCBC)
+        }
+        let base = dark ? colors.surface : colors.background
+        #expect(base != colors.stage)
+        #expect(colors.textSecondary.contrast(base) >= 4.5)
+        let selected = colors.selectionFill.over(base)
+        #expect(colors.readabilityErrors == [
+            "App selected row secondary text requires 4.5:1 contrast (\(colors.textSecondary.css) on \(selected.css))."
+        ])
+    }
+
+    @Test("A stage shared with a sheet or bordered surface reports each failure once", arguments: [false, true])
+    func selectedRowAliases(dark: Bool) {
+        var colors = (dark ? LoopflowPalette.dark : .light).definition
+        colors.selectionFill.opacity = 0.3
+        let selected = colors.selectionFill.over(colors.stage)
+        let errors = colors.readabilityErrors
+        #expect(errors.contains { $0.hasPrefix("App selected row secondary text") && $0.contains(selected.css) })
+        #expect(Set(errors).count == errors.count)
     }
 
     @Test("Composer publishes the well over its inherited ground only when focused", arguments: [false, true])

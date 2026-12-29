@@ -271,7 +271,8 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selected_rows = [mix(base, text, opacity) for base in (desk, stage)]
+    unfocused = mix(stage, desk, 0.5)
+    selected_rows = [mix(base, text, opacity) for base in (desk, stage, unfocused, ladder[1], bg)]
     stage_well = mix(stage, text, 0.05)
     insets = [stage_well, mix(stage, text, 0.085)]
 
@@ -343,7 +344,6 @@ def generate(spec, dark):
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
 
-    unfocused = mix(stage, desk, 0.5)
     plain = [desk, stage, unfocused, ladder[1], *insets]
     words = [roles["diff-added"], roles["diff-removed"]]
     tints = words.copy()

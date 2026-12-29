@@ -131,3 +131,7 @@ Keep the branch timeout diagnostic and main’s repository-scoped fixture lookup
 ## Sync onto 123bd0fe12
 
 The footprint scan reads filesystem metadata only. Include its required report and check during verification while keeping the hold check ahead of it and skipping the existing process, Git and file-access probes.
+
+## Sync onto 125b524c86
+
+Share schema validation by store identity and reuse attachments only while history identity matches. Register the reader-floor shutdown signal before either server mode reads the store. The callback adds no store writes or background workers to a held start.

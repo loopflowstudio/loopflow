@@ -7,8 +7,7 @@ use anyhow::{anyhow, Result};
 
 use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::machine::wire::TrackerSyncTarget;
-use loopflow_execution::ops::tracker;
-use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
+use loopflow_execution::ops::{plan_hub, tracker};
 use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
     ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
@@ -132,35 +131,10 @@ fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
 
 /// Synchronize the spoke's edits before the hub drains the Task's tracker queue.
 pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
-    sync_at_hub(directory, issue, |root, store| {
-        if tracker::local_tracker(&store.sqlite, root).is_none() {
-            return Ok(tracker::local_report(Some(store), root, issue)?);
-        }
-        tracker::request_sync(
-            root,
-            TrackerSyncTarget::Work {
-                selector: issue.to_owned(),
-            },
-        )?
-        .ok_or_else(|| anyhow!("Machine server returned no tracker report"))
-    })
-}
-
-pub(super) fn sync_task_served(directory: &Path, issue: &str) -> Result<String> {
-    sync_at_hub(directory, issue, |root, _| {
-        Ok(tracker::sync_work(root, issue)?)
-    })
-}
-
-fn sync_at_hub(
-    directory: &Path,
-    issue: &str,
-    sync: impl FnOnce(&Path, &Store) -> Result<String>,
-) -> Result<String> {
     let store = loopflow_execution::store::read_existing_registry()?;
     let path = status_repository(directory)?;
     let Some(store) = store else {
-        return Ok(tracker::local_report(None, &path, issue)?);
+        return Err(tracker::fresh_home_error(&path, issue).into());
     };
     if let Some(hub) = remote_hub(&store)? {
         // The first exchange can replace a temporary identifier with the
@@ -186,7 +160,19 @@ fn sync_at_hub(
         }
         return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
     }
-    sync(&path, &store)
+    if loopflow_execution::journal::request::active() {
+        return Ok(tracker::sync_work(&path, issue)?);
+    }
+    if tracker::local_tracker(&store.sqlite, &path).is_none() {
+        return Ok(tracker::local_report(&store, &path, issue)?);
+    }
+    tracker::request_sync(
+        &path,
+        TrackerSyncTarget::Work {
+            selector: issue.to_owned(),
+        },
+    )?
+    .ok_or_else(|| anyhow!("Machine server returned no tracker report"))
 }
 
 /// `lf repo tracker --subscribe`: `lf repo tracker --json` now and each time
@@ -275,7 +261,7 @@ pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let Some(store) = store else {
         return Ok(TrackerStatus {
-            tracker: configured_tracker(Path::new(repo))?
+            tracker: tracker::configured_tracker(Path::new(repo))?
                 .map(|tracker| tracker.as_str().to_owned()),
             hub: None,
             actions: Vec::new(),
@@ -332,7 +318,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
 }
 
 pub(crate) fn local_tracker_reading(store: &SqliteStore, repo: &str) -> Result<TrackerReading> {
-    let Some(tracker) = configured_tracker(Path::new(repo))? else {
+    let Some(tracker) = tracker::configured_tracker(Path::new(repo))? else {
         return Ok(empty_tracker_reading());
     };
     let provider: Provider = tracker.as_str().parse()?;
@@ -356,7 +342,7 @@ fn saved_tracker_reading(
     repo: &str,
     carrier: &mut HubCarrier,
 ) -> Result<TrackerReading> {
-    let expected = configured_tracker(Path::new(repo))?;
+    let expected = tracker::configured_tracker(Path::new(repo))?;
     let saved = store.hub_tracker_reading(repo, &carrier.machine_id)?;
     let refresh_error = saved.as_ref().and_then(|saved| saved.error.as_deref());
     if let Some(error) = refresh_error {

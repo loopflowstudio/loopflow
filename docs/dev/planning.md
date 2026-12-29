@@ -118,12 +118,11 @@ store lacks the Work, sync uses the same `fetch_from_tracker` path as `lf run`.
 Linear registers the repository when it saves the issue. Asana requires a
 locally saved Task.
 
-Post-create claim sync after `lf work create --run` also runs inside the hub's
-Machine server: served `work.create` calls `sync_claim` in `after_reply`, and
-CLI `lf work create --run` requests `tracker.sync` (target `Claim`, logging a
-warning if the server is unavailable and leaving queued actions for the
-server's periodic pass). In both paths, the default-branch Git fetch runs in
-the calling process afterward.
+After `lf work create --run`, the CLI requests `tracker.sync` (target `Claim`)
+only where this Machine carries the tracker. If the server is unavailable,
+the CLI logs a warning and leaves queued actions for the next server pass.
+Served `work.create` runs `sync_claim` in `after_reply`. Both paths fetch the
+default Git branch afterward, even without a tracker.
 
 Linear sync reads the Team delta and drains pending saves. If the Work links
 a Linear Project, it also scans that Project. Inventory pages hold up to 250

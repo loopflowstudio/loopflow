@@ -504,7 +504,7 @@ writes! {
     /// `lf work link sync`: exchange this Work with its tracker.
     #[serde(rename = "work.link.sync")]
     WorkLinkSync { work_id: WorkId } => String;
-    { work_id } => super::tracker::sync_task_served(&parent_scope(work_id)?.directory, work_id.as_str())?,
+    { work_id } => super::tracker::sync_task(&parent_scope(work_id)?.directory, work_id.as_str())?,
 
     /// Attend Work, or stop, on the Machine that runs it, or on `machine`.
     #[serde(rename = "work.attend")]

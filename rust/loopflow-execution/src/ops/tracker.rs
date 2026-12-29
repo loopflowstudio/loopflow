@@ -277,15 +277,18 @@ pub fn sync_target(directory: &Path, target: TrackerSyncTarget) -> OpsResult<Opt
     }
 }
 
-pub fn local_report(store: Option<&Store>, root: &Path, issue: &str) -> OpsResult<String> {
-    let Some(store) = store else {
-        let tracker = configured_tracker(root)
-            .map_err(message)?
-            .ok_or_else(|| task_not_found(issue))?;
-        return Err(super::linear::missing_credential(
-            tracker.as_str().parse().map_err(message)?,
-        ));
-    };
+pub fn fresh_home_error(root: &Path, issue: &str) -> OpsError {
+    match configured_tracker(root) {
+        Ok(Some(tracker)) => tracker
+            .as_str()
+            .parse()
+            .map_or_else(message, super::linear::missing_credential),
+        Ok(None) => task_not_found(issue),
+        Err(error) => message(error),
+    }
+}
+
+pub fn local_report(store: &Store, root: &Path, issue: &str) -> OpsResult<String> {
     let work = store
         .sqlite
         .work_at(&root.to_string_lossy(), issue)
@@ -302,7 +305,7 @@ pub fn sync_work(repo: &Path, issue: &str) -> OpsResult<String> {
         let root = repository.as_path();
         let store = super::task::task_store().await?;
         let Some(tracker) = local_tracker(&store.sqlite, root) else {
-            return local_report(Some(&store), root, issue);
+            return local_report(&store, root, issue);
         };
 
         let repo = root.to_string_lossy();
@@ -376,8 +379,8 @@ async fn sync_tracked_task(
         .await
         .map_err(message)?
         .ok_or_else(|| message("Task is missing"))?;
+    let sync = store.task_tracker_sync(&saved.id).map_err(message)?;
     if saved.tracker_id.is_none() {
-        let sync = store.task_tracker_sync(&saved.id).map_err(message)?;
         let reason = sync
             .actions
             .iter()
@@ -389,7 +392,7 @@ async fn sync_tracked_task(
             tracker.display_name()
         )));
     }
-    let open = store.task_tracker_sync(&saved.id).map_err(message)?.lines();
+    let open = sync.lines();
     Ok(if open.is_empty() {
         format!("{}: nothing open", saved.identifier)
     } else {

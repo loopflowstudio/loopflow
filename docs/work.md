@@ -1188,13 +1188,10 @@ Project and unscoped saves print ``Saved locally; planning synchronization
 pending. See `lf repo tracker`.`` instead. If the saved item confirms within
 5 seconds, nothing prints even when older backlog remains queued.
 
-`lf work create --run` and explicit syncs (`lf work link sync`) route their
-tracker exchange through the local Machine server on a hub rather than opening
-a tracker client inside the CLI process. After `lf work create --run`, the CLI
-asks the local server to run the 5-second claim sync and logs a warning if the
-server is unavailable, leaving the queued save for the server's background pass
-once it starts. Explicit syncs (`lf work link sync`) and background polling
-keep a 15-second timeout per request to drain queued work.
+On a hub with a tracker, `lf work create --run` asks the local Machine server
+to sync the claim within 5 seconds. If the server is unavailable, the CLI logs
+a warning and the save stays queued until the server resumes. Explicit syncs
+(`lf work link sync`) and background polling allow 15 seconds per request.
 
 When the hub accepts a new title for LOO-412, it saves the title and queues
 the Linear update together. Your laptop can show `nothing unsent` while
@@ -1394,25 +1391,10 @@ Clearing the Work's short name leaves the Project name intact. Asana copies
 Project details at creation and continues to sync membership.
 
 `lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
-On a hub with a configured tracker, it asks the local Machine server to run the
-exchange instead of talking to Linear or Asana from the CLI process:
-
-```text
-$ lf work link sync LOO-12
-LOO-12: nothing open
-```
-
-If the local Machine server is stopped on a tracker-bound hub, sync refuses
-rather than falling back to an in-process tracker client:
-
-```text
-$ lf work link sync LOO-12
-Error: only the Machine server syncs with the tracker: Loopflow server unavailable; check `lf server status` and the selected installation
-```
-
-Check `lf server status` or run `lf install server` to bring the server up.
-Repositories without a configured tracker still resolve locally without a
-running server.
+On a hub with a tracker, the local Machine server runs the exchange. If sync
+reports `Loopflow server unavailable`, check `lf server status` or run
+`lf install server` to bring it up. Repositories without a tracker resolve
+locally even when the server is stopped.
 
 On a fresh Machine, sync tells you how to sign in to the configured tracker.
 Without a tracker, it reports that the Task was not found. Neither case creates
@@ -1626,9 +1608,9 @@ On a fresh Machine with no store, this command prints `nothing unsent` and
 leaves the store absent.
 
 `lf work link sync <WORK>` asks the hub's Machine server to exchange that Work's
-issue and Project actions with Linear or Asana (refusing on a tracker-bound hub
-if the local server is stopped). From a spoke, the local server exchanges plan
-edits first, forwards the sync to the hub, and pulls the hub's updates back.
+issue and Project actions with Linear or Asana. On a spoke, the CLI exchanges
+plan edits through the local server, forwards the sync to the hub over SSH,
+then pulls the hub's updates back.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive

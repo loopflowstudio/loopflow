@@ -587,18 +587,25 @@ and expands:
   Omit `creation_id` to generate one per click.
 
 Memory buttons carry the checkout's `repository` ID, so Desktop and Mobile can
-run them on any Machine with that repository registered.
+run them on any Machine with that repository registered—even if the checkout
+folder is missing on disk.
 
-- For `memory.add`, omit `target` or use `{"kind":"ambient"}` to save to the
-  page's Work. The compiler resolves that Work at build time and fails if it
-  is unregistered. Repository and Session pages save to the repository.
+- For `memory.add`, omit `work_id` to save to the page's Work. The compiler
+  fills in `work_id` at build time and fails if the page's Work is
+  unregistered. Repository and Session pages save to the repository. Pass
+  `work_id` (a Work ID or Work address in this repository, such as `billing` or
+  `LOO-14`) to save to another Work.
 - For `memory.edit`, `memory.promote`, and `memory.retire`, use a full ID or a
-  unique prefix from `lf memory ls`. Promotion requires a target. Use
-  `{"kind":"ambient"}` to move the note one level up.
+  unique prefix from `lf memory ls`. For `memory.promote`, omit `target` (or
+  pass `null`) to move the note one level up, or pass an ancestor Work ID or
+  Work address in `target`. Unknown or foreign Work addresses fail
+  `lf page build`.
 
 ```html
 <button data-lf='{"kind":"memory.add","body":"Retry budgets reset per Task, not per process."}'>Save note</button>
 <button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
+<button data-lf='{"kind":"memory.promote","id":"mem_4d8b"}'>Promote one level up</button>
+<button data-lf='{"kind":"memory.promote","id":"mem_4d8b","target":"billing"}'>Promote to billing</button>
 ```
 
 In the browser, **Run** applies the change and shows the note's full ID for use

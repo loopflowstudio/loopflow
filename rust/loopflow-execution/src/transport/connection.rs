@@ -273,7 +273,7 @@ impl Status {
         // Readiness belongs to this first call, never to a Retry cycle. A failed
         // setup consumes it too; installation must repair availability separately.
         let setup_error = if initial {
-            match self.prepare() {
+            match self.prepare(input) {
                 Ok(false) => return Ok(None),
                 Ok(true) => None,
                 Err(error) => {
@@ -300,7 +300,7 @@ impl Status {
                 };
                 let until = Instant::now() + delay;
                 while Instant::now() < until {
-                    if !self.wait(Duration::from_millis(50))? {
+                    if !self.wait(input, Duration::from_millis(50))? {
                         return Ok(None);
                     }
                 }
@@ -310,7 +310,7 @@ impl Status {
                     let _ = send.send(route.attach());
                 });
                 let result = loop {
-                    if !self.wait(Duration::from_millis(50))? {
+                    if !self.wait(input, Duration::from_millis(50))? {
                         return Ok(None);
                     }
                     match receive.try_recv() {
@@ -354,7 +354,7 @@ impl Status {
             };
             self.publish("unavailable", Some(&message));
             loop {
-                if !self.wait(Duration::from_millis(100))? {
+                if !self.wait(input, Duration::from_millis(100))? {
                     return Ok(None);
                 }
                 if std::mem::take(&mut self.retry) {
@@ -367,7 +367,7 @@ impl Status {
 
     // Hold the setup child here, so closing a pane cannot leave an installer
     // waiting on the registration lock after its viewer has gone away.
-    fn prepare(&mut self) -> Result<bool> {
+    fn prepare(&mut self, input: &mut super::RelayInput) -> Result<bool> {
         let diagnostic = self.path.with_extension("setup");
         let mut child = crate::installation::server::readiness_command()?
             .stdout(Stdio::null())
@@ -376,7 +376,7 @@ impl Status {
         let deadline = Instant::now() + Duration::from_secs(30);
         let result = (|| -> Result<bool> {
             loop {
-                if !self.wait(Duration::from_millis(50))? {
+                if !self.wait(input, Duration::from_millis(50))? {
                     return Ok(false);
                 }
                 if let Some(status) = child.try_wait()? {
@@ -399,7 +399,7 @@ impl Status {
 
     // Raw keys are discarded, never treated as Retry or queued across a
     // connection boundary. Closure cancels even a blocked handshake.
-    fn wait(&mut self, delay: Duration) -> io::Result<bool> {
+    fn wait(&mut self, input: &mut super::RelayInput, delay: Duration) -> io::Result<bool> {
         if self.closed() {
             return Ok(false);
         }
@@ -416,6 +416,7 @@ impl Status {
         }
         let mut bytes = [0; 8192];
         let n = io::stdin().read(&mut bytes)?;
+        input.discard(&bytes[..n]);
         Ok(n != 0 && !bytes[..n].contains(&0x1d))
     }
 }

@@ -420,6 +420,7 @@ struct Viewer {
     id: String,
     nonce: String,
     ids: u64,
+    position: u64,
 }
 impl Viewer {
     fn new(socket: UnixStream) -> Self {
@@ -431,11 +432,13 @@ impl Viewer {
             id: String::new(),
             nonce: String::new(),
             ids: 0,
+            position: 0,
         }
     }
 
     #[track_caller]
     fn attach(mut self, request: Value) -> Self {
+        self.position = request["from"].as_u64().unwrap_or(0);
         self.request(request);
         let attached = self.until_reply();
         assert_eq!(attached["kind"], "attached", "{attached}");
@@ -460,7 +463,11 @@ impl Viewer {
     fn next(&mut self) -> Option<Item> {
         let (mut tag, mut payload) = read_frame(&mut self.socket)?;
         while tag == POSITION {
+            self.position = u64::from_be_bytes(payload.try_into().unwrap());
             (tag, payload) = read_frame(&mut self.socket)?;
+        }
+        if tag == OUT {
+            self.position += payload.len() as u64;
         }
         Some(match tag {
             REPLY => Item::Reply(serde_json::from_slice(&payload).unwrap()),
@@ -1694,6 +1701,92 @@ fn fresh_attach_replays_history_and_resizes_the_pty() {
 }
 
 #[test]
+fn unviewed_held_session_is_not_resized_during_server_recovery() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let start = |name: &str| {
+        let held = fixture.start_held(&[
+            "python3",
+            "-c",
+            r#"
+import os, signal, sys, tty
+from pathlib import Path
+
+tty.setraw(0)
+home = Path.home()
+name = sys.argv[1]
+log = (home / name).open("wb", buffering=0)
+def resized(*args):
+    size = f"width={os.get_terminal_size().columns}\n".encode()
+    log.write(size)
+    os.write(1, size)
+
+signal.signal(signal.SIGWINCH, resized)
+if name == "wrapped":
+    sys.stdout.buffer.write(b"\x1b[H" * 750_000)
+    sys.stdout.buffer.flush()
+os.write(1, b"before\x1b[6n")
+assert sys.stdin.buffer.read(6) == b"\x1b[1;1R"
+(home / (name + "-ready")).write_text("ready")
+while os.read(0, 1) == b"?":
+    os.write(1, b"online")
+"#,
+            name,
+        ]);
+        fixture.wait_file(&format!("{name}-ready"));
+        held
+    };
+    let widths = |name: &str| std::fs::read_to_string(fixture.home.path().join(name)).unwrap();
+    let idle = start("idle");
+    let wrapped = start("wrapped");
+    let active = start("active");
+    let mut view = fixture.held_viewer(&active);
+    until_out(&mut view, "width=80\n");
+    for cols in [80, 100] {
+        service.restart();
+        service.ready();
+        view = fixture.held_attach(
+            &active,
+            json!({"kind":"attach","rows":24,"cols":cols,"from":view.position}),
+        );
+        let caught_up = view.until_event("live");
+        assert!(!caught_up
+            .iter()
+            .any(|item| matches!(item, Item::Snapshot(_))));
+        view.input("?");
+        until_out(&mut view, "online");
+        assert_eq!(widths("idle"), "");
+        assert_eq!(widths("wrapped"), "");
+    }
+    let mut repaint = fixture.held_viewer(&wrapped);
+    let initial = repaint.until_event("owner");
+    assert!(String::from_utf8_lossy(&out(&initial)).contains("before"));
+    until_out(&mut repaint, "width=80\n");
+    repaint.input("!");
+    repaint.finish();
+    assert_eq!(widths("wrapped"), "width=79\nwidth=80\n");
+
+    let mut later = fixture.held_viewer(&idle);
+    let initial = later.until_event("owner");
+    assert!(String::from_utf8_lossy(&out(&initial)).contains("before"));
+    until_out(&mut later, "width=80\n");
+
+    // Handoff at a new width, then reclaim at the same width.
+    let mut wide = fixture.held_attach(&active, json!({"kind":"attach","rows":24,"cols":120}));
+    until_out(&mut wide, "width=120\n");
+    view.request(json!({"kind":"resize","rows":24,"cols":120}));
+    view.request(json!({"kind":"focus","focused":true}));
+    until_owner(&mut wide, &view.id);
+    view.request(json!({"kind":"resize","rows":24,"cols":120}));
+    view.input("!");
+    view.finish();
+    later.input("!");
+    later.finish();
+    assert_eq!(widths("active"), "width=80\nwidth=100\nwidth=120\n");
+    assert_eq!(widths("idle"), "width=80\n");
+}
+
+#[test]
 fn wrapped_alt_screen_redraws_and_leaves_a_bounded_preview() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
@@ -1701,7 +1794,7 @@ fn wrapped_alt_screen_redraws_and_leaves_a_bounded_preview() {
         "/bin/sh",
         "-c",
         r#"stty raw -echo
-trap 'printf "\r\nredraw:%s\r\n" "$(stty size)"' WINCH
+trap 'size=$(stty size); echo "$size" >> "$HOME/widths"; printf "\r\nredraw:%s\r\n" "$size"' WINCH
 printf '\033[?1049h\033[?2004h\033[?1000h\033[?1006h\033[>1u'
 for batch in 1 2 3 4 5 6 7; do
     awk 'BEGIN { for (i = 0; i < 10000; i++) printf "\033[H%064d", i }'
@@ -1756,6 +1849,7 @@ printf 'preview-end\033[6n\033]52;c;aGlzdG9yeQ==\007'
     assert_eq!(sizes[0]["rows"], 24);
     assert_eq!(sizes[0]["cols"], 80);
     assert!(events(&redraw, "resize").is_empty());
+    assert_eq!(fixture.wait_file("widths"), "24 79\n24 80\n");
 
     let mut changed = fixture.held_attach(&held, json!({"kind":"attach","rows":30,"cols":100}));
     let redraw = until(&mut changed, |items| {
@@ -1769,6 +1863,7 @@ printf 'preview-end\033[6n\033]52;c;aGlzdG9yeQ==\007'
     assert_eq!(sizes[0]["cols"], 100);
     std::fs::write(fixture.home.path().join("stop-wrap"), "").unwrap();
     changed.finish();
+    assert_eq!(fixture.wait_file("widths"), "24 79\n24 80\n30 100\n");
     fixture.held_ends(&held);
     let preview = fixture.wait_file(&format!("screens/{held}.screen"));
     let body = preview.strip_prefix("lf-terminal-screen/1\n").unwrap();
@@ -1940,10 +2035,12 @@ done
     assert!(!fixture.home.path().join("winch").exists());
 
     second.request(json!({"kind":"focus","focused":true}));
+    second.request(json!({"kind":"focus","focused":true}));
     until_owner(&mut first, &second.id);
     first.request(json!({"kind":"focus","focused":false}));
     first.request(json!({"kind":"controlled"}));
     first.until_reply();
+    second.request(json!({"kind":"focus","focused":false}));
     second.request(json!({"kind":"focus","focused":false}));
     second.input("second\n");
     until_out(&mut second, "24 80");

@@ -43,8 +43,8 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
             .state
             .lock()
             .expect("viewer terminal lock poisoned")
-            .alternate
-            .entered = screen == "alternate";
+            .modes
+            .alternate_screen = screen == "alternate";
         Some(terminal)
     } else {
         None
@@ -85,12 +85,11 @@ struct RelayOutput {
 
 impl RelayOutput {
     /// The screen continues from the PTY position it shows, or repaints.
-    fn attachment(&mut self, focused: bool) -> Request {
+    fn attachment(&mut self, (rows, cols): (u16, u16), focused: bool) -> Request {
         self.continuing = self.position.is_some();
         if !self.continuing {
             self.scanner = None;
         }
-        let (rows, cols) = size();
         Request::Attach {
             rows,
             cols,
@@ -194,7 +193,7 @@ impl RelayInput {
         }
     }
 
-    fn discard(&mut self, bytes: &[u8]) {
+    pub(super) fn discard(&mut self, bytes: &[u8]) {
         self.paste.observe(bytes);
         for (input, report) in focus_reports(bytes) {
             self.observe_keys(input);
@@ -454,9 +453,9 @@ fn view(
     let mut recovering = route.as_ref().is_some_and(|route| route.recovering);
     let mut resume_input = true;
     let mut acknowledgement_deadline = Some(Instant::now() + attach_timeout);
-    let (rows, cols) = size();
+    let mut previous_size = size();
     let mut output = RelayOutput::default();
-    let initial = send(&mut socket, output.attachment(input.focused));
+    let initial = send(&mut socket, output.attachment(previous_size, input.focused));
     let mut interrupted = match initial {
         Ok(()) => None,
         Err(error) if can_reconnect => Some(error.to_string()),
@@ -464,9 +463,9 @@ fn view(
     };
     let mut decoder = Decoder::default();
     let mut attached = false;
+    let mut reports_focus = false;
     let mut returning = None;
     let mut stdin_open = true;
-    let mut previous_size = (rows, cols);
     let mut title = id.map(crate::terminal_title::ViewerTitle::new);
     let mut heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
     let mut child_code = 0;
@@ -506,9 +505,11 @@ fn view(
             heartbeat = last_response + HEARTBEAT_INTERVAL;
             decoder = Decoder::default();
             attached = false;
+            reports_focus = false;
             recovering = true;
             resume_input = true;
-            if let Err(error) = send(&mut socket, output.attachment(input.focused)) {
+            previous_size = size();
+            if let Err(error) = send(&mut socket, output.attachment(previous_size, input.focused)) {
                 interrupted = Some(error.to_string());
                 continue;
             }
@@ -557,11 +558,7 @@ fn view(
             decoder.extend(&bytes[..n]);
             while let Some((tag, payload)) = decoder.next()? {
                 match tag {
-                    Tag::Reply | Tag::Aside | Tag::Close => {}
-                    Tag::Position => {
-                        output.position = Some(wire::parse_position(&payload)?);
-                        continue;
-                    }
+                    Tag::Reply | Tag::Aside | Tag::Close | Tag::Position => {}
                     Tag::Snapshot => output.drew(),
                     _ => {
                         if let Some(position) = &mut output.position {
@@ -637,6 +634,7 @@ fn view(
                                         terminal.handoff()?;
                                     }
                                 }
+                                reports_focus = is_terminal;
                                 if is_terminal {
                                     if terminal.is_none() {
                                         terminal = Some(ViewerTerminal::enter()?);
@@ -645,7 +643,9 @@ fn view(
                                     terminal.make_raw()?;
                                     // Focus retakes the size; the agent hears it only
                                     // when it asked for focus reports itself.
-                                    terminal.report_focus()?;
+                                    if continued {
+                                        terminal.ensure_focus_reporting()?;
+                                    }
                                 }
                                 if let Some(route) = &mut route {
                                     route.status.connected(route.connector.shell());
@@ -676,7 +676,11 @@ fn view(
                         .context("Held terminal streamed before acknowledging attachment")?
                         .scan(&payload),
                     Tag::Err => vec![wire::Piece::Bytes(payload)],
-                    Tag::Request | Tag::Input | Tag::Position => {
+                    Tag::Position => {
+                        output.position = Some(wire::parse_position(&payload)?);
+                        Vec::new()
+                    }
+                    Tag::Request | Tag::Input => {
                         anyhow::bail!("unexpected transport frame")
                     }
                 };
@@ -768,6 +772,13 @@ fn view(
                                 eprintln!("{text}");
                             }
                         }
+                    }
+                }
+                // Position ends the snapshot. Earlier chunks may reset modes
+                // that later chunks restore.
+                if reports_focus && tag != Tag::Snapshot {
+                    if let Some(terminal) = &mut terminal {
+                        terminal.ensure_focus_reporting()?;
                     }
                 }
             }
@@ -1043,13 +1054,13 @@ mod tests {
                 ..RelayOutput::default()
             };
             assert_eq!(
-                attachment(output.attachment(focused)),
+                attachment(output.attachment((24, 80), focused)),
                 (Some(42), Some(focused))
             );
             output.acknowledged("nonce");
             output.drew();
             assert_eq!(
-                attachment(output.attachment(focused)),
+                attachment(output.attachment((24, 80), focused)),
                 (None, Some(focused))
             );
         }

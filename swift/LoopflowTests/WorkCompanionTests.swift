@@ -212,6 +212,23 @@ struct WorkCompanionTests {
         #expect(tree.listings[""]?.current?.nextCursor == "next")
     }
 
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func changesOnlyFlagsTruncatedText(_ truncated: Bool, _ binary: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let query = Fixture.query(binary: binary, truncated: truncated)
+            let workWindow = try companionWindow(fixture, query: query)
+            let place = workWindow.canvas
+            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
+            let work = try #require(workWindow.store.projection.workID(for: place))
+            let view = WorkChangesView(window: workWindow, companion: WorkCompanionStore(), files: checkout,
+                                       work: work, turn: nil, focused: false)
+            let (window, host) = Fixture.mount(view)
+            defer { window.contentView = nil }
+            try await host.waitForAX(binary ? "Binary file" : "import Foundation")
+            #expect((host.axElement("The rest of this diff is too long to show.") != nil) == (truncated && !binary))
+        }
+    }
+
     @Test func cachedChangesKeepOneNoticeAndRefreshOnRecovery() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let outage = CheckoutOutage()
@@ -789,15 +806,18 @@ enum CompanionFixture {
         }
         """
 
-    static func diff(path: String?, base: String, head: String?, patch: String) throws -> ReadOutput {
+    static func diff(path: String?, base: String, head: String?, patch: String,
+                     binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
         let diff: [String: Any] = [
             "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
-            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch, "binary": false, "truncated": false
+            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch,
+            "binary": binary, "truncated": truncated
         ]
         return ReadOutput(try JSONSerialization.data(withJSONObject: diff))
     }
 
-    static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+    static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
+                      willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
@@ -877,7 +897,8 @@ enum CompanionFixture {
                     +    return try await connection.handshake()
                      }
                     """
-                return try diff(path: path, base: base, head: head, patch: patch)
+                return try diff(path: path, base: base, head: head, patch: binary ? "" : patch,
+                                binary: binary, truncated: truncated)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

@@ -175,11 +175,13 @@ struct WorkChangesView: View {
                 WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision,
                                generation: attempt)
                     .id(source.path).id(source.revision)
+            } else if value.snapshot.binary || value.file?.status == .binary {
+                StateView("Binary file")
             } else {
-                if value.snapshot.truncated { InlineCallout("The patch is truncated.") }
-                if value.snapshot.binary || value.file?.status == .binary { StateView("Binary file") }
-                else if value.rows.isEmpty { StateView("No text changes") }
-                else {
+                if value.snapshot.truncated { InlineCallout.diffTruncation }
+                if value.rows.isEmpty {
+                    StateView("No text changes")
+                } else {
                     DiffSurface(rows: value.rows, maximum: value.maximum, cursor: companion.diff.row,
                                 selected: value.selected(by: comments)) { index in
                         navigating = true

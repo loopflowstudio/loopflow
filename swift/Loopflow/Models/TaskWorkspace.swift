@@ -47,8 +47,7 @@ public struct TaskChangedFile: Codable, Sendable, Identifiable, Hashable {
     public let staged: Bool
     public let unstaged: Bool
     public let untracked: Bool
-    /// Runs of changed lines in the file's patch: the Diff's stops, known
-    /// before its lines are read.
+    /// Runs of changed lines in the file's patch, known before its lines are read.
     public let changes: Int
     public struct ChangedLines: Codable, Hashable, Sendable {
         public let added: Int

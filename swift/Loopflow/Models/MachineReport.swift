@@ -4,7 +4,7 @@ import Foundation
 public struct MachineReport: Codable, Equatable, Sendable {
     public enum Reach: Equatable, Sendable {
         case live
-        case cached(at: UnixSeconds?)
+        case cached
         case unreachable(lastSeenAt: UnixSeconds?, reason: String)
 
         public var isLive: Bool { self == .live }
@@ -12,7 +12,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
 
     public let label: String
     public var state: MachineState?
-    public var stateReach: Reach = .cached(at: nil)
+    public var stateReach: Reach = .cached
 
     private enum CodingKeys: String, CodingKey { case label, state }
 
@@ -22,9 +22,8 @@ public struct MachineReport: Codable, Equatable, Sendable {
         case .live(let value):
             self.state = value
             stateReach = .live
-        case .cached(let at, let value):
+        case .cached(_, let value):
             self.state = value
-            stateReach = .cached(at: at)
         case .unreachable(let lastSeenAt, let reason):
             self.state = state
             stateReach = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
@@ -36,13 +35,9 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.state = state
     }
 
-    /// When the held state was read. Nil while live or when no timestamp is available.
+    /// Dates the held state even if the Machine was last seen later.
     public var cachedAt: UnixSeconds? {
-        switch stateReach {
-        case .live: nil
-        case .cached(let at): at ?? state?.observedAt
-        case .unreachable: state?.observedAt
-        }
+        stateReach.isLive ? nil : state?.observedAt
     }
 
     public var freshness: String { staleness ?? "live" }
@@ -61,10 +56,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
     }
 
     public var cached: Self {
-        guard stateReach.isLive else { return self }
-        var report = self
-        report.stateReach = .cached(at: state?.observedAt)
-        return report
+        stateReach.isLive ? Self(label: label, state: state) : self
     }
 
     public func registration(_ repository: WorkId) -> RepositoryRegistration? {

@@ -46,11 +46,11 @@ struct MobileReadyTests {
         let state = try #require(feed.reports[machine]?.state)
         #expect(feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work)?.id == target.id)
-        let cachedAt = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
-        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: cachedAt, value: state))])
+        let wireAt = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
+        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: wireAt, value: state))])
         let cached = try #require(feed.reports[machine])
-        #expect(cached.stateReach == .cached(at: cachedAt))
-        #expect(cached.staleness == MachineReport.asOf(cachedAt))
+        #expect(cached.stateReach == .cached)
+        #expect(cached.staleness == MachineReport.asOf(state.observedAt))
         #expect(!feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work) == nil)
 
@@ -74,12 +74,12 @@ struct MobileReadyTests {
 
         changes.linkLost()
         #expect(feed.reports[target.machine]?.state == state)
-        #expect(feed.reports[target.machine]?.stateReach == .cached(at: state.observedAt))
+        #expect(feed.reports[target.machine]?.stateReach == .cached)
         #expect(feed.readyTarget(for: target.work) == nil)
         #expect(!feed.canReply(to: target))
 
         changes.linkReturned()
-        #expect(feed.reports[target.machine]?.stateReach == .cached(at: state.observedAt))
+        #expect(feed.reports[target.machine]?.stateReach == .cached)
         #expect(feed.readyTarget(for: target.work) == nil)
         #expect(!feed.canReply(to: target))
 

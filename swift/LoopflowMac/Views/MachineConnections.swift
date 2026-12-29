@@ -27,8 +27,8 @@ enum MachineConnectionHealth: Sendable {
         }
         switch reading {
         case .live: self = .reachable
-        case .cached(let at, _):
-            let read = Date(timeIntervalSince1970: TimeInterval(at.rawValue))
+        case .cached(_, let value):
+            let read = value.observedAt.date
             self = .error("Not answering; last read \(read.formatted(date: .abbreviated, time: .shortened))")
         case .unreachable(_, let reason): self = .error(reason)
         case nil: self = .error("Machine \(id) is no longer registered")

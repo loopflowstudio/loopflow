@@ -190,7 +190,7 @@ struct WorkStoreTests {
         #expect(store.projection.catalog.count == 250)
         #expect(store.projection.catalog.first?.work.title == "My Work")
         #expect(store.projection.ancestors(of: task).map(\.title) == ["Delivery", "Studio", "My Work"])
-        #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
+        #expect(store.machines.values.allSatisfy { $0.stateReach == .cached })
         #expect(store.machines.count == 2)
         let runningWork = try #require(studioState.works.first?.workId)
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
@@ -249,10 +249,10 @@ struct WorkStoreTests {
         }
 
         // Closing the observer cannot leave a live value in memory or on disk.
-        #expect(store.machines[laptop]?.stateReach == .cached(at: laptopState.observedAt))
+        #expect(store.machines[laptop]?.stateReach == .cached)
         let relaunched = WorkStore(transport: fixture, directory: directory)
-        #expect(relaunched.machines[laptop]?.stateReach == .cached(at: nil))
-        #expect(relaunched.machines[studio]?.stateReach == .cached(at: nil))
+        #expect(relaunched.machines[laptop]?.stateReach == .cached)
+        #expect(relaunched.machines[studio]?.stateReach == .cached)
 
     }
 
@@ -469,8 +469,6 @@ struct WorkStoreTests {
         var report = MachineReport(label: "Mini", state: state)
         #expect(report.cachedAt == state.observedAt)
         #expect(report.freshness == MachineReport.asOf(state.observedAt))
-        report.stateReach = .cached(at: earlier)
-        #expect(report.cachedAt == earlier)
         report.stateReach = .live
         #expect(report.cachedAt == nil)
 
@@ -488,12 +486,7 @@ struct WorkStoreTests {
         #expect(report.freshness == "awaiting report")
         #expect(report.staleness == "awaiting report")
 
-        let date = UnixSeconds(rawValue: 42)
-        report.stateReach = .cached(at: date)
-        #expect(report.cachedAt == date)
-        #expect(report.staleness == MachineReport.asOf(date))
-
-        report.stateReach = .unreachable(lastSeenAt: date, reason: "offline")
+        report.stateReach = .unreachable(lastSeenAt: UnixSeconds(rawValue: 42), reason: "offline")
         #expect(report.cachedAt == nil)
         report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
         #expect(report.freshness == "unreachable: offline")

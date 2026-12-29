@@ -515,7 +515,13 @@ pub fn resize(fd: RawFd, rows: u16, cols: u16) -> io::Result<()> {
 /// Resize the PTY at `fd` and ask its foreground program to repaint: resizing
 /// to the same dimensions sends no signal.
 pub(crate) fn resize_foreground(fd: RawFd, rows: u16, cols: u16) -> io::Result<()> {
+    let unchanged = winsize(fd).is_some_and(|size| {
+        (size.ws_row, size.ws_col, size.ws_xpixel, size.ws_ypixel) == (rows, cols, 0, 0)
+    });
     resize(fd, rows, cols)?;
+    if !unchanged {
+        return Ok(());
+    }
     // SAFETY: the descriptor is a PTY this process holds; only its current
     // foreground group receives the nonterminating signal.
     unsafe {
@@ -569,7 +575,8 @@ struct Viewer {
     from: Option<u64>,
     /// Behind or ahead of the live stream: it receives only the PTY bytes
     /// that bring it to the live position, then the current state again.
-    catching_up: bool,
+    /// A resize or gap since this revision already requested a repaint.
+    catch_up_revision: Option<u64>,
     catch_up: Option<held::CatchUp>,
 }
 
@@ -595,7 +602,7 @@ impl Viewer {
             leaving: false,
             position: 0,
             from: None,
-            catching_up: false,
+            catch_up_revision: None,
             catch_up: None,
         }
     }
@@ -671,7 +678,7 @@ impl Viewer {
     /// Whether lf's reports and events may reach this viewer now. One
     /// catching up receives them once it reaches the live stream.
     fn current(&self) -> bool {
-        self.attached && !self.catching_up
+        self.attached && self.catch_up_revision.is_none()
     }
 
     fn reply(&mut self, answers: u64, reply: Reply) {
@@ -923,7 +930,7 @@ fn place_events(output: &output::Output, viewers: &mut Vec<Viewer>, announced: b
             return false;
         }
         !ready
-            || viewer.catching_up
+            || viewer.catch_up_revision.is_some()
             || viewer.events.is_empty()
             || viewer.flush_events().and_then(|()| viewer.flush()).is_ok()
     });
@@ -939,18 +946,18 @@ enum Span {
     Aside { through: Option<u64> },
 }
 
-pub fn size() -> (u16, u16) {
-    let mut size = libc::winsize {
-        ws_row: 24,
-        ws_col: 80,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: ioctl writes into a live winsize; failure leaves the defaults.
+fn winsize(fd: RawFd) -> Option<libc::winsize> {
+    // SAFETY: winsize contains only integers and ioctl borrows it for this call.
     unsafe {
-        libc::ioctl(0, libc::TIOCGWINSZ, &mut size);
+        let mut size = std::mem::zeroed::<libc::winsize>();
+        (libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) == 0).then_some(size)
     }
-    dimensions(size.ws_row, size.ws_col)
+}
+
+pub fn size() -> (u16, u16) {
+    winsize(libc::STDIN_FILENO)
+        .map(|size| dimensions(size.ws_row, size.ws_col))
+        .unwrap_or((24, 80))
 }
 
 struct ViewerTerminal {

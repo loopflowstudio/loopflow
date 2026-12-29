@@ -85,12 +85,11 @@ struct RelayOutput {
 
 impl RelayOutput {
     /// The screen continues from the PTY position it shows, or repaints.
-    fn attachment(&mut self, focused: bool) -> Request {
+    fn attachment(&mut self, (rows, cols): (u16, u16), focused: bool) -> Request {
         self.continuing = self.position.is_some();
         if !self.continuing {
             self.scanner = None;
         }
-        let (rows, cols) = size();
         Request::Attach {
             rows,
             cols,
@@ -454,9 +453,9 @@ fn view(
     let mut recovering = route.as_ref().is_some_and(|route| route.recovering);
     let mut resume_input = true;
     let mut acknowledgement_deadline = Some(Instant::now() + attach_timeout);
-    let (rows, cols) = size();
+    let mut previous_size = size();
     let mut output = RelayOutput::default();
-    let initial = send(&mut socket, output.attachment(input.focused));
+    let initial = send(&mut socket, output.attachment(previous_size, input.focused));
     let mut interrupted = match initial {
         Ok(()) => None,
         Err(error) if can_reconnect => Some(error.to_string()),
@@ -466,7 +465,6 @@ fn view(
     let mut attached = false;
     let mut returning = None;
     let mut stdin_open = true;
-    let mut previous_size = (rows, cols);
     let mut title = id.map(crate::terminal_title::ViewerTitle::new);
     let mut heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
     let mut child_code = 0;
@@ -508,7 +506,8 @@ fn view(
             attached = false;
             recovering = true;
             resume_input = true;
-            if let Err(error) = send(&mut socket, output.attachment(input.focused)) {
+            previous_size = size();
+            if let Err(error) = send(&mut socket, output.attachment(previous_size, input.focused)) {
                 interrupted = Some(error.to_string());
                 continue;
             }
@@ -1043,13 +1042,13 @@ mod tests {
                 ..RelayOutput::default()
             };
             assert_eq!(
-                attachment(output.attachment(focused)),
+                attachment(output.attachment((24, 80), focused)),
                 (Some(42), Some(focused))
             );
             output.acknowledged("nonce");
             output.drew();
             assert_eq!(
-                attachment(output.attachment(focused)),
+                attachment(output.attachment((24, 80), focused)),
                 (None, Some(focused))
             );
         }

@@ -27,6 +27,8 @@ use super::{
 };
 use loopflow_storage::sqlite::ViewerHold;
 
+const NUDGE: Duration = Duration::from_millis(400);
+
 /// PTY output read from the holder, with the line discipline it was written under.
 pub(super) struct Chunk {
     pub bytes: Vec<u8>,
@@ -80,7 +82,7 @@ pub(super) struct Hosted {
     /// Rebuild an adopted screen through this PTY position before admitting
     /// viewers. Queries through this position have already had their chance.
     replayed_through: Option<u64>,
-    redraw: bool,
+    nudge_restore_at: Option<Instant>,
     /// Editing input that arrived after the last turn boundary.
     draft: Option<Instant>,
 }
@@ -147,7 +149,7 @@ impl Hosted {
             title,
             reported_status: None,
             replayed_through: None,
-            redraw: false,
+            nudge_restore_at: None,
             draft: None,
             id,
         };
@@ -171,10 +173,6 @@ impl Hosted {
         self.replayed_through.is_some()
     }
 
-    pub fn take_redraw(&mut self) -> bool {
-        std::mem::take(&mut self.redraw)
-    }
-
     /// Reload the receipts when taking up a terminal or replacing its child.
     fn read_provider(&mut self) {
         self.exit_record = read_kept::<ProviderReceipt>(&self.directory.join(EXIT_RECORD))
@@ -192,11 +190,6 @@ impl Hosted {
             }
             self.client = Some(native::NativeClient::new(started.exit, started.detach));
         }
-    }
-
-    /// The rows and columns the execution is drawn at.
-    pub fn size(&self) -> (u16, u16) {
-        self.size
     }
 
     pub fn observe_screen(&mut self, sender: ScreenSender, child: &Source) {
@@ -456,6 +449,7 @@ impl Hosted {
         let theme = owner
             .filter(|_| owner_change || theme_change || !attaching.is_empty())
             .and_then(|viewer| viewer.theme.clone());
+        let previous_revision = self.grid_revision;
         let resized = new_size.is_some_and(|size| size != self.size);
         if let Some((rows, cols)) = new_size {
             if resized {
@@ -467,7 +461,7 @@ impl Hosted {
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
         }
-        let mut continuing_owner = false;
+        let mut fresh_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
             let fresh = attaching.contains(&viewer.id);
@@ -478,10 +472,9 @@ impl Hosted {
                 viewer.catch_up = from.and_then(|from| child.catch_up(from));
                 if let (Some(from), Some(_)) = (from, &viewer.catch_up) {
                     viewer.position = from;
-                    viewer.catching_up = true;
-                    continuing_owner |= self.sizing.held_by(viewer);
+                    viewer.catch_up_revision = Some(previous_revision);
                 } else {
-                    self.redraw |= !resized && self.output.terminal.history_truncated();
+                    fresh_owner |= self.sizing.held_by(viewer);
                     // Select the new owner's dimensions before painting its first
                     // screen, without waiting for a provider redraw.
                     paint(&self.output, child, viewer)?;
@@ -490,7 +483,7 @@ impl Hosted {
                     }
                 }
             }
-            if new_size.is_some() || fresh {
+            if resized || fresh {
                 viewer.event(Event::Resize {
                     rows: self.size.0,
                     cols: self.size.1,
@@ -526,18 +519,13 @@ impl Hosted {
                 }
             }
         }
-        if let Some((rows, cols)) = new_size {
-            if resized || !continuing_owner {
-                child.resize(rows, cols);
-            }
-        }
         // The view that sizes the terminal answers the agent's queries. While
         // it catches up it throws its answers away; the retained screen
         // answers live queries meanwhile, and when no view is attached.
         let answering = !self
             .viewers
             .iter()
-            .any(|v| self.sizing.held_by(v) && !v.catching_up);
+            .any(|v| self.sizing.held_by(v) && v.catch_up_revision.is_none());
         self.title.set_viewed(self.viewers.iter().any(Viewer::live));
         if let Some(name) = self.title.tick() {
             self.output.title(&name);
@@ -548,9 +536,10 @@ impl Hosted {
         if child.pid() != child_pid {
             self.read_provider();
         }
+        let mut gap = false;
         for chunk in chunks {
             let start = chunk.end - chunk.bytes.len() as u64;
-            self.check_gap(at, start);
+            gap |= self.check_gap(at, start);
             at = chunk.end;
             let replayed = self.replayed_through.unwrap_or(0).saturating_sub(start);
             let split = replayed.min(chunk.bytes.len() as u64) as usize;
@@ -558,8 +547,8 @@ impl Hosted {
             self.deliver_chunk(start, chunk.raw, history, false);
             self.deliver_chunk(start + split as u64, chunk.raw, live, answering);
         }
-        self.check_gap(at, child.position());
-        self.catch_up(child, resized)?;
+        gap |= self.check_gap(at, child.position());
+        fresh_owner |= self.catch_up(child)?;
         // After the reads: a provider that prints once and waits wakes nothing further.
         publish_reports(&mut self.output, &mut self.viewers);
         place_events(&self.output, &mut self.viewers, self.announced);
@@ -633,6 +622,10 @@ impl Hosted {
                         .is_none())
         }) {
             self.replayed_through = None;
+        }
+        let viewed_gap = gap && self.viewers.iter().any(Viewer::live);
+        if let Some(cols) = self.repaint_width(resized, fresh_owner || viewed_gap, Instant::now()) {
+            child.resize(self.size.0, cols);
         }
         let delivered = self.settling.as_mut().and_then(|settling| {
             let settled = settling.poll()?;
@@ -795,9 +788,14 @@ impl Hosted {
     /// Bring views that continued from a position to the live stream with
     /// PTY bytes from the holder's ring. One that reaches it receives the
     /// current state again; one the ring no longer reaches is painted afresh.
-    fn catch_up(&mut self, child: &Source, resized: bool) -> Result<()> {
+    fn catch_up(&mut self, child: &Source) -> Result<bool> {
+        let mut fresh_owner = false;
         let live = child.position();
-        for viewer in self.viewers.iter_mut().filter(|v| v.catching_up) {
+        for viewer in self
+            .viewers
+            .iter_mut()
+            .filter(|v| v.catch_up_revision.is_some())
+        {
             let at = viewer.position;
             if at > live {
                 // Ahead of a screen still being rebuilt from the ring: the
@@ -821,7 +819,8 @@ impl Hosted {
                     Err(error) => {
                         tracing::debug!(%error, viewer = %viewer.id, "view cannot continue from its position; painting it afresh");
                         viewer.catch_up = None;
-                        self.redraw |= !resized && self.output.terminal.history_truncated();
+                        fresh_owner |= self.sizing.held_by(viewer)
+                            && viewer.catch_up_revision == Some(self.grid_revision);
                         paint(&self.output, child, viewer)?;
                         viewer.event(Event::Live);
                         continue;
@@ -830,15 +829,37 @@ impl Hosted {
             }
             if viewer.position == live {
                 viewer.catch_up = None;
-                viewer.catching_up = false;
+                viewer.catch_up_revision = None;
                 viewer.stream(Tag::Aside, &self.output.state())?;
                 viewer.event(Event::Live);
             }
         }
-        Ok(())
+        Ok(fresh_owner)
     }
 
-    fn check_gap(&mut self, previous: u64, next: u64) {
+    // A real resize repaints on its own and supersedes any pending restore.
+    // A truncated snapshot needs a dimension change for caching TUIs.
+    fn repaint_width(&mut self, resized: bool, repaint: bool, now: Instant) -> Option<u16> {
+        let cols = self.size.1;
+        if resized {
+            self.nudge_restore_at = None;
+            return Some(cols);
+        }
+        if let Some(at) = self.nudge_restore_at {
+            if now < at {
+                return None;
+            }
+            self.nudge_restore_at = None;
+            return Some(cols);
+        }
+        if repaint && self.output.terminal.history_truncated() {
+            self.nudge_restore_at = Some(now + NUDGE);
+            return Some(cols.saturating_sub(1).max(2));
+        }
+        repaint.then_some(cols)
+    }
+
+    fn check_gap(&mut self, previous: u64, next: u64) -> bool {
         if previous != next {
             self.output.terminal.restart_at_gap();
             self.grid_revision += 1;
@@ -846,6 +867,7 @@ impl Hosted {
                 screen.reset(self.size);
             }
         }
+        previous != next
     }
 
     /// Drain and deliver what a finished native client still held, then its exit line.
@@ -887,6 +909,7 @@ impl Hosted {
             .filter(|viewer| viewer.live())
             .map(|viewer| viewer.heartbeat_at + HEARTBEAT_TIMEOUT)
             .chain(deadline)
+            .chain(self.nudge_restore_at)
             .chain(Some(Instant::now() + Duration::from_secs(10)))
             .chain(child.retry_at())
             .chain(self.settling.as_ref().and_then(Settling::deadline))
@@ -963,7 +986,27 @@ pub(super) fn remove_kept(file: &std::path::Path) {
 /// that screen covers.
 fn paint(output: &output::Output, child: &Source, viewer: &mut Viewer) -> Result<()> {
     viewer.stream(Tag::Snapshot, &output.snapshot())?;
-    viewer.catching_up = false;
+    viewer.catch_up_revision = None;
     viewer.place(child.position());
     Ok(())
+}
+
+#[test]
+fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    let directory = tempfile::tempdir().unwrap();
+    let (waker, _reader) = UnixStream::pair().unwrap();
+    let watchers = Watchers::spawn();
+    let mut hosted =
+        Hosted::new(TerminalId::new(), directory.path().into(), waker, &watchers).unwrap();
+    hosted.take_up(24, 80, 1, 1);
+    let now = Instant::now();
+    assert_eq!(hosted.repaint_width(false, false, now), None);
+    assert_eq!(hosted.repaint_width(false, true, now), Some(79));
+    hosted.size = (24, 120);
+    assert_eq!(
+        hosted.repaint_width(true, false, now + NUDGE / 2),
+        Some(120)
+    );
+    assert_eq!(hosted.repaint_width(false, false, now + NUDGE), None);
 }

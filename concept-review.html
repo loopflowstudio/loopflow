@@ -1155,7 +1155,7 @@ button.lf-mark-number {
 
 <p><strong>Area &amp; setup:</strong> Release and development package building across <code>.github/workflows/package-build.yml</code>, <code>scripts/release-loopflow.py</code>, <code>scripts/third_party.py</code>, <code>scripts/install.py</code>, and their workflow/script test suites — serving one repository that produces four-target <code>lf</code> tarballs and a signed, notarized macOS <code>Loopflow.dmg</code> from every green <code>main</code> commit (<code>main-packages.yml</code>) and manual release dispatch (<code>release.yml</code>), plus occasional local release/dev builds on a developer Mac.</p>
 
-<p><strong>Review stage &amp; targets:</strong> Plan review (before code exists; working tree matches base commit). <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section yet. No production code or user docs were edited.</p>
+<p><strong>Review stage &amp; targets:</strong> Built review against <code>HEAD</code> (<code>de10ab04c1</code>). <code>.lf/scratch/plan.md</code> had no open <code>## Review targets</code>; the plan-review fix (enforcing <code>--locked</code> across every <code>cargo</code> step in <code>package-build.yml</code>) and all Cargo lockfile targets are implemented and verified. No production code or user docs were edited during review.</p>
 
 <h2>Domain vs. Code Concepts</h2>
 
@@ -1166,8 +1166,7 @@ button.lf-mark-number {
     <tr>
       <th>Surface in release packaging</th>
       <th>Lockfile</th>
-      <th>Today</th>
-      <th>After LOO-1122 plan</th>
+      <th>At <code>HEAD</code> (<code>de10ab04c1</code>)</th>
       <th>Alignment</th>
     </tr>
   </thead>
@@ -1175,192 +1174,241 @@ button.lf-mark-number {
     <tr>
       <td><code>package-build.yml</code> → <code>native-packages</code> (4-target <code>lf</code> tarballs)</td>
       <td><code>Cargo.lock</code></td>
-      <td><code>cargo build --release</code> (unlocked)</td>
-      <td><code>cargo build --release --locked</code></td>
+      <td><code>cargo build --release --locked --target ${{ matrix.target }} -p loopflow --bin lf</code></td>
       <td>Matches domain</td>
     </tr>
     <tr>
       <td><code>package-build.yml</code> → <code>acceptance</code> (main-package smoke test)</td>
       <td><code>Cargo.lock</code></td>
-      <td><code>cargo test</code> (unlocked)</td>
-      <td><code>cargo test --locked</code></td>
+      <td><code>cargo test --locked -p loopflow-execution --lib …</code></td>
       <td>Matches domain</td>
     </tr>
     <tr>
       <td><code>scripts/release-loopflow.py</code> → <code>_copy_bundled_tools</code> (local fallback)</td>
       <td><code>Cargo.lock</code></td>
-      <td><code>cargo build --release --bin lf</code> (unlocked)</td>
-      <td><code>cargo build --release --locked --bin lf</code></td>
+      <td><code>cargo build --release --locked --bin lf</code> (when <code>LF_RELEASE_BINARY</code> is unset)</td>
       <td>Matches domain</td>
     </tr>
     <tr>
       <td><code>package-build.yml</code> → <code>desktop-app</code> &amp; <code>release.yml</code> Python calls</td>
       <td><code>uv.lock</code></td>
       <td><code>uv run --locked</code></td>
-      <td><code>uv run --locked</code></td>
       <td>Matches domain</td>
     </tr>
     <tr>
       <td><code>scripts/third_party.py package</code> (called by <code>release-loopflow.py</code>)</td>
       <td><code>Cargo.lock</code> + <code>swift/Package.resolved</code></td>
-      <td>Verifies SHA-256 of both lockfiles against <code>inventory.json</code></td>
-      <td>Unchanged</td>
+      <td>Verifies SHA-256 of both lockfiles against <code>inventory.json</code> (and <code>refresh</code> uses <code>cargo metadata --locked</code> / <code>cargo tree --locked</code>)</td>
       <td>Matches domain (runs <em>after</em> compiles)</td>
+    </tr>
+    <tr>
+      <td><code>python/tests/test_release_automation.py</code> &amp; <code>test_release_loopflow.py</code></td>
+      <td><code>Cargo.lock</code></td>
+      <td>Pins <code>--locked</code> on <code>native-packages</code>, <code>acceptance</code>, every <code>cargo </code> line in <code>package-build.yml</code>, and <code>_copy_bundled_tools</code> fallback</td>
+      <td>Matches domain</td>
     </tr>
     <tr>
       <td><code>scripts/release-loopflow.py</code> → <code>release()</code> Swift build</td>
       <td><code>swift/Package.resolved</code></td>
       <td><code>swift build -c release</code> (unlocked)</td>
-      <td>Still unlocked (excluded)</td>
-      <td><strong>Area mismatch</strong> — SwiftPM half of the same DMG remains unlocked</td>
-    </tr>
-    <tr>
-      <td><code>python/tests/test_release_automation.py</code> (workflow guard)</td>
-      <td><code>Cargo.lock</code></td>
-      <td>Checks <code>"cargo build --release"</code> substring only</td>
-      <td>Tightened in <code>plan.md</code>: every <code>cargo</code> step in <code>package-build.yml</code> must pass <code>--locked</code></td>
-      <td>Fixed in plan</td>
+      <td><strong>Area mismatch</strong> — SwiftPM half of the same DMG remains unlocked (deferred)</td>
     </tr>
   </tbody>
 </table>
 
+<h2>Review Targets</h2>
+
+<ul>
+  <li><strong>Every Cargo invocation in <code>package-build.yml</code> enforces <code>Cargo.lock</code>:</strong> <em>Met.</em> Both <code>acceptance</code> (line 43) and <code>native-packages</code> (line 77) pass <code>--locked</code>; <code>desktop-app</code> consumes the built ARM64 artifact via <code>LF_RELEASE_BINARY</code> without invoking Cargo.</li>
+  <li><strong>Local macOS release fallback enforces <code>Cargo.lock</code>:</strong> <em>Met.</em> <code>scripts/release-loopflow.py</code> line 260 runs <code>["cargo", "build", "--release", "--locked", "--bin", "lf"]</code> and fails packaging on non-zero exit.</li>
+  <li><strong>Tests pin the invariant rather than only one job:</strong> <em>Met.</em> <code>test_package_cargo_commands_use_the_checked_in_lockfile</code> scans every job and step in <code>package-build.yml</code>, and <code>test_local_release_stops_if_locked_cli_build_fails</code> pins the local fallback.</li>
+  <li><strong><code>Cargo.lock</code> agrees with workspace manifests:</strong> <em>Met.</em> <code>cargo metadata --locked --format-version 1</code> and <code>scripts/check_repo_rules.py</code> exit 0 on <code>HEAD</code>.</li>
+</ul>
+
 <h2>Noun Inventory Verdict</h2>
 
-<p>Zero new types, flags, config keys, tables, or workflow inputs are introduced. Existing nouns verified against real use:</p>
+<p>Zero new types, flags, config keys, tables, or workflow inputs were added. Existing nouns verified against real use:</p>
 
 <ul>
   <li><code>Cargo.lock</code> — <strong>survives</strong> (canonical Cargo lockfile already verified by <code>ci.yml</code>, <code>macos.yml</code>, <code>scripts/loopflow-dev.py</code>, and <code>scripts/third_party.py</code>).</li>
   <li><code>.github/workflows/package-build.yml</code> (<code>native-packages</code>, <code>acceptance</code>, <code>desktop-app</code>) — <strong>survives</strong> (single reusable workflow shared by <code>main-packages.yml</code> and <code>release.yml</code>).</li>
-  <li><code>scripts/release-loopflow.py</code> (<code>_copy_bundled_tools</code> + <code>LF_RELEASE_BINARY</code>) — <strong>survives</strong> (reuses the exact <code>native-packages</code> ARM64 binary in CI and falls back to a local release Cargo build on a Mac).</li>
+  <li><code>scripts/release-loopflow.py</code> (<code>_copy_bundled_tools</code> + <code>LF_RELEASE_BINARY</code>) — <strong>survives</strong> (reuses the exact <code>native-packages</code> ARM64 binary in CI and falls back to a locked local release Cargo build on a Mac).</li>
 </ul>
 
-<h2>Biggest Mismatch &amp; Recommendation</h2>
+<h2>Committed Change &amp; Remaining Area Mismatch</h2>
 
-<p><strong>1. Inside this work (plan fix applied to <code>plan.md</code>):</strong> The plan states that <em>every Cargo invocation in the release/dev package builder</em> refuses silent resolution, but its test step only asserted two literal substrings (<code>"cargo build --release --locked"</code> and <code>"cargo test --locked"</code>). A future step added to <code>package-build.yml</code> without <code>--locked</code> would slip past both assertions, and reordering flags (<code>cargo build --locked --release</code>) would fail spuriously.</p>
+<p><strong>1. Committed in <code>de10ab04c1</code> (Cargo release surface aligned):</strong> Every Cargo invocation in the package builder and its tests now enforce <code>Cargo.lock</code>.</p>
 
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <p>Current assertion in <code>python/tests/test_release_automation.py</code> (checks one literal substring in <code>native-packages</code>, none in <code>acceptance</code>, none across future jobs):</p>
-    <div class="lf-codeblock" data-path="python/tests/test_release_automation.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">python/tests/test_release_automation.py</span><span class="lf-codeblock-range">:53-76</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td></td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    commands = &quot;\n&quot;.join(step.get(&quot;run&quot;, &quot;&quot;) for step in native[&quot;steps&quot;])</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    assert &quot;cargo build --release&quot; in commands</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    assert &quot;tar czf&quot; in commands</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    assert &quot;package-smoke/lf --version&quot; in commands</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    assert &quot;package-smoke/lf --help&quot; in commands</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    assert &quot;package-smoke/lf skill ls&quot; in commands</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    assert &#39;test &quot;$(package-smoke/lf --version)&quot; = &quot;lf ${expected}&quot;&#39; in commands</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td></td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    forbidden = [</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>        &quot;gh release&quot;,</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        &quot;R2_&quot;,</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        &quot;aws s3&quot;,</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        &quot;cloudflarestorage.com&quot;,</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        &quot;git push&quot;,</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        &quot;gh workflow run&quot;,</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    ]</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    assert not any(term in commands for term in forbidden)</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td></td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    acceptance = workflow[&quot;jobs&quot;][&quot;acceptance&quot;]</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    assert acceptance[&quot;if&quot;] == &quot;inputs.release_tag == &#39;&#39;&quot;</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    acceptance_commands = &quot;\n&quot;.join(step.get(&quot;run&quot;, &quot;&quot;) for step in acceptance[&quot;steps&quot;])</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    assert &quot;agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in&quot; in (</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        acceptance_commands</td></tr>
+<div class="lf-codeblock" data-path=".github/workflows/package-build.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.github/workflows/package-build.yml</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -40,7 +40,7 @@ jobs:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>      - name: Exercise revoked-token recovery</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>        run: &gt;-</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>          cargo test -p loopflow-execution --lib</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>          cargo test --locked -p loopflow-execution --lib</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="44"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>          agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in -- --exact</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="45"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>  native-packages:</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -74,7 +74,7 @@ jobs:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>        env:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="75"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>          LOOPFLOW_MAIN_PACKAGE_RUN: ${{ inputs.release_tag == &#39;&#39; &amp;&amp; github.run_id || &#39;&#39; }}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="76"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>        run: &gt;-</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>          cargo build --release --target ${{ matrix.target }} -p loopflow</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>          cargo build --release --locked --target ${{ matrix.target }} -p loopflow</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>          --bin lf</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td>      - name: Package binaries</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="80"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign"> </td><td>        run: |</td></tr>
 </tbody></table></div></div>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p>Proposed test invariant (now recorded in <code>plan.md</code>) — check every <code>cargo</code> invocation across <code>package-build.yml</code>:</p>
-    <pre><code># Proposed in test_release_automation.py
-for job_name, job in workflow["jobs"].items():
-    for step in job["steps"]:
-        run_cmd = step.get("run", "")
-        if "cargo " in run_cmd:
-            assert "--locked" in run_cmd, f"{job_name}: unlocked cargo command"
+<div class="lf-codeblock" data-path="scripts/release-loopflow.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/release-loopflow.py</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -255,16 +255,9 @@ def _copy_bundled_tools(app_macos_dir: Path) -&gt; None:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="255" data-line="255"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>    if release_binary:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="256" data-line="256"><td class="lf-ln lf-ln-old">256</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td>        bin_dir = Path(release_binary).parent</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="257" data-line="257"><td class="lf-ln lf-ln-old">257</td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign"> </td><td>    else:</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="258"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        cargo_cmd = [</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="259"><td class="lf-ln lf-ln-old">259</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;cargo&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="260"><td class="lf-ln lf-ln-old">260</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;build&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="261"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;--release&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="262"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;--bin&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="263"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;lf&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="264"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="258"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign"> </td><td>        bin_dir = REPO_ROOT / &quot;target&quot; / &quot;release&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="259"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign"> </td><td>        result = run(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="267"><td class="lf-ln lf-ln-old">267</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            cargo_cmd,</td></tr>
+<tr class="lf-add lf-code-row" data-line="260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign">+</td><td>            [&quot;cargo&quot;, &quot;build&quot;, &quot;--release&quot;, &quot;--locked&quot;, &quot;--bin&quot;, &quot;lf&quot;],</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="268" data-line="261"><td class="lf-ln lf-ln-old">268</td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign"> </td><td>            cwd=REPO_ROOT,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="269" data-line="262"><td class="lf-ln lf-ln-old">269</td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign"> </td><td>            check=False,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="270" data-line="263"><td class="lf-ln lf-ln-old">270</td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign"> </td><td>            timeout=20 * 60,</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="python/tests/test_release_automation.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">python/tests/test_release_automation.py</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -52,7 +52,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="53"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>    commands = &quot;\n&quot;.join(step.get(&quot;run&quot;, &quot;&quot;) for step in native[&quot;steps&quot;])</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    assert &quot;cargo build --release&quot; in commands</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>    assert &quot;cargo build --release --locked&quot; in commands</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="56"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>    assert &quot;tar czf&quot; in commands</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>    assert &quot;package-smoke/lf --version&quot; in commands</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>    assert &quot;package-smoke/lf --help&quot; in commands</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -72,11 +72,20 @@ def test_main_packages_build_every_green_main_commit_without_deploying():</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign"> </td><td>    acceptance = workflow[&quot;jobs&quot;][&quot;acceptance&quot;]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="73" data-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign"> </td><td>    assert acceptance[&quot;if&quot;] == &quot;inputs.release_tag == &#39;&#39;&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>    acceptance_commands = &quot;\n&quot;.join(step.get(&quot;run&quot;, &quot;&quot;) for step in acceptance[&quot;steps&quot;])</td></tr>
+<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>    assert &quot;cargo test --locked&quot; in acceptance_commands</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="76"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>    assert &quot;agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in&quot; in (</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="77"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td>        acceptance_commands</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="77" data-line="78"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>    )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="79"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="80"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>def test_package_cargo_commands_use_the_checked_in_lockfile() -&gt; None:</td></tr>
+<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td>    for job in _workflow(&quot;package-build&quot;)[&quot;jobs&quot;].values():</td></tr>
+<tr class="lf-add lf-code-row" data-line="83"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign">+</td><td>        for step in job[&quot;steps&quot;]:</td></tr>
+<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td>            for line in step.get(&quot;run&quot;, &quot;&quot;).splitlines():</td></tr>
+<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td>                if line.lstrip().startswith(&quot;cargo &quot;):</td></tr>
+<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>                    assert &quot;--locked&quot; in line.partition(&quot; -- &quot;)[0].split(), line</td></tr>
+<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="89"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign"> </td><td>def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revision():</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="90"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign"> </td><td>    workflow = _workflow(&quot;package-build&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="91"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td>    desktop = workflow[&quot;jobs&quot;][&quot;desktop-app&quot;]</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="python/tests/test_release_loopflow.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">python/tests/test_release_loopflow.py</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -52,6 +52,20 @@ def test_release_bundle_carries_the_cli(monkeypatch: pytest.MonkeyPatch, tmp_pat</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>    assert legacy[&quot;ProgramArguments&quot;] == [&quot;lf&quot;, &quot;machine&quot;, &quot;service&quot;, &quot;run&quot;]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="53"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>def test_local_release_stops_if_locked_cli_build_fails(</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>    monkeypatch: pytest.MonkeyPatch, tmp_path: Path</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>) -&gt; None:</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>    def fail_build(cmd: list[str], **kwargs: object) -&gt; subprocess.CompletedProcess:</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>        assert cmd == [&quot;cargo&quot;, &quot;build&quot;, &quot;--release&quot;, &quot;--locked&quot;, &quot;--bin&quot;, &quot;lf&quot;]</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>        return subprocess.CompletedProcess(cmd, 1)</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>    monkeypatch.delenv(&quot;LF_RELEASE_BINARY&quot;, raising=False)</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>    monkeypatch.setattr(release_loopflow.subprocess, &quot;run&quot;, fail_build)</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>    with pytest.raises(RuntimeError, match=&quot;Failed to build bundled control binaries&quot;):</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>        release_loopflow._copy_bundled_tools(tmp_path / &quot;Contents/MacOS&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="69"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>def _write_test_app(app_path: Path, script: str) -&gt; None:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="70"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>    app_macos_dir = app_path / &quot;Contents&quot; / &quot;MacOS&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="71"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign"> </td><td>    app_macos_dir.mkdir(parents=True)</td></tr>
+</tbody></table></div></div>
 
-assert "cargo build --release --locked" in commands
-assert "cargo test --locked" in acceptance_commands</code></pre>
-  
-  </div>
-</div>
-
-
-<p><strong>2. Across the whole release packaging area (deferred to a separate outcome):</strong> <code>scripts/release-loopflow.py</code> builds both halves of <code>Loopflow.dmg</code> and then runs <code>scripts/third_party.py package</code>, which already treats <code>Cargo.lock</code> and <code>swift/Package.resolved</code> as a single audited pair. Locking <code>uv</code> and <code>cargo</code> while leaving <code>swift build -c release</code> unlocked means a stale <code>Package.resolved</code> can still resolve fresh Sparkle versions during a release build—failing late inside <code>third_party.py</code> with a cryptic input-hash error after compiling, instead of refusing immediately like <code>scripts/build_xcode_ci.py</code> (<code>-disableAutomaticPackageResolution</code>).</p>
+<p><strong>2. Biggest remaining mismatch across the release packaging area (separate outcome):</strong> <code>scripts/release-loopflow.py</code> builds both halves of <code>Loopflow.dmg</code> and then runs <code>scripts/third_party.py package</code>, which already hashes <code>Cargo.lock</code> and <code>swift/Package.resolved</code> as one audited pair. With LOO-1122 landed, <code>uv</code> and <code>cargo</code> refuse lockfile drift up front while <code>swift build -c release</code> (line 340) still resolves freely—failing late in <code>third_party.py</code> after compiling instead of refusing immediately like <code>scripts/build_xcode_ci.py</code> (<code>-disableAutomaticPackageResolution</code>).</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Current <code>scripts/release-loopflow.py</code> (<code>swift build -c release</code> runs unlocked on line 331, local Cargo runs unlocked on line 258, then <code>third_party.py</code> audits both lockfiles on line 356):</p>
-    <div class="lf-codeblock" data-path="scripts/release-loopflow.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/release-loopflow.py</span><span class="lf-codeblock-range">:255-272</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+    <p>Current <code>scripts/release-loopflow.py</code>: Cargo fallback is locked (line 260), but SwiftPM release build runs unlocked (line 340) right before <code>third_party.py package</code> (lines 369–376):</p>
+    <div class="lf-codeblock" data-path="scripts/release-loopflow.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/release-loopflow.py</span><span class="lf-codeblock-range">:255-268</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>    if release_binary:</td></tr>
 <tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>        bin_dir = Path(release_binary).parent</td></tr>
 <tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>    else:</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>        cargo_cmd = [</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>            &quot;cargo&quot;,</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>            &quot;build&quot;,</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>            &quot;--release&quot;,</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>            &quot;--bin&quot;,</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>            &quot;lf&quot;,</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>        ]</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>        bin_dir = REPO_ROOT / &quot;target&quot; / &quot;release&quot;</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>        result = run(</td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>            cargo_cmd,</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>            cwd=REPO_ROOT,</td></tr>
-<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>            check=False,</td></tr>
-<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>            timeout=20 * 60,</td></tr>
-<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>            env={**os.environ, &quot;LOOPFLOW_BUILD_PROVENANCE&quot;: &quot;release&quot;},</td></tr>
-<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>        bin_dir = REPO_ROOT / &quot;target&quot; / &quot;release&quot;</td></tr>
+<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>        result = run(</td></tr>
+<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>            [&quot;cargo&quot;, &quot;build&quot;, &quot;--release&quot;, &quot;--locked&quot;, &quot;--bin&quot;, &quot;lf&quot;],</td></tr>
+<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>            cwd=REPO_ROOT,</td></tr>
+<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>            check=False,</td></tr>
+<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>            timeout=20 * 60,</td></tr>
+<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>            env={**os.environ, &quot;LOOPFLOW_BUILD_PROVENANCE&quot;: &quot;release&quot;},</td></tr>
+<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>        if result.returncode != 0:</td></tr>
+<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>            raise RuntimeError(&quot;Failed to build bundled control binaries&quot;)</td></tr>
+<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td></td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="scripts/release-loopflow.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/release-loopflow.py</span><span class="lf-codeblock-range">:328-364</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>                moved.append((held, bundle))</td></tr>
-<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td></td></tr>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>            check_launch(executable, holding_dir)</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>        finally:</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>            for held, bundle in reversed(moved):</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>                held.rename(bundle)</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>    print(</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>        &quot;Verified packaged app renders without SwiftPM build resources&quot;,</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>        flush=True,</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>    )</td></tr>
+    <div class="lf-codeblock" data-path="scripts/release-loopflow.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/release-loopflow.py</span><span class="lf-codeblock-range">:334-376</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>    dmg_path = SWIFT_DIR / &quot;dist&quot; / &quot;Loopflow.dmg&quot;</td></tr>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>    if (_notarization_dir(dmg_path) / &quot;submission.json&quot;).is_file():</td></tr>
+<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>        return _notarize_dmg(dmg_path)</td></tr>
+<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>    print(&quot;Building Loopflow release...&quot;, flush=True)</td></tr>
 <tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td></td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td></td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>def release() -&gt; int:</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>    dmg_path = SWIFT_DIR / &quot;dist&quot; / &quot;Loopflow.dmg&quot;</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>    if (_notarization_dir(dmg_path) / &quot;submission.json&quot;).is_file():</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>        return _notarize_dmg(dmg_path)</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    print(&quot;Building Loopflow release...&quot;, flush=True)</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td></td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>    result = run(</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>        [&quot;swift&quot;, &quot;build&quot;, &quot;-c&quot;, &quot;release&quot;],</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>        cwd=SWIFT_DIR,</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>        check=False,</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>        timeout=20 * 60,</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>    if result.returncode != 0:</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>        return result.returncode</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td></td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>    app_name = &quot;Loopflow&quot;</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    version = read_release_version(REPO_ROOT)</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>    dist_dir = SWIFT_DIR / &quot;dist&quot;</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>    app_path = dist_dir / f&quot;{app_name}.app&quot;</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>    app_dir = app_path / &quot;Contents&quot;</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td></td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    if dist_dir.exists():</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>        shutil.rmtree(dist_dir)</td></tr>
-<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>    (app_dir / &quot;MacOS&quot;).mkdir(parents=True)</td></tr>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>    (app_dir / &quot;Resources&quot;).mkdir(parents=True)</td></tr>
+<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>    result = run(</td></tr>
+<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        [&quot;swift&quot;, &quot;build&quot;, &quot;-c&quot;, &quot;release&quot;],</td></tr>
+<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        cwd=SWIFT_DIR,</td></tr>
+<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        check=False,</td></tr>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>        timeout=20 * 60,</td></tr>
+<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>    if result.returncode != 0:</td></tr>
+<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>        return result.returncode</td></tr>
+<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td></td></tr>
+<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>    app_name = &quot;Loopflow&quot;</td></tr>
+<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>    version = read_release_version(REPO_ROOT)</td></tr>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>    dist_dir = SWIFT_DIR / &quot;dist&quot;</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    app_path = dist_dir / f&quot;{app_name}.app&quot;</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>    app_dir = app_path / &quot;Contents&quot;</td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td></td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>    if dist_dir.exists():</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        shutil.rmtree(dist_dir)</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    (app_dir / &quot;MacOS&quot;).mkdir(parents=True)</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>    (app_dir / &quot;Resources&quot;).mkdir(parents=True)</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td></td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>    build_dir = SWIFT_DIR / &quot;.build&quot; / &quot;release&quot;</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>    info_plist = SWIFT_DIR / &quot;LoopflowMac&quot; / &quot;Info.plist&quot;</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    install_app_executable(build_dir, info_plist, app_dir)</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>    shutil.copy(info_plist, app_dir)</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>    stamp_bundle_version(app_dir / &quot;Info.plist&quot;, version, read_source_revision(REPO_ROOT))</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>    stamp_release_bundle_id(app_dir / &quot;Info.plist&quot;)</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>    shutil.copy(SWIFT_DIR / &quot;LoopflowMac&quot; / &quot;AppIcon.icns&quot;, app_dir / &quot;Resources&quot;)</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>    _copy_bundled_tools(app_dir / &quot;MacOS&quot;)</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>    (app_dir / &quot;PkgInfo&quot;).write_text(&quot;APPL????&quot;)</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td></td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>    run(</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>        [</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>            sys.executable,</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>            str(REPO_ROOT / &quot;scripts/third_party.py&quot;),</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>            &quot;package&quot;,</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>            str(app_dir / &quot;Resources&quot;),</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>        ]</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    )</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Current <code>scripts/third_party.py</code> (already hashes <code>Cargo.lock</code> and <code>swift/Package.resolved</code> together) and the Cargo half addressed by LOO-1122:</p>
+    <p>Existing lockfile authority in <code>scripts/third_party.py</code> (already hashes both lockfiles together) and recommended follow-up flag for SwiftPM:</p>
     <div class="lf-codeblock" data-path="scripts/third_party.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/third_party.py</span><span class="lf-codeblock-range">:54-58</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>def _inputs(root: Path) -&gt; dict[str, str]:</td></tr>
 <tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    paths = [root / p for p in (&quot;Cargo.lock&quot;, &quot;swift/Package.swift&quot;, &quot;swift/Package.resolved&quot;)]</td></tr>
@@ -1368,21 +1416,13 @@ assert "cargo test --locked" in acceptance_commands</code></pre>
 <tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        paths.extend(p for p in (root / directory).rglob(&quot;*&quot;) if p.is_file())</td></tr>
 <tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    return {str(p.relative_to(root)): _sha(p) for p in sorted(paths)}</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path=".github/workflows/package-build.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.github/workflows/package-build.yml</span><span class="lf-codeblock-range">:41-44</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>      - name: Exercise revoked-token recovery</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        run: &gt;-</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>          cargo test -p loopflow-execution --lib</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>          agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in -- --exact</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path=".github/workflows/package-build.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.github/workflows/package-build.yml</span><span class="lf-codeblock-range">:73-79</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>      - name: Build package binaries</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        env:</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>          LOOPFLOW_MAIN_PACKAGE_RUN: ${{ inputs.release_tag == &#39;&#39; &amp;&amp; github.run_id || &#39;&#39; }}</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        run: &gt;-</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>          cargo build --release --target ${{ matrix.target }} -p loopflow</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>          --bin lf</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>      - name: Package binaries</td></tr>
-</tbody></table></div></div>
+    <pre><code># Recommended in a separate Task (not this work)
+result = run(
+    ["swift", "build", "-c", "release", "--only-use-versions-from-resolved-file"],
+    cwd=SWIFT_DIR,
+    check=False,
+    timeout=20 * 60,
+)</code></pre>
   
   </div>
 </div>
@@ -1390,17 +1430,17 @@ assert "cargo test --locked" in acceptance_commands</code></pre>
 
 <h2>Findings &amp; Open Questions</h2>
 
-<p>No irreversible choices block LOO-1122; adding <code>--locked</code> to Cargo commands in <code>package-build.yml</code> and <code>scripts/release-loopflow.py</code> is strictly narrower and trivially reversible.</p>
+<p>No findings block LOO-1122 and no irreversible choices are introduced; adding <code>--locked</code> to Cargo invocations strictly narrows build behavior and is trivially reversible.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Assert --locked on every cargo step in package-build.yml (This work — trivial)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small)</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>This work</em> (applied directly to <code>.lf/scratch/plan.md</code>). Costs ~5 lines in <code>python/tests/test_release_automation.py</code> and makes the test match the invariant ("every Cargo invocation in the package builder") rather than only two existing lines.</p>
+  <p><strong>Scope:</strong> <em>Separate outcome</em> (~1 small Task touching <code>scripts/release-loopflow.py:340</code> and <code>.github/workflows/macos.yml:72,77</code>, verified on macOS CI with the <code>swift/.build</code> cache and <code>GhosttyKit</code> binary target). Deliberately kept outside LOO-1122's Cargo scope and recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
 </div>
-  <div data-choice="f1" data-label="Assert --locked on every cargo step in package-build.yml (This work — trivial)">
+  <div data-choice="f1" data-label="Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1410,13 +1450,13 @@ assert "cargo test --locked" in acceptance_commands</code></pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small)</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">Wrapped cargo lines in package-build.yml test guard (Note — speculative)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>Separate outcome</em> (~1 small Task touching <code>scripts/release-loopflow.py:331</code> and <code>.github/workflows/macos.yml:72,77</code>, plus macOS CI verification with cached <code>swift/.build</code> and binary target <code>GhosttyKit</code>). Kept out of LOO-1122 to respect the deliberate Cargo-only scope and recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+  <p><strong>Scope:</strong> <em>Note</em>. <code>test_package_cargo_commands_use_the_checked_in_lockfile</code> checks <code>line.lstrip().startswith("cargo ")</code>. Both current steps in <code>package-build.yml</code> match (and are pinned explicitly), though a future step wrapped with <code>/usr/bin/time -l cargo …</code> or inline <code>ENV=1 cargo …</code> (as in <code>macos.yml</code> / <code>ci.yml</code>) would bypass <code>startswith</code>. Speculative today; recorded as a note under <code>## Deferred findings</code>.</p>
 </div>
-  <div data-choice="f2" data-label="Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small)">
+  <div data-choice="f2" data-label="Wrapped cargo lines in package-build.yml test guard (Note — speculative)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1426,20 +1466,20 @@ assert "cargo test --locked" in acceptance_commands</code></pre>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Lock remaining PR CI and local dev Cargo commands (Separate outcome — small, note)</span>
+    <span class="lf-decision-title">Lock remaining local dev and PR CI Cargo commands (Note — separate outcome)</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Scope:</strong> <em>Note / separate outcome</em>. <code>scripts/install.py:135</code> (<code>install.py local</code>) runs <code>cargo build -p loopflow --release</code> without <code>--locked</code> (unlike <code>scripts/loopflow-dev.py:571</code>), and PR CI leaves <code>cargo clippy</code> / <code>cargo nextest archive</code> in <code>ci.yml</code> and <code>cargo test --no-run</code> in <code>macos.yml</code> unlocked because <code>ci.yml:364</code> already checks <code>cargo fetch --locked</code>. Not a release-package hole (<code>install.py local</code> is a local worktree build where editing <code>Cargo.toml</code> before locking is common); recorded as a note under <code>## Deferred findings</code>.</p>
+  <p><strong>Scope:</strong> <em>Note / separate outcome</em>. <code>scripts/install.py:135</code> (<code>install.py local</code>) runs <code>cargo build -p loopflow --release</code> without <code>--locked</code> (unlike <code>scripts/loopflow-dev.py:571</code>), and PR CI leaves <code>cargo clippy</code> / <code>cargo nextest archive</code> in <code>ci.yml</code> and <code>cargo test --no-run</code> in <code>macos.yml</code> unlocked because <code>ci.yml:364</code> already checks <code>cargo fetch --locked</code>. Not a release-package hole; recorded as a note under <code>## Deferred findings</code>.</p>
 </div>
-  <div data-choice="f3" data-label="Lock remaining PR CI and local dev Cargo commands (Separate outcome — small, note)">
+  <div data-choice="f3" data-label="Lock remaining local dev and PR CI Cargo commands (Note — separate outcome)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1122-build-release-packages","work":{"kind":"task","issue":"LOO-1122"},"steer":{"kind":"work","work_id":"task_7688763ff8f8442d9eb481b112c5acb0"},"operations":[],"images":[],"base":"228122ac63430dca8b810137fdc7747b21b3c877","head":"228122ac63","path":".lf/scratch/concept-review.html","build_id":"c004267d7082274f","controls":[{"kind":"choice","id":"f1","label":"Assert --locked on every cargo step in package-build.yml (This work — trivial)","reference":"`.lf/scratch/concept-review.html` § Assert --locked on every cargo step in package-build.yml (This work — trivial): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small)","reference":"`.lf/scratch/concept-review.html` § Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Lock remaining PR CI and local dev Cargo commands (Separate outcome — small, note)","reference":"`.lf/scratch/concept-review.html` § Lock remaining PR CI and local dev Cargo commands (Separate outcome — small, note): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":54,"min_revision":54}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1122-build-release-packages","work":{"kind":"task","issue":"LOO-1122"},"steer":{"kind":"work","work_id":"task_7688763ff8f8442d9eb481b112c5acb0"},"operations":[],"images":[],"base":"228122ac63430dca8b810137fdc7747b21b3c877","head":"de10ab04c1","path":".lf/scratch/concept-review.html","build_id":"861fca9d04eefc0c","controls":[{"kind":"choice","id":"f1","label":"Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small)","reference":"`.lf/scratch/concept-review.html` § Lock SwiftPM release builds with --only-use-versions-from-resolved-file (Separate outcome — small): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Wrapped cargo lines in package-build.yml test guard (Note — speculative)","reference":"`.lf/scratch/concept-review.html` § Wrapped cargo lines in package-build.yml test guard (Note — speculative): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Lock remaining local dev and PR CI Cargo commands (Note — separate outcome)","reference":"`.lf/scratch/concept-review.html` § Lock remaining local dev and PR CI Cargo commands (Note — separate outcome): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":55,"min_revision":55}}</script>
 <script>
 (function () {
   "use strict";

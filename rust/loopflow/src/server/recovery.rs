@@ -173,9 +173,10 @@ impl Watcher {
         if let Err(error) = self.retire_idle(store, terminals) {
             tracing::warn!(%error, "idle Task conversations unread");
         }
+        let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         if self.settles(now) {
             self.settled = Some(now);
-            self.runs_due = loopflow_execution::ops::recovery::settle().map(time_at);
+            self.runs_due = loopflow_execution::ops::recovery::settle(held).map(time_at);
             if let Err(error) =
                 loopflow_execution::rental::recovery::check(super::plan_sync::drain_rental)
             {
@@ -193,7 +194,6 @@ impl Watcher {
                 .min();
         }
         self.seen = Some((revisions, now));
-        let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         let start = |conversation: &TaskConversation, request: String| {
             super::session_runtime::start(
                 terminals,

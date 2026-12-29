@@ -288,7 +288,7 @@ pub struct AttachmentHolder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentProcessState {
     pub id: AgentProcessId,
-    pub session_id: String,
+    pub session_id: LfSessionId,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
     pub pid: Option<u32>,

@@ -141,6 +141,7 @@ struct DesignDisciplineTests {
         let calls = try Self.violations(in: Self.inputTargets, [
             (#"(?:\b(?:TextField|TextEditor|SecureField)|\.searchable)\s*\("#, "use InputField", false),
             (#"\.textSelectionTint\s*\("#, "InputField owns selection tint", false),
+            (#"\b(?:autocorrectionDisabled|textInputAutocapitalization)\s*\("#, "use InputField.asTyped()", false),
         ]).filter { !$0.hasPrefix("LoopflowDesign/Controls/Controls.swift:") }
 
         let composer = try #require(calls.count == 1 ? calls.first : nil, "\(calls.joined(separator: "\n"))")

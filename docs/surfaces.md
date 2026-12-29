@@ -1716,16 +1716,22 @@ steering and switching Work preserve the terminal grid on your Machine.
   An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
   The `···` menu shows the last report time in place of Run controls until a
   longer outage hides Work edits. **Companion → Review** clears waiting marks
-  for away Machines but keeps their pages until they answer again or leave
-  the fleet. **Review unavailable on …** appears on the list and landed-Work
-  detail. It turns red only if a live Machine fails to answer.
+  for away Machines while keeping loaded pages and landed Work until those
+  Machines answer again or leave the fleet. While the phone is disconnected,
+  the connection line is the only notice on the list, landed-Work detail, and
+  open pages—**Review unavailable on …** stays hidden until a fresh reading
+  arrives after reconnect. If Review opens offline before anything has loaded,
+  it shows **Review unavailable** with **Retry** and loads automatically once
+  the Machine reconnects. When a connected phone reports a Machine away,
+  **Review unavailable on …** (for example, **Review unavailable on Mini**)
+  appears on the list and landed-Work detail with **Retry**; it turns red only
+  if a live Machine fails to answer.
 
   An open Review page keeps your scroll position, even if you followed a link
-  to get there. If your phone disconnects, the connection line is the only
-  notice on the open page. If a connected phone reports the page’s Machine
-  is away, one notice names the Machine and offers **Retry**. A page that
-  hasn’t loaded yet shows **Page unavailable** with **Retry** and opens
-  automatically when its Machine returns.
+  to get there. If a connected phone reports the page’s Machine is away, one
+  notice names the Machine and offers **Retry**. A page that hasn’t loaded yet
+  shows **Page unavailable** with **Retry** and opens automatically when its
+  Machine returns.
 
   Mobile reconnects automatically, even if it opens offline. Live status returns
   with the first fresh reading. Backgrounding the app pauses retries.

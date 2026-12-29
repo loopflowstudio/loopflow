@@ -1153,47 +1153,107 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: painted grounds and the rule that checks them</h1>
 
-<p>Area: how a SwiftUI surface in Loopflow Desktop and Mobile tells its content what colour it sits on (<code>@Environment(\.ground)</code>), and the test that keeps painting and publishing together. Setup it serves: one design module (<code>LoopflowDesign</code>) used by the Mac and iPhone apps, 24 themes, three readers of the ground. This is a plan review; no code exists on the branch yet.</p>
+<p>Area: how a SwiftUI surface in Loopflow Desktop and Mobile tells its content what colour it sits on (<code>@Environment(\.ground)</code>), and the test that keeps painting and publishing together. Setup it serves: one design module (<code>LoopflowDesign</code>) used by the Mac and iPhone apps, 24 themes, three readers of the ground. This is a review of the built code at <code>171592ee1f</code>.</p>
 
-<p><strong>Verdict: the plan holds. Build it as written, with three small corrections already applied to <code>plan.md</code>.</strong> No irreversible choice is open.</p>
+<p><strong>Verdict: advance. The code matches the plan's concepts, and nothing found meets the bar for another pass.</strong> No <code>## Review targets</code> were open. The three focused suites pass at this commit (28 tests, <code>.lf/scratch/ground-review.log</code>), and the rule finds no match in the six scanned targets. Not run here: the <code>ios</code> suite, which compiles the five iPhone sites, stays with CI.</p>
 
 <h2>Domain concept against code concept</h2>
 
 <table>
-<thead><tr><th>Domain</th><th>Code today</th><th>After the plan</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
 <tr>
 <td><strong>Ground</strong>: the opaque colour under content.</td>
-<td>One environment value, three readers: <code>InputField</code> (<code>Controls.swift:232</code>), <code>Composer</code> (<code>Composer.swift:7</code>), <code>MobileListHeading</code> (<code>MobileListHeading.swift:26</code>). Matches.</td>
-<td>Unchanged.</td>
+<td>One environment value, three readers (<code>InputField</code>, <code>Composer</code>, <code>MobileListHeading</code>). Unchanged.</td>
+<td>Yes.</td>
 </tr>
 <tr>
-<td><strong>Which colours are grounds</strong>: eight tokens (seven text-checked grounds in <code>DESIGN.md:103</code>, plus <code>codeWell</code>).</td>
-<td>The rule knows five. <code>stageUnfocused</code>, <code>surfaceMuted</code> and <code>surfaceElement</code> are checked for text contrast as grounds but may be painted without publishing. Mismatch.</td>
-<td>The rule lists all eight. Matches.</td>
+<td><strong>Which colours are grounds</strong>: the seven text-checked grounds plus <code>codeWell</code>.</td>
+<td>The rule lists all eight; <code>DESIGN.md</code> names the same eight.</td>
+<td>Yes. The list is still written in three places (see notes).</td>
 </tr>
 <tr>
 <td><strong>Painting a ground publishes it.</strong></td>
-<td>The rule checks one spelling: <code>.background(</code> immediately followed by the token. A ternary, a shape fill or a <code>theme.</code> prefix inside a ternary escapes. 14 sites escape.</td>
-<td>The rule checks any ground token on a <code>.background(</code> line. 14 sites move to <code>.ground</code>. Still a spelling check: see the biggest mismatch.</td>
+<td>Any ground token on a <code>.background(</code> line fails the test. All 14 escaping sites now paint through <code>.ground</code>.</td>
+<td>For <code>.background(</code> lines, yes. Other spellings still escape: the biggest mismatch below.</td>
 </tr>
 <tr>
-<td><strong>A surface that is sometimes there</strong> (raised row, focused composer, selected search hit).</td>
-<td>No way to say it through <code>.ground</code>, so these sites paint by hand and publish nothing.</td>
-<td><code>.ground(flag ? \.stage : nil)</code>. <code>nil</code> paints nothing and passes the inherited ground through. One modifier, no new name.</td>
+<td><strong>A surface that is sometimes there</strong> (raised row, focused composer, selected search hit, quiet chip).</td>
+<td><code>.ground(flag ? \.stage : nil)</code>. One modifier, no new name; <code>nil</code> paints clear and leaves the inherited ground alone.</td>
+<td>Yes.</td>
 </tr>
 </tbody>
 </table>
 
+<h2>The one new concept: an optional token</h2>
+
+<p>The modifier never branches on the token, so a row keeps its state when it is raised or lowered. <code>rowGround</code> in <code>WorkPaletteTests</code> checks exactly that: the label's <code>@State</code> identity survives both toggles while the published ground changes.</p>
+
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/Ground.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/Ground.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1,7 +1,7 @@</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1" data-line="1"><td class="lf-ln lf-ln-old">1</td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign"> </td><td>import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2" data-line="2"><td class="lf-ln lf-ln-old">2</td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td>extension EnvironmentValues {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    @Entry private var paintedGround: ThemeRGB?</td></tr>
+<tr class="lf-add lf-code-row" data-line="4"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign">+</td><td>    @Entry fileprivate var paintedGround: ThemeRGB?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="6" data-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign"> </td><td>    /// The opaque color underneath the content, including any intervening wells.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>    public internal(set) var ground: ThemeRGB {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -11,11 +11,12 @@ extension EnvironmentValues {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>public extension View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>    /// A nil token leaves the surface clear and inherits the enclosing ground.</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;?) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="16"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign"> </td><td>        modifier(SurfaceGround&lt;Rectangle&gt;(token: token, shape: nil))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="17"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="18"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;, in shape: some Shape) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;?, in shape: some Shape) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="20"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>        modifier(SurfaceGround(token: token, shape: shape))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="21"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="22"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -25,18 +26,22 @@ public extension View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="26"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="27"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="28"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>private struct SurfaceGround&lt;S: Shape&gt;: ViewModifier {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    let token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="30"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>    let shape: S?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="31"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="32"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="33"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let ground = palette.definition[keyPath: token]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let surface = content.environment(\.ground, ground)</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>        let ground = token.map { palette.definition[keyPath: $0] }</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>        let fill = ground?.color ?? .clear</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>        // Keep content mounted across toggles and leave the stage fallback palette-relative.</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>        let surface = content.transformEnvironment(\.paintedGround) { inherited in</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Writes only when a token is present. A clear surface under a different inner palette still falls back to that palette's stage (<code>clearGround</code> test).</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>            if let ground { inherited = ground }</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="40"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>        if let shape {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            surface.background(ground.color, in: shape)</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>            surface.background(fill, in: shape)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="42"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>        } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="43"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td>            // Preserve the default safe-area extension of an unshaped background.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            surface.background(ground.color)</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>            surface.background(fill)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="45"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="46"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="47"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>}</td></tr>
+</tbody></table></div></div>
+
 <h2>Biggest mismatch: the rule checks a spelling, the concept is a paint</h2>
 
-<p>The plan's rule is correct for every <code>.background(</code> line, and that is where all 14 current escapes live. It cannot see a ground painted any other way. After this Task these still paint a ground token without publishing it:</p>
+<p>Unchanged from the plan review, and deliberately out of this PR. These still paint a ground token without publishing it:</p>
 
 <table>
 <thead><tr><th>Spelling</th><th>Count</th><th>Example</th></tr></thead>
 <tbody>
 <tr><td><code>.listRowBackground(palette.&lt;ground&gt;)</code></td><td>22, all <code>LoopflowiOS</code></td><td>Rows that can hold <code>InputField</code> or <code>MobileListSearch</code>, both ground readers.</td></tr>
-<tr><td>A helper that returns the colour</td><td>1</td><td><code>TaskWorkspaceView.swift:886</code> paints <code>.background(tint(row.kind))</code>; <code>tint(.hunk)</code> returns <code>theme.palette.surface</code> at line 923. The plan had not listed this one.</td></tr>
+<tr><td>A helper that returns the colour</td><td>1</td><td><code>TaskWorkspaceView.swift:886</code> paints <code>.background(tint(row.kind))</code>; <code>tint(.hunk)</code> returns <code>theme.palette.surface</code>.</td></tr>
 <tr><td><code>.background { … }</code> closure</td><td>1</td><td><code>MarkdownBlocks.swift:257</code>, a negative-inset code well.</td></tr>
 </tbody>
 </table>
@@ -1202,46 +1262,69 @@ button.lf-mark-number {
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>This Task (recommended now):</strong> widen the spelling check. The colour stays reachable from app targets; a test reads source lines.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowTests/DesignDisciplineTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/DesignDisciplineTests.swift</span><span class="lf-codeblock-range">:110-117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    @Test(&quot;Surfaces publish the ground behind their content&quot;)</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    func surfacesPublishTheirGround() throws {</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>        let violations = try Self.violations(in: Self.inputTargets, [</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            (#&quot;\.background\s*\(\s*(?:theme\.)?palette\.(?:stage|background|surface|desk|codeWell)\b&quot;#,</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>             &quot;use .ground or .codeWell() to publish the background&quot;, false),</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        ])</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        #expect(violations.isEmpty, &quot;\(violations.joined(separator: &quot;\n&quot;))&quot;)</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    }</td></tr>
+<p><strong>Shipped in this PR:</strong> a wider spelling check. The colour stays reachable from app targets; a test reads source lines. <code>DESIGN.md</code> now says which spellings to check by hand.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowTests/DesignDisciplineTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/DesignDisciplineTests.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -107,11 +107,31 @@ struct DesignDisciplineTests {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="107" data-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>        #expect(violations.isEmpty, &quot;\(violations.joined(separator: &quot;\n&quot;))&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="109"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>    private static let groundPaint = #&quot;\.background\s*\(.*\bpalette\.(?:desk|background|surface|surfaceMuted|surfaceElement|stage|stageUnfocused|codeWell)\b&quot;#</td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>    @Test(&quot;Backgrounds reveal ground tokens in either branch and inside shape fills&quot;, arguments: [</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>        (&quot;.background(palette.desk)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>        (&quot;.background(theme.palette.background)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>        (&quot;.background(palette.surface)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>        (&quot;.background(focused ? palette.stage : Color.clear)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>        (&quot;.background(raised ? .clear : palette.stageUnfocused)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>        (&quot;.background(hovered ? theme.palette.surfaceMuted : .clear, in: shape)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>        (&quot;.background(RoundedRectangle(cornerRadius: 2).fill(palette.surfaceElement))&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>        (&quot;.background(palette.codeWell)&quot;, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>        (&quot;.background(palette.selectionFill)&quot;, false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>        (&quot;.background(palette.stageEdge)&quot;, false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>        (&quot;.background(ground.color)&quot;, false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>        (&quot;.foregroundStyle(palette.stage)&quot;, false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>    ])</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>    func detectsGroundPaint(line: String, expected: Bool) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>        let matches = line.range(of: Self.groundPaint, options: .regularExpression) != nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        #expect(matches == expected)</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="131"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>    @Test(&quot;Surfaces publish the ground behind their content&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="132"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>    func surfacesPublishTheirGround() throws {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="133"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign"> </td><td>        let violations = try Self.violations(in: Self.inputTargets, [</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (#&quot;\.background\s*\(\s*(?:theme\.)?palette\.(?:stage|background|surface|desk|codeWell)\b&quot;#,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             &quot;use .ground or .codeWell() to publish the background&quot;, false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            (Self.groundPaint, &quot;use .ground or .codeWell() to publish the background&quot;, false),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="135"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>        ])</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="136"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>        #expect(violations.isEmpty, &quot;\(violations.joined(separator: &quot;\n&quot;))&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="137"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Proposed replacement pattern, not yet written:</p>
-<pre><code>static let groundPaint = #"\.background\s*\(.*\bpalette\.(?:desk|background|surface|surfaceMuted|surfaceElement|stage|stageUnfocused|codeWell)\b"#</code></pre>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>End state (separate outcome):</strong> app targets cannot spell an unpublished ground. The eight ground <code>Color</code> accessors on <code>LoopflowPalette</code> become internal to <code>LoopflowDesign</code>; app code reaches a ground only through the modifiers below, plus one new <code>.listRowGround(_:)</code>. The regex test is then deleted, and the compiler holds the rule.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/Ground.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/Ground.swift</span><span class="lf-codeblock-range">:13-25</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<p><strong>End state (separate outcome, proposed):</strong> app targets cannot spell an unpublished ground. The eight ground <code>Color</code> accessors on <code>LoopflowPalette</code> become internal to <code>LoopflowDesign</code>; app code reaches a ground only through the modifiers below plus one new <code>.listRowGround(_:)</code>. The regex test is then deleted and the compiler holds the rule.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/Ground.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/Ground.swift</span><span class="lf-codeblock-range">:13-26</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>public extension View {</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        modifier(SurfaceGround&lt;Rectangle&gt;(token: token, shape: nil))</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;, in shape: some Shape) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        modifier(SurfaceGround(token: token, shape: shape))</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    func codeWell(in shape: some Shape = RoundedRectangle(cornerRadius: CornerRadius.row)) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        modifier(CodeWell(shape: shape))</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    /// A nil token leaves the surface clear and inherits the enclosing ground.</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        modifier(SurfaceGround&lt;Rectangle&gt;(token: token, shape: nil))</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td></td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    func ground(_ token: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;?, in shape: some Shape) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        modifier(SurfaceGround(token: token, shape: shape))</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td></td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    func codeWell(in shape: some Shape = RoundedRectangle(cornerRadius: CornerRadius.row)) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        modifier(CodeWell(shape: shape))</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>}</td></tr>
 </tbody></table></div></div>
 
   </div>
 </div>
 
-
-<p>Recommendation: ship the plan's rule now. It closes every escape that exists on a <code>.background(</code> line and costs one PR. The end state needs the 22 row sites moved on the <code>mobile</code> flow with Simulator screenshots, because publishing a row ground can change Mobile selection tints, and it needs a home for the four AppKit and UIKit bridges that read a ground as <code>NSColor</code> or <code>UIColor</code>. That is a separate Task of roughly a day.</p>
 
 <h2>Findings</h2>
 
@@ -1251,7 +1334,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, about a day on the <code>mobile</code> flow.</em> Add <code>.listRowGround(_:)</code>, move the 22 <code>.listRowBackground</code> sites, the <code>tint(.hunk)</code> helper and the <code>MarkdownBlocks.swift:257</code> closure, make the ground accessors internal to <code>LoopflowDesign</code>, then delete <code>surfacesPublishTheirGround</code>. Until then the test's title promises more than it checks.</p>
+<p><em>Separate outcome, about a day on the <code>mobile</code> flow.</em> Add <code>.listRowGround(_:)</code>, move the 22 <code>.listRowBackground</code> sites, the <code>tint(.hunk)</code> helper and the <code>MarkdownBlocks.swift:257</code> closure, give the four <code>NSColor</code>/<code>UIColor</code> bridge reads a home, make the ground accessors internal, then delete <code>surfacesPublishTheirGround</code>. Publishing a row ground can change Mobile selection tints, so it needs Simulator screenshots. Not filed.</p>
 <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Make ground colours reachable from app targets only through .ground, and delete the surfacesPublishTheirGround regex","request":null,"flow":null,"session_id":null,"run":false}'>File this Task</button>
 </div>
   <div data-choice="f1" data-label="Make unpublished grounds unspellable from app targets">
@@ -1264,13 +1347,25 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">DESIGN.md must describe the rule as a .background( check</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A quiet Chip&#39;s paint depends on a line in WorkTone</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work; applied to <code>plan.md</code>.</em> The planned wording said the test "rejects any <code>.background(</code> referencing them", which is true, but the surrounding sentence reads as if every ground paint is covered. The doc update now names the three spellings the rule does not see.</p>
+<p><em>Note; below the bar.</em> Compression removed the explicit <code>quiet ? .clear : …</code>. A neutral chip now paints <code>tone.fill</code> over the published <code>surface</code>, which is correct only while <code>WorkTone.neutral.fill(in:)</code> returns <code>.clear</code>. <code>quiet</code> is defined as <code>tone == .neutral</code> and <code>fill</code> special-cases <code>.neutral</code>, so the two agree today, and catalog captures matched. The plan had said the opposite; <code>plan.md</code> now describes the code as built.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Signals/Chip.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Signals/Chip.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -30,7 +30,8 @@ public struct Chip: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>            .lineLimit(1)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>            .padding(.horizontal, Spacing.sm)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>            .padding(.vertical, Spacing.xs)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .background(quiet ? palette.surface : tone.fill(in: palette), in: shape)</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>            .background(tone.fill(in: palette), in: shape)</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>            .ground(quiet ? \.surface : nil, in: shape)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="35"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>            .overlay { shape.strokeBorder(quiet ? palette.border : tone.stroke(in: palette), lineWidth: Mark.hairline) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="36"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>            .contentShape(shape)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="37"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="DESIGN.md must describe the rule as a .background( check">
+  <div data-choice="f2" data-label="A quiet Chip&#39;s paint depends on a line in WorkTone">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1280,13 +1375,35 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The acceptance line said 0 escaping ground paints</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">NoticePill supplies its own palette</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work; applied to <code>plan.md</code>.</em> It now says 0 matches of the rule, and the exclusions list gains <code>TaskWorkspaceView.swift:886</code> / <code>:923</code>.</p>
+<p><em>Note; correct as built.</em> The Desktop notice panel is a separate hosting view, so <code>.ground</code> would otherwise read the default palette. The pill sets <code>\.palette</code> from the palette it is handed, and <code>noticeGround</code> pins that. Any future separately hosted view that calls <code>.ground</code> needs the same line; f1's end state does not remove this.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -161,6 +161,7 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="161"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>    var widthLimit: CGFloat?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="162"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="163"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>    var body: some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>        let shape = RoundedRectangle(cornerRadius: CornerRadius.row)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="165"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>        HStack(spacing: Spacing.md) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="166"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>            Text(notice.text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="167"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>                .lineLimit(1)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -187,8 +188,9 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="187" data-line="188"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>        .padding(.leading, Spacing.lg)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="188" data-line="189"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>        .padding(.trailing, Spacing.md)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="190"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>        .padding(.vertical, Spacing.sm)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .background(RoundedRectangle(cornerRadius: CornerRadius.row).fill(palette.surfaceElement))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .overlay(RoundedRectangle(cornerRadius: CornerRadius.row).strokeBorder(palette.border, lineWidth: 1))</td></tr>
+<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>        .ground(\.surfaceElement, in: shape)</td></tr>
+<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>        .overlay(shape.strokeBorder(palette.border, lineWidth: 1))</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>        .environment(\.palette, palette) // The Desktop panel has its own hosting view.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="194"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>        .frame(maxWidth: widthLimit)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="195"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>        .fixedSize(horizontal: widthLimit != nil, vertical: widthLimit != nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="196"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="The acceptance line said 0 escaping ground paints">
+  <div data-choice="f3" data-label="NoticePill supplies its own palette">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1297,30 +1414,12 @@ button.lf-mark-number {
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Eight tokens and 14 sites, against the brief&#39;s three sites</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work; challenged constraint, kept.</em> A smaller change exists: add only <code>stageUnfocused</code> and the ternary match. That catches five sites and touches no iPhone file. I recommend against it. <code>RepositoryCard.swift:45</code> would then publish <code>\.surfaceMuted</code> through <code>.ground</code> while the rule still allowed <code>.background(palette.surfaceMuted)</code> next door, so the same token would be a ground in one place and not in another. The recorded reason in <code>questions.md</code> was slightly off (that site is caught by <code>palette.stage</code> alone) and is corrected there.</p>
-<p>The five iPhone sites paint the same colour as before. Their content is text and <code>LoopflowButtonStyle</code> buttons; none holds a ground reader, so no selection tint changes. CI's <code>ios</code> suite compiles them.</p>
+<p><em>Challenged constraint, kept and now built.</em> The smaller change (add only <code>stageUnfocused</code> and the ternary match; five sites, no iPhone file) would leave <code>surfaceMuted</code> a ground in <code>RepositoryCard</code> and an ordinary colour next door. The five iPhone sites are leaf banners and one highlighted source line; none holds a ground reader.</p>
 </div>
   <div data-choice="f4" data-label="Eight tokens and 14 sites, against the brief&#39;s three sites">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">.ground(nil) as the one way to say a conditional surface</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work; kept as planned.</em> Four sites need it (<code>ChatComposerView.swift:73</code>, <code>RowChrome.swift:54</code>, <code>ChatReadingControls.swift:160</code>, <code>Chip.swift:33</code>). The plan's reason for not branching on the token is sound: an <code>if let</code> in the modifier body would rebuild the composer's subtree and drop its focus every time the pane gains or loses focus. Existing callers compile unchanged because Swift promotes a key path to an optional one.</p>
-<p>Note for the implement pass, not a target: <code>content.transformEnvironment(\.paintedGround) { if let painted { $0 = painted } }</code> gives the same pass-through without the modifier reading <code>paintedGround</code> itself. Either form is fine.</p>
-</div>
-  <div data-choice="f5" data-label=".ground(nil) as the one way to say a conditional surface">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1331,17 +1430,17 @@ button.lf-mark-number {
 <h2>Notes (speculative, no action)</h2>
 
 <ul>
-<li><strong>Four writers of the ground inside <code>LoopflowDesign</code>.</strong> <code>SurfaceGround</code>, <code>CodeWell</code>, <code>Pane.swift:34</code> and <code>Composer.swift:18</code> each set it. <code>Pane</code> writes by hand because its fill animates. All four are inside the module that owns the setter, so this is not an escape.</li>
-<li><strong>A tinted <code>Chip</code> publishes nothing.</strong> A non-neutral chip paints a translucent tone fill over the inherited ground. Nothing inside a chip reads the ground, so the composite is never needed.</li>
-<li><strong>A raised, selected <code>RowChrome</code> publishes <code>stageUnfocused</code>, not the selection composite.</strong> Same as <code>BorderedSurface(selected:)</code>; already recorded in <code>questions.md</code>.</li>
-<li><strong>The eight token names live in three places</strong>: the rule, <code>PaletteDefinition.readabilityErrors</code> and <code>DESIGN.md:103</code>. Finding f1 removes the first copy.</li>
+<li><strong>The iPhone banner helper lost its own fill.</strong> <code>SessionChatContainerView.message</code> no longer paints; both of its callers publish <code>surfaceMuted</code> once around the banner. A third caller would need to do the same.</li>
+<li><strong>A raised, selected <code>RowChrome</code> publishes <code>stageUnfocused</code>, not the selection composite.</strong> Same as <code>BorderedSurface(selected:)</code>.</li>
+<li><strong>The eight token names live in three places</strong>: the rule, <code>PaletteDefinition.readabilityErrors</code> and <code>DESIGN.md</code>. Finding f1 removes the first copy.</li>
+<li><strong>A second modifier on a <code>.background(</code> line that mentions a ground token is flagged too.</strong> None exists; a line break resolves it.</li>
 </ul>
 
 <h2>Open questions</h2>
 
-<p>None that block. Finding f1 is the only decision, and it does not affect this PR.</p>
+<p>None that block. Whether to file f1 is the only decision, and it does not affect this PR.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette","work":{"kind":"task","issue":"9aaf72"},"steer":{"kind":"work","work_id":"9aaf72d6-6315-86e3-a71d-96706c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Make ground colours reachable from app targets only through .ground, and delete the surfacesPublishTheirGround regex"}],"images":[],"base":"fb860e4bac52c8ff90baf4d1457a28c9cf5c8af2","head":"fb860e4bac","path":".lf/scratch/concept-review.html","build_id":"268e427ef68fe9a6","controls":[{"kind":"choice","id":"f1","label":"Make unpublished grounds unspellable from app targets","reference":"`.lf/scratch/concept-review.html` § Make unpublished grounds unspellable from app targets: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"DESIGN.md must describe the rule as a .background( check","reference":"`.lf/scratch/concept-review.html` § DESIGN.md must describe the rule as a .background( check: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The acceptance line said 0 escaping ground paints","reference":"`.lf/scratch/concept-review.html` § The acceptance line said 0 escaping ground paints: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Eight tokens and 14 sites, against the brief's three sites","reference":"`.lf/scratch/concept-review.html` § Eight tokens and 14 sites, against the brief's three sites: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":".ground(nil) as the one way to say a conditional surface","reference":"`.lf/scratch/concept-review.html` § .ground(nil) as the one way to say a conditional surface: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":53,"min_revision":53}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette","work":{"kind":"task","issue":"9aaf72"},"steer":{"kind":"work","work_id":"9aaf72d6-6315-86e3-a71d-96706c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Make ground colours reachable from app targets only through .ground, and delete the surfacesPublishTheirGround regex"}],"images":[],"base":"fb860e4bac52c8ff90baf4d1457a28c9cf5c8af2","head":"171592ee1f","path":".lf/scratch/concept-review.html","build_id":"362b1e212cc21cf0","controls":[{"kind":"choice","id":"f1","label":"Make unpublished grounds unspellable from app targets","reference":"`.lf/scratch/concept-review.html` § Make unpublished grounds unspellable from app targets: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"A quiet Chip's paint depends on a line in WorkTone","reference":"`.lf/scratch/concept-review.html` § A quiet Chip's paint depends on a line in WorkTone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"NoticePill supplies its own palette","reference":"`.lf/scratch/concept-review.html` § NoticePill supplies its own palette: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Eight tokens and 14 sites, against the brief's three sites","reference":"`.lf/scratch/concept-review.html` § Eight tokens and 14 sites, against the brief's three sites: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":53,"min_revision":53}}</script>
 <script>
 (function () {
   "use strict";

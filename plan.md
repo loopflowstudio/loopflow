@@ -20,12 +20,12 @@ Expected: all three suites pass (0 matches of `groundPaint`, down from 14 at bas
 | Noun | Disposition | Distinct behavior / notes |
 |---|---|---|
 | Narrow `.background(\s*(?:theme\.)?palette.<5 tokens>)` regex in `surfacesPublishTheirGround` | **deleted** | Replaced outright; never kept beside the broader pattern. |
-| `DesignDisciplineTests.groundPaint` (`static let`) | **survives** (reshaped) | Single regex matching any ground token inside `.background(` on a line, lifted to a static constant so unit tests exercise it directly on escaped and allowed spellings. |
+| `DesignDisciplineTests.groundPaint` (`static let`) | **survives** (reshaped) | Single regex matching any ground token inside `.background(` on a line, lifted to a `private static` constant so `detectsGroundPaint` exercises it directly on escaped and allowed spellings. |
 | `View.ground(_:)` and `View.ground(_:in:)` | **survives** (reshaped) | Existing parameter type widens from `KeyPath<PaletteDefinition, ThemeRGB>` to optional `KeyPath<PaletteDefinition, ThemeRGB>?`; Swift promotes non-optional key paths automatically, so no new modifier name is introduced. |
-| `SurfaceGround<S>` | **survives** (reshaped) | Stores optional `token`; reads `@Environment(\.paintedGround)` and unconditionally writes `.environment(\.paintedGround, painted ?? paintedGround)` + `.background(painted?.color ?? .clear)` so toggling `nil` ↔ non-`nil` never tears down SwiftUI view identity. |
+| `SurfaceGround<S>` | **survives** (reshaped) | Stores optional `token`; applies `transformEnvironment(\.paintedGround)` (writes only when `token` is non-`nil`) + `.background(ground?.color ?? .clear)` so toggling `nil` ↔ non-`nil` never tears down SwiftUI view identity. |
 | `EnvironmentValues.paintedGround` | **survives** (visibility `private` → `fileprivate`) | Keeps `nil` fallback to `palette.definition.stage` intact when `.ground(nil)` wraps a subtree that later overrides `\.palette`. |
 | `EnvironmentValues.ground` | **survives** (unchanged) | Remains `public internal(set)` so app targets publish grounds only through `.ground` and `.codeWell`. |
-| `design_ratchet_baseline.json` (`paletteReference`) | **survives** (lowered) | Drops `Loopflow`: `133 → 127` (`-6`) and `LoopflowiOS`: `73 → 68` (`-5`) as direct `palette.<ground>` paints move to key paths. |
+| `design_ratchet_baseline.json` (`paletteReference`) | **survives** (lowered) | Drops `Loopflow` `shapeConstructor` `50 → 49` (`NoticePill` reuses one shape) and `paletteReference` `133 → 127` (`-6`) and `LoopflowiOS`: `73 → 68` (`-5`) as direct `palette.<ground>` paints move to key paths. |
 | `WorkPaletteTests` `GroundProbe` | **survives** (reused) | Existing probe reused for `.ground(nil)` passthrough, identity preservation across focus/token toggles, and `RowChrome(raised:)` coverage. |
 | `LoopflowPalette` ground `Color` accessors (`palette.stage`, etc.) | **survives** (unchanged) | Still required by `.listRowBackground`, `NSColor`, and non-background reads outside this Task. |
 
@@ -51,7 +51,7 @@ No migration-only nouns.
   | 2 | `LoopflowDesign/Data/RepositoryCard.swift:45` | `.background(hovered ? palette.surfaceMuted : palette.stage, in: shape)` | `.ground(hovered ? \.surfaceMuted : \.stage, in: shape)` |
   | 3 | `LoopflowDesign/Data/RowChrome.swift:54` | `.background(raised ? palette.stageUnfocused : .clear)` | `.ground(raised ? \.stageUnfocused : nil)` |
   | 4 | `Loopflow/Views/Chat/ChatComposerInputMac.swift:171` | `.background(index == selectedCandidate ? palette.surfaceMuted : palette.surface, in: ...)` | `.ground(index == selectedCandidate ? \.surfaceMuted : \.surface, in: ...)` |
-  | 5 | `LoopflowDesign/Signals/Chip.swift:33` | `.background(quiet ? palette.surface : tone.fill(in: palette), in: shape)` | `.background(quiet ? .clear : tone.fill(in: palette), in: shape)` + `.ground(quiet ? \.surface : nil, in: shape)` |
+  | 5 | `LoopflowDesign/Signals/Chip.swift:33` | `.background(quiet ? palette.surface : tone.fill(in: palette), in: shape)` | `.background(tone.fill(in: palette), in: shape)` + `.ground(quiet ? \.surface : nil, in: shape)` (`quiet` is `tone == .neutral`, whose fill is `.clear`) |
   | 6 | `Loopflow/Views/Chat/ChatReadingControls.swift:160` | `.background(offset == index ? palette.surfaceMuted : .clear, in: ...)` | `.ground(offset == index ? \.surfaceMuted : nil, in: ...)` |
   | 7 | `LoopflowDesign/Controls/MonogramTile.swift:14` | `.background(palette.surfaceElement, in: ...)` | `.ground(\.surfaceElement, in: ...)` |
   | 8 | `Loopflow/Services/Notice.swift:190` | `.background(RoundedRectangle(...).fill(palette.surfaceElement))` | `.ground(\.surfaceElement, in: RoundedRectangle(...))` |
@@ -63,7 +63,7 @@ No migration-only nouns.
   | 14 | `LoopflowiOS/TaskWorkspaceView.swift:820` | `.background(theme.palette.surfaceMuted)` | `.ground(\.surfaceMuted)` |
 
 - **Affected tests & docs:**
-  - `swift/LoopflowTests/DesignDisciplineTests.swift`: lift `groundPaint` and add a parameterized test pinning escaped forms (`flag ? palette.stage : Color.clear`, `flag ? .clear : palette.stageUnfocused`, `RoundedRectangle(cornerRadius: 2).fill(palette.surfaceElement)`, `theme.palette.surfaceMuted`) and allowed forms (`palette.selectionFill`, `ground.color`, `quiet ? .clear : tone.fill(in: palette)`).
+  - `swift/LoopflowTests/DesignDisciplineTests.swift`: lift `groundPaint` and add a parameterized test pinning escaped forms (`flag ? palette.stage : Color.clear`, `flag ? .clear : palette.stageUnfocused`, `RoundedRectangle(cornerRadius: 2).fill(palette.surfaceElement)`, `theme.palette.surfaceMuted`) and allowed forms (`palette.selectionFill`, `palette.stageEdge`, `ground.color`, `.foregroundStyle(palette.stage)`).
   - `swift/LoopflowTests/WorkPaletteTests.swift`: using `GroundProbe`, test `.ground(nil)` preserves an outer `.ground(\.background)`, `.ground(nil)` preserves `nil` fallback across an inner `.environment(\.palette, ...)` switch, and `RowChrome(raised:)` publishes `stageUnfocused` when raised and inherited ground when unraised.
   - `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`: lower `Loopflow/paletteReference` (`133 → 127`) and `LoopflowiOS/paletteReference` (`73 → 68`).
   - `DESIGN.md:69` (updated in `write-docs`): lists all seven grounds plus `codeWell`, documents `.ground(_:)` optional-token conditional usage, and states that `surfacesPublishTheirGround` rejects single-line `.background(` calls referencing them while not seeing `.listRowBackground`, `.background { }` closures, multi-line arguments, or helpers that return a color.
@@ -71,7 +71,7 @@ No migration-only nouns.
 ## Boundaries & security
 
 - **Identity & focus safety:** Avoiding `if let token` branching in `SurfaceGround` guarantees `ChatComposerView.stageSection` and `ChatReadingControls` keep their SwiftUI view identity when `stageFocused` or selection toggles.
-- **Paint equivalence:** All 14 rewrites paint the exact same `Color` and `Shape`; `Chip.swift:33` uses `quiet ? .clear : tone.fill(in: palette)` explicitly so it does not rely on `WorkTone.neutral.fill(in:)` remaining `.clear`. None of the 14 sites wraps an `InputField`, `MobileListSearch`, or `.codeWell()`, so no selection tint changes visually.
+- **Paint equivalence:** All 14 rewrites paint the exact same `Color` and `Shape`; `Chip.swift:33` paints `tone.fill(in: palette)` over the published `surface`, relying on `WorkTone.fill(in:)` returning `.clear` for `.neutral` (`WorkTone.swift:23`, the only tone for which `quiet` is true). None of the 14 sites wraps an `InputField`, `MobileListSearch`, or `.codeWell()`, so no selection tint changes visually.
 - **Rule false-positive boundary:** Line-wide `.*` flags a second modifier on the same line as `.background(` if that later modifier mentions a ground token; zero occurrences exist today, and a line break resolves any future case.
 - **Security & privacy:** Pure SwiftUI styling and static-lint test change. No auth, secrets, credentials, network/outbound data, or untrusted input handling changes; `lf security-review` is not needed.
 
@@ -96,13 +96,14 @@ No migration-only nouns.
 
 ## Implementation
 
-Passes 1–2 completed in `a535135cd7` with docs in `5947a2220d`. The 14 violations fell to zero, restoring RowChrome alone triggered the rule, and all 28 focused tests passed. The separate Desktop notice host needs its presenting palette. All 86 catalog captures and 256 of 261 Desktop captures matched exactly. Three theme error captures show temporary paths, and both Agents captures sampled the Brief focus animation, which settled at #25272A. See `.lf/scratch/screenshots/manifest.json` and `.lf/scratch/screenshots/catalog/index.html`. iOS compilation and tests remain with CI.
+Passes 1–2 completed in `a535135cd7` with docs in `5947a2220d`. The 14 violations fell to zero, restoring RowChrome alone triggered the rule, and all 28 focused tests passed. The separate Desktop notice host needs its presenting palette. All 86 catalog captures and 256 of 261 Desktop captures matched exactly. Three theme error captures show temporary paths, and both Agents captures sampled the Brief focus animation, which settled at #25272A. See `.lf/scratch/screenshots/manifest.json` and `.lf/scratch/screenshots/catalog/index.html`. iOS compilation and tests remain with CI. Compression landed in `171592ee1f`; the built concept review re-ran the three focused suites at that commit (28 tests pass, `.lf/scratch/ground-review.log`) and found the code matches this plan.
 
 ## Deferred findings
 
-For `ship-review`. Concept review of the plan (before code) found nothing that blocks; no `## Review targets` are open.
+For `ship-review`. Concept reviews of the plan and of the built code at `171592ee1f` found nothing that blocks; no `## Review targets` are open.
 
 - **Structural end state (separate outcome, about a day on the `mobile` flow).** The rule checks a spelling, not a paint. Make the eight ground `Color` accessors on `LoopflowPalette` internal to `LoopflowDesign`, add `.listRowGround(_:)`, move the 22 `.listRowBackground` sites, `TaskWorkspaceView.swift:886`/`:923`, and `MarkdownBlocks.swift:257`, give the four `NSColor`/`UIColor` bridge reads a home, then delete `surfacesPublishTheirGround`. Not filed; the review page carries a file button.
 - **Challenged constraint, kept: eight tokens and 14 sites.** Smaller alternative: add only `stageUnfocused` plus the line-wide match (5 sites, no `LoopflowiOS` file). Rejected because `RepositoryCard.swift:45` would publish `\.surfaceMuted` through `.ground` while `.background(palette.surfaceMuted)` stayed legal elsewhere.
-- **Implementation option, either is fine:** `content.transformEnvironment(\.paintedGround) { if let painted { $0 = painted } }` gives the `nil` pass-through without `SurfaceGround` reading `paintedGround`.
+- **Two-file coupling in `Chip` (note).** A neutral chip's paint is correct only while `WorkTone.neutral.fill(in:)` is `.clear`; changing that fill would tint quiet chips over `surface`. Catalog captures would show it; no test names it.
+- **`NoticePill` sets `\.palette` itself** because the Desktop notice panel is a separate `NSHostingView` (`NoticePresentation.swift`). Any future separately hosted view that calls `.ground` needs the same; `noticeGround` pins this one.
 - **Notes:** a tinted `Chip` publishes no composite (nothing inside reads the ground); the eight token names live in the rule, `PaletteDefinition.readabilityErrors`, and `DESIGN.md:103`.

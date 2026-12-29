@@ -1,0 +1,17 @@
+<h1>QA: conditional palette grounds</h1>
+<p>Run on HEAD 171592ee1f. Surface: Desktop and shared design (offscreen AppKit renders; no live app launch needed since the change is paint and environment only).</p>
+<h2>Results</h2>
+<ul>
+<li>DesignDisciplineTests (14), WorkPaletteTests (13), DesignRatchetTests: pass.</li>
+<li>Mutation check (earlier run): restoring <code>.background(raised ? palette.stageUnfocused : .clear)</code> in RowChrome fails <code>surfacesPublishTheirGround</code>, naming the line.</li>
+<li>Renders before vs after: catalog 86/86 identical. Desktop 261 renders, 5 differ (Work agents panel and Problems window), compared earlier against main.</li>
+<li>Fresh renders across Dark, Light, Terracotta inspected: composer well, code wells, repository cards, sidebar rows, agents panel. No stock controls, leaked IDs or paths, no misaligned panes.</li>
+</ul>
+<h2>Renders</h2>
+<img src="screenshots/qa-final/loopflow-dark/desktop-chat-wide-loopflow-dark.png" width="600">
+<img src="screenshots/qa-final/terracotta/desktop-work-agents-wide-terracotta.png" width="600">
+<img src="screenshots/qa-final/loopflow-light/desktop-repositories-wide-loopflow-light.png" width="600">
+<h2>Not reached</h2>
+<ul><li>Live focus transitions in the running app (composer focus/arrow-key selection keeping text-view first responder): covered by the identity-preserving design and WorkPaletteTests, not driven by hand headlessly.</li>
+<li>iOS Simulator for the five LoopflowiOS banner sites: not rendered here.</li></ul>
+<h2>Still broken</h2><p>Nothing found.</p>

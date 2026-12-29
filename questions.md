@@ -1,0 +1,5 @@
+# Reversible assumptions (kickoff)
+
+1. **`Machine::configured_label()` keeps exact non-blank keys (untrimmed).** `find_machine` matches `machine.label.as_deref() == Some(selector)` verbatim, so `Machine::name()` and command builders (`status_command`, `update_command`) preserve non-blank keys (passing through `shlex::try_quote`), matching PR #2396's `check_target` comment. Display-only helpers (`machine.rs::label_of`, `server/machines.rs::named`, `login::name`) trim surrounding whitespace.
+2. **`repair_commands(None, ...)` prints only the local install/update command.** For an unnamed or blank-label peer there is no valid `lf machine update <name>` target, so the suggestion drops the remote command and keeps `Install its build here: <pin>` (or `Update this Machine: lf install`), paralleling how `unavailable_on` and `unanswered` drop `lf machine ls --check`.
+3. **`MachineRef::name()` / `Display for TaskOwner` left untouched.** Task ownership display records are outside the peer SSH error and `Machine` admin naming scope.

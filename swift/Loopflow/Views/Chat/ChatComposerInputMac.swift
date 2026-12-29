@@ -272,10 +272,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         editor.isRichText = true
         editor.importsGraphics = false
         editor.registerForDraggedTypes(Editor.imageTypes + [.fileURL])
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.keepTypedText()
         editor.allowsUndo = true
         editor.textContainerInset = .zero
         editor.textContainer?.lineFragmentPadding = 0

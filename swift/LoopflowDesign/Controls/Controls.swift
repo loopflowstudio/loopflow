@@ -307,8 +307,7 @@ public struct InputField: View {
         #if os(macOS)
         let field = control.autocorrectionDisabled().background { verbatim }
         #else
-        let field = control.textSelectionTint()
-            .background { if lines == .editor { verbatim } }
+        let field = control.textSelectionTint().background { verbatim }
         #endif
         if let onSubmit, lines != .editor {
             field.onSubmit(onSubmit)

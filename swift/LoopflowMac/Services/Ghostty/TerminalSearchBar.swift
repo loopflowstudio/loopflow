@@ -180,7 +180,10 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) { editFind(field.stringValue, using: .shared) }
 
-    func controlTextDidBeginEditing(_ notification: Notification) { applyEditorPalette() }
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        applyEditorPalette()
+        (field.currentEditor() as? NSTextView)?.keepTypedText()
+    }
 
     private func applyEditorPalette() {
         guard let editor = field.currentEditor() as? NSTextView else { return }

@@ -79,14 +79,14 @@ final class MachineThemeTests: XCTestCase {
     }
 
     func testInputsKeepStraightPunctuationAndProseAutocorrection() async throws {
-        var reply = "Reply"
+        var note = "Note"
         var instructions = "Work"
         let fields = VStack {
             TextField("Raw", text: .constant("Single"))
             TextField("Raw", text: .constant("Vertical"), axis: .vertical)
             TextEditor(text: .constant("Raw"))
             InputField("Title", text: .constant("Title"))
-            InputField("Reply", text: Binding(get: { reply }, set: { reply = $0 }), lines: .growing(1...6))
+            InputField("Note", text: Binding(get: { note }, set: { note = $0 }), lines: .growing(1...6))
             InputField("Work instructions", text: Binding(get: { instructions }, set: { instructions = $0 }),
                        lines: .editor, style: .bare)
             InputField.search("Search", text: .constant("Search"))
@@ -120,8 +120,8 @@ final class MachineThemeTests: XCTestCase {
             try check(field("Title"))
             try check(field("Search"), autocorrection: .no)
             try check(editor("Code"), autocorrection: .no)
-            try check(editor(reply))
-            try await Self.until { reply == command }
+            try check(editor(note))
+            try await Self.until { note == command }
             try check(editor(instructions))
             XCTAssertEqual(instructions, command)
         }

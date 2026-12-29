@@ -1,8 +1,24 @@
-at: 45dc3045af5f01c0bf980b34dce0711fb071c4a9
+at: c30940826e746f84eba810d626141ebf2f154f23
 first:
-  - path: swift/LoopflowDesign/Controls/Controls.swift
-    why: InputField literal default, .prose() opt-in
   - path: DESIGN.md
-    why: the rule as documented
+    why: literal default and .prose() opt-in rule
+  - path: swift/LoopflowDesign/Controls/Controls.swift
+    why: InputField Role.prose, platformControl, delete asTyped()
+  - path: swift/LoopflowiOS/MobileNewTaskView.swift
+    why: four Mobile/shared prose sites opt into .prose()
+  - path: swift/Loopflow/Views/Chat/ChatPageCard.swift
+  - path: swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift
+  - path: swift/Loopflow/Views/LandedDetail.swift
+  - path: swift/LoopflowiOS/MachineConnectionView.swift
+    why: literal sites drop .asTyped()
+  - path: swift/LoopflowiOS/TerminalView.swift
+  - path: swift/Loopflow/Views/Chat/ChatReadingControls.swift
+  - path: swift/LoopflowTests/DesignDisciplineTests.swift
+    why: updated discipline error text and macOS prose no-op
+  - path: swift/LoopflowTests/VerbatimTypingTests.swift
+  - path: swift/LoopflowiOSTests/SimulatorCapture.swift
+    why: shared assertTyping helper and mounted iOS tests
   - path: swift/LoopflowiOSTests/MachineThemeTests.swift
-    why: tests pinning literal vs prose
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+  - path: swift/LoopflowiOSTests/MobileTaskCreationTests.swift
+  - path: swift/LoopflowiOSTests/SessionTerminalTests.swift

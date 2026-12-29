@@ -17,7 +17,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::machine::machines;
-use super::memory::{self, ListArgs};
+use super::memory;
 use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
@@ -532,7 +532,12 @@ pub enum Read {
     /// `lf memory list`: active or historical notes on this Work and its ancestors.
     #[serde(rename = "memory.ls")]
     #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
-    MemoryList { directory: PathBuf, args: ListArgs },
+    MemoryList {
+        repository: RepositoryId,
+        work_id: WorkId,
+        local: bool,
+        retired: bool,
+    },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
     #[serde(rename = "work.link.resolve")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
@@ -781,13 +786,17 @@ impl Read {
             Self::MachineList {} => words(&["machine", "ls", "--json"]),
 
             Self::RepoTracker { directory } => at(directory, &["repo", "tracker", "--json"]),
-            Self::MemoryList { directory, args } => {
-                let mut argv = at(directory, &["memory", "list", "--json"]);
-                argv.extend(args.target.flags());
-                if args.local {
+            Self::MemoryList {
+                work_id,
+                local,
+                retired,
+                ..
+            } => {
+                let mut argv = words(&["--work", work_id.as_str(), "memory", "ls", "--json"]);
+                if *local {
                     argv.push("--local".into());
                 }
-                if args.retired {
+                if *retired {
                     argv.push("--retired".into());
                 }
                 argv
@@ -1365,9 +1374,12 @@ impl Read {
             Self::MachineList {} => value(&block_on(machines())??),
 
             Self::RepoTracker { directory } => value(&super::tracker::read_status(directory)?),
-            Self::MemoryList { directory, args } => {
-                value(&memory::read_list(directory, args.clone())?)
-            }
+            Self::MemoryList {
+                repository,
+                work_id,
+                local,
+                retired,
+            } => value(&memory::read_by_id(repository, work_id, *local, *retired)?),
             Self::WorkLinkResolve { directory, url } => {
                 value(&super::open::url_links(directory, url)?)
             }
@@ -1412,7 +1424,6 @@ impl Read {
             | Self::FlowShow { directory, .. }
             | Self::MemoryBudget { directory, .. }
             | Self::RepoTracker { directory }
-            | Self::MemoryList { directory, .. }
             | Self::WorkLinkResolve { directory, .. }
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
@@ -1454,6 +1465,7 @@ impl Read {
             | Self::WorkShow { .. }
             | Self::WorkList { .. }
             | Self::MachineList {}
+            | Self::MemoryList { .. }
             | Self::RepoPath { .. }
             | Self::MachineFileAccess {}
             | Self::MachineDoctor {}
@@ -1527,9 +1539,12 @@ impl Read {
                 )
                 .into());
             }
-            Self::MemoryList { directory, args } => {
-                memory::subscribe_list(directory, args, transport)
-            }
+            Self::MemoryList {
+                repository,
+                work_id,
+                local,
+                retired,
+            } => memory::subscribe_by_id(repository, work_id, local, retired, transport),
             Self::SessionShow {
                 session_id: session,
                 ..

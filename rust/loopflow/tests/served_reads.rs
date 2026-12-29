@@ -3028,12 +3028,10 @@ fn server_operations_match_their_lf_commands() {
     let work_folder = home.path().join("folder");
     fs::create_dir_all(&work_folder).unwrap();
     let memory = || Read::MemoryList {
-        directory: repo.path().to_owned(),
-        args: loopflow::lf::commands::memory::ListArgs {
-            target: loopflow::lf::commands::memory::Target::Task("INF-123".into()),
-            local: false,
-            retired: false,
-        },
+        repository: serde_json::from_value(repository["id"].clone()).unwrap(),
+        work_id: served_task(home.path()),
+        local: false,
+        retired: false,
     };
     let scoped_tree = || Read::WorkList {
         root: Some(serde_json::from_value(repository["id"].clone()).unwrap()),

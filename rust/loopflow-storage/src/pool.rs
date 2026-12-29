@@ -717,6 +717,14 @@ mod tests {
             test_fixture::BREAKING_REWRITE,
         )
         .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = tx.clone();
+        let _unrelated = crate::watch_reader_floor(&dir.path().join("other.db"), move || {
+            other.send(false).unwrap()
+        });
+        let guard = crate::watch_reader_floor(&dir.path().join("./loopflow.db"), move || {
+            tx.send(true).unwrap()
+        });
         for err in [
             write(false).unwrap_err(),
             read().unwrap_err(),
@@ -725,12 +733,16 @@ mod tests {
             validated_reader(&path, true, false).unwrap_err(),
             crate::sqlite::read_task_branches(&path).unwrap_err(),
         ] {
+            assert!(rx.try_recv().unwrap());
             let message = err.to_string();
             assert!(
                 message.contains(&newer) && message.contains("lf install"),
                 "{message}"
             );
         }
+        drop(guard);
+        assert!(read().is_err());
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

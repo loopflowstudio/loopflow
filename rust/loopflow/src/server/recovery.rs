@@ -73,7 +73,7 @@ fn watch(
                 Ok(())
             })();
             if let Err(error) = pass {
-                if hosted.stop_if_stale(&error) {
+                if super::reader_floor_unmet(&error) {
                     return;
                 }
                 tracing::warn!(%error, "recovery/wake pass failed");

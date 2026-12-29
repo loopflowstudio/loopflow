@@ -1191,7 +1191,6 @@ mod tests {
                 }
                 WakeRace::Upgrade => {
                     use crate::server::boundary::{self, After};
-                    use futures_util::FutureExt;
                     assert_eq!(
                         registry.cycle_readiness(&terminal, child.pid).unwrap(),
                         loopflow_execution::transport::registry::CycleReadiness::Ready
@@ -1211,13 +1210,15 @@ mod tests {
                     )
                     .unwrap_err();
                     assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
-                    let hosted = crate::server::HostedSessions::default();
-                    boundary::after(
-                        After::Reachable(session.clone()),
-                        Some(registry.clone()),
-                        &hosted,
-                    );
-                    assert!(hosted.stale.notified().now_or_never().is_some());
+                    let (stale, observed) = std::sync::mpsc::channel();
+                    let _reader_floor =
+                        loopflow_storage::watch_reader_floor(&fixture.store_path(), move || {
+                            stale.send(()).unwrap();
+                        });
+                    boundary::after(After::Reachable(session.clone()), Some(registry.clone()));
+                    observed
+                        .try_recv()
+                        .expect("boundary signaled server shutdown");
                     assert!(store.has_steers_to_wake(session, false).unwrap());
                 }
             }

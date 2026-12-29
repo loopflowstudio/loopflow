@@ -1,0 +1,9 @@
+at: 65924317a7a51ef8909cf98d821b6db6885ea09e
+first:
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: SessionNotice callout, machine error split
+  - path: swift/LoopflowMac/Work/WorkDetailView.swift
+  - path: swift/Loopflow/Views/LandedDetail.swift
+  - path: swift/LoopflowMac/Work/WorkShellDock.swift
+  - path: swift/LoopflowTests/
+    why: tests for the machine field

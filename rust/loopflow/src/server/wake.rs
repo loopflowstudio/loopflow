@@ -35,7 +35,7 @@ use serde_json::json;
 use loopflow_execution::harness::{step_lines, StepDisplay};
 use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::id::LfSessionId;
+use loopflow_model::id::{AgentProcessId, LfSessionId};
 use loopflow_storage::sqlite::SqliteStore;
 
 /// How long the watcher waits for a store change before reading the revision
@@ -64,7 +64,7 @@ pub(super) struct Watcher {
     home: PathBuf,
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
-    posted: HashMap<loopflow_model::id::AgentProcessId, PostedSteps>,
+    posted: HashMap<AgentProcessId, PostedSteps>,
 }
 
 impl Watcher {
@@ -127,11 +127,7 @@ enum PostedSteps {
 
 /// Replay witnessed runs after a restart. Logs drop keys they already hold.
 /// Only remember successful deliveries so an unreachable socket gets another try.
-fn post_steps(
-    store: &SqliteStore,
-    home: &Path,
-    posted: &mut HashMap<loopflow_model::id::AgentProcessId, PostedSteps>,
-) {
+fn post_steps(store: &SqliteStore, home: &Path, posted: &mut HashMap<AgentProcessId, PostedSteps>) {
     let conversations = match steer::step_conversations(store) {
         Ok(conversations) => conversations,
         Err(error) => {
@@ -157,24 +153,28 @@ fn post_steps(
                 continue;
             }
         };
-        let visible = runs
+        let mut visible = runs
             .iter()
-            .filter(|run| run.visible_to(conversation.started_at));
+            .filter(|run| run.visible_to(conversation.started_at))
+            .flat_map(|run| &run.lines);
         let agent = &conversation.adapter.agent_process_id;
         let result = match &conversation.display {
             StepDisplay::Log(socket) => {
-                let lines: Vec<_> = visible.flat_map(|run| &run.lines).collect();
-                if lines.is_empty()
-                    || matches!(posted.get(agent), Some(PostedSteps::Log(keys))
-                    if keys.iter().eq(lines.iter().map(|line| &line.key)))
-                {
+                if let Some(PostedSteps::Log(keys)) = posted.get(agent) {
+                    if keys.iter().eq(visible.clone().map(|line| &line.key)) {
+                        continue;
+                    }
+                }
+                let lines: Vec<_> = visible.collect();
+                if lines.is_empty() {
                     continue;
                 }
-                post(socket, &conversation.thread, &lines)
-                    .map(|()| PostedSteps::Log(lines.iter().map(|line| line.key.clone()).collect()))
+                post(socket, &conversation.thread, &lines).map(|()| {
+                    PostedSteps::Log(lines.into_iter().map(|line| line.key.clone()).collect())
+                })
             }
             StepDisplay::Latest => {
-                let Some(newest) = visible.rev().find_map(|run| run.lines.last()) else {
+                let Some(newest) = visible.next_back() else {
                     continue;
                 };
                 if matches!(posted.get(agent), Some(PostedSteps::Latest(text)) if text == &newest.text)
@@ -215,7 +215,7 @@ fn remove_closed_step_files(home: &Path, conversations: &[steer::StepConversatio
 }
 
 /// Rename into place so the status line never reads half a line.
-fn write_latest(home: &Path, agent: &loopflow_model::id::AgentProcessId, text: &str) -> Result<()> {
+fn write_latest(home: &Path, agent: &AgentProcessId, text: &str) -> Result<()> {
     let directory = step_lines::directory(home);
     std::fs::create_dir_all(&directory)?;
     let mut file = tempfile::NamedTempFile::new_in(&directory)?;
@@ -1852,11 +1852,7 @@ mod tests {
             fixture.settle("pi", &socket);
             let _home = pin_lf_home(fixture.home.path());
             let messages = extension(&socket, "started\n", 2);
-            let receive = || {
-                messages
-                    .recv_timeout(std::time::Duration::from_secs(5))
-                    .unwrap()
-            };
+            let wait = std::time::Duration::from_secs(5);
 
             let old = store.test_graph("feature", "/wake", &[("decide", None)], None);
             let mut child = std::process::Command::new("sleep")
@@ -1880,7 +1876,7 @@ mod tests {
             watcher.read(store, None).unwrap();
             child.kill().unwrap();
             child.wait().unwrap();
-            let first = receive();
+            let first = messages.recv_timeout(wait).unwrap();
             assert_eq!(first["steps"].as_array().unwrap().len(), 1);
             if restart {
                 watcher = fixture.watcher();
@@ -1894,7 +1890,7 @@ mod tests {
             assert!(step.ended_at.is_some());
             let retry = store.test_graph("feature", "/wake", &[("decide", None)], None);
             watcher.read(store, None).unwrap();
-            let message = receive();
+            let message = messages.recv_timeout(wait).unwrap();
             let steps = message["steps"].as_array().unwrap();
             assert_eq!(steps.len(), 4);
             assert_eq!(steps[0], first["steps"][0]);

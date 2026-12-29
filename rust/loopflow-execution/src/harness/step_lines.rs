@@ -1,7 +1,5 @@
-//! Step lines: each step a Task's Graph runs started or ended, and
-//! the run's own end, as one plain line its open work sessions show without a
-//! model turn. A line's key names its run, step and phase, so a receiver drops
-//! the lines it holds and nobody stores what was sent.
+//! Open work sessions show step and run events without a model turn.
+//! Stable keys let a log discard lines it already holds after a replay.
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::process::os_process;
 use crate::store::{ProcessIdentityEvidence, StoreResult};
 use loopflow_model::durable::TaskId;
-use loopflow_storage::graph_process::{Execution, ExecutionResult, GraphExecution};
+use loopflow_storage::graph_process::{Execution, GraphExecution};
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +36,7 @@ pub struct RunLines {
     pub lines: Vec<StepLine>,
     /// When the run wrote its end. A run whose process died without writing
     /// it has none, so every open conversation shows its ending.
-    pub ended_at: Option<i64>,
+    ended_at: Option<i64>,
 }
 
 impl RunLines {
@@ -64,10 +62,10 @@ fn run_lines(
     identifier: &str,
     graph: &GraphExecution,
 ) -> StoreResult<RunLines> {
-    let observed = os_process::observed_result(&graph.run);
+    let observed = os_process::observed_result(&graph.run).outcome();
     // A live Graph may still reap its steps and record their real exits.
     let mut dead_steps = Vec::new();
-    if observed != ExecutionResult::Running {
+    if observed.is_some() {
         for step in &graph.steps {
             if step.run.ended_at.is_none()
                 && os_process::step_evidence(&step.run, &graph.run) == ProcessIdentityEvidence::Dead
@@ -78,7 +76,7 @@ fn run_lines(
     }
     // Pi keeps the first ending for each key. Pick up exits written between
     // the Task snapshot and the OS checks before publishing any unknowns.
-    let died = observed == ExecutionResult::Unknown && graph.run.ended_at.is_none();
+    let died = observed.is_some() && graph.run.ended_at.is_none();
     let refreshed = if died || !dead_steps.is_empty() {
         store
             .graph_process(graph.id().as_str(), Execution::result)?
@@ -87,10 +85,6 @@ fn run_lines(
         None
     };
     let graph = refreshed.as_ref().unwrap_or(graph);
-    let result = match graph.run.result() {
-        ExecutionResult::Running => observed,
-        recorded => recorded,
-    };
     let run = graph.id();
     let prefix = format!("{identifier} · {} ({run})", graph.name);
     let mut lines = Vec::new();
@@ -102,46 +96,37 @@ fn run_lines(
             key: format!("{run}/{id}/started"),
             text: format!("{prefix} · {position} started"),
         });
-        let ending = match (detail.completed_at, detail.outcome.as_deref()) {
-            (Some(ended), Some(outcome)) => {
-                format!("{outcome} · {}", took(detail.started_at, ended))
-            }
-            (None, _) if dead_steps.contains(&id) => "unknown".to_owned(),
-            _ => continue,
+        let outcome = match detail.outcome.as_deref() {
+            Some(outcome) => outcome,
+            None if dead_steps.contains(&id) => "unknown",
+            None => continue,
         };
         lines.push(StepLine {
             key: format!("{run}/{id}/ended"),
-            text: format!("{prefix} · {position} {ending}"),
+            text: format!("{prefix} · {position} {outcome}{}", elapsed(&step.run)),
         });
     }
-    let Some(outcome) = result.outcome() else {
-        return Ok(RunLines {
-            lines,
-            ended_at: None,
+    if let Some(outcome) = graph.run.result().outcome().or(observed) {
+        let step = graph.latest().map(|step| step.detail(&graph.compiled));
+        let ending = super::task_updates::run_end(outcome, step.as_ref());
+        lines.push(StepLine {
+            key: format!("{run}/ended"),
+            text: format!("{prefix} · {ending}{}", elapsed(&graph.run)),
         });
-    };
-    let step = graph.latest().map(|step| step.detail(&graph.compiled));
-    let ending = super::task_updates::run_end(outcome, step.as_ref());
-    // A run that died without writing its end has no span to show.
-    let text = match graph.run.ended_at {
-        Some(ended) => format!(
-            "{prefix} · {ending} · {}",
-            took(graph.run.started_at, ended)
-        ),
-        None => format!("{prefix} · {ending}"),
-    };
-    lines.push(StepLine {
-        key: format!("{run}/ended"),
-        text,
-    });
+    }
     Ok(RunLines {
         lines,
         ended_at: graph.run.ended_at,
     })
 }
 
-fn took(started: i64, ended: i64) -> String {
-    crate::desktop_exits::duration(chrono::TimeDelta::seconds((ended - started).max(0)))
+// An observed death has no duration until recovery records the end.
+fn elapsed(run: &Execution) -> String {
+    let Some(ended) = run.ended_at else {
+        return String::new();
+    };
+    let span = chrono::TimeDelta::seconds((ended - run.started_at).max(0));
+    format!(" · {}", crate::desktop_exits::duration(span))
 }
 
 #[cfg(test)]

@@ -439,7 +439,10 @@ fn held_git_fact_reruns_after_checkout_write_and_not_before() {
 #[test]
 fn neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits() {
     let a = TestRepo::new();
-    let neighbors: Vec<_> = (0..8).map(|_| TestRepo::new()).collect();
+    let repo = TestRepo::new();
+    let neighbors: Vec<_> = (0..8)
+        .map(|i| repo.create_named_worktree(&format!("neighbor-{i}")))
+        .collect();
     let cache = Cache::with_fs_watcher();
     let (slot, held_a) = hold_git(&cache, a.path());
     let checked_before = slot.entry.lock().unwrap().checked;
@@ -454,21 +457,27 @@ fn neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits() {
     );
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
     let checked = slot.entry.lock().unwrap().checked;
+    let before = thread_spawns();
+    let (_, replacement) = hold_git(&cache, a.path());
+    drop(held_a);
+    assert_eq!(thread_spawns(), before);
     let open = || {
         neighbors
             .iter()
-            .map(|repo| hold_git(&cache, repo.path()))
+            .map(|path| hold_git(&cache, path))
             .collect::<Vec<_>>()
     };
     let holds = open();
-    wait_for(|| {
-        neighbors
-            .iter()
-            .all(|repo| cache.is_checkout_watched(repo.path()))
-    });
+    assert_eq!(thread_spawns() - before, 8, "one status per new checkout");
+    wait_for(|| neighbors.iter().all(|path| cache.is_checkout_watched(path)));
     cache.refresh_due_at(SystemTime::now());
     assert_eq!(slot.entry.lock().unwrap().checked, checked);
     drop(holds);
+    wait_for(|| {
+        neighbors
+            .iter()
+            .all(|path| !cache.is_checkout_watched(path))
+    });
     // A new registration on A shares its root and fences prior removals on observe-fs.
     let (send, barrier) = mpsc::channel();
     let _second = paths_watch(
@@ -487,10 +496,17 @@ fn neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits() {
 
     let holds = open();
     a.create_file("edited-once.txt", "hello");
+    assert_eq!(
+        cache
+            .read_once(|| read_to_string(&a.path().join("edited-once.txt")))
+            .unwrap(),
+        "hello"
+    );
+    wait_for(|| neighbors.iter().all(|path| cache.is_checkout_watched(path)));
     drop(holds);
     wait_for(|| {
-        cache.refresh_due_at(SystemTime::now());
-        held_a.changed()
+        cache.refresh_due_at(checked + Duration::from_secs(4));
+        replacement.changed()
     });
     assert!(events
         .recv_timeout(WAIT)
@@ -629,4 +645,52 @@ fn failed_stream_keeps_status_polling_and_reports_to_files_until_a_root_is_freed
     control.start();
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
     assert!(cache.is_checkout_watched(repo.path()));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn linked_checkout_observes_its_external_head_in_status_and_task_files() {
+    let repo = TestRepo::new();
+    let checkout = repo.create_named_worktree("linked");
+    let neighbor = repo.create_named_worktree("neighbor");
+    let paths = WatchPaths::checkout(&checkout).unwrap();
+    let head = paths.metadata.as_ref().unwrap().resolved.join("HEAD");
+    assert!(!head.starts_with(&checkout));
+    let cache = Cache::with_fs_watcher();
+    let branch = || {
+        git(&checkout, &["status", "--porcelain", "--branch"])
+            .unwrap()
+            .stdout
+    };
+    let (initial, held) = cache.capture(branch);
+    assert!(initial.starts_with(b"## linked"));
+    let slot = cache
+        .held_slots(|fact| fact.checkout_root() == Some(&checkout))
+        .pop()
+        .unwrap();
+    let checked = slot.entry.lock().unwrap().checked;
+    settle_checkout(&cache, &checkout, &slot, checked);
+    let (send, events) = mpsc::channel();
+    let _files = paths_watch(&cache, paths, move |event| {
+        let _ = send.send(event);
+    });
+    assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
+    let checked = slot.entry.lock().unwrap().checked;
+    let (_, other) = hold_git(&cache, &neighbor);
+    wait_for(|| cache.is_checkout_watched(&neighbor));
+    drop(other);
+    wait_for(|| !cache.is_checkout_watched(&neighbor));
+    cache.refresh_due_at(checked + Duration::from_secs(4));
+    assert_eq!(slot.entry.lock().unwrap().checked, checked);
+    assert!(events.try_recv().is_err());
+
+    // Detach at the same commit without touching any file in the checkout.
+    std::fs::write(head, format!("{}\n", repo.head_sha())).unwrap();
+    let paths = events.recv_timeout(WAIT).unwrap().unwrap();
+    assert!(paths.iter().any(|path| path == ".git/HEAD"), "{paths:?}");
+    wait_for(|| {
+        cache.refresh_due_at(checked + Duration::from_secs(4));
+        held.changed()
+    });
+    assert_ne!(cache.read_once(branch), initial);
 }

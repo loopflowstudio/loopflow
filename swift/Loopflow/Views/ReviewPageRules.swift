@@ -36,15 +36,13 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 
     private let path: String
     private weak var page: Browser?
-    public private(set) var document: URL
     private var awaitingInitialLoad = true
     private var fragment: String?
     public var openLink: @MainActor (TerminalHyperlink) -> Void
 
-    public init(path: String, baseURL: URL?, fragment: String? = nil,
+    public init(path: String, fragment: String? = nil,
                 openLink: @escaping @MainActor (TerminalHyperlink) -> Void) {
         self.path = path
-        document = baseURL ?? URL(string: "about:blank")!
         self.fragment = fragment
         self.openLink = openLink
     }
@@ -56,10 +54,9 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
         if let page { Task { await applyFragment(in: page) } }
     }
 
-    public func depart(baseURL: URL?) {
+    public func depart() {
         page = nil
         awaitingInitialLoad = true
-        document = baseURL ?? URL(string: "about:blank")!
     }
 
     public func arrive(in page: Browser) async {
@@ -84,7 +81,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
     /// replaceState moves the URL without firing hashchange. Record it before
     /// reporting so the resulting address update never writes the hash back.
     public func observe(_ url: URL?, report: (String?) -> Void) {
-        guard page != nil, let url, let anchor = url == document ? "" : url.reviewAnchor(in: document) else { return }
+        guard page != nil, let url, let anchor = url == .reviewDocument ? "" : url.reviewAnchor else { return }
         let next = anchor.isEmpty ? nil : anchor.removingPercentEncoding ?? anchor
         guard next != fragment else { return }
         fragment = next
@@ -101,8 +98,6 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
             const href = link.getAttribute("href").trim();
             if (href.startsWith("#")) return;
             if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^(file|javascript):/i.test(href)) return;
-            if (href.includes("#") && typeof link.href === "string" &&
-                link.href.split("#")[0] === location.href.split("#")[0]) return;
             event.preventDefault();
             window.webkit.messageHandlers.reviewLink.postMessage(href);
         });
@@ -117,7 +112,6 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
     func decide(_ type: WKNavigationType, _ url: URL?, mainFrame: Bool?) -> WKNavigationActionPolicy {
         if type == .linkActivated {
             let policy = activate(url)
-            // An anchor targeting a subframe could load the main file from disk.
             return mainFrame == true ? policy : .cancel
         }
         guard type == .other, let url, let mainFrame else { return .cancel }
@@ -125,11 +119,11 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
             return ["about:blank", "about:srcdoc"].contains(url.absoluteString) ? .allow : .cancel
         }
         // A script can navigate back to the same URL before arrive(in:) runs.
-        if awaitingInitialLoad, url == document {
+        if awaitingInitialLoad, url == .reviewDocument {
             awaitingInitialLoad = false
             return .allow
         }
-        return url.reviewAnchor(in: document) != nil ? .allow : .cancel
+        return url.reviewAnchor != nil ? .allow : .cancel
     }
 
     private func activate(_ url: URL?) -> WKNavigationActionPolicy {
@@ -137,7 +131,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
             openLink(.refused("Invalid link."))
             return .cancel
         }
-        guard let link = TerminalHyperlink(pageLink: url, from: path, in: document) else { return .allow }
+        guard let link = TerminalHyperlink(pageLink: url, from: path) else { return .allow }
         openLink(link)
         return .cancel
     }

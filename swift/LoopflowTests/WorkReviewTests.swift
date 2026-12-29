@@ -553,7 +553,7 @@ struct WorkReviewTests {
                                      content: nil, data: image, state: .binary, revision: nil, readOnlyReason: nil,
                                      sizeBytes: UInt64(image.count))
                 }, localDirectoryOverride: { nil })
-                return CompanionFixture.mount(TaskHTMLView(path: path, html: html, baseURL: nil,
+                return CompanionFixture.mount(TaskHTMLView(path: path, html: html,
                                                            bridge: bridge, openLink: { _ in }))
             }
             let (left, leftHost) = try mount(first)
@@ -608,25 +608,20 @@ struct WorkReviewTests {
         }
     }
 
-    @Test(arguments: ["location.reload()", "location.href = 'other.html'"])
-    func localReviewPageKeepsDiskFilesOutOfThePageAndFrames(_ navigation: String) async throws {
-        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appending(path: "page.html")
+    @Test(arguments: ["location.reload()", "location.href = document.querySelector('iframe').src"])
+    func reviewPageKeepsDiskFilesOutOfThePageAndFrames(_ navigation: String) async throws {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
         try "<title>Disk</title>Disk".write(to: url, atomically: true, encoding: .utf8)
-        try "<title>Other</title>Other".write(to: directory.appending(path: "other.html"),
-                                             atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
         let html = """
             <title>Supplied</title>
-            <iframe src="other.html"></iframe>
-            <iframe srcdoc="<p>inline</p>"></iframe>
-            <iframe name="sub"></iframe>
-            <a id="anchor" target="sub" href="page.html#end">End</a>
+            <iframe src="\(url.absoluteString)"></iframe>
+            <iframe name="sub" srcdoc="<p>inline</p>"></iframe>
+            <a id="anchor" target="sub" href="#end">End</a>
             <button onclick="\(navigation)">Go</button>
             """
         var opened: [TerminalHyperlink] = []
-        let page = TaskHTMLView(path: "page.html", html: html, baseURL: url) { opened.append($0) }
+        let page = TaskHTMLView(path: "page.html", html: html) { opened.append($0) }
         let (window, host) = CompanionFixture.mount(page)
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "Supplied")
@@ -635,22 +630,22 @@ struct WorkReviewTests {
         try await web.clickLink("other.html")
         try await eventually("sibling link handoff") { opened == [.page(path: "other.html", fragment: nil)] }
         #expect(web.title == "Supplied")
-        let bodies = try await web.evaluateJavaScript("Array.from(frames, frame => frame.document.body.textContent)")
-        #expect(bodies as? [String] == ["", "inline", ""])
+        // WebKit may block the file before creating a frame for its element.
+        let bodies = try await web.evaluateJavaScript("""
+            Array.from(document.querySelectorAll('iframe'), frame => frame.contentWindow?.document.body.textContent ?? "")
+            """)
+        #expect(bodies as? [String] == ["", "inline"])
     }
 
-    @Test func localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
+    @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
         let html = """
             <title>Link test</title>
             <p id="end">End</p>
             <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
             """
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
-        try html.write(to: url, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: url) }
         var opened: [TerminalHyperlink] = []
         var reports: [String?] = []
-        let page = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: url,
+        let page = TaskHTMLView(path: "page.html", html: html,
                                 fragmentChanged: { reports.append($0) }) { opened.append($0) }
         let (window, host) = CompanionFixture.mount(page)
         defer { window.contentView = nil }
@@ -662,17 +657,13 @@ struct WorkReviewTests {
         try await eventually("web link handoff") { opened == [.web(link)] }
     }
 
-    @Test(arguments: [true, false])
-    func pageArrivesAtFragmentAndChangesItInPlace(local: Bool) async throws {
+    @Test func pageArrivesAtFragmentAndChangesItInPlace() async throws {
         let html = """
             <h1 id="start">Map</h1><h1 id="end">Topics</h1>
             <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
             """
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
-        if local { try html.write(to: url, atomically: true, encoding: .utf8) }
-        defer { if local { try? FileManager.default.removeItem(at: url) } }
-        var view = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: local ? url : nil,
-                                fragment: "end", fragmentChanged: { _ in Issue.record("Echoed address change") },
+        var view = TaskHTMLView(path: "page.html", html: html, fragment: "end",
+                                fragmentChanged: { _ in Issue.record("Echoed address change") },
                                 openLink: { _ in Issue.record("Unexpected handoff") })
         let (window, host) = CompanionFixture.mount(view)
         defer { window.contentView = nil }
@@ -695,7 +686,7 @@ struct WorkReviewTests {
             """
         var reports: [String?] = []
         func page(_ content: String, fragment: String? = nil) -> TaskHTMLView {
-            TaskHTMLView(path: "topics.html", html: content, baseURL: nil, fragment: fragment,
+            TaskHTMLView(path: "topics.html", html: content, fragment: fragment,
                          fragmentChanged: { reports.append($0) }) { _ in }
         }
         let (window, host) = CompanionFixture.mount(page(html))
@@ -711,24 +702,30 @@ struct WorkReviewTests {
         try await eventually("hash cleared") { reports == ["topic:7", nil] }
     }
 
-    @Test func repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() async throws {
+    @Test(arguments: [true, false])
+    func repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote: Bool) async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            let local = try #require(workWindow.store.localMachineId)
+            let store = workWindow.store
+            let local = try #require(store.localMachineId)
             let sample = try WorkFixtureTransport.reviewWindow()
             let repository = try #require(sample.landed.first?.repositoryId)
             let page = try #require(sample.pages.first)
-            let store = workWindow.store
-            let peer = try #require(store.machines.keys.first { $0 != local })
-            let transport = try #require(store.transport as? WorkFixtureTransport)
-            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
-            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
-            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
-            let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
+            let machine = remote ? try #require(store.machines.keys.first { $0 != local }) : local
+            if remote {
+                let transport = try #require(store.transport as? WorkFixtureTransport)
+                let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+                try await transport.reportWorkspace(workspace.value, on: machine, for: page.workId)
+                try await awaitWorkChange {
+                    store.projection.workspace(.workspace(machineId: machine, id: page.workspaceId)) != nil
+                }
+            }
+            let target = Target.page(machineId: machine, workspace: page.workspaceId, path: page.path)
             workWindow.navigate(to: .init(place: .work(repository), target: target))
             let (window, host) = Self.reviewWindow(workWindow, width: 920)
             defer { window.contentView = nil }
             let web = try await host.waitForReviewPage(title: "Reconnect review")
+            #expect(try await web.evaluateJavaScript("location.href") as? String == "about:blank")
             for (href, reason) in [
                 ("https://user@example.com", "Invalid web link."),
                 ("slack://x", "App link blocked · slack://x"),
@@ -741,7 +738,7 @@ struct WorkReviewTests {
             try await web.clickLink("tech-topics.html#topic:7")
             try await eventually("sibling in repository Review") {
                 workWindow.canvas == .work(repository) &&
-                    workWindow.restoringVisit.target == .page(machineId: peer, workspace: page.workspaceId,
+                    workWindow.restoringVisit.target == .page(machineId: machine, workspace: page.workspaceId,
                                                                path: ".lf/scratch/tech-topics.html", fragment: "topic:7")
             }
             let sibling = try await host.waitForReviewPage(title: "#topic:7")
@@ -750,7 +747,7 @@ struct WorkReviewTests {
             let back = workWindow.canStep(.back)
             _ = try await sibling.evaluateJavaScript("history.replaceState(null, '', '#topic:8')")
             try await eventually("live sibling panel") {
-                workWindow.restoringVisit.target == .page(machineId: peer, workspace: page.workspaceId,
+                workWindow.restoringVisit.target == .page(machineId: machine, workspace: page.workspaceId,
                                                          path: ".lf/scratch/tech-topics.html", fragment: "topic:8")
             }
             #expect(workWindow.navigationGeneration == navigation)
@@ -762,7 +759,7 @@ struct WorkReviewTests {
             try await original.clickLink("notes.txt#L7")
             try await eventually("file in page owner's Workspace") {
                 workWindow.canvas == .work(page.workId) &&
-                    workWindow.restoringVisit.target == .file(machineId: peer, workspace: page.workspaceId,
+                    workWindow.restoringVisit.target == .file(machineId: machine, workspace: page.workspaceId,
                                                              path: ".lf/scratch/notes.txt", line: 7, revision: nil)
             }
         }

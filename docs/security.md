@@ -163,9 +163,9 @@ loopback browser pages receive a per-page scoped capability instead.
     subscriptions, and WebSocket upload tickets, return `invalid`. Unstamped
     HTML receives no operations or upload access.
 - **Native review.** Inline Chat cards render only the stamp's `controls` as
-  plain text. Full pages in Desktop and Mobile load their supplied HTML once,
-  block network requests, and require native confirmation for `data-lf`
-  operations. Links in any frame follow
+  plain text. Full pages in Desktop and Mobile load their supplied HTML once on
+  `about:blank` (with no `file:` origin), block network requests, and require
+  native confirmation for `data-lf` operations. Links in any frame follow
   [Loopflow's link policy](surfaces.md#links-in-chat-and-terminal-panes).
   Only same-document anchors in the main frame and inline frames
   (`about:blank` or `about:srcdoc`) can load in place. Desktop and Mobile

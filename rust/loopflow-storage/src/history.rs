@@ -7,14 +7,16 @@
 //! starts a new generation. Previously saved usage buckets survive.
 
 use std::collections::HashMap;
+use std::fs::{self, Metadata};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::pool::ValidatedStamp;
-use crate::{RecordingGap, StoreResult};
+use crate::{RecordingGap, StoreError, StoreResult};
 
 const FILE: &str = "history.db";
 /// The schema store connections attach the file as.
@@ -273,30 +275,45 @@ pub(crate) struct RollupState {
 
 #[derive(Debug)]
 pub(crate) struct HistoryReader {
-    history_id: Option<(u64, u64)>,
+    files: FileIds,
     conn: Connection,
     validated: Option<ValidatedStamp>,
 }
 
-/// Reopen when the attached history file appears, disappears or changes inode.
+/// Readers and the writer use opposite main/attached databases, but both
+/// connections belong to the same pair of files. History may not exist yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileIds {
+    store: (u64, u64),
+    history: Option<(u64, u64)>,
+}
+
+impl FileIds {
+    fn read(store: &Path) -> StoreResult<Self> {
+        Self::with_history(store, fs::metadata(history_path(store)).ok().as_ref())
+    }
+
+    fn with_history(store: &Path, history: Option<&Metadata>) -> StoreResult<Self> {
+        let meta = fs::metadata(store).map_err(|error| {
+            StoreError::InvalidData(format!("cannot stat {}: {error}", store.display()))
+        })?;
+        Ok(Self {
+            store: (meta.dev(), meta.ino()),
+            history: history.map(|meta| (meta.dev(), meta.ino())),
+        })
+    }
+}
+
 pub(crate) fn reader<'a>(
     slot: &'a mut Option<HistoryReader>,
     path: &Path,
 ) -> StoreResult<&'a mut Connection> {
-    use std::os::unix::fs::MetadataExt;
-    let history_id = std::fs::metadata(history_path(path))
-        .ok()
-        .map(|meta| (meta.dev(), meta.ino()));
-    if slot
-        .as_ref()
-        .is_none_or(|held| held.history_id != history_id)
-    {
-        let conn = crate::sqlite::read_connection(path)?;
-        // Read-only file flags still allow writes to the temporary schema.
-        conn.pragma_update(None, "query_only", true)?;
+    let files = FileIds::read(path)?;
+    if slot.as_ref().is_none_or(|held| held.files != files) {
+        *slot = None;
         *slot = Some(HistoryReader {
-            history_id,
-            conn,
+            files,
+            conn: crate::sqlite::read_connection(path)?,
             validated: None,
         });
     }
@@ -305,26 +322,33 @@ pub(crate) fn reader<'a>(
     Ok(&mut reader.conn)
 }
 
-/// Modification time and length of `history.db` and its WAL: any writer, in
-/// any process, moves one of them.
+/// A publication belongs to its destination store and the history snapshot
+/// it summarized. Only history writes need to trigger another scan.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct FileStamp([Option<(std::time::SystemTime, u64)>; 2]);
+pub(crate) struct FileStamp {
+    files: FileIds,
+    history: Option<(SystemTime, u64)>,
+    wal: Option<(SystemTime, u64)>,
+}
 
 impl FileStamp {
-    pub(crate) fn read(store: &Path) -> Self {
-        let history = history_path(store);
-        let wal = history.with_extension("db-wal");
-        let read = |path: &Path| {
-            let meta = std::fs::metadata(path).ok()?;
-            Some((meta.modified().ok()?, meta.len()))
-        };
-        Self([read(&history), read(&wal)])
+    pub(crate) fn read(store: &Path) -> StoreResult<Self> {
+        let path = history_path(store);
+        let history = fs::metadata(&path).ok();
+        let stamp = |meta: Metadata| Some((meta.modified().ok()?, meta.len()));
+        Ok(Self {
+            files: FileIds::with_history(store, history.as_ref())?,
+            history: history.and_then(stamp),
+            wal: fs::metadata(path.with_extension("db-wal"))
+                .ok()
+                .and_then(stamp),
+        })
     }
 }
 
 #[derive(Debug, Default)]
 struct WriterState {
-    conn: Option<Connection>,
+    conn: Option<(FileIds, Connection)>,
     gap: RecordingGap,
 }
 
@@ -434,16 +458,30 @@ impl HistoryFile {
 }
 
 fn commit<T>(
-    conn: &mut Option<Connection>,
+    slot: &mut Option<(FileIds, Connection)>,
     store: &Path,
     busy: Duration,
     flags: OpenFlags,
     write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
 ) -> StoreResult<T> {
-    if conn.is_none() {
-        *conn = Some(open_writer(store, flags)?);
+    let files = FileIds::read(store)?;
+    if slot.as_ref().is_none_or(|(held, _)| *held != files) {
+        *slot = None;
+        let conn = open_writer(store, flags)?;
+        // The first write creates history.db. Never cache a handle under
+        // a replacement's identity if either file moved while opening.
+        let opened = FileIds::read(store)?;
+        if opened.history.is_none()
+            || files.store != opened.store
+            || (files.history.is_some() && files.history != opened.history)
+        {
+            return Err(StoreError::Stale(
+                "database changed while opening history.db".into(),
+            ));
+        }
+        *slot = Some((opened, conn));
     }
-    let conn = conn.as_mut().expect("history connection was just opened");
+    let (_, conn) = slot.as_mut().expect("history connection was just opened");
     conn.busy_timeout(busy)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let value = write(&tx)?;

@@ -119,13 +119,34 @@ To wake or start a specific conversation directly on any Task—including an
 unattended child or an `auto` Task—address its Session ID (`lf steer <session> "…"`)
 or send a message from Desktop **Chat**.
 
-A steer reaches every Session working on the Task before its next Flow step,
-after a tool call or on its next turn. Only an attended manual Task's idle
+A Task steer sent from outside a Session—from a shell, Desktop, Mobile, a
+review page, or a teammate's comment—reaches every eligible Session working on
+the Task before its next Flow step, after a tool call or on its next turn. When
+a Session itself runs `lf steer LOO-12 "…"`, Loopflow skips the sending Session:
+it receives no copy, does not wake on it, and is omitted from the receipt while
+other eligible Sessions (such as a running worker) and future Flow steps still
+receive it.
+
+```console
+$ lf steer LOO-12 "keep the retry budget at 3"   # run from the Task conversation while implement is running
+Saved 0199a2f9 · running implement step "LOO-12 implement" will read it after a tool call or on its next turn
+```
+
+If the sending Session is the only Session on the Task, the receipt names only
+the next Flow step (`the code Flow's next step reads it when LOO-12 runs`) or
+reports `nothing reads it until LOO-12 runs`. Explicit Session steers
+(`lf steer <session> "…"`) still reach the named Session even when sent from
+the same Session.
+
+Only an attended manual Task's idle
 conversation wakes for `lf steer <task>`. While a Run is live, a Task steer
 doesn't start a stopped conversation.
 Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).
+Sender exclusion carries across SSH, Hub sync, Linear comments, and
+`lf work move`; a Task steer arriving only through Asana (which strips hidden
+markers) reaches every eligible Session on the Task.
 
 `lf steer LOO-12 --json` returns the receipt: `delivery.reached` is `owner`
 (the steer is in the store of the Machine running the Task), `shared` (it is

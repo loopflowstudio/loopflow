@@ -475,15 +475,22 @@ pending until delivery is recorded.
   (the default) delivers after a tool call or on the next turn; `after_turn`
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
-- **Preview and retraction.** Each steer targets one Session or one Work.
-  A Task steer reaches that Task's Sessions.
+- **Preview, sender exclusion, and retraction.** Each steer targets one Session
+  or one Work. A Task steer reaches that Task's eligible Sessions, except when
+  sent from inside a Session: the sending Session receives no copy, does not
+  wake on it, and is omitted from the receipt and `lf session steers`, while
+  other eligible Sessions on the Task (including a running worker) and future
+  Flow steps still receive it. A Task steer sent outside a Session reaches
+  every eligible Session on the Task. Explicit Session steers
+  (`lf steer <session>`) keep their addressed semantics, including self-steers.
   [Wave and repository steers](#wave-and-repository-direction-across-tasks-and-machines)
   reach descendant Tasks and follow them when they move.
-  `steer.preview` runs the same resolver as delivery on that Machine — for a
-  Task running on another Machine, it asks that Machine directly, and an
-  unreachable Machine is an error (`unavailable`), never an empty list. An
-  unclaimed steer can be retracted atomically via `steer.retract`; once any
-  Session has claimed or received it, retraction is refused.
+  `steer.preview` runs the same resolver as outside-Session delivery on that
+  Machine — for a Task running on another Machine, it asks that Machine
+  directly, and an unreachable Machine is an error (`unavailable`), never an
+  empty list. An unclaimed steer can be retracted atomically via
+  `steer.retract`; once any eligible Session has claimed or received it,
+  retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers and conductor notices, whether or not a pane or viewer is open.
   A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
@@ -590,10 +597,11 @@ Sessions can each read it. Later workers skip what an earlier worker on the
 same Task read. Interactive conversations track their reads separately.
 
 A move carries unread direction from the Task, every ancestor Wave and the
-repository. A steer stays behind once any Session of the moving Task reads
-it. For example, if the conversation read it, the next worker on `mini`
-won’t receive it through the move. Retracted steers and private Session
-steers (`lf steer <session>`) also stay behind.
+repository. Moved Task steers keep their sending Session so the sender still
+receives no echo on the new Machine. A steer stays behind once any Session of
+the moving Task reads it. For example, if the conversation read it, the next
+worker on `mini` won’t receive it through the move. Retracted steers and
+private Session steers (`lf steer <session>`) also stay behind.
 
 - **Scope.** Wave and repository steers reach another Machine only when a
   descendant carries them there. Other descendants there can read them too.

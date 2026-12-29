@@ -28,6 +28,8 @@ XCODE_ARGS = [
     "CODE_SIGN_STYLE=Manual",
     "CODE_SIGN_IDENTITY=-",
     "DEVELOPMENT_TEAM=",
+    # This compile check does not produce an app for distribution.
+    "LOOPFLOW_PACKAGE_THIRD_PARTY_SOURCES=NO",
 ]
 
 

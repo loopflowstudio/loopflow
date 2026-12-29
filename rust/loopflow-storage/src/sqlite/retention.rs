@@ -271,6 +271,8 @@ pub struct RunningOwner {
     pub owner: Owner,
     /// The run's id, or the Session's current agent.
     pub id: String,
+    /// The carrier or Graph process responsible for recording this exit.
+    pub parent: Option<String>,
     pub pid: Option<u32>,
     pub os_started_at: Option<i64>,
     /// When it started, where its record says.
@@ -290,9 +292,9 @@ pub enum Owner {
 /// Every unended owner, each with the OS process it recorded. A Task's
 /// carrier counts only while it records one: its end clears the pid alone.
 const RUNNING_OWNERS: &str = "
-    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,NULL FROM run_attempts
+    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,task_carrier_id FROM run_attempts
         WHERE ended_at IS NULL
-    UNION ALL SELECT 'graph_step',lf_process_id,pid,os_started_at,started_at,NULL
+    UNION ALL SELECT 'graph_step',lf_process_id,pid,os_started_at,started_at,graph_lf_process_id
         FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
     UNION ALL SELECT 'task_carrier',lf_process_id,run_pid,run_os_started_at,NULL,NULL
         FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
@@ -311,6 +313,11 @@ impl super::SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         running_owners_in(&conn)
     }
+
+    pub fn end_dead_owners(&self, dead: &[(RunningOwner, i64)]) -> StoreResult<u64> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        end_dead_owners(&conn, dead)
+    }
 }
 
 fn running_owners_in(conn: &Connection) -> StoreResult<Vec<RunningOwner>> {
@@ -325,6 +332,10 @@ fn running_owners_in(conn: &Connection) -> StoreResult<Vec<RunningOwner>> {
             },
         };
         Ok(RunningOwner {
+            parent: match owner {
+                Owner::Run(_) => row.get(5)?,
+                Owner::SessionAgent { .. } => None,
+            },
             owner,
             id: row.get(1)?,
             pid: row.get(2)?,

@@ -565,6 +565,7 @@ mod tests {
         apply_limit_recovery, project_execution, TaskExecutionSnapshot, TaskExecutionState,
     };
     use crate::store::ProcessIdentityEvidence::{Dead, Live, Unknown};
+    use loopflow_storage::graph_process::Execution;
     use loopflow_storage::sqlite::AgentLimitRecovery;
 
     fn snapshot(state: TaskExecutionState) -> TaskExecutionSnapshot {
@@ -670,7 +671,10 @@ mod tests {
             &[("gate", Some("succeeded"))],
             Some("failed"),
         );
-        let (mut graph, _) = store.graph_process(id.as_str()).unwrap().unwrap();
+        let (mut graph, _) = store
+            .graph_process(id.as_str(), Execution::result)
+            .unwrap()
+            .unwrap();
         let mut stopped = |exit, error: Option<&str>| {
             graph.run.exit_code = exit;
             graph.run.error = error.map(str::to_owned);
@@ -713,7 +717,7 @@ mod tests {
             let graph_process =
                 store.test_graph("feature", "/repo", &[("implement", step)], outcome);
             store
-                .graph_process(graph_process.as_str())
+                .graph_process(graph_process.as_str(), Execution::result)
                 .unwrap()
                 .unwrap()
                 .0

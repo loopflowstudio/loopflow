@@ -395,6 +395,7 @@ mod tests {
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
     use loopflow_model::durable::TaskId;
     use loopflow_model::id::LfProcessId;
+    use loopflow_storage::graph_process::Execution;
     use loopflow_storage::sqlite::SqliteStore;
 
     /// The updates `session` has not read, after a reading.
@@ -931,7 +932,11 @@ mod tests {
     }
 
     fn finish_step(store: &SqliteStore, run: &LfProcessId, exit: i32, error: Option<&str>) {
-        let graph = store.graph_process(run.as_str()).unwrap().unwrap().0;
+        let graph = store
+            .graph_process(run.as_str(), Execution::result)
+            .unwrap()
+            .unwrap()
+            .0;
         for step in graph.steps {
             store
                 .finish_run(
@@ -946,7 +951,11 @@ mod tests {
     }
 
     fn next_step(store: &SqliteStore, run: &LfProcessId, key: u32) -> LfProcessId {
-        let graph = store.graph_process(run.as_str()).unwrap().unwrap().0;
+        let graph = store
+            .graph_process(run.as_str(), Execution::result)
+            .unwrap()
+            .unwrap()
+            .0;
         let label = &graph.compiled.node_at(key).unwrap().label;
         let step = LfProcessId::new();
         store

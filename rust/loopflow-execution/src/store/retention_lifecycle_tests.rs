@@ -102,3 +102,113 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
         .expect("a carrier retention ended died");
     assert_eq!(died.carrier.as_str(), carrier);
 }
+
+#[test]
+fn recovery_leaves_exits_to_spawners_until_the_whole_run_dies() {
+    let (_home, store, task) = loopflow_storage::test_fixture::store_with_task();
+    let path = store.path().unwrap();
+    let conn = Connection::open(&path).unwrap();
+    let now = loopflow_storage::rows::now_unix();
+    let dead = exited_pid();
+    let live = std::process::id();
+    let start = crate::process::os_process::process_started_at(live)
+        .unwrap()
+        .unwrap();
+    let settle = || super::retention::settle_dead_runs(&path, now).unwrap();
+
+    store.test_session("session", &crate::session_record::new_artifact_key());
+    conn.execute(
+        "UPDATE agent_sessions SET agent_process_id='agent',attachment_token='token',
+         agent_started_at=1,agent_pid=?1,agent_spawn_state='spawn_requested' WHERE id='session'",
+        [dead],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO runs(run_id,task_id,graph,step,run_start,lf_process_id,run_pid,updated_at)
+         VALUES('run',?1,'{}','start','{}','carrier',?2,1)",
+        params![task.as_str(), live],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO run_attempts(run_id,lf_process_id,graph,compiled,task_carrier_id,started_at,pid,os_started_at)
+         VALUES('run','child','code','{}','carrier',?1,?2,?1),
+               ('run','live','code','{}',NULL,?1,?3,?4),
+               ('run','standalone','code','{}',NULL,?1,?2,NULL)",
+        params![now, dead, live, start],
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,pid,os_started_at)
+         VALUES('run','child','killed',0,'[]',?1,?2,?1),
+               ('run','child','reserved',1,'[]',?1,NULL,NULL),
+               ('run','child','survivor',2,'[]',?1,?3,?4),
+               ('run','live','pending',0,'[]',?1,NULL,NULL),
+               ('run','live','exited',1,'[]',?1,?2,NULL)",
+        params![now, dead, live, start],
+    ).unwrap();
+
+    // A carrier without an OS start is still a possible writer.
+    assert_eq!(settle(), 1);
+    assert!(!store
+        .running_owners()
+        .unwrap()
+        .iter()
+        .any(|o| o.id == "standalone"));
+    conn.execute("UPDATE runs SET run_pid=?1 WHERE run_id='run'", [dead])
+        .unwrap();
+    assert_eq!(settle(), 4);
+    let mut remaining: Vec<_> = store
+        .running_owners()
+        .unwrap()
+        .into_iter()
+        .map(|o| o.id)
+        .collect();
+    remaining.sort();
+    assert_eq!(
+        remaining,
+        ["agent", "exited", "live", "pending", "survivor"]
+    );
+    assert_eq!(settle(), 0);
+}
+
+#[tokio::test]
+async fn a_dead_attempt_reads_stopped_beside_its_replacement_before_recovery() {
+    use loopflow_model::id::LfProcessId;
+    use loopflow_storage::graph_process::ExecutionStart;
+    use loopflow_storage::session::GraphProcessSummaryState::{Current, Stopped};
+
+    let (_home, sqlite, task) = loopflow_storage::test_fixture::store_with_task();
+    let killed = LfProcessId::new();
+    let replacement = LfProcessId::new();
+    for (id, pid) in [(&killed, exited_pid()), (&replacement, std::process::id())] {
+        sqlite
+            .record_graph(
+                id,
+                &loopflow_storage::graph::CompiledGraph {
+                    name: "proof".into(),
+                    steps: vec![],
+                },
+                Some(&task),
+                &ExecutionStart {
+                    started_at: time::OffsetDateTime::now_utc().unix_timestamp(),
+                    pid: Some(pid),
+                    os_started_at: None,
+                    caller_session: None,
+                },
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+    }
+    let work = super::task_work::task_work(&sqlite, &task, |_| false).unwrap();
+    let (overview, details) = super::task_work::task_overview(&sqlite, &task, |_| false).unwrap();
+    let store = super::Store::from_sqlite_for_test(sqlite);
+    let detail = store.graph_detail(killed.as_str()).await.unwrap().unwrap();
+    assert_eq!(detail.entry.ended_at, None);
+    assert_eq!(detail.entry.summary.state, Stopped);
+    assert_eq!(details[0].entry, detail.entry);
+    assert_eq!(overview.graph_processes, work.graph_processes);
+    assert_eq!(work.graph_processes[0], detail.entry);
+    assert_eq!(work.graph_processes[1].summary.state, Current);
+}

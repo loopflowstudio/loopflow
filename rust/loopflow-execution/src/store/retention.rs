@@ -1,5 +1,9 @@
 //! Observe running owners before synchronous retention compares and ends them.
-use super::{sqlite::retention, StoreResult};
+use super::{sqlite::retention, ProcessIdentityEvidence, StoreResult};
+use crate::process::os_process::{machine_booted_at, RecordedProcess};
+use loopflow_storage::graph_process::RunOwner;
+use retention::{Owner, RunningOwner};
+use std::collections::HashSet;
 use std::path::Path;
 
 pub use retention::HistoryRetention;
@@ -56,29 +60,64 @@ pub fn prune(
     now: i64,
     policy: HistoryRetention,
 ) -> StoreResult<retention::RetentionReport> {
-    let booted_at = crate::process::os_process::machine_booted_at();
+    let dead = dead_owners(retention::running_owners(database)?, now);
+    retention::prune(database, &dead, now, policy)
+}
+
+pub(crate) fn settle_dead_runs(database: &Path, now: i64) -> StoreResult<u64> {
+    let store = super::open_sqlite(database)?;
+    // Agent recovery also checks the launcher holding the turn.
+    let mut runs = store.running_owners()?;
+    runs.retain(|o| matches!(o.owner, Owner::Run(_)));
+    store.end_dead_owners(&dead_owners(runs, now))
+}
+
+fn dead_owners(mut owners: Vec<RunningOwner>, now: i64) -> Vec<(RunningOwner, i64)> {
+    // A spawner can still record the real exit after its child disappears.
+    // Visit parents first so that protection extends to the whole subtree.
+    owners.sort_unstable_by_key(|o| match o.owner {
+        Owner::Run(RunOwner::GraphRun) => 1,
+        Owner::Run(RunOwner::GraphStep) => 2,
+        _ => 0,
+    });
+    let booted_at = machine_booted_at();
+    let mut carriers = HashSet::new();
+    let mut graphs = HashSet::new();
     let mut dead = Vec::new();
-    for owner in retention::running_owners(database)? {
-        let before_boot = owner
-            .started_at
-            .zip(booted_at)
-            .is_some_and(|(started_at, booted_at)| started_at < booted_at);
-        let gone = before_boot
-            || owner.pid.is_some_and(|pid| match owner.os_started_at {
-                Some(started_at) => {
-                    crate::process::os_process::process_identity_evidence(pid, started_at)
-                        == crate::store::ProcessIdentityEvidence::Dead
+    for owner in owners {
+        let protected = owner.parent.as_ref().is_some_and(|id| match owner.owner {
+            Owner::Run(RunOwner::GraphRun) => carriers.contains(id),
+            Owner::Run(RunOwner::GraphStep) => graphs.contains(id),
+            _ => false,
+        });
+        // Only the Graph can fill an unspawned step reservation.
+        let reserved = owner.owner == Owner::Run(RunOwner::GraphStep) && owner.pid.is_none();
+        let process = RecordedProcess {
+            ended: false,
+            pid: owner.pid,
+            os_started_at: owner.os_started_at,
+            started_at: owner.started_at,
+        };
+        if protected || (!reserved && process.evidence() != ProcessIdentityEvidence::Dead) {
+            match owner.owner {
+                Owner::Run(RunOwner::TaskCarrier) => {
+                    carriers.insert(owner.id);
                 }
-                // Without its OS start, only an absent pid says it exited.
-                None => matches!(crate::process::OsProcess::read(pid), Ok(None)),
-            });
-        if !gone {
+                Owner::Run(RunOwner::GraphRun) => {
+                    graphs.insert(owner.id);
+                }
+                _ => {}
+            }
             continue;
         }
-        let at = booted_at.filter(|_| before_boot).unwrap_or(now);
+        let at = booted_at
+            .filter(|boot| owner.started_at.is_some_and(|at| at < *boot))
+            .unwrap_or(now);
         dead.push((owner, at));
     }
-    retention::prune(database, &dead, now, policy)
+    // Write dead children before publishing the carrier death.
+    dead.reverse();
+    dead
 }
 
 #[cfg(test)]

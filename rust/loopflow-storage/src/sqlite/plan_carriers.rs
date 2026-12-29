@@ -4841,7 +4841,7 @@ mod tests {
             .unwrap();
         let graph_summary = |store: &SqliteStore| {
             store
-                .graph_process(graph.as_str())
+                .graph_process(graph.as_str(), crate::graph_process::Execution::result)
                 .unwrap()
                 .unwrap()
                 .1

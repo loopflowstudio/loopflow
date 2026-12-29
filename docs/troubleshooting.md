@@ -90,19 +90,15 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility, Loopflow history
-retention, Loopflow's own disk footprint, stray processes, and disk health
-separately. It reads storage without initializing it or applying migrations,
-so an incompatible store still reports which Sessions and runs it can read.
-The `footprint` check sums allocated bytes across Loopflow's stores, WAL files,
-migration backups, Session captures, and installed binaries using filesystem
-metadata only — it never opens or copies SQLite — and skips `workspaces/` to
-stay fast; run `lf doctor --disk` for per-directory and per-worktree byte
-accounting, or `lf doctor --retention` for provider transcript retention. The
-`history` check reports the active `history.retention_days` policy (default
-`90`, `0` keeps forever) and warns if `~/.lf/config.yaml` is unreadable or
-expired history has not been pruned. The `disk` and `footprint` checks still
-run when the store cannot open and warn without failing the command.
+Doctor reads the store without initializing it or applying migrations, so an
+incompatible store still reports which Sessions and runs it can read. Even
+when the store cannot open, `disk` checks free space and `footprint` reports
+[allocated bytes](#disk-filling-up-stale-worktrees-and-branches). Both can
+warn without changing the exit code.
+
+The `history` check reports `history.retention_days` (default `90`, `0` keeps
+forever) and warns if `~/.lf/config.yaml` is unreadable or expired history
+has not been pruned. Run `lf doctor --retention` for provider transcripts.
 
 If `lf doctor` reports that the store requires a newer reader, keep
 `loopflow.db` and run `lf install` to get a compatible build. The `store`
@@ -427,32 +423,27 @@ is never a warning. A missing, unreadable, older-format, or fresh `--dry-run`
 receipt surfaces as an `unknown` notice rather than healthy or an error
 (`lf doctor` warns and exits `0`).
 
-Beside `disk`, `lf machine doctor` reports a `footprint` check measuring
-Loopflow's allocated on-disk bytes across five buckets:
+Run `lf doctor --json | jq .footprint` for allocated bytes in each category.
 
-- **store** (`store_bytes`): `loopflow.db` and `history.db`
-- **WAL** (`wal_bytes`): `-wal` and `-shm` sidecars for both stores
-- **migration backups** (`migration_backups_bytes`): `loopflow.db.backup-*` files beside the store (including sidecars and interrupted `.tmp-*` snapshots)
-- **Session captures** (`captures_bytes`): `<lf_home>/runs` and `<lf_home>/machines/*/runs`
-- **binaries** (`binaries_bytes`): `<lf_home>/bin`, plus `~/.lf-machine/install/{artifacts,gates}` for the default Home (absent `artifacts` on Linux reads as `0`; a custom `LF_HOME` omits `~/.lf-machine/install`)
+| Field | Paths counted |
+| --- | --- |
+| `store_bytes` | `loopflow.db` and `history.db` |
+| `wal_bytes` | Both databases’ `-wal` and `-shm` files |
+| `migration_backups_bytes` | `loopflow.db.backup-*`, including sidecars and interrupted snapshots |
+| `captures_bytes` | `runs/` and `machines/*/runs/` |
+| `binaries_bytes` | `bin/` and, for the default Home only, `~/.lf-machine/install/{artifacts,gates}` |
 
-The measurement reads only filesystem metadata (`lstat` and `read_dir`) and
-never opens or copies SQLite, so it works on locked, corrupt, or uninitialized
-Homes without creating files. It counts allocated 512-byte blocks, never follows
-symlinks, and counts hardlinked files once across all five buckets. On APFS,
-cloned files report their full allocated blocks (the same caveat as `du` and
-`--disk`). Checkouts and build output under `workspaces/` (and other Home
-subdirectories such as `scratch` or `logs`) are excluded so `lf doctor` stays
-fast — run `lf doctor --disk` to see them.
+The check reads filesystem metadata without opening or copying SQLite.
+It counts hardlinks once and skips symlink targets. APFS clones can share
+blocks even though each reports its full allocation.
 
-`footprint` warns above `10 GiB` (`10,737,418,240` bytes). Preview cleanup
-with `lf doctor --disk` before running `lf doctor --prune`.
+Doctor warns above 10 GiB. It also warns if the scan stops at 200,000 entries
+or 2 seconds (`truncated`) or encounters unreadable paths (`unreadable_paths`).
+Treat incomplete totals as lower bounds. Doctor measures captures last so a
+large capture tree leaves the other counts intact.
 
-A warning also appears if the scan reaches `200,000` entries or `2 s`
-(`truncated: true`) or a path cannot be read (`unreadable_paths > 0`).
-Treat the total as a lower bound in either case. Doctor scans Session captures
-last so a large capture directory leaves the other measurements intact.
-Run `lf machine doctor --json | jq .footprint` for byte counts and scan status.
+For the rest of Home, including checkouts and build output, run
+`lf doctor --disk`. Preview cleanup there before running `lf doctor --prune`.
 
 ```bash
 lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims

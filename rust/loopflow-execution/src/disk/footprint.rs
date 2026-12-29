@@ -1,9 +1,8 @@
-use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use super::report::{allocated_bytes, Scan};
+use super::report::Scan;
 use super::size;
 use crate::process::diagnosis::Check;
 use crate::store::file_retention::ScanBudget;
@@ -58,16 +57,20 @@ impl Scan {
         }
     }
 
-    fn file(&mut self, path: &Path, seen: &mut HashSet<(u64, u64)>) -> u64 {
+    fn file(&mut self, path: &Path) -> u64 {
         self.metadata(path)
             .filter(fs::Metadata::is_file)
-            .and_then(|meta| allocated_bytes(&meta, seen))
+            .and_then(|meta| self.allocated_bytes(&meta))
             .unwrap_or(0)
     }
 
-    fn tree(&mut self, path: &Path, seen: &mut HashSet<(u64, u64)>) -> u64 {
-        if !self.truncated && self.metadata(path).is_some_and(|m| m.is_dir()) {
-            self.allocated(path, seen)
+    fn directory(&mut self, path: &Path) -> bool {
+        !self.truncated && self.metadata(path).is_some_and(|m| m.is_dir())
+    }
+
+    fn tree(&mut self, path: &Path) -> u64 {
+        if self.directory(path) {
+            self.allocated(path)
         } else {
             0
         }
@@ -78,7 +81,7 @@ impl Scan {
         dir: &Path,
         mut measure: impl FnMut(&mut Self, fs::DirEntry) -> u64,
     ) -> u64 {
-        if self.truncated || !self.metadata(dir).is_some_and(|m| m.is_dir()) {
+        if !self.directory(dir) {
             return 0;
         }
         let Some(entries) = self.note(dir, fs::read_dir(dir)) else {
@@ -86,8 +89,7 @@ impl Scan {
         };
         let mut bytes = 0;
         for entry in entries {
-            if self.truncated || !self.budget.visit() {
-                self.truncated = true;
+            if !self.visit() {
                 break;
             }
             if let Some(entry) = self.note(dir, entry) {
@@ -109,15 +111,14 @@ pub(crate) fn footprint(database: &Path, install: Option<&Path>) -> Footprint {
 fn footprint_with_budget(database: &Path, install: Option<&Path>, budget: ScanBudget) -> Footprint {
     let home = database.parent().expect("database has a parent");
     let mut scan = Scan::new(budget);
-    let mut seen = HashSet::new();
     let history = loopflow_storage::history::history_path(database);
-    let store_bytes = scan.file(database, &mut seen) + scan.file(&history, &mut seen);
+    let store_bytes = scan.file(database) + scan.file(&history);
     let mut wal_bytes = 0;
     for db in [database, &history] {
         for suffix in ["-wal", "-shm"] {
             let mut path = db.as_os_str().to_owned();
             path.push(suffix);
-            wal_bytes += scan.file(Path::new(&path), &mut seen);
+            wal_bytes += scan.file(Path::new(&path));
         }
     }
     let mut prefix = database.file_name().expect("database filename").to_owned();
@@ -128,25 +129,25 @@ fn footprint_with_budget(database: &Path, install: Option<&Path>, budget: ScanBu
             .as_encoded_bytes()
             .starts_with(prefix.as_encoded_bytes())
         {
-            scan.file(&entry.path(), &mut seen)
+            scan.file(&entry.path())
         } else {
             0
         }
     });
-    let mut binaries_bytes = scan.tree(&home.join("bin"), &mut seen);
+    let mut binaries_bytes = scan.tree(&home.join("bin"));
     if let Some(root) = install {
         for dir in ["artifacts", "gates"] {
-            binaries_bytes += scan.tree(&root.join(dir), &mut seen);
+            binaries_bytes += scan.tree(&root.join(dir));
         }
     }
     // Captures can exhaust the budget. Measure the smaller buckets first.
-    let captures_bytes = scan.tree(&home.join("runs"), &mut seen)
+    let captures_bytes = scan.tree(&home.join("runs"))
         + scan.sum_entries(&home.join("machines"), |scan, entry| {
             if scan
                 .note(&entry.path(), entry.file_type())
                 .is_some_and(|t| t.is_dir())
             {
-                scan.tree(&entry.path().join("runs"), &mut seen)
+                scan.tree(&entry.path().join("runs"))
             } else {
                 0
             }

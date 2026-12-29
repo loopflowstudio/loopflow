@@ -93,20 +93,26 @@ struct Sizes {
 }
 
 pub(super) struct Scan {
-    pub(super) budget: ScanBudget,
+    budget: ScanBudget,
+    seen: HashSet<(u64, u64)>,
     pub(super) truncated: bool,
     pub(super) warnings: Vec<String>,
     failures: Vec<String>,
 }
 
-pub(super) fn allocated_bytes(meta: &fs::Metadata, seen: &mut HashSet<(u64, u64)>) -> Option<u64> {
-    if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
-        return None;
-    }
-    Some(meta.blocks().saturating_mul(512))
-}
-
 impl Scan {
+    pub(super) fn visit(&mut self) -> bool {
+        self.truncated = self.truncated || !self.budget.visit();
+        !self.truncated
+    }
+
+    pub(super) fn allocated_bytes(&mut self, meta: &fs::Metadata) -> Option<u64> {
+        if meta.nlink() > 1 && !self.seen.insert((meta.dev(), meta.ino())) {
+            return None;
+        }
+        Some(meta.blocks().saturating_mul(512))
+    }
+
     pub(super) fn note<T, E: std::fmt::Display>(
         &mut self,
         path: &Path,
@@ -136,27 +142,21 @@ impl Scan {
             .ok()
     }
 
-    pub(super) fn allocated(&mut self, root: &Path, seen: &mut HashSet<(u64, u64)>) -> u64 {
-        self.sizes(root, &[], seen).allocated
+    pub(super) fn allocated(&mut self, root: &Path) -> u64 {
+        self.sizes(root, &[]).allocated
     }
 
-    fn sizes(
-        &mut self,
-        root: &Path,
-        build_roots: &[PathBuf],
-        seen: &mut HashSet<(u64, u64)>,
-    ) -> Sizes {
+    fn sizes(&mut self, root: &Path, build_roots: &[PathBuf]) -> Sizes {
         let mut sizes = Sizes::default();
         let mut pending = vec![root.to_owned()];
         while let Some(path) = pending.pop() {
-            if self.truncated || !self.budget.visit() {
-                self.truncated = true;
+            if !self.visit() {
                 break;
             }
             let Some(meta) = self.note(&path, path.symlink_metadata()) else {
                 continue;
             };
-            let Some(bytes) = allocated_bytes(&meta, seen) else {
+            let Some(bytes) = self.allocated_bytes(&meta) else {
                 continue;
             };
             sizes.allocated += bytes;
@@ -216,7 +216,8 @@ impl Scan {
         } else {
             None
         };
-        let mut seen = HashSet::new();
+        // A checkout under Home contributes to both breakdowns.
+        self.seen.clear();
         let mut ownership = None;
         let registries = build_cleanup::registries();
         for repo in repos {
@@ -235,7 +236,7 @@ impl Scan {
                             Vec::new()
                         };
                         roots.extend(build_cleanup::NON_CARGO_ROOTS.map(PathBuf::from));
-                        sizes.insert(path.clone(), self.sizes(&path, &roots, &mut seen));
+                        sizes.insert(path.clone(), self.sizes(&path, &roots));
                     }
                 }
             }
@@ -303,6 +304,7 @@ impl Scan {
     pub(super) fn new(budget: ScanBudget) -> Self {
         Self {
             budget,
+            seen: HashSet::new(),
             truncated: false,
             warnings: vec![],
             failures: vec![],
@@ -401,12 +403,11 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         failures: vec![],
         store: None,
     };
-    let mut seen = HashSet::new();
     if let Some(entries) = scan.note(home, fs::read_dir(home)) {
         for entry in entries {
             if let Some(entry) = scan.note(home, entry) {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let allocated_bytes = scan.allocated(&entry.path(), &mut seen);
+                let allocated_bytes = scan.allocated(&entry.path());
                 report.home.push(HomeEntry {
                     name,
                     allocated_bytes,

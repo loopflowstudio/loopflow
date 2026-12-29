@@ -1,0 +1,13 @@
+at: a18b4b33f9e79067402de9aca77349bfddb81d30
+first:
+  - path: swift/LoopflowDesign/Data/DiffSurface.swift
+    why: new select/inset parameters on the shared surface
+  - path: swift/LoopflowiOS/TaskWorkspaceView.swift
+    why: Mobile TaskDiffView now renders through DiffSurface
+  - path: swift/Loopflow/Models/DiffPatch.swift
+    why: shared parser, CRLF line numbering
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: three-theme Simulator diff check
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: ratchet baseline count update

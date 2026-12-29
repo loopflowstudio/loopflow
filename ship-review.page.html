@@ -1,0 +1,165 @@
+<h1>Ship review: Mobile <code>InputField</code> literal by default</h1>
+
+<p>Task <strong>328222</strong> (PR #2391) flips iOS <code>InputField</code> from prose-by-default with opt-in <code>.asTyped()</code> to literal-by-default with opt-in <code>.prose()</code> — matching macOS and closing the #2378 → #2385 → #2387 typing series.</p>
+
+<section>
+  <h2>What changes for the person</h2>
+  <p>On iPhone, every <code>InputField</code> now keeps typed words, casing, quotes, and hyphens as entered — commands (<code>lf status</code>), Machine addresses (<code>build-box.tailnet.ts.net</code>), search queries, and code fields can no longer be silently capitalized or autocorrected if a new view forgets a modifier. The four Mobile/shared fields written for humans or agents (Work instructions, diff notes, follow-up/revert reasons, and Review page question answers) opt back into iOS autocorrection and sentence capitalization via <code>.prose()</code> while keeping straight quotes, double hyphens, and spacing.</p>
+  <p>Desktop (macOS) behavior is unchanged: every <code>InputField</code> keeps automatic spelling correction and smart substitutions off, and <code>.prose()</code> is a no-op.</p>
+
+  <pre><code>uv run python scripts/test_ios.py --screenshots \
+  -only-testing:LoopflowiOSTests/MachineThemeTests/testInputsAreLiteralUnlessProse \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testFindAndCommandFieldsKeepTypedWords \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testPageCardQuestionFieldUsesProseTyping \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testComposerKeepsTypedTextVerbatim \
+  -only-testing:LoopflowiOSTests/SessionTerminalTests/testReplyFieldDisablesAutocorrectionAndAutocapitalization \
+  -only-testing:LoopflowiOSTests/MobileTaskCreationTests/testAgentChoiceAcrossThemesAndLargeText</code></pre>
+
+  <p><strong>Manual check left for a physical iPhone:</strong> Simulator captures omit the software keyboard, so UIKit traits verify autocorrection and capitalization settings in CI. On device, type <code>build-box.tailnet.ts.net</code> in Machine address (stays literal) and a sentence in Work instructions (QuickType and sentence shift apply).</p>
+</section>
+
+<section>
+  <h2>Visual verification across Light, Dark, and Terracotta</h2>
+  <p>Inspected fresh Simulator PNG captures from <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Light</strong>, <strong>Loopflow Dark</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+  <ul>
+    <li><strong>Control styling &amp; alignment:</strong> <code>InputField</code> wells, 1 pt borders, focus rings, search magnifier/clear icon buttons, and selection tints stay composed strictly from <code>LoopflowDesign</code> with zero geometry shift across all three themes.</li>
+    <li><strong>Typography &amp; hierarchy:</strong> Work instructions preserves <code>Typography.lede</code> in the bordered card; Chat Find bar, Follow-up form, Diff note well, and Terminal reply keep crisp hierarchy and contrast in Light, Dark, and Terracotta.</li>
+    <li><strong>Clean copy:</strong> Zero leaked internal IDs, raw paths, or stale chrome; literal command text (<code>lf status</code>, <code>lf worktree create "auth probe" --stack</code>) stays lowercase with straight quotes and double hyphens.</li>
+  </ul>
+
+  <h3>Literal fields (Chat Find across themes, Terminal reply, and InputField matrix)</h3>
+  <div class="lf-split">
+    <figure>
+      <img src="screenshots/chat-find-Loopflow-Light.png" alt="Chat Find literal InputField in Loopflow Light">
+      <figcaption>Chat Find — Loopflow Light</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/chat-find-Loopflow-Dark.png" alt="Chat Find literal InputField in Loopflow Dark">
+      <figcaption>Chat Find — Loopflow Dark</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/chat-find-Terracotta.png" alt="Chat Find literal InputField in Terracotta">
+      <figcaption>Chat Find — Terracotta</figcaption>
+    </figure>
+  </div>
+
+  <div class="lf-split">
+    <figure>
+      <img src="screenshots/input-punctuation.png" alt="InputField matrix showing literal and prose fields with straight quotes and double hyphens">
+      <figcaption>InputField matrix (literal vs. prose + search/code)</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/terminal-reply.png" alt="Terminal reply literal InputField with lowercase lf status">
+      <figcaption>Terminal reply — literal <code>lf status</code></figcaption>
+    </figure>
+  </div>
+
+  <h3>Prose fields (New Work instructions across themes, Follow-up form, and Diff note)</h3>
+  <div class="lf-split">
+    <figure>
+      <img src="screenshots/agent-choice-Loopflow-Light-large.png" alt="New Work prose instructions sheet in Loopflow Light">
+      <figcaption>New Work instructions (<code>.prose()</code>) — Loopflow Light</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/agent-choice-Loopflow-Dark-large.png" alt="New Work prose instructions sheet in Loopflow Dark">
+      <figcaption>New Work instructions (<code>.prose()</code>) — Loopflow Dark</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/agent-choice-Terracotta-large.png" alt="New Work prose instructions sheet in Terracotta">
+      <figcaption>New Work instructions (<code>.prose()</code>) — Terracotta</figcaption>
+    </figure>
+  </div>
+
+  <div class="lf-split">
+    <figure>
+      <img src="screenshots/selection-follow-up-Loopflow-Light.png" alt="Follow-up prose InputField selection in Loopflow Light">
+      <figcaption>Follow-up form (<code>.prose()</code>) — Loopflow Light</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/selection-follow-up-Loopflow-Dark.png" alt="Follow-up prose InputField selection in Loopflow Dark">
+      <figcaption>Follow-up form (<code>.prose()</code>) — Loopflow Dark</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/selection-follow-up-Terracotta.png" alt="Follow-up prose InputField selection in Terracotta">
+      <figcaption>Follow-up form (<code>.prose()</code>) — Terracotta</figcaption>
+    </figure>
+    <figure>
+      <img src="screenshots/selection-note-Terracotta.png" alt="Diff note prose InputField selection in Terracotta">
+      <figcaption>Diff note (<code>.prose()</code>) — Terracotta</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p><code>InputField</code> in <code>swift/LoopflowDesign/Controls/Controls.swift</code> folds <code>.prose</code> into its existing private <code>Role</code> enum (<code>plain</code>, <code>prose</code>, <code>search</code>, <code>code</code>), routes role selection through one private <code>withRole(_:)</code> helper, deletes <code>asTyped()</code>, and disables iOS autocapitalization and autocorrection in <code>platformControl</code> whenever <code>role != .prose</code>.</p>
+
+  <lf-diff path="swift/LoopflowDesign/Controls/Controls.swift" lines="250-369">
+    <lf-note line="253">Single <code>Role</code> enum replaces any separate boolean flag: <code>search + prose</code> and <code>code + prose</code> cannot be represented.</lf-note>
+    <lf-note line="320">Branching on <code>role == .prose</code> avoids <code>.autocorrectionDisabled(false)</code>, which in SwiftUI passes <code>Optional(false)</code> and overrides the user's iOS Auto-Correction setting instead of keeping UIKit's <code>.default</code>.</lf-note>
+    <lf-note line="351">Returning <code>Self</code> makes the compiler enforce calling <code>.prose()</code> directly on <code>InputField</code> before <code>View</code> modifiers, while <code>InputField.search</code> and <code>InputField.code</code> return <code>some View</code> and reject <code>.prose()</code> at compile time.</lf-note>
+  </lf-diff>
+
+  <lf-diff path="DESIGN.md" lines="207-225">
+    <lf-note line="218">States the literal default, names the four Mobile prose categories, and clarifies that <code>UITextView.keepTypedText()</code> is punctuation-only while <code>NSTextView.keepTypedText()</code> applies the full macOS rule.</lf-note>
+  </lf-diff>
+
+  <h3>Call sites &amp; shared typing assertions</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Category</th>
+        <th>Files</th>
+        <th>Behavior on iOS</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Opted into <code>.prose()</code> (4)</strong></td>
+        <td><code>MobileNewTaskView.swift</code>, <code>ChatPageCard.swift</code>, <code>ChatTurnDiffCard.swift</code>, <code>LandedDetail.swift</code></td>
+        <td><code>.default</code> autocorrection, <code>.sentences</code> capitalization, straight quotes/dashes/spacing via <code>VerbatimTyping</code></td>
+      </tr>
+      <tr>
+        <td><strong>Dropped <code>.asTyped()</code> (6)</strong></td>
+        <td><code>Controls.swift</code> (<code>search</code>, <code>code</code>), <code>ChatReadingControls.swift</code> (Find, Command list), <code>TerminalView.swift</code> (Reply), <code>MachineConnectionView.swift</code> (Machine address)</td>
+        <td><code>.no</code> autocorrection, <code>.none</code> capitalization, straight quotes/dashes/spacing (default <code>InputField</code>)</td>
+      </tr>
+      <tr>
+        <td><strong>Discipline guard</strong></td>
+        <td><code>DesignDisciplineTests.swift</code></td>
+        <td>Still forbids raw <code>autocorrectionDisabled</code> / <code>textInputAutocapitalization</code> outside <code>Controls.swift</code>; message points to literal default + <code>.prose()</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <lf-diff path="swift/LoopflowiOSTests/SimulatorCapture.swift" lines="1-20"></lf-diff>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>Branch on <code>role == .prose</code> vs. <code>.autocorrectionDisabled(role != .prose)</code>:</strong> Probing iOS 26.2 <code>SwiftUI.swiftinterface</code> showed <code>.autocorrectionDisabled(false)</code> forwards <code>Optional(false)</code> rather than <code>nil</code>, forcing autocorrection ON even when the person turned iOS Auto-Correction off in Settings. Branching keeps untouched UIKit defaults (<code>.default</code> / <code>.sentences</code>). Because <code>role</code> is static per call site, view identity never changes at runtime.</li>
+    <li><strong>macOS <code>.prose()</code> stays a no-op:</strong> Preserves Desktop's literal-everywhere contract (verified by <code>VerbatimTypingTests</code>) while letting shared views in <code>swift/Loopflow/</code> declare prose intent once for Mobile.</li>
+    <li><strong><code>InputField.search</code> and <code>InputField.code</code> keep <code>-&gt; some View</code>:</strong> Prevents callers from chaining <code>.prose()</code> onto search or code fields at compile time.</li>
+    <li><strong>Native composer unchanged:</strong> <code>ChatComposerInputIOS</code> is a prose-primary <code>UITextView</code> calling <code>keepTypedText()</code> (punctuation-only); <code>DESIGN.md</code> now states the per-platform distinction explicitly rather than adding an unused <code>prose: Bool</code> branch.</li>
+    <li><strong>Security:</strong> Pure SwiftUI input-trait and test/doc change — zero auth, secrets, credential forwarding, telemetry, outbound data, or release/install surface touched. <code>lf security-review</code> is not needed.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Fixed here</h2>
+  <ul>
+    <li><code>swift/LoopflowiOSTests/SessionChatTests.swift</code> (<code>testComposerKeepsTypedTextVerbatim</code>): replaced the three manual smart-punctuation assertions on <code>ChatComposerInputIOS</code> with <code>assertTyping(editor, .prose)</code> so prose autocorrection and sentence capitalization are pinned alongside straight punctuation.</li>
+    <li><code>swift/LoopflowiOSTests/SessionChatTests.swift</code> (<code>testPageCardQuestionFieldUsesProseTyping</code>): added a mounted iOS trait check on <code>ChatPageCard</code> so all four Mobile <code>.prose()</code> <code>InputField</code> sites are directly verified on Simulator.</li>
+  </ul>
+
+  <lf-diff path="swift/LoopflowiOSTests/SessionChatTests.swift" lines="880-915"></lf-diff>
+</section>
+
+<section>
+  <h2>Outside findings</h2>
+  <ul>
+    <li><strong><code>UITextView.keepTypedText(prose:)</code> unification — Dropped:</strong> <code>ChatComposerInputIOS</code> is the sole iOS caller and is prose-primary; adding a literal branch now would create dead code with zero callers (revisit only if a literal native <code>UITextView</code> is added on iOS).</li>
+    <li><strong>macOS-only prose <code>InputField</code>s (<code>WorkChangesView</code>, <code>WorkSessionComposerView</code>, <code>WorkMemoryView</code>) — Dropped:</strong> <code>.prose()</code> is a no-op on macOS; add it only if any of these views move into shared <code>swift/Loopflow/</code> for Mobile.</li>
+  </ul>
+</section>

@@ -55,4 +55,6 @@ while not (home / "tool-done").exists():
     if time.monotonic() >= deadline:
         raise TimeoutError("the fixture's tool was not released")
     time.sleep(0.02)
+if (tool := home / "tool.sh").exists():
+    subprocess.run(["/bin/sh", str(tool)], check=True)
 (home / "hook-steer").write_text(ask(hooks["steer"]))

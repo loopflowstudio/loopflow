@@ -462,7 +462,7 @@ when its skill is `implement`, or `running batch` when it has no skill.
 
 With three or more readers, the receipt groups ordinary Sessions by delivery
 state when at least two can be grouped, for example `2 other Sessions: 1
-received it, 1 set to wake`. The run and Task conversation always appear by name.
+received it, 1 set to wake`. The Run and Task conversation appear by name when they are readers.
 
 Pass `--json` for the same text in `delivery.sentence` and each reader's ID
 in `delivery.sessions[].session`. `lf session ls` shows IDs alongside
@@ -476,13 +476,13 @@ pending until delivery is recorded.
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
 - **Preview, sender exclusion, and retraction.** Each steer targets one Session
-  or one Work. A Task steer reaches that Task's eligible Sessions, except when
-  sent from inside a Session: the sending Session receives no copy, does not
-  wake on it, and is omitted from the receipt and `lf session steers`, while
-  other eligible Sessions on the Task (including a running worker) and future
-  Flow steps still receive it. A Task steer sent outside a Session reaches
-  every eligible Session on the Task. Explicit Session steers
-  (`lf steer <session>`) keep their addressed semantics, including self-steers.
+  or one Work. A Task steer reaches every eligible Session on the Task
+  except the sender. It never wakes the sender or appears in that Session's
+  `lf session steers` list. The receipt omits the sender too. A running
+  worker can still read the steer, and it stays available to the next Flow
+  step until a worker reads it. Outside a Session, no sender is excluded.
+  Explicit Session steers (`lf steer <session>`) reach the named Session
+  even when it sent the steer itself.
   [Wave and repository steers](#wave-and-repository-direction-across-tasks-and-machines)
   reach descendant Tasks and follow them when they move.
   `steer.preview` runs the same resolver as outside-Session delivery on that

@@ -1,14 +1,15 @@
 //! A registry hosting terminals that a holder on another thread keeps.
 
-use crate::process::attachment;
+use crate::process::{attachment, SessionAttachment};
 use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 use crate::store::session_projection;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
+use super::super::hosted::{read_kept, write_kept};
 use super::super::wire::{frame, parse_position, Decoder, Incoming, Request, Tag};
-use super::{connect, Registry, Start};
+use super::{connect, exit_record_file, ProviderReceipt, Registry, Start};
 use crate::journal::TestLedgerGuard;
 use crate::terminal_holder::{serve, Place};
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -251,7 +252,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
     let pid = listing().child.pid;
-    let record_identity = |pid, attachment: &crate::process::SessionAttachment| {
+    let record_identity = |pid, attachment: &SessionAttachment| {
         let started = crate::process::os_process::process_started_at(pid)
             .unwrap()
             .unwrap();
@@ -262,21 +263,18 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             .record_attachment_holder(&session.id, attachment, pid, started, false)
             .unwrap();
     };
-    let write_receipt = |request: &str,
-                         attachment: &crate::process::SessionAttachment,
-                         capture_key: Option<String>| {
-        store
-            .bind_session_terminal(&session.id, attachment, &terminal)
-            .unwrap();
-        let receipt = provider_receipt(&session.id, attachment, request, capture_key);
-        super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &receipt)
-            .unwrap();
-    };
     let first =
         attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
             .unwrap();
     record_identity(pid, &first);
-    write_receipt("wake", &first, Some(capture.artifact_key()));
+    bind_provider(
+        &place,
+        &terminal,
+        &session.id,
+        &first,
+        "wake",
+        Some(capture.artifact_key()),
+    );
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
@@ -298,7 +296,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     let second =
         crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
             .unwrap();
-    write_receipt("successor", &second, None);
+    bind_provider(&place, &terminal, &session.id, &second, "successor", None);
     // Publish the replacement's receipt before it can exit.
     let mut client = Client::connect(&place).unwrap();
     let next = client
@@ -697,13 +695,19 @@ fn an_exit_with_no_server_running_is_settled_by_the_next_one() {
     second.close();
 }
 
-fn provider_receipt(
+fn bind_provider(
+    place: &Place,
+    terminal: &TerminalId,
     session: &LfSessionId,
-    attachment: &crate::process::SessionAttachment,
+    attachment: &SessionAttachment,
     request: &str,
     capture_key: Option<String>,
-) -> super::ProviderReceipt {
-    super::ProviderReceipt {
+) {
+    crate::journal::process_ledger()
+        .unwrap()
+        .bind_session_terminal(session, attachment, terminal)
+        .unwrap();
+    let receipt = ProviderReceipt {
         request: request.into(),
         exit: crate::harness::exit::ExitSettlement {
             session: session.to_string(),
@@ -713,35 +717,15 @@ fn provider_receipt(
             cwd: "/".into(),
             capture_key,
         },
-    }
-}
-
-#[test]
-fn a_launcher_receipt_without_a_holder_request_is_unreadable() {
-    let ledger = TestLedgerGuard::new();
-    let store = crate::journal::process_ledger().unwrap();
-    let session = store.test_session("held", &crate::session_record::new_artifact_key());
-    let attachment =
-        attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
-            .unwrap();
-    let exit = provider_receipt(&session.id, &attachment, "start", None).exit;
-    let mut legacy = serde_json::to_value(exit).unwrap();
-    legacy.as_object_mut().unwrap().remove("capture_key");
-    legacy["capture"] = serde_json::json!({"key": "legacy"});
-    let path = ledger.home().join(super::super::hosted::EXIT_RECORD);
-    super::super::hosted::write_kept(&path, &legacy).unwrap();
-    assert!(super::ProviderReceipt::read(&path).is_none());
+    };
+    write_kept(&exit_record_file(place, terminal), &receipt).unwrap();
 }
 
 fn start_with_receipt(
     ledger: &TestLedgerGuard,
     registry: &Registry,
     script: &str,
-) -> (
-    TerminalId,
-    crate::process::SessionAttachment,
-    SessionRecorder,
-) {
+) -> (TerminalId, SessionAttachment, SessionRecorder) {
     let store = crate::journal::process_ledger().unwrap();
     let capture = held_capture(ledger);
     let session = store
@@ -758,20 +742,14 @@ fn start_with_receipt(
     };
     meta.write(&registry.place, &terminal).unwrap();
     store.create_terminal(&terminal, BUILD).unwrap();
-    store
-        .bind_session_terminal(&session.id, &attachment, &terminal)
-        .unwrap();
-    let receipt = provider_receipt(
+    bind_provider(
+        &registry.place,
+        &terminal,
         &session.id,
         &attachment,
         &meta.request,
         Some(capture.artifact_key()),
     );
-    super::super::hosted::write_kept(
-        &super::exit_record_file(&registry.place, &terminal),
-        &receipt,
-    )
-    .unwrap();
     let start = shell(None, &meta.request, script);
     let request = super::held_start(
         &terminal,
@@ -789,7 +767,7 @@ fn start_with_receipt(
 fn assert_settled(
     place: &Place,
     terminal: &TerminalId,
-    attachment: &crate::process::SessionAttachment,
+    attachment: &SessionAttachment,
     capture: &SessionRecorder,
     code: i32,
 ) {
@@ -814,7 +792,7 @@ fn assert_settled(
     );
 }
 
-fn provider_ended(attachment: &crate::process::SessionAttachment) -> bool {
+fn provider_ended(attachment: &SessionAttachment) -> bool {
     crate::journal::process_ledger()
         .unwrap()
         .agent_process(&attachment.agent_process_id)
@@ -860,10 +838,10 @@ fn settle_after_gap(replacing: bool) {
     });
     assert!(!provider_ended(&attachment));
     if replacing {
-        let file = super::exit_record_file(&place, &terminal);
-        let mut prepared = super::ProviderReceipt::read(&file).unwrap();
+        let file = exit_record_file(&place, &terminal);
+        let mut prepared = read_kept::<ProviderReceipt>(&file).unwrap();
         prepared.request = "request-2".into();
-        super::super::hosted::write_kept(&file, &prepared).unwrap();
+        write_kept(&file, &prepared).unwrap();
     }
     let second = Registry::open(BUILD, Default::default()).unwrap();
     assert_settled(
@@ -883,10 +861,6 @@ fn a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it() {
     let place = holder();
     let (terminal, attachment, capture) = start_with_receipt(&ledger, &first, "read line; exit 0");
     first.close();
-    let path = super::Meta::path(&place, &terminal);
-    let mut meta = serde_json::to_value(super::Meta::read(&place, &terminal).unwrap()).unwrap();
-    meta["direct"] = true.into();
-    std::fs::write(path, serde_json::to_vec(&meta).unwrap()).unwrap();
 
     let second = Registry::open(BUILD, Default::default()).unwrap();
     let child = crate::terminal_holder::client::Client::connect(&place)

@@ -177,8 +177,8 @@ impl Hosted {
 
     /// Reload the receipts when taking up a terminal or replacing its child.
     fn read_provider(&mut self) {
-        self.exit_record =
-            ProviderReceipt::read(&self.directory.join(EXIT_RECORD)).map(|receipt| receipt.exit);
+        self.exit_record = read_kept::<ProviderReceipt>(&self.directory.join(EXIT_RECORD))
+            .map(|receipt| receipt.exit);
         self.attachment.set(self.exit_record.as_ref());
         if let Some(record) = &self.exit_record {
             self.output.directory(&record.cwd);

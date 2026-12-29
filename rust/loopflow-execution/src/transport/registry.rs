@@ -31,7 +31,7 @@ use loopflow_model::program_status::Records;
 use loopflow_storage::sqlite::ViewerHold;
 
 use super::held::Source;
-use super::hosted::{Hosted, Pass, Watchers};
+use super::hosted::{read_kept, Hosted, Pass, Watchers};
 pub use super::live_tail::ObservedScreen;
 use super::live_tail::ScreenSender;
 use super::{dimensions, drain, wait_for_activity, STREAM_ENV, WITHIN_ENV};
@@ -108,12 +108,6 @@ pub(super) struct ProviderReceipt {
     request: String,
     #[serde(flatten)]
     pub(super) exit: crate::harness::exit::ExitSettlement,
-}
-
-impl ProviderReceipt {
-    pub(super) fn read(file: &Path) -> Option<Self> {
-        super::hosted::read_kept(file)
-    }
 }
 
 /// A managed launch: the command to run in a holder's PTY.
@@ -411,7 +405,7 @@ impl Unsettled {
     fn record(&self) -> Result<()> {
         use std::os::unix::process::ExitStatusExt;
         let file = exit_record_file(&self.place, &self.terminal);
-        let receipt = ProviderReceipt::read(&file);
+        let receipt = read_kept::<ProviderReceipt>(&file);
         match self.outcome {
             TerminalExit::Idle => {
                 let receipt = receipt.context("idle exit receipt is missing")?;
@@ -744,7 +738,7 @@ impl Registry {
             return Ok(false);
         };
         let ended = (|| {
-            let receipt = ProviderReceipt::read(&exit_record_file(&entry.place, terminal))
+            let receipt = read_kept::<ProviderReceipt>(&exit_record_file(&entry.place, terminal))
                 .context("held provider has no exit receipt")?;
             let store = crate::journal::process_ledger()?;
             if receipt.exit.session != target.session.as_str()
@@ -812,7 +806,8 @@ impl Registry {
             return Ok(None);
         };
         let file = exit_record_file(&place, terminal);
-        let record = ProviderReceipt::read(&file).context("ended provider has no exit receipt")?;
+        let record =
+            read_kept::<ProviderReceipt>(&file).context("ended provider has no exit receipt")?;
         let status = super::held::Ended::Exited(exit).status();
         crate::harness::exit::settle_exit(&record.exit, status);
         let store = crate::journal::process_ledger()?;
@@ -1090,7 +1085,7 @@ impl Registry {
             };
             taken.known.push(terminal.clone());
             if let Some(exit) = &held.exit {
-                let receipt = ProviderReceipt::read(&exit_record_file(place, &terminal));
+                let receipt = read_kept::<ProviderReceipt>(&exit_record_file(place, &terminal));
                 // If the server stopped during wake preparation, the exit
                 // in inventory belongs to the old child. Settle preparation
                 // as lost, even when that old child exited cleanly.
@@ -1171,7 +1166,7 @@ impl Registry {
     ) -> Result<Entry> {
         let meta = Meta::read(place, terminal)
             .with_context(|| format!("terminal {terminal} has no readable meta.json"))?;
-        if let Some(record) = ProviderReceipt::read(&exit_record_file(place, terminal)) {
+        if let Some(record) = read_kept::<ProviderReceipt>(&exit_record_file(place, terminal)) {
             if let Err(error) = crate::journal::process_ledger()
                 .map_err(anyhow::Error::from)
                 .and_then(|store| record_child(&store, &record.exit, held.child))
@@ -1954,7 +1949,6 @@ impl Entry {
     }
 }
 
-/// Where a held terminal keeps the exit record its launcher handed off.
 fn exit_record_file(place: &Place, terminal: &TerminalId) -> PathBuf {
     place
         .terminal(terminal.as_str())

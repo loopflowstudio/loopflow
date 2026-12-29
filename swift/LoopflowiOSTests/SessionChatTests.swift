@@ -1265,7 +1265,8 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(try workspace.find(button: "Interrupt step").isDisabled())
 
         let list = TaskListView(feed: feed, machineMenu: .fixture, open: { _ in },
-                                scope: WorkId(HeldServer.repository), active: nil, agentsExpanded: .constant(true), stepIn: { _ in })
+                                scope: WorkId(HeldServer.repository), active: row.id.rawValue,
+                                agentsExpanded: .constant(true), stepIn: { _ in })
         let tile = try list.inspect().find(AgentsGrid.self).find(button: row.title)
         _ = try tile.find(text: "Pausing…")
         _ = try tile.find(text: "Codex · gpt-6.2-sol")

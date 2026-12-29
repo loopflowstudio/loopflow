@@ -242,10 +242,12 @@ extension PaletteDefinition {
                 check("text", ink, on: base)
             }
         }
-        let opacity = min(1, max(0, selectionFill.opacity))
         for base in [desk, stage, stageUnfocused] {
             check("link text", linkInk, on: base)
-            let selected = base.mixed(with: selectionFill.rgb, amount: opacity)
+        }
+        let opacity = min(1, max(0, selectionFill.opacity))
+        let selectedRows = Set(Ground.selectedRow.map { self[$0].mixed(with: selectionFill.rgb, amount: opacity) })
+        for selected in selectedRows.sorted(by: { $0.hex < $1.hex }) {
             check("selected row text", text, on: selected)
             check("selected row secondary text", textSecondary, on: selected)
             for tone in tones {

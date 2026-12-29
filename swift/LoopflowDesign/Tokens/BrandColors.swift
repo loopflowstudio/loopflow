@@ -49,9 +49,6 @@ public struct ThemeTone: Equatable, Sendable {
     public var inkRGB: ThemeRGB
     public var fillRGB: ThemeRGB
     public var ink: Color { inkRGB.color }
-    public var fill: Color { fillRGB.color }
-    public var stroke: Color { ink }
-    public var text: Color { ink }
 }
 
 public struct DiffHighlight: Sendable {
@@ -82,20 +79,14 @@ public struct LoopflowPalette: Sendable {
     public var accentText: Color { definition.accentText.color }
     public var emphasisInk: Color { definition.emphasisInk.color }
     public var shadow: Color { definition.shadow.color }
-    public var workingTone: ThemeTone { definition.workingTone }
-    public var warningTone: ThemeTone { definition.warningTone }
-    public var availableTone: ThemeTone { definition.availableTone }
-    public var failureTone: ThemeTone { definition.failureTone }
-    public var successTone: ThemeTone { definition.successTone }
-    public var stoppedTone: ThemeTone { definition.stoppedTone }
     public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
     public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
-    public var working: Color { workingTone.ink }
-    public var warning: Color { warningTone.ink }
+    public var working: Color { definition.workingTone.ink }
+    public var warning: Color { definition.warningTone.ink }
     /// A conversation available for you to work in; never a warning.
-    public var available: Color { availableTone.ink }
-    public var failure: Color { failureTone.ink }
-    public var success: Color { successTone.ink }
+    public var available: Color { definition.availableTone.ink }
+    public var failure: Color { definition.failureTone.ink }
+    public var success: Color { definition.successTone.ink }
     public var selectionFill: Color { definition.selectionFill.color }
     public var hoverFill: Color { selectionFill.opacity(0.5) }
     public var selectionEdge: Color { text }

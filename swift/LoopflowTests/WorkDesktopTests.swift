@@ -143,6 +143,14 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func machineHealthDistinguishesCachedFromUnreachable() {
+        var report = MachineReport(name: "Mini", state: nil)
+        #expect(WorkHealthSummary(machines: ["mini": report]).tone == nil)
+
+        report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
+        #expect(WorkHealthSummary(machines: ["mini": report]).tone == .warning)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func portfolioAndMachineHealthFollowLiveReports() async throws {
         try await withFixture { workWindow, fixture in

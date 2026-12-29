@@ -66,16 +66,21 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 | **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
 | **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **Publish the ground when painting a surface.** Use `.ground(_:)` or `.ground(_:in:)` for `stage`, `background`, `surface` and `desk`. Use `.codeWell()` for a rounded row or `.codeWell(in:)` for another shape. Each modifier publishes the resulting color as `@Environment(\.ground)`. It defaults to the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own. `DesignDisciplineTests.surfacesPublishTheirGround` rejects direct `.background(palette.*)` calls for these tokens.
+- **Publish the ground when painting a surface.** Use `.ground(_:)` or `.ground(_:in:)` for the seven opaque grounds (`desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, and `stageUnfocused`). Use `.codeWell()` for a rounded row or `.codeWell(in:)` for another shape. Each modifier publishes the resulting color as `@Environment(\.ground)`, which defaults to the current theme’s stage. Sheets and popovers inherit the presenter’s ground until they paint their own. For conditional fills, pass an optional key path: `nil` paints `.clear` and forwards the enclosing ground without changing SwiftUI view identity or dropping focus.
 
   ```swift
   InputField("Note for your next message", text: $draft, lines: .growing(1...6))
       .padding(Spacing.sm)
       .codeWell()
       .ground(\.stage)
+
+  rowContent
+      .ground(raised ? \.stageUnfocused : nil)
   ```
 
-  Here the field’s own well sits inside a second well. Mobile accounts for both layers of ink over the stage when tinting selected text.
+  In the first block, the field’s own well sits inside a second well, so Mobile accounts for both layers of ink over the stage when tinting selected text. In the second, `rowContent` paints and publishes `stageUnfocused` while raised, and paints `.clear` while inheriting the enclosing ground when unraised, preserving child state and focus across the toggle.
+
+  `DesignDisciplineTests.surfacesPublishTheirGround` rejects any single-line `.background(` call referencing those seven grounds or `codeWell` (including ternaries, `theme.palette.*`, and `Shape.fill(palette.*)`). The check scans single-line `.background(` calls only; it does not see `.listRowBackground`, `.background { }` closures, multi-line arguments, or helpers that return a color.
 
 - **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.

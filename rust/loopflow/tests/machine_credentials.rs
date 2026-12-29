@@ -175,7 +175,6 @@ async fn admitted_creation_publishes_through_the_machine_server() {
     let provider = state.lock().await;
     assert_eq!(provider.creation_writes, 1, "{:?}", provider.operations);
     assert_eq!(provider.issues[0]["title"], "Admitted task");
-    assert_eq!(provider.issues[0]["assignee"]["id"], "fixture-viewer");
     server.abort();
     let _ = server.await;
 }

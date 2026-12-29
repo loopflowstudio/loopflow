@@ -158,7 +158,7 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 Signals render inside the declared slot of the smallest scope containing their cause — never as floating strips between `WindowHeader` and the canvas:
 
 - **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover and **Retry** restarting fleet and work-list observation).
-- **Machine health / freshness:** Trailing compact warning icon + count in `WindowHeader` (`.warning` for disk warning/unreachable, neutral tertiary for cached/disk unknown) opening `MachineHealthPopover` with each Machine's name, verbatim sentence, `as of` timestamp, and **Retry**.
+- **Machine health / freshness.** `WindowHeader` counts affected Machines. Its icon uses `warning` for low disk space or unreachable Machines and `textTertiary` otherwise. `MachineHealthPopover` shows each Machine's name, verbatim sentence, `as of` timestamp when available, and **Retry**.
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Inline notices and retained-content errors.** `InlineCallout` requires an explicit `tone: CalloutTone` for its sentence. Optional `detail` and verbatim mono `machine` text are selectable. Actions follow the text. The container uses `CornerRadius.container`, a 1 pt border, and no left stripe.
   - Use `.failure` for a failed operation, such as a file read that offers **Retry**.
@@ -169,13 +169,12 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 ### Data (`swift/LoopflowDesign/Data/`)
 
-- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list. Pass `WorkTone` (`.warning` or `.failure`) only for attention facts; omit `tone` for neutral `textSecondary` ink (`MetaText` follows the same rule).
+- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list. Both `MetaLine` and `MetaText` use `textSecondary` unless you pass a `WorkTone` of `.warning` or `.failure`.
 
   ```swift
   MetaLine([.init("1 waiting", tone: .warning), .init("2 working")]).monospacedDigit()
   ```
 
-  `1 waiting` renders in warning ink, `·` in tertiary ink, and `2 working` in secondary ink without pill chrome.
 - **`RowChrome`** gives the primary button and its siblings one rounded hover, selection and focus area. Selection changes only the fill. The row owns the `4 pt` horizontal gutters and gaps. Labels add insets only to align columns.
   - Clicks on gutters, gaps and status marks select once. Put disclosures in `leading` and independent controls in `actions`. Clicks on a disabled `RexIconButton` do nothing. Clicks on a disabled toggle select the row.
   - Attach accessibility and help modifiers to the primary button’s label. Row modifiers also reach sibling controls. Use `.accessibilityElement(children: .ignore)` with an explicit label and value for composite labels like `ViewThatFits`.

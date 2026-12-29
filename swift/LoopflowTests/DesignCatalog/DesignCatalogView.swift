@@ -77,6 +77,7 @@ struct DesignCatalogView: View {
         let bars: [UsageButterfly.Bar?]
     }
 
+    private static let sampleAgentStatus = MetaLine.Fact.agentStatus(waiting: 1, working: 2, stopped: 0, failed: 0)
     private let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
                                      30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
     private var month: [UsageButterfly.Bar?] {
@@ -88,7 +89,7 @@ struct DesignCatalogView: View {
 
     private var repositories: some View {
         let others = [
-            SampleRepository(id: "manabot", status: [.init("1 waiting", tone: .warning), .init("2 working")],
+            SampleRepository(id: "manabot", status: Self.sampleAgentStatus,
                              total: "178M tokens", bars: month),
             SampleRepository(id: "metronome", status: [.init("1 stopped", tone: .failure)],
                              total: "42K tokens", bars: samples.reversed().map { .init(above: $0, below: $0 * 0.2) }),
@@ -273,8 +274,7 @@ struct DesignCatalogView: View {
                 .padding(Spacing.sm)
             }
             AgentsDrawer(["Release notes", "Publish docs", "Build Desktop"], id: \.self,
-                         facts: [.init("1 waiting", tone: .warning), .init("2 working")],
-                         expanded: .constant(true)) { title in
+                         facts: Self.sampleAgentStatus, expanded: .constant(true)) { title in
                 switch title {
                 case "Release notes": AgentRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
                 case "Publish docs": AgentRow(title, mark: .hollow, sentence: "Running design on desktop.", harness: "Claude") {}
@@ -361,8 +361,7 @@ struct DesignCatalogView: View {
                 let colors = theme.palette
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text(theme.name).font(Typography.textStrong).foregroundStyle(colors.text)
-                    MetaLine([.init("1 waiting", tone: .warning), .init("2 working")])
-                        .monospacedDigit()
+                    MetaLine(Self.sampleAgentStatus).monospacedDigit()
                 }
                 .padding(Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)

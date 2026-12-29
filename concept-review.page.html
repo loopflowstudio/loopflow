@@ -1,0 +1,73 @@
+<h1>Concept review: bare-host install in <code>lf machine add</code></h1>
+<p><strong>Area:</strong> putting <code>lf</code> on another Machine from this one — <code>lf machine add</code>, <code>lf machine update</code>, rental bootstrap. <strong>Setup it serves:</strong> one laptop driving one always-on Mac mini or Linux box over SSH.</p>
+<p><strong>State:</strong> plan review. No code exists on this branch yet. The fixes below are already applied to <code>.lf/scratch/plan.md</code>; nothing needs a decision before <code>implement</code>.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+<tr><th>Domain</th><th>Code today</th><th>Verdict</th></tr>
+<tr><td>Put this Machine's build on that host</td><td><code>install/remote.rs</code> for <code>machine update</code> and rentals; a separate <code>curl … | sh</code> in <code>machine.rs</code> for a bare host</td><td><strong>Mismatch</strong> — the Task. Two installers, and the bare-host one picks a different build.</td></tr>
+<tr><td>Where a package lands (OS, arch, CLI path, app)</td><td>Fields on <code>RemoteInstall</code>, tied to a known identity</td><td>Plan's <code>RemoteTarget</code> is right: one value for hosts with and without <code>lf</code>.</td></tr>
+<tr><td>A Mac Machine is <code>Loopflow.app</code>; a Linux Machine is <code>lf</code></td><td><code>register_bundled</code> uses <code>SMAppService</code>, which needs the bundle</td><td>Matches. So a bare Mac must get the app, and "CLI-only Mac" is not a Machine that can serve.</td></tr>
+<tr><td>The host decides how it is installed</td><td><code>lf install promote</code> on the candidate: private vs main Home, store compatibility, the switch</td><td>Matches — and the original plan broke it by re-deriving the private-Home rule in the driver's probe.</td></tr>
+<tr><td>Keeping a host current</td><td>Per-Machine stream + <code>lf install schedule</code></td><td>Matches, with a decay noted below.</td></tr>
+</table>
+
+<h2>Biggest mismatch and what changed in the plan</h2>
+<p>The original plan made the bare-host probe a second <code>install.sh</code>: private-Home detection, <code>LF_INSTALL_DIR</code>, <code>LF_INSTALL_CLI_ONLY</code>, and a <code>schedule</code> switch threaded through the shared promotion script. Each of those is a rule that already has an owner on the host.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Original plan</strong></p>
+<ul>
+<li><code>BARE_PROBE</code> mirrors <code>select_private_bin()</code> in shell — a third copy after <code>install.sh</code> and <code>install.rs</code>.</li>
+<li>Probe honors <code>LF_INSTALL_DIR</code> and <code>LF_INSTALL_CLI_ONLY</code>, which nobody can pass through <code>lf machine add</code>.</li>
+<li><code>PROMOTE</code> gains a <code>schedule</code> flag; <code>run_ssh</code> learns to forward <code>warning:</code> lines from stderr.</li>
+<li><code>machine_commands.rs</code> transfers the real <code>lf</code> and runs its real <code>install promote</code> under a temp <code>HOME</code> — on a developer's Mac too.</li>
+</ul>
+</div>
+<div slot="after">
+<p><strong>Plan now</strong></p>
+<ul>
+<li>Probe answers four things: is <code>lf</code> there now, platform, <code>$HOME/.local/bin/lf</code>, and on a Mac a writable app directory.</li>
+<li>The candidate's <code>install promote</code> keeps deciding private vs main Home.</li>
+<li><code>PROMOTE</code> is untouched. <code>install_bare</code> runs <code>lf install schedule</code> as one more SSH command and warns if it fails.</li>
+<li>Real promotion is tested only where the existing update test runs it (Linux CI, real sshd). Mac-safe tests cover the prompt, decline, and a failed probe through the real CLI.</li>
+</ul>
+</div>
+</lf-component>
+
+<p>The shared script the plan wanted to add a flag to, as it stands. Three callers reach it; it stays as is:</p>
+<lf-file path="rust/loopflow/src/lf/commands/install/remote.rs" lines="208-223"></lf-file>
+<p>The path being deleted:</p>
+<lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="1073-1098"></lf-file>
+<p>Why the test change is not optional — the one existing test that really promotes:</p>
+<lf-file path="rust/loopflow/tests/transport/ssh_shells.rs" lines="403-408"></lf-file>
+
+<h2>Review targets</h2>
+<p>None were recorded; this is the first pass and it precedes code. The plan's acceptance commands were rewritten to match the new test names and to stop suggesting <code>--ignored</code> on macOS.</p>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="Tests would run real promotion on a live Mac" recommendation="Fix here">
+<p><em>This work — applied to the plan.</em> <code>AGENTS.md</code> forbids <code>lf install promote</code> on the live Machine. The yes-path now lives in <code>ssh_shells</code> under the same macOS <code>ignore</code>; <code>machine_commands.rs</code> keeps decline, non-terminal, and a failed-probe leg (fake <code>uname</code> → <code>SunOS</code>) that still drives the real <code>install_bare</code> and so catches the nested-runtime panic.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Driver re-deriving the host's install rules" recommendation="Fix here">
+<p><em>This work — applied to the plan.</em> Private-Home detection and the <code>install.sh</code> env knobs are cut from the probe. Cost accepted: a host that lands in a private Home (no real case found) gets a CLI-only install after an unneeded DMG fetch on macOS.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="Schedule as a flag in the shared promotion script" recommendation="Fix here">
+<p><em>This work — applied to the plan.</em> One extra SSH command from <code>install_bare</code> replaces a script flag plus stderr parsing. Rentals and <code>machine update</code> are untouched by construction.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="Non-interactive hint still installs the latest release" recommendation="Drop">
+<p><em>Open, this work if wanted (about ten lines and one test row).</em> <code>lf machine add -b</code>, <code>--json</code>, and <code>lf machine ls --check</code> still tell people to run <code>curl …/latest/download/install.sh | sh</code> over SSH — the skew this Task removes, one path over. The tension is real: that command is the only fix that works without a terminal, and agents run <code>-b</code>. Pointing the hint at interactive <code>lf machine add</code> strands them; a consent flag (<code>--install</code>) is new behavior. Plan keeps the hint as is.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="Matching builds decay after the first scheduled update" recommendation="File Task">
+<p><em>Separate outcome, product question.</em> The new host follows <code>stable</code>; a driver on <code>dev</code> moves daily. A day later <code>lf machine ls --check mini</code> says the versions differ again and <code>lf machine update mini</code> repairs it. Should an added Machine follow its driver rather than its own stream?</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="Rental bootstrap is a bare-host install with the arch known" recommendation="Drop">
+<p><em>Separate outcome, small.</em> Folding <code>bootstrap_rental</code> into <code>install_bare</code> costs one probe round trip per rental and touches the Daytona redaction path.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+<li>A headless Mac may refuse the server until someone approves Loopflow in Login Items. Add succeeds; the first <code>lf --machine mini …</code> reports it. Same as <code>install.sh</code> today.</li>
+<li>Runtime split: the plan now allows either moving <code>Add</code> out of <code>block_on</code> or <code>spawn_blocking</code> around <code>install_bare</code>, whichever is the smaller diff.</li>
+<li>No irreversible choices: no schema, no wire DTO, no change to <code>release/install.sh</code>.</li>
+</ul>

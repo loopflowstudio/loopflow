@@ -34,6 +34,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
+    private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
@@ -865,6 +866,7 @@ extension WorkFixtureTransport {
 
     func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
         callCount += 1
+        sessionFeedOpens[.init(machine: machine, id: id), default: 0] += 1
         let (stream, continuation) = AsyncThrowingStream<Session, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         guard isAvailable(machine), let session = sessions[machine]?[id] else {
             continuation.finish(throwing: FixtureError.offline)

@@ -151,15 +151,18 @@ struct SessionNotice: Identifiable {
     let id: WorkTreeProjection.SessionAddress
     let title: String
     let reason: Reason
+    var retry: (@MainActor () -> Void)? = nil
 
-    @MainActor var callout: InlineCallout<EmptyView> {
+    @MainActor var callout: InlineCallout<Button<Text>?> {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let subject = name.isEmpty ? "Session" : "Session “\(name)”"
         switch reason {
         case .closed:
-            return InlineCallout("\(subject) feed closed", tone: .neutral)
+            return InlineCallout("\(subject) feed closed", tone: .neutral) { Button<Text>?.none }
         case .failed(let error):
-            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure)
+            return InlineCallout("\(subject) unavailable", machine: error, tone: .failure) {
+                retry.map { Button("Retry", action: $0) }
+            }
         }
     }
 }
@@ -172,6 +175,22 @@ struct WorkPage: View {
     private struct Feed {
         var reading: Session?
         var interruption: SessionNotice.Reason?
+        var attempt = 0
+
+        mutating func record(_ session: Session) {
+            reading = session
+            interruption = nil
+        }
+
+        mutating func retry() {
+            interruption = nil
+            attempt += 1
+        }
+    }
+
+    private struct FeedKey: Hashable {
+        let generation: Int
+        let attempt: Int
     }
 
     @State private var feeds: [Address: Feed] = [:]
@@ -195,10 +214,13 @@ struct WorkPage: View {
         let work = window.store.projection.workID(for: selection)
         let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
-        let sessionNotices = candidates.compactMap { address -> SessionNotice? in
+        let observed = if case .workspace = selection { candidates } else { mounted }
+        let sessionNotices = observed.compactMap { address -> SessionNotice? in
             guard let reason = feeds[address]?.interruption,
                   let session = window.store.projection.wakeableSession(at: address) else { return nil }
-            return SessionNotice(id: address, title: session.title, reason: reason)
+            return SessionNotice(id: address, title: session.title, reason: reason) {
+                feeds[address, default: Feed()].retry()
+            }
         }
         let emptySession = sessions.isEmpty && (checkpoint != nil ||
             (composer.hasDraft && work.map { window.store.projection.children(of: $0).isEmpty } == true))
@@ -207,9 +229,9 @@ struct WorkPage: View {
                    checkpoint: checkpoint, sessionNotices: sessionNotices)
         }
         .background {
-            let readsAll = if case .workspace = selection { true } else { false }
-            ForEach(readsAll ? candidates : mounted, id: \.self) { address in
-                Color.clear.task(id: window.store.observationGeneration) { await read(address) }
+            ForEach(observed, id: \.self) { address in
+                let key = FeedKey(generation: window.store.observationGeneration, attempt: feeds[address]?.attempt ?? 0)
+                Color.clear.task(id: key) { await read(address) }
             }
         }
         .onChange(of: candidates) { _, current in
@@ -264,7 +286,11 @@ struct WorkPage: View {
         }
         var frames = paneFrames(layout, conversations: conversations, active: active)
         if let shell { frames[shell] = layout.frames[.shell] }
-        let editable = panes.filter { frames[.session($0.address)] != nil && $0.ownsChatComposer }.map(\.address)
+        let visibleSessions = Set(frames.keys.compactMap { pane -> Address? in
+            guard case .session(let address) = pane else { return nil }
+            return address
+        })
+        let editable = panes.filter { visibleSessions.contains($0.address) && $0.ownsChatComposer }.map(\.address)
         let preferredChat = editable.first { $0 == workspace?.focused } ?? editable.first
         let composerFocus = window.visitFocus == .composer && composer.receipt == nil ? preferredChat : nil
         var destinations: [ModeStrip<CanvasLayout.Slot>.Item] = []
@@ -294,7 +320,7 @@ struct WorkPage: View {
                         let zoom: (() -> Void)? = (conversations.isEmpty && shell == nil) || layout.narrow ? nil : { toggleZoom(.companion) }
                         WorkDetailView(window: window, selection: selection, zoomed: zoomed,
                             toggleZoom: zoom, focused: lit, destinationSwitcher: switcher,
-                            sessionNotices: conversations.isEmpty ? sessionNotices : [],
+                            sessionNotices: visibleSessions.isEmpty ? sessionNotices : [],
                             didFocus: focusDetail)
                         if panes.isEmpty && !emptySession {
                             WorkSessionComposerView(window: window, selection: selection)
@@ -325,7 +351,9 @@ struct WorkPage: View {
                             else { workspace.focus(address); workspace.show(next.address) }
                             focus(next.address, terminal: next.showsTerminal, in: workspace)
                         },
-                        sessionNotices: pane == active ? sessionNotices : [],
+                        sessionNotices: sessionNotices.filter { notice in
+                            visible && (notice.id == address || (pane == active && !visibleSessions.contains(notice.id)))
+                        },
                         focus: { terminal in focus(address, terminal: terminal, in: workspace) })
                 }
             }
@@ -397,11 +425,12 @@ struct WorkPage: View {
     }
 
     private func read(_ address: Address) async {
+        feeds[address]?.interruption = nil
         let interruption: SessionNotice.Reason
         do {
             for try await session in await window.store.observeSession(address) {
                 guard !Task.isCancelled else { return }
-                feeds[address] = Feed(reading: session)
+                feeds[address, default: Feed()].record(session)
             }
             interruption = .closed
         } catch {

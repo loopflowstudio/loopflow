@@ -562,7 +562,7 @@ type SharedSlot = Arc<FactSlot>;
 /// and releases checkout filesystem watches when dropped.
 struct Hold {
     slots: Vec<SharedSlot>,
-    _checkouts: FsWatchGuard,
+    fs_watcher: Option<Weak<FsWatcher>>,
 }
 
 impl std::fmt::Debug for Hold {
@@ -575,8 +575,18 @@ impl std::fmt::Debug for Hold {
 
 impl Drop for Hold {
     fn drop(&mut self) {
+        let mut removed = false;
         for slot in &self.slots {
-            slot.holders.fetch_sub(1, Ordering::AcqRel);
+            if slot.holders.fetch_sub(1, Ordering::AcqRel) == 1
+                && slot.fact.checkout_root().is_some()
+            {
+                removed = true;
+            }
+        }
+        if removed {
+            if let Some(watcher) = self.fs_watcher.as_ref().and_then(Weak::upgrade) {
+                watcher.wanted_changed();
+            }
         }
     }
 }
@@ -723,7 +733,9 @@ impl Default for Cache {
     }
 }
 
-static PROCESS_CACHE: LazyLock<Arc<Cache>> = LazyLock::new(|| Arc::new(Cache::new(true)));
+// Recursive inotify watches on whole checkouts can exhaust the Linux watch limit.
+static PROCESS_CACHE: LazyLock<Arc<Cache>> =
+    LazyLock::new(|| Arc::new(Cache::new(cfg!(target_os = "macos"))));
 static REFRESH_STARTED: AtomicBool = AtomicBool::new(false);
 
 impl Cache {
@@ -732,7 +744,7 @@ impl Cache {
             entries: Mutex::new(HashMap::new()),
             derived: Mutex::new(HashMap::new()),
             wake: (Mutex::new(0), Condvar::new()),
-            watch_held_checkouts: cfg!(target_os = "macos") && watch_held_checkouts,
+            watch_held_checkouts,
             fs_watcher: OnceLock::new(),
             #[cfg(test)]
             computations: Mutex::new(Vec::new()),
@@ -934,6 +946,15 @@ impl Cache {
             };
             if changed {
                 slot.notify_watchers();
+                // Polling may have found a checkout that was missing at subscription time.
+                if self.watch_held_checkouts
+                    && !checkout_watched
+                    && slot.fact.checkout_root().is_some()
+                {
+                    if let Some(watcher) = self.fs_watcher.get().and_then(Option::as_ref) {
+                        watcher.wanted_changed();
+                    }
+                }
             }
             if let Some(next) = next {
                 min_time(&mut earliest_future, next);
@@ -1079,17 +1100,35 @@ impl Cache {
         let mut collected = HashMap::new();
         dependencies.collect_slots(&mut collected);
         let slots: Vec<_> = collected.into_values().collect();
+        // Any overlapping capture can be the last to drop, including one
+        // that did not acquire the first hold on a slot.
+        let fs_watcher = if self.watch_held_checkouts
+            && slots.iter().any(|slot| slot.fact.checkout_root().is_some())
+        {
+            self.fs_watcher()
+        } else {
+            None
+        };
+        let mut added = false;
         for slot in &slots {
-            slot.holders.fetch_add(1, Ordering::AcqRel);
+            if slot.holders.fetch_add(1, Ordering::AcqRel) == 0
+                && slot.fact.checkout_root().is_some()
+            {
+                added = true;
+            }
             if let Some(watcher) = &watcher {
                 slot.add_watcher(watcher.clone());
             }
         }
-        let checkouts = self.hold_checkout_watches(&slots);
         dependencies.0.lock().expect("observed dependencies").hold = Some(Hold {
             slots,
-            _checkouts: checkouts,
+            fs_watcher: fs_watcher.map(Arc::downgrade),
         });
+        if added {
+            if let Some(watcher) = fs_watcher {
+                watcher.wanted_changed();
+            }
+        }
         self.notify_refresh();
         (result, dependencies)
     }

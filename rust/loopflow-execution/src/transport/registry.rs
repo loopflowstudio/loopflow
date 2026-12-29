@@ -80,8 +80,6 @@ struct Meta {
     session: Option<LfSessionId>,
     /// Identifies the start; repeating it answers this terminal.
     request: String,
-    #[serde(default)]
-    direct: bool,
 }
 
 impl Meta {
@@ -104,33 +102,17 @@ impl Meta {
     }
 }
 
-/// Which holder start owns the prepared exit record. Older receipts carry
-/// the exit alone.
+/// The holder start that owns this prepared exit record.
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct ProviderReceipt {
-    #[serde(default)]
-    request: Option<String>,
+    request: String,
     #[serde(flatten)]
     pub(super) exit: crate::harness::exit::ExitSettlement,
-    #[serde(default, skip_serializing)]
-    capture: Option<LegacyExitRecord>,
-}
-
-/// Pre-direct-launch receipts nested the capture key in the launcher's
-/// recording state. Held native providers do not start a recorder attempt.
-/// LOO-1265 removes this reader after those holders drain.
-#[derive(Debug, Deserialize)]
-struct LegacyExitRecord {
-    key: String,
 }
 
 impl ProviderReceipt {
     pub(super) fn read(file: &Path) -> Option<Self> {
-        let mut receipt: Self = super::hosted::read_kept(file)?;
-        if let Some(legacy) = receipt.capture.take() {
-            receipt.exit.capture_key.get_or_insert(legacy.key);
-        }
-        Some(receipt)
+        super::hosted::read_kept(file)
     }
 }
 
@@ -903,7 +885,6 @@ impl Registry {
         let meta = Meta {
             session: start.session.clone(),
             request: start.request.clone(),
-            direct: false,
         };
         meta.write(&self.place, &terminal)?;
         crate::journal::process_ledger()?.create_terminal(&terminal, &self.build)?;
@@ -947,7 +928,6 @@ impl Registry {
         let meta = Meta {
             session: Some(session.clone()),
             request: request.clone(),
-            direct: true,
         };
         let store = crate::journal::process_ledger()?;
         if kept.is_none() {
@@ -1075,7 +1055,7 @@ impl Registry {
         if !crate::journal::ledger_exists() {
             return (entries, pending);
         }
-        // A terminal the store still calls running whose holder is gone.
+        // Settle running rows missing from the inventory once the holder answers or is gone.
         let recorded = crate::journal::process_ledger()
             .and_then(|store| store.running_terminals())
             .unwrap_or_default();
@@ -1088,10 +1068,6 @@ impl Registry {
             };
             if let Some(holder) = pending.iter_mut().find(|holder| holder.place == place) {
                 holder.terminals.push(terminal);
-                continue;
-            }
-            if place.claimed() && !Meta::read(&place, &terminal).is_some_and(|meta| meta.direct) {
-                // A launcher from an older build could be establishing its own record.
                 continue;
             }
             unsettled.push(Unsettled::recorded(&place, terminal));
@@ -1119,8 +1095,7 @@ impl Registry {
                 // in inventory belongs to the old child. Settle preparation
                 // as lost, even when that old child exited cleanly.
                 let code = receipt
-                    .and_then(|receipt| receipt.request)
-                    .is_none_or(|request| request == held.request)
+                    .is_none_or(|receipt| receipt.request == held.request)
                     .then(|| exit.status());
                 taken.unsettled.push(Unsettled::new(
                     terminal,
@@ -1162,10 +1137,7 @@ impl Registry {
                 Ok(client) => match self.take_up(&holder.place, client) {
                     Ok(mut taken) => {
                         for terminal in &holder.terminals {
-                            if !taken.known.contains(terminal)
-                                && Meta::read(&holder.place, terminal)
-                                    .is_some_and(|meta| meta.direct)
-                            {
+                            if !taken.known.contains(terminal) {
                                 taken
                                     .unsettled
                                     .push(Unsettled::recorded(&holder.place, terminal.clone()));
@@ -1199,14 +1171,12 @@ impl Registry {
     ) -> Result<Entry> {
         let meta = Meta::read(place, terminal)
             .with_context(|| format!("terminal {terminal} has no readable meta.json"))?;
-        if meta.direct {
-            if let Some(record) = ProviderReceipt::read(&exit_record_file(place, terminal)) {
-                if let Err(error) = crate::journal::process_ledger()
-                    .map_err(anyhow::Error::from)
-                    .and_then(|store| record_child(&store, &record.exit, held.child))
-                {
-                    tracing::warn!(%error, %terminal, "could not recover held provider identity");
-                }
+        if let Some(record) = ProviderReceipt::read(&exit_record_file(place, terminal)) {
+            if let Err(error) = crate::journal::process_ledger()
+                .map_err(anyhow::Error::from)
+                .and_then(|store| record_child(&store, &record.exit, held.child))
+            {
+                tracing::warn!(%error, %terminal, "could not recover held provider identity");
             }
         }
         self.started.lock().expect("registry lock poisoned").insert(
@@ -1239,9 +1209,8 @@ fn keep_provider(directory: &Path, request: &str, provider: &HeldProvider) -> Re
     super::hosted::write_kept(
         &directory.join(super::hosted::EXIT_RECORD),
         &ProviderReceipt {
-            request: Some(request.to_owned()),
+            request: request.to_owned(),
             exit: provider.exit.clone(),
-            capture: None,
         },
     )?;
     super::hosted::write_kept(

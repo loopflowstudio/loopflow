@@ -1,6 +1,7 @@
 //! A registry hosting terminals that a holder on another thread keeps.
 
 use crate::process::attachment;
+use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 use crate::store::session_projection;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -162,17 +163,8 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-#[test]
-fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
-    use crate::harness::exit::ExitSettlement;
-    use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
-    use crate::terminal_holder::{client::Client, wire::Frame};
-    use loopflow_model::durable::TaskId;
-    use loopflow_storage::work::task::NewTask;
-
-    let ledger = TestLedgerGuard::new();
-    let store = crate::journal::process_ledger().unwrap();
-    let capture = SessionRecorder::begin_at(
+fn held_capture(ledger: &TestLedgerGuard) -> SessionRecorder {
+    SessionRecorder::begin_at(
         ledger.home(),
         SessionCaptureSpec {
             harness: "agy".into(),
@@ -187,7 +179,18 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             work: None,
         },
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
+    use crate::terminal_holder::{client::Client, wire::Frame};
+    use loopflow_model::durable::TaskId;
+    use loopflow_storage::work::task::NewTask;
+
+    let ledger = TestLedgerGuard::new();
+    let store = crate::journal::process_ledger().unwrap();
+    let capture = held_capture(&ledger);
     let session = store
         .session_for_artifact(&capture.artifact_key())
         .unwrap()
@@ -259,29 +262,13 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             .record_attachment_holder(&session.id, attachment, pid, started, false)
             .unwrap();
     };
-    let write_receipt = |attachment: &crate::process::SessionAttachment,
+    let write_receipt = |request: &str,
+                         attachment: &crate::process::SessionAttachment,
                          capture_key: Option<String>| {
         store
             .bind_session_terminal(&session.id, attachment, &terminal)
             .unwrap();
-        let record = ExitSettlement {
-            session: session.id.to_string(),
-            attachment: attachment.clone(),
-            provider: "agy".into(),
-            client: false,
-            cwd: "/".into(),
-            capture_key: None,
-            diagnostics: None,
-        };
-        let mut receipt = serde_json::to_value(record).unwrap();
-        if let Some(key) = capture_key {
-            // Older launchers stored the capture inside their exit receipt.
-            receipt.as_object_mut().unwrap().remove("capture_key");
-            receipt["diagnostics"] = serde_json::json!([ledger.home().join("absent.log"), 0]);
-            receipt["capture"] = serde_json::json!({
-                "key": key, "attempt": 1, "attempt_started": false, "event_seq": 0,
-            });
-        }
+        let receipt = provider_receipt(&session.id, attachment, request, capture_key);
         super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &receipt)
             .unwrap();
     };
@@ -289,7 +276,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
             .unwrap();
     record_identity(pid, &first);
-    write_receipt(&first, Some(capture.artifact_key()));
+    write_receipt("wake", &first, Some(capture.artifact_key()));
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
@@ -311,7 +298,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     let second =
         crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
             .unwrap();
-    write_receipt(&second, None);
+    write_receipt("successor", &second, None);
     // Publish the replacement's receipt before it can exit.
     let mut client = Client::connect(&place).unwrap();
     let next = client
@@ -520,10 +507,10 @@ printf 'reply:%s\r\n' "$line""#;
         };
         next.wait_for("reply:next");
         drop(first);
-        wait_until("paste child exit receipt", || {
-            crate::terminal_holder::recorded_exit(&place, terminal.as_str())
-                .unwrap()
-                .is_some()
+        drop(next);
+        // Settlement can remove exit.json between polls.
+        wait_until("paste child cleanup", || {
+            !place.terminal(terminal.as_str()).exists()
         });
     }
     registry.close();
@@ -710,29 +697,121 @@ fn an_exit_with_no_server_running_is_settled_by_the_next_one() {
     second.close();
 }
 
-/// A launcher's handed-off exit record for a fresh Session's provider, kept
-/// beside `terminal` as the server that accepted it writes it.
-fn kept_exit_record(place: &Place, terminal: &TerminalId) -> crate::process::SessionAttachment {
+fn provider_receipt(
+    session: &LfSessionId,
+    attachment: &crate::process::SessionAttachment,
+    request: &str,
+    capture_key: Option<String>,
+) -> super::ProviderReceipt {
+    super::ProviderReceipt {
+        request: request.into(),
+        exit: crate::harness::exit::ExitSettlement {
+            session: session.to_string(),
+            attachment: attachment.clone(),
+            provider: "agy".into(),
+            client: false,
+            cwd: "/".into(),
+            capture_key,
+        },
+    }
+}
+
+#[test]
+fn a_launcher_receipt_without_a_holder_request_is_unreadable() {
+    let ledger = TestLedgerGuard::new();
     let store = crate::journal::process_ledger().unwrap();
     let session = store.test_session("held", &crate::session_record::new_artifact_key());
-    let launcher = store.test_lf_process();
     let attachment =
-        attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-    let record = crate::harness::exit::ExitSettlement {
-        session: session.id.to_string(),
-        attachment: attachment.clone(),
-        provider: "claude".into(),
-        client: false,
-        cwd: "/".into(),
-        capture_key: None,
-        diagnostics: None,
+        attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
+            .unwrap();
+    let exit = provider_receipt(&session.id, &attachment, "start", None).exit;
+    let mut legacy = serde_json::to_value(exit).unwrap();
+    legacy.as_object_mut().unwrap().remove("capture_key");
+    legacy["capture"] = serde_json::json!({"key": "legacy"});
+    let path = ledger.home().join(super::super::hosted::EXIT_RECORD);
+    super::super::hosted::write_kept(&path, &legacy).unwrap();
+    assert!(super::ProviderReceipt::read(&path).is_none());
+}
+
+fn start_with_receipt(
+    ledger: &TestLedgerGuard,
+    registry: &Registry,
+    script: &str,
+) -> (
+    TerminalId,
+    crate::process::SessionAttachment,
+    SessionRecorder,
+) {
+    let store = crate::journal::process_ledger().unwrap();
+    let capture = held_capture(ledger);
+    let session = store
+        .session_for_artifact(&capture.artifact_key())
+        .unwrap()
+        .unwrap();
+    let attachment =
+        attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
+            .unwrap();
+    let terminal = TerminalId::new();
+    let meta = super::Meta {
+        session: Some(session.id.clone()),
+        request: "request-1".into(),
     };
-    std::fs::write(
-        super::exit_record_file(place, terminal),
-        serde_json::to_vec(&record).unwrap(),
+    meta.write(&registry.place, &terminal).unwrap();
+    store.create_terminal(&terminal, BUILD).unwrap();
+    store
+        .bind_session_terminal(&session.id, &attachment, &terminal)
+        .unwrap();
+    let receipt = provider_receipt(
+        &session.id,
+        &attachment,
+        &meta.request,
+        Some(capture.artifact_key()),
+    );
+    super::super::hosted::write_kept(
+        &super::exit_record_file(&registry.place, &terminal),
+        &receipt,
     )
     .unwrap();
-    attachment
+    let start = shell(None, &meta.request, script);
+    let request = super::held_start(
+        &terminal,
+        &meta.request,
+        start.launch,
+        start.rows,
+        start.cols,
+    );
+    registry
+        .launch_terminal(&terminal, &meta, request, None)
+        .unwrap();
+    (terminal, attachment, capture)
+}
+
+fn assert_settled(
+    place: &Place,
+    terminal: &TerminalId,
+    attachment: &crate::process::SessionAttachment,
+    capture: &SessionRecorder,
+    code: i32,
+) {
+    let store = crate::journal::process_ledger().unwrap();
+    wait_until("terminal cleanup", || {
+        !place.terminal(terminal.as_str()).exists()
+    });
+    assert!(store.running_terminals().unwrap().is_empty());
+    let process = store
+        .agent_process(&attachment.agent_process_id)
+        .unwrap()
+        .unwrap();
+    assert!(process.completed_at.is_some());
+    assert_eq!(process.exit_code, Some(code));
+    let result: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(capture.artifact_dir().join("terminal.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        result["outcome"],
+        if code == 0 { "completed" } else { "failed" }
+    );
 }
 
 fn provider_ended(attachment: &crate::process::SessionAttachment) -> bool {
@@ -744,14 +823,30 @@ fn provider_ended(attachment: &crate::process::SessionAttachment) -> bool {
 }
 
 #[test]
+fn a_normal_quit_settles_the_hosted_provider() {
+    let ledger = TestLedgerGuard::new();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let place = holder();
+    let (terminal, attachment, capture) = start_with_receipt(&ledger, &registry, "exit 0");
+    assert_settled(&place, &terminal, &attachment, &capture, 0);
+    registry.close();
+}
+
+#[test]
 fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
-    let _ledger = TestLedgerGuard::new();
+    settle_after_gap(false);
+}
+
+#[test]
+fn a_clean_exit_from_the_old_child_does_not_complete_a_prepared_wake() {
+    settle_after_gap(true);
+}
+
+fn settle_after_gap(replacing: bool) {
+    let ledger = TestLedgerGuard::new();
     let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
-    let terminal = first
-        .start(shell(None, "request-1", "read line; exit 4"))
-        .unwrap();
-    let attachment = kept_exit_record(&place, &terminal);
+    let (terminal, attachment, capture) = start_with_receipt(&ledger, &first, "read line; exit 0");
     first.close();
     let mut input = crate::terminal_holder::client::Client::connect(&place)
         .unwrap()
@@ -764,37 +859,72 @@ fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
             .is_some()
     });
     assert!(!provider_ended(&attachment));
-
+    if replacing {
+        let file = super::exit_record_file(&place, &terminal);
+        let mut prepared = super::ProviderReceipt::read(&file).unwrap();
+        prepared.request = "request-2".into();
+        super::super::hosted::write_kept(&file, &prepared).unwrap();
+    }
     let second = Registry::open(BUILD, Default::default()).unwrap();
-    let store = crate::journal::process_ledger().unwrap();
-    wait_until("the exit to be recorded", || {
-        store.running_terminals().unwrap().is_empty()
-    });
-    assert!(provider_ended(&attachment));
-    assert!(!place.terminal(terminal.as_str()).exists());
+    assert_settled(
+        &place,
+        &terminal,
+        &attachment,
+        &capture,
+        if replacing { 137 } else { 0 },
+    );
     second.close();
 }
 
 #[test]
 fn a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it() {
-    let _ledger = TestLedgerGuard::new();
+    let ledger = TestLedgerGuard::new();
     let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
-    let terminal = first
-        .start(shell(None, "request-1", "read line; exit 4"))
-        .unwrap();
-    let attachment = kept_exit_record(&place, &terminal);
+    let (terminal, attachment, capture) = start_with_receipt(&ledger, &first, "read line; exit 0");
     first.close();
+    let path = super::Meta::path(&place, &terminal);
+    let mut meta = serde_json::to_value(super::Meta::read(&place, &terminal).unwrap()).unwrap();
+    meta["direct"] = true.into();
+    std::fs::write(path, serde_json::to_vec(&meta).unwrap()).unwrap();
 
     let second = Registry::open(BUILD, Default::default()).unwrap();
-    let mut view = View::attach(&terminal);
-    view.type_in(b"go\n");
-    let store = crate::journal::process_ledger().unwrap();
-    wait_until("the exit to be recorded", || {
-        store.running_terminals().unwrap().is_empty()
-    });
-    assert!(provider_ended(&attachment));
+    let child = crate::terminal_holder::client::Client::connect(&place)
+        .unwrap()
+        .list()
+        .unwrap()[0]
+        .child;
+    let process = crate::journal::process_ledger()
+        .unwrap()
+        .agent_process(&attachment.agent_process_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(process.pid, Some(child.pid));
+    assert_eq!(process.os_started_at, child.started_at);
+    View::attach(&terminal).type_in(b"go\n");
+    assert_settled(&place, &terminal, &attachment, &capture, 0);
     second.close();
+}
+
+#[test]
+fn adoption_closes_a_shell_recorded_before_the_holder_received_its_start() {
+    let _ledger = TestLedgerGuard::new();
+    let place = holder();
+    let terminal = TerminalId::new();
+    super::Meta {
+        session: None,
+        request: "shell".into(),
+    }
+    .write(&place, &terminal)
+    .unwrap();
+    let store = crate::journal::process_ledger().unwrap();
+    store.create_terminal(&terminal, BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    wait_until("orphaned shell cleanup", || {
+        !place.terminal(terminal.as_str()).exists()
+    });
+    assert!(store.running_terminals().unwrap().is_empty());
+    registry.close();
 }
 
 /// A shell printing a counter line every 50 ms until it is killed.
@@ -961,7 +1091,6 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     super::Meta {
         session: None,
         request: request.clone(),
-        direct: false,
     }
     .write(&place, &terminal)
     .unwrap();

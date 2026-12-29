@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 56 addresses memory writes by repository.
-pub const REVISION: u32 = 56;
-pub const MIN_REVISION: u32 = 56;
+/// Revision 57 requires a nullable label on each Machine reading.
+pub const REVISION: u32 = 57;
+pub const MIN_REVISION: u32 = 57;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

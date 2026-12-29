@@ -48,7 +48,7 @@ final class SessionChatTests: XCTestCase {
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let model = SessionChatModel()
             model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
-            let chat = SessionChatView(model: model, actions: actions).background(theme.palette.surface).scene(theme)
+            let chat = SessionChatView(model: model, actions: actions).ground(\.surface).scene(theme)
             try await capture(chat, name: "chat-command-list-\(theme.name)") { window in
                 @MainActor func type(_ text: String, line: UInt = #line) async throws {
                     try await Self.until(line: line) { window.firstView(UITextField.self)?.isFirstResponder == true }
@@ -96,7 +96,7 @@ final class SessionChatTests: XCTestCase {
             let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
                 loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
             let chat = SessionChatView(model: model, actions: actions)
-                .background(theme.palette.surface)
+                .ground(\.surface)
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
                 .environment(\.palette, theme.palette)
             try await capture(chat, name: "chat-history-\(theme.name)") { window in
@@ -398,13 +398,13 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let id = "home_unnamed"
-        fixture.feed.ready.apply([.init(machine: id, label: id, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
+        fixture.feed.ready.apply([.init(machine: id, label: nil, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))])
         let target = ViewAddress.Target.page(machineId: id, workspace: nil, path: "study.html")
         let view = fixture.review(.constant(target)).detail(target)
         _ = try view.inspect().find(text: "This page opens when the Machine reconnects.")
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
-            try await capture(view.background(theme.palette.stage).scene(theme),
+            try await capture(view.ground(\.stage).scene(theme),
                               name: "review-unnamed-\(theme.name)", width: 375)
         }
     }
@@ -423,7 +423,7 @@ final class SessionChatTests: XCTestCase {
         let work = WorkId("merged")
         let retained = ViewAddress.Target.retainedPage(machineId: "mini", work: work, path: "qa.html")
         for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: work)), ("retained", retained)] {
-            let view = fixture.review(.constant(target)).background(ThemeDefinition.light.palette.stage).scene(.light)
+            let view = fixture.review(.constant(target)).ground(\.stage).scene(.light)
             try await capture(view, name: "review-away-\(name)", width: 375)
         }
     }
@@ -438,7 +438,7 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { feed.machines["mini"]?.name == "Mini" }
 
             for (name, target) in [("list", ViewAddress.Target.review), ("landed", .landed(work: WorkId("merged")))] {
-                let review = fixture.review(.constant(target)).background(theme.palette.stage).scene(theme)
+                let review = fixture.review(.constant(target)).ground(\.stage).scene(theme)
                 try await capture(review, name: "review-returned-\(name)-\(theme.name)", width: 375) { window in
                     let scroll = try XCTUnwrap(window.firstView(UIScrollView.self) { !($0 is UITextView) })
                     let withBanner = scroll.bounds.height
@@ -474,7 +474,7 @@ final class SessionChatTests: XCTestCase {
             _ = try offline.find(text: "Review unavailable")
             _ = try offline.find(text: "Review opens when the Machine reconnects.")
             _ = try offline.find(button: "Retry")
-            try await capture(empty.background(theme.palette.stage).scene(theme), name: "review-offline-empty-\(theme.name)", width: 375)
+            try await capture(empty.ground(\.stage).scene(theme), name: "review-offline-empty-\(theme.name)", width: 375)
             feed.pendingChanges.linkReturned()
             _ = try empty.inspect().find(text: "Loading Review…")
         }
@@ -538,7 +538,7 @@ final class SessionChatTests: XCTestCase {
             @Bindable var selection = ReviewSelection()
             selection.target = .page(machineId: machine, workspace: placement.workspace.id, path: "study.html")
             let review = fixture.review($selection.target)
-            let view = review.background(theme.palette.stage).scene(theme)
+            let view = review.ground(\.stage).scene(theme)
             try await capture(view, name: "review-reconnected-\(theme.name)", width: 375) { window in
                 let study = try await Self.reviewPage(in: window)
                 try await Self.clickLink("sibling.html", in: study)
@@ -605,7 +605,7 @@ final class SessionChatTests: XCTestCase {
             @Bindable var selection = ReviewSelection()
             let target = ViewAddress.Target.page(machineId: "mini", workspace: workspace, path: "sibling.html")
             selection.target = target
-            let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
+            let view = fixture.review($selection.target).ground(\.stage).scene(theme)
             try await capture(view, name: "review-peer-returned-\(theme.name)", width: 375) { window in
                 let page = try await Self.reviewPage(in: window)
                 let offset = try await Self.scrollReview(page)
@@ -645,7 +645,7 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { fixture.feed.liveMachines.contains("mini") }
             @Bindable var selection = ReviewSelection()
             selection.target = .page(machineId: "mini", workspace: nil, path: "study.html")
-            let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
+            let view = fixture.review($selection.target).ground(\.stage).scene(theme)
             try await capture(view, name: "review-peer-away-list-\(theme.name)", width: 375) { window in
                 let page = try await Self.reviewPage(in: window)
                 let height = page.bounds.height
@@ -685,7 +685,7 @@ final class SessionChatTests: XCTestCase {
                                               title: own ? "Session input study" : "fixture", target: .constant(target),
                                               connectionRetry: 0, openWork: { _ in }, showChat: {}, links: links)
                 feed.notices.clear(key: "link")
-                let view = review.background(theme.palette.stage)
+                let view = review.ground(\.stage)
                     .overlay(alignment: .top) {
                         NoticeView(center: feed.notices)
                             .padding(.horizontal, Spacing.md)

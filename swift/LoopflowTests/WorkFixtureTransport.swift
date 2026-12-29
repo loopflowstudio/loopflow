@@ -616,7 +616,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var fleetState: Reading<FleetState> {
         let machines: [MachineReading<MachineState>] = readings.keys.sorted().compactMap { id in
             guard let snapshot = readings[id], let state = snapshot.state else { return nil }
-            return .init(machine: id, label: snapshot.name ?? id, reading: stateReadings[id] ?? .live(value: state))
+            return .init(machine: id, label: snapshot.name, reading: stateReadings[id] ?? .live(value: state))
         }
         return .available(FleetState(machines: machines, setAside: setAside))
     }

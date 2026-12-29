@@ -43,7 +43,7 @@ struct TaskFilesTreeView: View {
                 Text("\(unavailable) · as of \(listing.receivedAt.formatted())")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.warning)
-                    .listRowBackground(theme.palette.stage)
+                    .listRowGround()
             }
             ForEach(listing.entries) { entry in
                 Button {
@@ -54,11 +54,11 @@ struct TaskFilesTreeView: View {
                         .font(Typography.text)
                         .foregroundStyle(theme.palette.text)
                 }
-                .listRowBackground(theme.palette.stage)
+                .listRowGround()
             }
             if listing.nextCursor != nil {
                 Button("Show more") { Task { await tree.more(path) } }
-                    .listRowBackground(theme.palette.stage)
+                    .listRowGround()
             }
         }
         .listStyle(.plain)

@@ -83,7 +83,7 @@ impl FleetState {
 pub enum SetAside {
     /// Every Machine has a reading. Repository Work IDs, sorted.
     Known { repositories: Vec<WorkId> },
-    /// At least one Machine has no reading; the sentence names each.
+    /// The sentence lists unread Machines and groups unnamed peers.
     Unknown { sentence: String },
 }
 

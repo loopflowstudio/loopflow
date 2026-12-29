@@ -65,17 +65,10 @@ public struct LoopflowPalette: Sendable {
     public let definition: PaletteDefinition
     public init(_ definition: PaletteDefinition) { self.definition = definition }
     public var isDark: Bool { definition.isDark }
-    public var desk: Color { definition.desk.color }
-    public var stage: Color { definition.stage.color }
-    public var stageUnfocused: Color { definition.stageUnfocused.color }
     public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }
     public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }
     public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
-    public var codeWell: Color { definition.codeWell.color }
-    public var background: Color { definition.background.color }
-    public var surface: Color { definition.surface.color }
-    public var surfaceMuted: Color { definition.surfaceMuted.color }
-    public var surfaceElement: Color { definition.surfaceElement.color }
+    var codeWell: Color { definition.codeWell.color }
     public var border: Color { definition.border.color }
     public var borderStrong: Color { definition.borderStrong.color }
     public var borderActive: Color { definition.borderActive.color }
@@ -107,11 +100,11 @@ public struct LoopflowPalette: Sendable {
     public var hoverFill: Color { selectionFill.opacity(0.5) }
     public var selectionEdge: Color { text }
     public var keyboardFocus: Color { accentInk }
+    public var inlineCodeFill: Color { codeWell }
     public var findMatch: Color { keyboardFocus.opacity(0.45) }
     public var linkInk: Color { definition.linkInk.color }
     public var linkHover: Color { text }
     public var actionInk: Color { textSecondary }
-    public var actionHover: Color { surfaceElement }
 
     /// iOS WebKit ignores ::selection and blends at 20% in both appearances.
     public static func reviewPageSelectionTint(for scheme: ColorScheme) -> Color {

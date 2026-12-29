@@ -386,7 +386,7 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 ### SSH machines, pools, and on-demand rentals
 
 ```bash
-lf machine add mini                              # register an SSH host; offers to install lf
+lf machine add mini                              # register an SSH host; offers to install this build
 lf machine ls                                    # registered Machines, defaults, held Tasks, and this Machine
 lf machine ls --check mini                       # check reachability and compare builds
 lf machine update mini                           # update mini to this Machine's exact build
@@ -632,8 +632,17 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 
 ### Keep remote Machines on the same build
 
-Run `lf machine ls --check <name>` to compare builds. If they differ or protocol
-negotiation fails, Loopflow suggests a command for each direction.
+In a terminal, `lf machine add <target>` offers to install this Machine's
+exact build if the SSH host lacks `lf`. With `-b`, `--json`, or no terminal,
+it prints manual installation instructions instead.
+
+On first install, Loopflow schedules updates and leaves the server off until
+the first peer connection. If scheduling fails, the host still registers.
+Retry with `lf --machine <name> install schedule`.
+
+Run `lf machine ls --check <name>` at any time to compare builds. If they
+differ or protocol negotiation fails, Loopflow suggests a command for each
+direction.
 
 ```text
 $ lf machine ls --check mini
@@ -650,19 +659,22 @@ mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a
 ```
 
 `lf machine update <name>` installs this build on an added Mac, Linux host,
-or live rental over SSH, even if the remote runs a newer build. The remote
-runs `lf install promote` to refresh its server. If its store has migrations
-this build cannot read, promotion leaves the installation unchanged.
+or live rental over SSH, even if the remote runs a newer build.
+Both `add` and `update` run `lf install promote` on the host to refresh any
+active server.
+If this build cannot read the remote store, promotion leaves the installation
+unchanged.
 
 To match the remote here, use the suggested `lf install --version <tag>` or
 `lf install --revision <sha>`. Neither direction changes the recorded update
 stream. If the remote build cannot be identified, the hint suggests plain
 `lf install`, which follows your stream and may select a different build.
 
-A Mac with `Loopflow.app` needs a signed `Loopflow.dmg` from a release or
-a `Packages (main)` run. Use the Mac's main Home. If the matching disk image
-is unavailable, run `lf install --dev` here first. For CLI-only Machines with
-the same OS and architecture, Loopflow can copy this Machine's own `lf`
+A Mac installs `Loopflow.app` (into `/Applications`, or `$LF_APPLICATIONS_DIR`
+if set), which needs a signed `Loopflow.dmg` from a release or a
+`Packages (main)` run. Use the Mac's main Home. If the matching disk image is
+unavailable, run `lf install --dev` here first. On Linux and CLI-only Machines
+with the same OS and architecture, Loopflow can copy this Machine's own `lf`
 when the development package is unavailable.
 
 ## Updates and scheduling

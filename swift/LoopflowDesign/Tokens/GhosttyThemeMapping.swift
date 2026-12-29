@@ -56,25 +56,25 @@ enum GhosttyThemeMapping {
         let textEnd = base.contrastingText
         let lightInk = textEnd.hex != 0
         let opacity = rowOpacity ?? PaletteDefinition.selectionOpacity(dark: dark)
-        let rowTint = roles[\.selectionFill.rgb] ?? roles[\.text]
-        // Until we know the default text tint, reserve room for its strongest possible blend.
-        let overlay = ThemePaint(rgb: rowTint ?? textEnd, opacity: opacity)
+        let fixedTint = roles[\.selectionFill.rgb] ?? roles[\.text]
+        // Reserve the strongest possible text tint until we know the derived text color.
+        let reservedFill = ThemePaint(rgb: fixedTint ?? textEnd, opacity: opacity)
+        func canRead(_ color: ThemeRGB) -> Bool { textEnd.contrast(color) >= 4.55 }
+
         let groundEnd = ThemeRGB(textEnd.hex ^ 0xFFFFFF)
         let surfaceTint = ThemePaint(rgb: textEnd, opacity: 0.025)
         let elementTint = ThemePaint(rgb: textEnd, opacity: 0.07)
-        // Near middle gray there may be no readable ink on the derived overlays.
-        // Move only the app ground far enough to make room for the full paint.
+        // Move the app background only as far as needed for readable text on every highlight.
         let background = (0...255).lazy.map {
             base.mixed(with: groundEnd, amount: Double($0) / 255)
         }.first { ground in
-            guard textEnd.contrast(elementTint.over(ground)) >= 4.55 else { return false }
             let surface = surfaceTint.over(ground)
+            guard canRead(elementTint.over(ground)), canRead(reservedFill.over(ground)),
+                  canRead(reservedFill.over(surface)) else { return false }
             let stage = dark ? ground : surface
             let desk = Self.desk(for: stage)
             let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: textEnd)
-            return lines.allSatisfy { textEnd.contrast($0) >= 4.55 } && [desk, surface, ground].allSatisfy {
-                textEnd.contrast(overlay.over($0)) >= 4.55
-            }
+            return canRead(reservedFill.over(desk)) && lines.allSatisfy(canRead)
         } ?? groundEnd
         let surface = surfaceTint.over(background)
         let muted = background.mixed(with: textEnd, amount: 0.045)
@@ -84,19 +84,19 @@ enum GhosttyThemeMapping {
         let stageUnfocused = stage.mixed(with: desk, amount: 0.5)
         let selectedRowGrounds = [desk, stageUnfocused, surface, background]
         let grounds = selectedRowGrounds + [muted, element]
-        let overlays = selectedRowGrounds.map(overlay.over)
+        let reservedRows = selectedRowGrounds.map(reservedFill.over)
         let seed = quiet(indexed[4], retaining: 0.55)
         let accentInk = seed.readable(on: grounds, dark: lightInk)
-            .readable(on: overlays, dark: lightInk, ratio: 3)
+            .readable(on: reservedRows, dark: lightInk, ratio: 3)
         let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: accentInk)
         // Reserve contrast for highlights before deriving text.
         let diffAdded = diffFill(seed: indexed[2], stage: stage, inks: [textEnd])
         let diffRemoved = diffFill(seed: indexed[1], stage: stage, inks: [textEnd])
         let textGrounds = grounds + [diffAdded, diffRemoved]
         let foreground = quiet(ink, retaining: 0.15)
-        let text = foreground.readable(on: textGrounds + overlays + lines, dark: lightInk)
-        let selectionFill = ThemePaint(rgb: rowTint ?? text, opacity: opacity)
-        let selectedRows = selectedRowGrounds.map(selectionFill.over)
+        let text = foreground.readable(on: textGrounds + reservedRows + lines, dark: lightInk)
+        let selectionFill = ThemePaint(rgb: fixedTint ?? text, opacity: opacity)
+        let selectedRows = selectionFill == reservedFill ? reservedRows : selectedRowGrounds.map(selectionFill.over)
         let insets = PaletteDefinition.insetGrounds(stage: stage, text: roles[\.text] ?? text).map(\.rgb)
         let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: textGrounds + selectedRows, dark: lightInk)
         let tertiary = foreground.mixed(with: background, amount: 0.38).readable(on: grounds + insets, dark: lightInk)
@@ -110,7 +110,7 @@ enum GhosttyThemeMapping {
             var fill = background
             for step in stride(from: 7, through: 0, by: -1) {
                 let candidate = background.mixed(with: seed, amount: Double(step) / 100)
-                if textEnd.contrast(candidate) >= 4.55 { fill = candidate; break }
+                if canRead(candidate) { fill = candidate; break }
             }
             let ink = seed.readable(on: grounds + [fill], dark: lightInk)
                 .readable(on: selectedRows, dark: lightInk, ratio: 3)

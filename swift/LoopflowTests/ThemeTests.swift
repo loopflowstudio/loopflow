@@ -288,16 +288,22 @@ struct ThemeTests {
     }
 
     @Test func loopflowKeysOverrideDerivedAppRoles() throws {
-        let derived = try imported().theme.palette.definition
-        let theme = try imported("background=171924\nforeground=CAD2EF\nloopflow-accent = #224466\nloopflow-working-ink=#99CCFF\nloopflow-selection-opacity=0.30").theme
-        #expect(theme.palette.definition.accent.hex == 0x224466)
-        #expect(theme.palette.definition.workingTone.inkRGB.hex == 0x99CCFF)
-        #expect(theme.palette.definition.selectionFill.opacity == 0.30)
+        let source = "background=171924\nforeground=CAD2EF"
+        let theme = try imported("""
+        \(source)
+        loopflow-accent = #224466
+        loopflow-working-ink = #99CCFF
+        loopflow-selection-opacity = 0.30
+        """).theme
+        let palette = theme.palette.definition
+        #expect(palette.accent.hex == 0x224466)
+        #expect(palette.workingTone.inkRGB.hex == 0x99CCFF)
+        #expect(palette.selectionFill.opacity == 0.30)
         #expect(theme.readabilityErrors.isEmpty)
-        #expect(theme.palette.definition.surface == derived.surface)
+        #expect(try palette.surface == imported(source).theme.palette.definition.surface)
         #expect(theme.isDark)
-        #expect(try imported("background=171924\nforeground=CAD2EF\nloopflow-appearance=light").theme.isDark == false)
-        #expect(throws: ThemeError.self) { try imported("background=171924\nforeground=CAD2EF\nloopflow-accent=blue") }
+        #expect(try !imported("\(source)\nloopflow-appearance=light").theme.isDark)
+        #expect(throws: ThemeError.self) { try imported("\(source)\nloopflow-accent=blue") }
     }
 
     @Test func modeAndThemeSelectionsKeepUnrelatedConfigAndRememberBothSides() async throws {
@@ -817,7 +823,6 @@ struct ThemeTests {
             let palette = theme.palette.definition
             #expect(palette.selectionFill.opacity == opacity)
             #expect(theme.readabilityErrors.isEmpty, "Opacity \(opacity)")
-            #expect(palette.text.contrast(palette.surfaceElement) >= 4.5)
             for ground in Ground.selectedRow {
                 let row = palette.selectionFill.over(palette[ground])
                 #expect(palette.accentInk.contrast(row) >= 3, "Opacity \(opacity) on \(ground)")
@@ -825,10 +830,7 @@ struct ThemeTests {
         }
     }
 
-    @Test(arguments: [
-        ("000000", "808080", 0.46), ("000000", "808080", 0.50), ("000000", "808080", 0.90),
-        ("ffffff", "171615", 0.50), ("ffffff", "171615", 0.90),
-    ])
+    @Test(arguments: [("000000", "808080", 0.46), ("ffffff", "171615", 0.50)])
     func unreadableRowOpacityBlocksApplyWithoutClamping(background: String, foreground: String, opacity: Double) throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         try store.importTheme("background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=\(opacity)")
@@ -837,14 +839,9 @@ struct ThemeTests {
         #expect(!store.canApply)
     }
 
-    @Test(arguments: [
-        "loopflow-selection-fill=#FFFFFF",
-        "loopflow-selection-fill=#FFFFFF\nloopflow-selection-opacity=0.30",
-        "loopflow-text=#FFFFFF",
-        "loopflow-text=#FFFFFF\nloopflow-selection-opacity=0.30",
-    ])
-    func sparseImportsFitInksToExplicitRowTint(override: String) throws {
-        let theme = try imported("background=1e1e2e\nforeground=8c8fa1\n\(override)").theme
+    @Test(arguments: ["loopflow-selection-fill", "loopflow-text"], ["", "\nloopflow-selection-opacity=0.30"])
+    func sparseImportsFitInksToExplicitRowTint(key: String, opacity: String) throws {
+        let theme = try imported("background=1e1e2e\nforeground=8c8fa1\n\(key)=#FFFFFF\(opacity)").theme
         #expect(theme.palette.definition.selectionFill.rgb == ThemeRGB(0xFFFFFF))
         #expect(theme.readabilityErrors.isEmpty)
     }

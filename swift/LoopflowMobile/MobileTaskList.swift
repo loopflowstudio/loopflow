@@ -126,15 +126,16 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     /// The most pressing of the Machines' answers.
-    private var activePlacement: Placement? {
+    private var strongestPlacement: Placement? {
         livePlacements.max { $0.execution.statusPriority < $1.execution.statusPriority }
     }
 
-    fileprivate var execution: WorkExecution? { activePlacement?.execution }
+    fileprivate var execution: WorkExecution? { strongestPlacement?.execution }
 
     fileprivate mutating func markPausing(run: RunId, machine: String?) {
-        guard let active = activePlacement, active.execution.primaryRun?.id == run,
-              machine == nil || active.machine == machine else { return }
+        guard let placement = strongestPlacement, placement.execution.status == .working,
+              placement.execution.primaryRun?.id == run,
+              machine == nil || placement.machine == machine else { return }
         pausing = true
     }
 
@@ -285,13 +286,10 @@ public struct MobileWorkTree: Equatable, Sendable {
         return pointers
     }
 
-    public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {
-        let candidates = summary.agents(under: scope).compactMap { rows[$0.workId] }
-        // Completion or unassign can remove a tile.
-        return changes(candidates).compactMap { row -> (MobileTaskRow, Int)? in
-            guard !row.ended, let execution = row.execution, execution.status.isAgent else { return nil }
-            return (row, execution.statusPriority)
-        }.sorted { $0.1 > $1.1 }.map(\.0)
+    public func agents(under scope: WorkId?) -> [MobileTaskRow] {
+        summary.agents(under: scope)
+            .sorted { $0.statusPriority > $1.statusPriority }
+            .compactMap { rows[$0.workId] }
     }
 
     public func parentRollup(_ id: WorkId) -> Rollup? {

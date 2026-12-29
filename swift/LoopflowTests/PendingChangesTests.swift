@@ -213,27 +213,26 @@ struct PendingChangesTests {
         let row = MobileTaskRow(id: execution.workId, title: "Review",
                                 placements: [.init(machine: "mini", execution: execution)])
         let pause = ServedWrite.runPause(work: row.id, run: run.id, machine: "mini")
-        func preview(_ source: MobileTaskRow, _ writes: ServedWrite...) -> MobileTaskRow {
+        func preview(_ write: ServedWrite, on source: MobileTaskRow) -> MobileTaskRow {
             let changes = PendingChanges { _, _ in nil }
-            for write in writes {
-                changes.make(write, subject: row.title, verb: "changed", notices: notices)
-            }
+            changes.make(write, subject: source.title, verb: "changed", notices: notices)
             return changes.apply(to: [source], readAt: nil)[0]
         }
 
-        let predicted = preview(row, pause)
+        let predicted = preview(pause, on: row)
         #expect(predicted.status == .pending("Pausing…"))
-        #expect(predicted.agentLabel == "Codex · gpt-6.2-sol")
-        #expect(preview(row, pause, .workUnassign(work: row.id)).status == nil)
-        #expect(preview(row, pause, .workComplete(work: row.id, children: nil)).status == nil)
-        #expect(preview(row, .runPause(work: row.id, run: run.id, stop: true, machine: "mini")) == row)
+        #expect(preview(.workComplete(work: row.id, children: nil), on: predicted).status == nil)
+        #expect(preview(.runPause(work: row.id, run: run.id, stop: true, machine: "mini"), on: row) == row)
+        #expect(preview(.runPause(work: row.id, run: run.id, machine: "studio"), on: row) == row)
         let previous = RunId(rawValue: "run_00000000000040008000000000000002")
-        #expect(preview(row, .runPause(work: row.id, run: previous, machine: "mini")) == row)
+        #expect(preview(.runPause(work: row.id, run: previous, machine: "mini"), on: row) == row)
 
         let waiting = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(.waiting) }
-        var shared = row
-        shared.placements.append(.init(machine: "studio", execution: waiting))
-        #expect(preview(shared, pause).status == TaskRowStatus(waiting))
+        var checkpoint = row
+        checkpoint.placements = [.init(machine: "mini", execution: waiting)]
+        #expect(preview(pause, on: checkpoint) == checkpoint)
+        checkpoint.placements = row.placements + [.init(machine: "studio", execution: waiting)]
+        #expect(preview(pause, on: checkpoint) == checkpoint)
     }
 
     enum PauseReply: CaseIterable {
@@ -296,10 +295,7 @@ struct PendingChangesTests {
         #expect(predicted.placements == row.placements)
         #expect(predicted.state == .working)
         #expect(predicted.runningRun?.status == run.status)
-        let status = try #require(predicted.status)
-        #expect(status == .pending("Pausing…"))
-        #expect(status.mark == .none)
-        #expect(status.tone == nil)
+        #expect(predicted.status == .pending("Pausing…"))
         let cached = try #require(restored.rows[row.id])
         #expect(changes.apply(to: [cached], readAt: nil) == [cached])
         await pause.value

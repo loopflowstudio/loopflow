@@ -1198,14 +1198,13 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(opened?.id, live.id.rawValue)
     }
 
-    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.forget() }
+    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
         var fields = HeldServer.execution(1, status: "working", session: nil, workspace: nil, sentence: "Review")
         fields["status_word"] = NSNull()
         let report = try JSONDecoder().decode(WorkExecution.self, from: JSONSerialization.data(withJSONObject: fields))
         let row = MobileTaskRow(id: report.workId, title: "Review", placements: [.init(machine: "mini", execution: report)])
-        let grid = AgentsGrid(agents: [row], columns: 1, feed: fixture.feed,
+        let grid = AgentsGrid(agents: [row], columns: 1, feed: TaskFeed(client: server.client()),
                               expanded: .constant(true), active: nil, open: { _ in })
         let tile = try grid.inspect().find(button: row.title)
         _ = try tile.find(text: "Status unavailable")

@@ -24,8 +24,8 @@ struct MobileAgentsTests {
 
         for status in [WorkExecutionStatus.stopped, .waiting, .idle] {
             let report = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(status) }
-            let changed = MobileTaskRow(id: live.id, title: live.title,
-                                        placements: [.init(machine: "local", execution: report)])
+            var changed = live
+            changed.placements = [.init(machine: "local", execution: report)]
             #expect(changed.agentLabel == nil)
         }
         var cached = live

@@ -878,13 +878,12 @@ final class TaskFeedTests: XCTestCase {
         feed.filter = .working
         let shown = feed.shown(in: WorkId(HeldServer.repository))
         XCTAssertEqual(shown.rows.first?.status, .pending("Pausing…"))
-        let agent = try XCTUnwrap(shown.agents.first)
-        let status = try XCTUnwrap(agent.status)
-        XCTAssertEqual(status, .pending("Pausing…"))
-        XCTAssertEqual(status.mark, .none)
+        XCTAssertEqual(shown.agents.first?.status, .pending("Pausing…"))
         XCTAssertEqual(shown.agents.agentStatusFacts.map(\.text), ["1 working"])
-        XCTAssertEqual(feed.row(work)?.runningRun?.status, run.status)
-        XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
+
+        feed.change(.workUnassign(work: work), issue: row.issue, verb: "unassigned")
+        XCTAssertNil(feed.row(work)?.status)
+        XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
     }
 
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
@@ -1207,14 +1206,17 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        feed.complete(feed.shown(in: WorkId(HeldServer.repository)).rows[1])
-        XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "gone in the swipe")
-        XCTAssertEqual(feed.notices.current?.text, "Completed LOO-2")
+        let working = try XCTUnwrap(feed.shown(in: nil).agents.first)
+        feed.complete(working)
+        XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "gone in the swipe")
+        XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
+        XCTAssertEqual(feed.notices.current?.text, "Completed LOO-1")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
         try await until { await server.writes.count == 1 }
-        XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "still gone while the Machine holds its answer")
+        XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"], "still gone while the Machine holds its answer")
         feed.notices.current?.action?.perform()
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "Undo restores the row in the tap")
+        XCTAssertEqual(feed.shown(in: nil).agents, [working])
         await feed.refresh()
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")

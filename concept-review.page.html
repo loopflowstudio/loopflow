@@ -1,82 +1,69 @@
 <h1>Concept review: keeping typed text in Loopflow inputs</h1>
-<p>Area: every editable text input in Loopflow Desktop and Loopflow Mobile, for one person typing commands like <code>lf worktree create "auth probe" --stack</code> into a Mac window and a phone. This is a plan review. <code>HEAD</code> is still PR #2374; no code for this change exists yet, so the excerpts below are the code as it stands and the planned shape is quoted from <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: every editable text input in Loopflow Desktop and Loopflow Mobile, for one person typing commands like <code>lf worktree create "auth probe" --stack</code> into a Mac window and a phone. This is the built review of <code>adcf356133</code> against <code>origin/main</code>.</p>
 
 <h2>Verdict</h2>
-<p>The plan's model is right: one rule, one list per platform, every input reaches it. One spelling in the planned API had no caller and is now removed from the plan. Nothing here is irreversible and nothing needs an answer before <code>implement</code>.</p>
+<p>Advance. The code holds the domain rule the way the plan drew it: one list per platform, and every input reaches it. All four review targets are met at <code>HEAD</code>. Nothing found blocks the outcome; four notes wait for <code>ship-review</code>. Live keyboard behavior (macOS text replacement of <code>omw</code>, iOS quote curling on a real keyboard) cannot run headless and is left to interactive review.</p>
 
 <h2>Domain concepts and where code holds them</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Today at <code>HEAD</code></th><th>After the plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at <code>HEAD</code></th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>A Loopflow input keeps the characters typed</td><td>Three separate flag lists: <code>VerbatimTyping</code> (3 flags on macOS, 2 traits on iOS), <code>ChatComposerInputMac</code> (4), <code>ChatComposerInputIOS</code> (3). The terminal find field has none.</td><td>One list per platform in <code>VerbatimTyping.swift</code>, reached by all four surfaces.</td><td>Yes</td></tr>
-<tr><td>"Every input" on Mobile</td><td>Only <code>lines: .editor</code> mounts the probe. Reply, follow-up notes and the Machine address curl quotes.</td><td>The <code>if lines == .editor</code> gate goes; the probe matches <code>UITextField</code> too.</td><td>Yes</td></tr>
-<tr><td>Phone prose still autocorrects; command and search fields do not</td><td>Per-field modifiers on <code>InputField.search</code>, <code>InputField.code</code>, Machine address.</td><td>Unchanged.</td><td>Yes, but the name hides it (finding 2)</td></tr>
-<tr><td>One way to say "keep typed text" from outside the design module</td><td>None; each caller writes the flags.</td><td>Plan listed three public methods; one had no caller.</td><td>Fixed in the plan (finding 1)</td></tr>
+<tr><td>A Loopflow input keeps the characters typed</td><td><code>NSTextView.keepTypedText()</code> holds the four macOS flags; the file-private <code>NativeInput.applyVerbatimTyping()</code> holds the three iOS traits. Both live in <code>VerbatimTyping.swift</code> and nowhere else.</td><td>Yes</td></tr>
+<tr><td>"Every input"</td><td><code>InputField</code> mounts <code>VerbatimTyping</code> on both platforms with no mode gate. The two Chat composers and terminal Find call <code>keepTypedText()</code> on the editor they own.</td><td>Yes</td></tr>
+<tr><td>Phone prose still autocorrects; search, code and address fields do not</td><td>Per-field modifiers on <code>InputField.search</code>, <code>InputField.code</code> and the Machine address, untouched. The doc comment on the iOS method says each field chooses its own autocorrection.</td><td>Yes, by recorded direction</td></tr>
+<tr><td>One way to say it from outside the design module</td><td>Two public methods, one per platform, each with a caller. No public protocol.</td><td>Yes</td></tr>
+<tr><td>One name for the rule</td><td>Public <code>keepTypedText()</code>; private iOS <code>applyVerbatimTyping()</code>; the mount is <code>VerbatimTyping</code>.</td><td>Mostly (note 1)</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: one rule, three spellings on iOS</h2>
-<p>The plan gave iOS a private <code>applyVerbatimTyping()</code>, a public <code>UITextView.keepTypedText()</code> and a public <code>UITextField.keepTypedText()</code>. Only two of those are ever called. The Chat composer holds a <code>UITextView</code>. Every <code>UITextField</code> in the app is backed by SwiftUI and reached by the probe through the private helper. The public <code>UITextField</code> method would ship with zero callers.</p>
+<h2>Biggest change: three lists became one per platform</h2>
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan before this review</strong></p>
-<pre><code>public extension UITextView {
-    func keepTypedText() { applyVerbatimTyping() }
-}
-
-public extension UITextField {
-    func keepTypedText() { applyVerbatimTyping() }
-}</code></pre>
-<p>Two public methods. Callers outside the file: <code>ChatComposerInputIOS</code> for the first, nobody for the second.</p>
+<p><strong><code>origin/main</code></strong>: Mobile mounted the rule only on <code>.editor</code>, so Reply, follow-up notes and the Machine address curled quotes.</p>
+<lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="305-313" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p><strong>Plan now</strong></p>
-<pre><code>public extension UITextView {
-    func keepTypedText() { applyVerbatimTyping() }
-}</code></pre>
-<p>One public method per platform, each with a caller. <code>UITextField</code> still conforms to the private <code>VerbatimInput</code>, so the probe covers <code>.one</code> and <code>.search</code> fields exactly as planned.</p>
+<p><strong><code>HEAD</code></strong>: every <code>InputField</code> on both platforms mounts it.</p>
+<lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="305-313"></lf-file>
 </div>
 </lf-component>
-<p>The three lists this change collapses, as they stand today:</p>
-<lf-file path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="11-19"></lf-file>
-<lf-file path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="35-40"></lf-file>
-<lf-file path="swift/Loopflow/Views/Chat/ChatComposerInputMac.swift" lines="275-278"></lf-file>
-<lf-file path="swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift" lines="89-91"></lf-file>
-<p>And the gate that keeps most Mobile fields out:</p>
-<lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="305-311"></lf-file>
+<p>The single definition, and the callers that own their editor:</p>
+<lf-file path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="7-15"></lf-file>
+<lf-file path="swift/LoopflowDesign/Controls/VerbatimTyping.swift" lines="31-54"></lf-file>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatComposerInputMac.swift"></lf-diff>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Services/Ghostty/TerminalSearchBar.swift" lines="178-190"></lf-diff>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code>. This pass adds four for the built review to check against <code>HEAD</code>. All are unmet today because nothing is built.</p>
-<ol>
-<li><strong>One flag list per platform.</strong> Outside tests, a grep for the substitution flags and smart-punctuation traits matches only <code>VerbatimTyping.swift</code>. Today it matches three files.</li>
-<li><strong>Every public spelling has a caller.</strong> <code>NSTextView.keepTypedText()</code> and <code>UITextView.keepTypedText()</code>, nothing else public.</li>
-<li><strong>Every Mobile <code>InputField</code> mode is asserted</strong> on all three traits after focus and typing, with a raw <code>TextField</code> beside them left at its defaults.</li>
-<li><strong>The terminal find-bar test runs headless</strong>, outside any <code>.requiresDisplay</code> suite.</li>
-</ol>
+<table>
+<thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. One flag list per platform</td><td>Met</td><td>Outside tests and <code>swift/.build</code>, the grep for <code>isAutomatic…Enabled = false</code> and <code>smart…Type = .no</code> matches seven lines, all in <code>VerbatimTyping.swift</code> (10–13 and 44–46).</td></tr>
+<tr><td>2. Every public spelling has a caller</td><td>Met</td><td><code>NSTextView.keepTypedText()</code>: <code>ChatComposerInputMac.swift:275</code>, <code>TerminalSearchBar.swift:187</code>. <code>UITextView.keepTypedText()</code>: <code>ChatComposerInputIOS.swift:89</code>. The protocol is <code>private</code>; no <code>UITextField.keepTypedText()</code>.</td></tr>
+<tr><td>3. Every Mobile <code>InputField</code> mode is asserted</td><td>Met</td><td><code>testInputsKeepStraightPunctuationAndProseAutocorrection</code> focuses and types into <code>.one</code>, <code>.growing</code>, <code>.editor</code>, <code>.search</code>, <code>.code</code> and checks all three traits; a raw <code>TextField</code>, vertical <code>TextField</code> and <code>TextEditor</code> beside them stay <code>.default</code>. Passed on the iOS Simulator at the compress pass (<code>.lf/scratch/compress-ios.log</code>, 19:21, one minute before the <code>HEAD</code> commit); not rerun in this pass.</td></tr>
+<tr><td>4. The find-bar test runs headless</td><td>Met</td><td>Rerun at <code>HEAD</code> in this pass: <code>scripts/test_desktop.sh --filter 'VerbatimTypingTests|DesignDisciplineTests'</code> passed 17 tests in 2 suites, including <code>terminalFindBarKeepsTypedTextVerbatim()</code>. The suite carries no <code>.requiresDisplay</code>. Swift multiplatform boundary check passed.</td></tr>
+</tbody>
+</table>
 
 <h2>Checked and holding</h2>
 <ul>
-<li><strong>The audit is complete.</strong> A search of <code>swift/</code> for native text views finds editable ones only in the two Chat composers and <code>TerminalSearchBar</code>. The rest are labels, selection observers, or the read-only licenses view.</li>
-<li><strong>Mobile call sites that gain the rule</strong>: Reply in a terminal Session, follow-up and revert notes, review page text controls, diff notes, transcript find, the Chat command finder, model filter, list search, and the Machine address.</li>
-<li><strong>The find bar hook.</strong> <code>controlTextDidBeginEditing</code> already exists to apply the palette to the field editor. Adding the call there keeps "configure the editor once we have it" in one place.</li>
+<li><strong>Terminal Find keeps its palette behavior.</strong> <code>applyEditorPalette()</code> was folded into a <code>fieldEditor</code> accessor; theme changes still recolor the current editor and editing begins with one lookup for palette and typing flags.</li>
+<li><strong>Moved tests kept their assertions.</strong> The two macOS tests left <code>SettingsWorkflowTests</code> whole and sit in the serialized <code>Verbatim typing</code> suite beside the composer and find-bar tests.</li>
+<li><strong><code>DESIGN.md</code></strong> states the Mobile rule for every <code>InputField</code> and names <code>keepTypedText()</code> for native editors.</li>
 </ul>
-<lf-file path="swift/LoopflowMac/Services/Ghostty/TerminalSearchBar.swift" lines="181-188"></lf-file>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="1. Public UITextField.keepTypedText() has no caller" recommendation="Fix here">
-<p><em>This work.</em> Applied to <code>plan.md</code>: API block, noun inventory, Pass 1, and target 2. Costs nothing; add the method the day a hand-built <code>UITextField</code> exists.</p>
+<lf-component name="decision" id="n1" title="1. The private iOS helper has a second name for the same rule" recommendation="Drop">
+<p><em>Note.</em> <code>applyVerbatimTyping()</code> exists because a public method cannot live on a private protocol, and <code>UITextField</code> must be reachable by the probe without a public spelling. Two names in one 20-line block, both private to the file. Renaming buys nothing a reader would notice.</p>
 </lf-component>
-<lf-component name="decision" id="f2" title="2. keepTypedText() means more on a Mac than on a phone" recommendation="Drop">
-<p><em>This work, wording only.</em> On macOS the method is the whole rule, autocorrection included. On Mobile it covers punctuation and spacing; autocorrection is a second rule that stays on each field. The recorded direction is that phone prose keeps autocorrection, so the split is deliberate. The plan now states it under Outcome, and the doc comment says "Autocorrection stays with the caller". A rename to something like <code>keepTypedPunctuation()</code> on iOS would put two names on one concept across platforms, which is worse.</p>
+<lf-component name="decision" id="n2" title="2. Mobile Reply is treated as prose" recommendation="File Task">
+<p><em>Separate outcome, one line plus a decision.</em> Typing <code>lf worktree create "auth probe" --stack</code> into Reply keeps the quotes and the double hyphen, but the keyboard may still offer to rewrite <code>lf</code>. If Reply is mostly for commands, it wants <code>.autocorrectionDisabled()</code> at the call site in <code>TerminalView</code>.</p>
 </lf-component>
-<lf-component name="decision" id="f3" title="3. Mobile Reply is treated as prose" recommendation="File Task">
-<p><em>Separate outcome, one line plus a decision.</em> After this change, typing <code>lf worktree create "auth probe" --stack</code> into Reply keeps the quotes and the double hyphen, but the keyboard may still offer to rewrite <code>lf</code>. If Reply is mostly for talking to an agent, that is right. If it is mostly for commands, it wants <code>.autocorrectionDisabled()</code> at the call site in <code>TerminalView</code>. Deferred to <code>ship-review</code>.</p>
+<lf-component name="decision" id="n3" title="3. Three writers for one shared macOS field editor" recommendation="Drop">
+<p><em>Note.</em> The probe writes at layout, SwiftUI's <code>.autocorrectionDisabled()</code> at focus, and terminal Find at first edit. They agree. A window-level field editor would be one owner at unknown cost, since SwiftUI owns the window delegate.</p>
 </lf-component>
-<lf-component name="decision" id="f4" title="4. Three writers for one shared macOS field editor" recommendation="Drop">
-<p><em>Note.</em> Single-line fields in a window share one field editor. The probe writes its flags at layout, SwiftUI's <code>.autocorrectionDisabled()</code> at focus, and the find bar at first edit. They agree, so nothing breaks. A window-level field editor with the flags off would be one owner, but SwiftUI owns the window delegate and the cost is unknown.</p>
-</lf-component>
-<lf-component name="decision" id="f5" title="5. Review page textareas are outside the rule" recommendation="Drop">
-<p><em>Note.</em> Free-text answers on review pages are web content in a web view, not an <code>InputField</code>. Whether WebKit curls quotes there is unmeasured.</p>
+<lf-component name="decision" id="n4" title="4. Review page textareas are outside the rule" recommendation="Drop">
+<p><em>Note.</em> Free-text answers on review pages are web content, not an <code>InputField</code>. Whether WebKit curls quotes there is unmeasured.</p>
 </lf-component>
 
 <h2>Open questions</h2>

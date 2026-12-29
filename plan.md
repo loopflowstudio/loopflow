@@ -27,17 +27,18 @@ After this change, typed commands arrive intact in every Loopflow text input on 
 | Noun | Disposition | Reason |
 | --- | --- | --- |
 | `NSTextView.keepTypedText()` | **survives** | Canonical macOS method on existing AppKit type; clears all 4 substitution flags for `VerbatimTyping`, `ChatComposerInputMac`, and `TerminalSearchBar`. |
-| `UITextView.keepTypedText()` | **survives** | The one public iOS spelling; its only outside caller is `ChatComposerInputIOS`. Forwards to the file-private `VerbatimInput.applyVerbatimTyping()` so `LoopflowDesign` exports zero new protocols. |
+| `UITextView.keepTypedText()` | **survives** | The one public iOS spelling; its only outside caller is `ChatComposerInputIOS`. Forwards to the file-private `NativeInput.applyVerbatimTyping()` so `LoopflowDesign` exports zero new protocols. |
 | `UITextField.keepTypedText()` | **deleted** (concept review) | No caller: the only `UITextField`s are SwiftUI-backed and reached by `VerbatimTyping.Probe` through the private helper. A public method nobody calls is a second spelling of the same rule. Add it when a hand-built `UITextField` exists. |
-| `public protocol VerbatimInput` (from `design` candidate patch) | **collapsed** | Narrowed to `private protocol VerbatimInput: UIView` inside `VerbatimTyping.swift`. No external caller needs an existential; `ChatComposerInputIOS` already holds concrete `UITextView`. |
+| `public protocol VerbatimInput` (from `design` candidate patch) | **collapsed** | Built as `private protocol NativeInput: UIView` inside `VerbatimTyping.swift`. No external caller needs an existential; `ChatComposerInputIOS` already holds concrete `UITextView`. |
 | `VerbatimTyping` & `VerbatimTyping.Probe` | **survives** | Zero-ink SwiftUI background probe that locates the covering backing `NSTextView`/`NSTextField` field editor or `UITextView`/`UITextField` and applies verbatim typing. |
 | `VerbatimTyping.Probe.apply()` (iOS) | **deleted** | Collapsed into `VerbatimInput.applyVerbatimTyping()`. |
-| `NativeTextView` typealias in `VerbatimTyping.swift` | **collapsed** | Renamed to `NativeInput` (`NSTextView` on macOS, `any VerbatimInput` on iOS). |
+| `NativeTextView` typealias in `VerbatimTyping.swift` | **collapsed** | `NativeInput` is the `NSTextView` typealias on macOS and the private protocol itself on iOS. |
 | `if lines == .editor` gate in `InputField.input` (iOS) | **deleted** | Every Mobile `InputField` mounts `VerbatimTyping`. |
 | Inline substitution flag lists (`ChatComposerInputMac`, `ChatComposerInputIOS`, `VerbatimTyping.Probe`) | **deleted** | Replaced by `keepTypedText()` / `applyVerbatimTyping()`. |
 | `InputField` `.autocorrectionDisabled()` (macOS) | **survives** | SwiftUI rewrites `isAutomaticSpellingCorrectionEnabled` on focus, so layout-time `keepTypedText()` alone is insufficient for macOS `InputField`. |
 | `InputField.search` / `InputField.code` autocorrection & autocapitalization modifiers (iOS) | **survives** | Distinct from punctuation traits; prose fields keep autocorrection on. |
-| `TerminalSearchBar.controlTextDidBeginEditing` | **survives** | Calls `(field.currentEditor() as? NSTextView)?.keepTypedText()` beside `applyEditorPalette()`. |
+| `TerminalSearchBar.controlTextDidBeginEditing` | **survives** | One `fieldEditor` lookup, then `applyInputPalette(palette)` and `keepTypedText()`. |
+| `TerminalSearchBar.applyEditorPalette()` | **collapsed** (compress) | Folded into the `fieldEditor` accessor; palette behavior unchanged. |
 | `VerbatimTypingTests` (new headless macOS test suite) | **survives** | Consolidates all macOS verbatim typing tests (`InputField`, `ChatComposerInputMac`, `TerminalSearchBar`) in one `.serialized` headless suite with one `enableAutomaticSubstitutions()` helper, eliminating cross-suite `UserDefaults.argumentDomain` races and avoiding `.requiresDisplay`. |
 
 Migration-only pieces: none.
@@ -170,12 +171,12 @@ public extension UITextView {
 
 ## Review targets
 
-Set by the plan-stage concept review (2026-12-28); the built review checks each against `HEAD`.
+All four plan-stage targets met at `adcf356133` (built concept review, 2026-12-28; evidence in `.lf/scratch/concept-review.html`). None open.
 
-1. **One flag list per platform.** Outside tests, `grep -rnE 'isAutomatic\w+Enabled = false|smart\w+Type = \.no' swift` matches only `swift/LoopflowDesign/Controls/VerbatimTyping.swift`.
-2. **Every public spelling has a caller.** `LoopflowDesign` gains exactly `NSTextView.keepTypedText()` (called by `ChatComposerInputMac` and `TerminalSearchBar`) and `UITextView.keepTypedText()` (called by `ChatComposerInputIOS`). No public protocol, no `UITextField.keepTypedText()`.
-3. **Every Mobile `InputField` mode is asserted.** `testInputsKeepStraightPunctuationAndProseAutocorrection` checks all three traits on `.one`, `.growing`, `.editor`, `.search`, `.code` after focus and `insertText`, and that a raw `TextField` beside them stays `.default`.
-4. **The find-bar test runs headless.** `terminalFindBarKeepsTypedTextVerbatim` sits in a suite without `.requiresDisplay` and appears in `scripts/test_desktop.sh --filter VerbatimTypingTests` output.
+- One flag list per platform: grep matches only `VerbatimTyping.swift:10-13,44-46`.
+- Every public spelling has a caller: `ChatComposerInputMac.swift:275`, `TerminalSearchBar.swift:187`, `ChatComposerInputIOS.swift:89`.
+- Every Mobile `InputField` mode asserted: passed on the Simulator at the compress pass (`.lf/scratch/compress-ios.log`).
+- Find-bar test runs headless: rerun at `HEAD`, 17 tests in 2 suites passed (`.lf/scratch/concept-desktop.log`).
 
 ## Edited docs
 
@@ -188,3 +189,5 @@ For `ship-review`. None blocks this change.
 - **Mobile "Reply" is classed as prose.** `TerminalView`'s `InputField("Reply", …, lines: .growing(1...6))` keeps autocorrection, so `lf` typed there can still be rewritten by the keyboard even though quotes and `--` survive. Recorded direction is that prose keeps autocorrection; a field that mostly receives commands may want `.autocorrectionDisabled()` at the call site. Separate outcome, one line, needs a decision on what Reply is for.
 - **macOS single-line fields share one field editor per window.** `VerbatimTyping.Probe`, SwiftUI's `.autocorrectionDisabled()`, and `TerminalSearchBar` each write the same four flags on that shared `NSTextView`, at layout, at focus, and at first edit. A window-level field editor with the flags off would be one owner for every `NSTextField`; SwiftUI owns the window delegate, so the cost is unknown. Note only.
 - **Review page `<textarea>` answers** (`data-question` in `TaskHTMLView` / `MobileReviewPage`) are web content and outside `InputField`. Whether WebKit applies smart punctuation there is unmeasured. Note only.
+- **`applyVerbatimTyping()` is a second private name for `keepTypedText()` on iOS.** It exists so `UITextField` is reachable by the probe without a public method. File-private; note only.
+- **Live keyboard substitutions are unverified headless.** macOS text replacement of `omw` in terminal Find and iOS quote curling on a real keyboard need interactive review.

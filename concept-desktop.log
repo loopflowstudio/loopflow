@@ -1,0 +1,63 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
+[0/1] Planning build
+Building for debugging...
+[0/5] Write swift-version--58304C5D6DBC2206.txt
+[2/6] Emitting module LoopflowMac
+[2/3] Linking LoopflowSwiftPackageTests
+Build complete! (4.87s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 19:24:40.199.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 19:24:40.199.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 19:24:40.199.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 19:24:40.200.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.051 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.617 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.532 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.053 seconds.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.545 seconds.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.125 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.087 seconds.
+◇ Test "Surfaces publish the ground behind their content" started.
+✔ Test "Surfaces publish the ground behind their content" passed after 0.139 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 0.680 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.117 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.128 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.024 seconds.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.044 seconds.
+✔ Suite "Design discipline" passed after 4.149 seconds.
+◇ Suite "Verbatim typing" started.
+◇ Test fieldsKeepTypedTextVerbatimWhenFocused(lines:) started.
+◇ Test case passing 1 argument lines → .one to fieldsKeepTypedTextVerbatimWhenFocused(lines:) started.
+◇ Test case passing 1 argument lines → .growing(ClosedRange(1...6)) to fieldsKeepTypedTextVerbatimWhenFocused(lines:) started.
+✔ Test fieldsKeepTypedTextVerbatimWhenFocused(lines:) with 2 test cases passed after 0.217 seconds.
+◇ Test editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() started.
+✔ Test editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() passed after 0.015 seconds.
+◇ Test composerKeepsTypedTextVerbatim() started.
+✔ Test composerKeepsTypedTextVerbatim() passed after 0.035 seconds.
+◇ Test terminalFindBarKeepsTypedTextVerbatim() started.
+✔ Test terminalFindBarKeepsTypedTextVerbatim() passed after 0.028 seconds.
+✔ Suite "Verbatim typing" passed after 0.297 seconds.
+✔ Test run with 17 tests in 2 suites passed after 4.447 seconds.

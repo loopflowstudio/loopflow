@@ -1,0 +1,13 @@
+<h1>QA: unified verbatim typing</h1>
+<p>No visual change (trait flags only), so no screenshots were taken.</p>
+<h2>Passed</h2>
+<ul>
+<li>macOS: <code>VerbatimTypingTests</code> and <code>DesignDisciplineTests</code> (17 tests). Covers InputField .one/.growing/.editor, the Chat composer and the terminal Find bar.</li>
+<li>iOS Simulator: <code>testInputsKeepStraightPunctuationAndProseAutocorrection</code> and <code>testComposerKeepsTypedTextVerbatim</code> (2 tests).</li>
+<li>Swift multiplatform boundary check.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Live OS text expansion (<code>omw</code>) and iOS keyboard curling need a real keyboard. The headless tests only check the traps and editor flags.</li>
+</ul>
+<h2>Broken</h2><p>Nothing found. No fixes made.</p>

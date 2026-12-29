@@ -299,7 +299,7 @@ jobs:
           fi
           xcodebuild test-without-building -xctestrun "${manifests[0]}" \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR" \
-            -parallel-testing-enabled YES -parallel-testing-worker-count 2 \
+            -parallel-testing-enabled NO \
             -skip-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
             -collect-test-diagnostics never \
             -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"

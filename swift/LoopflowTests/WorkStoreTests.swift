@@ -470,9 +470,31 @@ struct WorkStoreTests {
         let later = UnixSeconds(rawValue: state.observedAt.rawValue + 60)
 
         report.stateReach = .unreachable(lastSeenAt: later, reason: "offline")
+        #expect(report.cachedAt == state.observedAt)
         #expect(report.freshness == "\(MachineReport.asOf(later)) · unreachable: offline")
         report.stateReach = .unreachable(lastSeenAt: earlier, reason: "offline")
         #expect(report.freshness == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
+    }
+
+    @Test func cachedAtDatesTheHeldState() throws {
+        let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
+        let earlier = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
+        var report = MachineReport(label: "Mini", state: state)
+        #expect(report.cachedAt == state.observedAt)
+        report.stateReach = .cached(at: earlier)
+        #expect(report.cachedAt == earlier)
+        report.stateReach = .live
+        #expect(report.cachedAt == nil)
+        report.stateReach = .unreachable(lastSeenAt: earlier, reason: "offline")
+        #expect(report.cachedAt == state.observedAt)
+
+        report.state = nil
+        #expect(report.cachedAt == nil)
+        report.stateReach = .cached(at: nil)
+        #expect(report.cachedAt == nil)
+        report.stateReach = .cached(at: earlier)
+        #expect(report.cachedAt == earlier)
+        #expect(report.staleness == MachineReport.asOf(earlier))
     }
 
     @Test func freshnessWithoutAHeldReport() {

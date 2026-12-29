@@ -452,8 +452,7 @@ struct WorkTreeProjection: Sendable {
 
         for (id, machine) in machines.sorted(by: { $0.key < $1.key }) {
             guard let body = machine.state else { continue }
-            let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
-                               value: body)
+            let state = Report(machine: id, label: machine.label, cachedAt: machine.cachedAt, value: body)
             for record in body.repositories {
                 registrations[record.repositoryId, default: []].append(state.withValue(record))
             }

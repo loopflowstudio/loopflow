@@ -105,8 +105,6 @@ Cargo rejected the planned CLI command. `tests/integration.rs` includes `machine
 
 For `ship-review`. None blocks the outcome.
 
-- **Silence after answering yes** (built review). Nothing prints between `y` and the Machine row, up to minutes for a DMG. `lf machine update` prints `<name>: <old> → <new>` first; add could print `Installing lf <version> on <target>…`. One line.
-- **A failed bare install does not name the action** (built review). `install_bare` errors surface bare (`remote command failed (…)`, `remote must run macOS or Linux`); `update` wraps the same errors in `could not update <name>; …`. One `with_context`.
 - **`BARE_PROBE` and `connection::probe` search different PATHs.** If they disagree, add fails on the second probe and registers nothing. No real case. Note only.
 - **The non-interactive hint still installs the latest release.** `lf machine add -b`, `--json`, and `lf machine ls --check` print `ssh <target> 'curl …/latest/download/install.sh | sh'` for `MissingLf` — the skew this Task removes, one path over. Options: (a) leave it, since it is the only fix that works without a terminal and `lf machine update` repairs the skew; (b) hint `lf machine add <target>` "in a terminal" and delete `INSTALL_COMMAND` / `install_command` (one string, one `ssh::dispatch_tests` row); (c) a consent flag such as `lf machine add --install` so batch callers get the same build — new behavior, separate outcome. Recorded assumption is (a).
 - **`bootstrap_rental` is `install_bare` with the arch known up front.** Folding them costs one probe round trip per rental and touches the Daytona redaction path. Separate outcome, small.

@@ -1,10 +1,14 @@
-at: 863819c0d9c380254cbbf979c3b4d06398fedf27
+at: 8584efa8fdb09b8a81c5b7b7cf0a4087dae82316
 first:
   - path: docs/ops.md
     why: User-facing behavior of machine add on bare hosts
+  - path: docs/lf-reference.md
   - path: rust/loopflow/src/lf/commands/install/remote.rs
-    why: install_bare, shared remote install target
+    why: install_bare and shared RemoteTarget promotion path
+  - path: rust/loopflow/src/lf/commands/install.rs
   - path: rust/loopflow/src/lf/commands/machine.rs
-    why: Add dispatch and confirmed-install flow
+    why: Confirmed bare-host add, progress line, and error context
   - path: rust/loopflow/tests/machine_commands.rs
+    why: Interactive prompt, non-interactive guards, and failure paths
   - path: rust/loopflow/tests/transport/ssh_shells.rs
+    why: End-to-end loopback OpenSSH install proof (Linux CI)

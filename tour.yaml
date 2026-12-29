@@ -1,0 +1,14 @@
+at: 4952c6616d11a58d0243c624268fc623307210e8
+first:
+  - path: DESIGN.md
+    why: CodeSurface contract: line, inset, read-only
+  - path: swift/LoopflowDesign/Data/CodeSurface.swift
+    why: Shared surface aligned with DiffSurface
+  - path: swift/LoopflowDesign/Data/CodeLineScroll.swift
+    why: New shared horizontal-width scroll helper
+  - path: swift/LoopflowDesign/Data/DiffSurface.swift
+  - path: swift/LoopflowiOS/TaskWorkspaceView.swift
+    why: Mobile TaskFileView drops CodeScroll for CodeSurface
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: ratchet count update

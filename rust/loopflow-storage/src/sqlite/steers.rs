@@ -959,14 +959,12 @@ impl SqliteStore {
     ) -> StoreResult<Steer> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let steer = Self::save_task_steer_in(
+        let steer = SteerOwner::Task(task.clone()).save(
             &tx,
-            task,
-            &loopflow_model::durable::Author::Named("loopflow".into()),
-            text,
             source,
             revision,
-            None,
+            &loopflow_model::durable::Author::Named("loopflow".into()),
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
         )?;
         tx.commit()?;
         Ok(steer)
@@ -1385,7 +1383,7 @@ impl SqliteStore {
                 source,
                 "1",
                 &loopflow_model::durable::Author::Named("Loopflow".into()),
-                crate::steer::SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
+                SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
             )?;
         }
         tx.commit()?;
@@ -1579,7 +1577,7 @@ impl SqliteStore {
             &uuid::Uuid::new_v4().to_string(),
             "1",
             &loopflow_model::durable::Author::Named(author.into()),
-            crate::steer::SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
+            SteerMessage::unkeyed(text, SteerDeliveryMode::Immediate),
         )?;
         let steers = take_unread_in(&tx, session)?;
         tx.commit()?;

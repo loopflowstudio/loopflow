@@ -19,6 +19,7 @@ use time::OffsetDateTime;
 use crate::execution::TaskState;
 use crate::planning::{LinearIssueId, LinearProjectId};
 use crate::rows::now_unix;
+use crate::steer::{SteerDeliveryMode, SteerMessage, SteerOwner};
 use crate::work::project::{Project, ProjectId};
 use crate::work::task::NewTask;
 use crate::work::task::{
@@ -977,31 +978,9 @@ impl SqliteStore {
             else {
                 continue;
             };
-            if !loopflow_model::comment::is_direction_comment(
-                &comment.body,
-                comment.author_id.as_deref(),
-            ) {
-                continue;
-            }
-            let comment_id = loopflow_model::comment::comment_revision_id(
-                &comment.id,
-                comment.revision.as_deref(),
-            );
-            let text = loopflow_model::comment::render_comment(
-                &comment.id,
-                &comment.body,
-                comment.author_id.as_deref(),
-                comment.author_name.as_deref(),
-            );
-            if let Some(id) = ingest_linear_comment(
-                &transaction,
-                task_id.as_str(),
-                &comment_id,
-                author.sender_session().as_ref(),
-                comment.author_name.as_deref(),
-                &text,
-                observed_at,
-            )? {
+            if let Some(id) =
+                ingest_linear_comment(&transaction, task_id, comment, &author, observed_at)?
+            {
                 follow_ups_created.push(id);
             }
         }
@@ -1054,14 +1033,12 @@ impl SqliteStore {
                  Title: {}\n\n{}",
                 event.title, event.description,
             );
-            Self::save_task_steer_in(
+            SteerOwner::Task(task_id.clone()).save(
                 &transaction,
-                task_id,
-                &Author::User,
-                &text,
                 &format!("task-definition:{task_id}"),
                 &event.revision,
-                None,
+                &Author::User,
+                SteerMessage::unkeyed(&text, SteerDeliveryMode::Immediate),
             )?;
         }
 
@@ -1733,29 +1710,38 @@ static TASK_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 /// cannot deliver it twice, and a local comment echo adds no direction.
 fn ingest_linear_comment(
     conn: &rusqlite::Transaction<'_>,
-    task_id: &str,
-    comment_id: &str,
-    sender_session: Option<&loopflow_model::id::LfSessionId>,
-    author_name: Option<&str>,
-    text: &str,
+    task: &TaskId,
+    comment: &crate::planning::TrackerComment,
+    author: &loopflow_model::comment::TaskCommentAuthor,
     observed_at: i64,
 ) -> StoreResult<Option<i64>> {
-    if let Some((id, _)) = comment_id.split_once('@') {
+    use loopflow_model::comment::{comment_revision_id, is_direction_comment, render_comment};
+    if !is_direction_comment(&comment.body, comment.author_id.as_deref()) {
+        return Ok(None);
+    }
+    let task_id = task.as_str();
+    let comment_id = comment_revision_id(&comment.id, comment.revision.as_deref());
+    let (id, revision) = if let Some((id, revision)) = comment_id.split_once('@') {
         let prefix = format!("{id}@");
         let latest: Option<String> = conn.query_row(
             "SELECT MAX(comment_id) FROM task_linear_ingested_comments WHERE task_id=?1 AND substr(comment_id, 1, length(?2))=?2",
             params![task_id, prefix], |row| row.get(0),
         )?;
-        if latest.as_deref().is_some_and(|latest| latest > comment_id) {
+        if latest.is_some_and(|latest| latest > comment_id) {
             return Ok(None);
         }
-    }
+        (id, revision)
+    } else {
+        (comment_id.as_str(), "local")
+    };
     let inserted = conn.execute(
         "INSERT OR IGNORE INTO task_linear_ingested_comments
             (task_id, comment_id, ingested_at) VALUES (?1, ?2, ?3)",
         params![task_id, comment_id, observed_at],
     )?;
-    let id = comment_id.split_once('@').map_or(comment_id, |(id, _)| id);
+    if inserted == 0 {
+        return Ok(None);
+    }
     let own_echo: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM task_comments c JOIN tracker_actions e
          ON e.task_id=c.task_id AND e.subject=c.id AND e.kind='comment' WHERE c.id=?1 AND c.task_id=?2
@@ -1763,24 +1749,30 @@ fn ingest_linear_comment(
          AND json_extract(e.value_json,'$.value.body')=c.body)",
         params![id, task_id], |row| row.get(0),
     )?;
-    if inserted == 1 && !own_echo {
-        let steer = SqliteStore::save_task_steer_in(
-            conn,
-            &TaskId::from_raw(task_id),
-            &author_name
-                .map(|name| Author::Named(name.into()))
-                .unwrap_or(Author::User),
-            text,
-            &format!("comment:{id}"),
-            comment_id
-                .split_once('@')
-                .map_or("local", |(_, revision)| revision),
-            sender_session,
-        )?;
-        Ok(Some(steer.sequence))
-    } else {
-        Ok(None)
+    if own_echo {
+        return Ok(None);
     }
+    let text = render_comment(
+        &comment.id,
+        &comment.body,
+        comment.author_id.as_deref(),
+        comment.author_name.as_deref(),
+    );
+    let steer = SteerOwner::Task(task.clone()).save(
+        conn,
+        &format!("comment:{id}"),
+        revision,
+        &comment
+            .author_name
+            .clone()
+            .map(Author::Named)
+            .unwrap_or(Author::User),
+        SteerMessage {
+            sender_session: author.sender_session().as_ref(),
+            ..SteerMessage::unkeyed(&text, SteerDeliveryMode::Immediate)
+        },
+    )?;
+    Ok(Some(steer.sequence))
 }
 
 // Keep physical lookup, correspondence validation and record hydration in the

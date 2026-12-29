@@ -4,6 +4,7 @@ import SwiftUI
 public struct Composer<Content: View>: View {
     let focused: Bool
     let content: Content
+    @Environment(\.ground) private var ground
     @Environment(\.palette) private var palette
 
     public init(focused: Bool = true, @ViewBuilder content: () -> Content) {
@@ -12,9 +13,11 @@ public struct Composer<Content: View>: View {
     }
 
     public var body: some View {
+        let well = palette.definition.codeWell
         content
+            .environment(\.ground, focused ? well.over(ground) : ground)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(focused ? palette.commandBarBase : .clear)
+            .background(focused ? well.color : .clear)
             .overlay(alignment: .top) {
                 if focused { palette.stageEdge.frame(height: Mark.hairline).allowsHitTesting(false) }
             }

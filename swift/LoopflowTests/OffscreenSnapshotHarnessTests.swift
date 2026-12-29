@@ -1325,20 +1325,6 @@ final class WorkWindowSnapshotFixture {
             fields["landed"] = [WorkFixtureTransport.openMerge(from: row), row]
             fields["follow_ups"] = [link]
         }
-        let summary = """
-                Saved drafts now survive a dropped connection. The composer clears a draft only after the server confirms delivery.
-
-                ## Verification
-                Reconnected twice with a draft in flight. Both Macs received a single copy.
-                """
-        let pr: [String: Any] = [
-            "title": "Retain queued drafts", "merge_commit": "abcd1234", "merged_at": NSNull(),
-            "body": ["state": "available", "text": summary],
-        ]
-        let data = try JSONSerialization.data(withJSONObject: pr)
-        if scene != .reviewRevert {
-            await transport.setReviewPr(try JSONDecoder().decode(LandedPr.self, from: data))
-        }
         let row = try #require(sample.landed.first { !$0.open })
         let wave = try #require(row.parentId)
         let local = try #require(store.localMachineId)

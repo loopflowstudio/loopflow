@@ -993,9 +993,9 @@ struct WorkTreeProjection: Sendable {
         liveSession(at: address) != nil
     }
 
-    func hasWakeableSession(_ address: SessionAddress) -> Bool {
-        guard let report = sessionStatuses[address] else { return false }
-        return report.cachedAt == nil && Self.isWakeable(report.value)
+    func wakeableSession(at address: SessionAddress) -> SessionStatus? {
+        guard let report = sessionStatuses[address], report.cachedAt == nil, Self.isWakeable(report.value) else { return nil }
+        return report.value
     }
 
     func machineName(_ id: String) -> String {

@@ -142,8 +142,8 @@ struct WorkSessionPresentation {
     var ownsChatComposer: Bool { !showsTerminal && !isEndedHeadless }
 }
 
-struct SessionNotice: Identifiable, Hashable, Sendable {
-    enum Reason: Hashable, Sendable {
+struct SessionNotice: Identifiable {
+    enum Reason {
         case closed
         case failed(String)
     }
@@ -169,8 +169,12 @@ struct WorkPage: View {
     let selection: ViewAddress.Place
     private var deck: WorkSessionDeckStore { window.deck }
 
-    @State private var readings: [Address: Session] = [:]
-    @State private var feedInterruptions: [Address: SessionNotice.Reason] = [:]
+    private struct Feed {
+        var reading: Session?
+        var interruption: SessionNotice.Reason?
+    }
+
+    @State private var feeds: [Address: Feed] = [:]
     @Environment(\.interfaceDensity) private var density
     @State private var pendingTerminalFocus: Address?
     @State private var checkpointFocus: Int?
@@ -180,7 +184,7 @@ struct WorkPage: View {
     var body: some View {
         let candidates = window.store.projection.chatSessions(for: selection)
         let panes = candidates.compactMap { address -> WorkSessionPresentation? in
-            let reading = readings[address]
+            let reading = feeds[address]?.reading
             if case .workspace(_, let id) = selection, reading?.workspaceId != id { return nil }
             return deck.presentation(for: address, reading: reading, in: window.store.projection)
         }
@@ -192,10 +196,9 @@ struct WorkPage: View {
         let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
         let sessionNotices = candidates.compactMap { address -> SessionNotice? in
-            guard let reason = feedInterruptions[address],
-                  window.store.projection.hasWakeableSession(address),
-                  let status = window.store.projection.sessionStatus(at: address) else { return nil }
-            return SessionNotice(id: address, title: status.value.title, reason: reason)
+            guard let reason = feeds[address]?.interruption,
+                  let session = window.store.projection.wakeableSession(at: address) else { return nil }
+            return SessionNotice(id: address, title: session.title, reason: reason)
         }
         let emptySession = sessions.isEmpty && (checkpoint != nil ||
             (composer.hasDraft && work.map { window.store.projection.children(of: $0).isEmpty } == true))
@@ -211,8 +214,7 @@ struct WorkPage: View {
         }
         .onChange(of: candidates) { _, current in
             let current = Set(current)
-            readings = readings.filter { current.contains($0.key) }
-            feedInterruptions = feedInterruptions.filter { current.contains($0.key) }
+            feeds = feeds.filter { current.contains($0.key) }
         }
         .onChange(of: sessions, initial: true) { _, current in
             _ = deck.panes(for: selection, sessions: current)
@@ -395,18 +397,18 @@ struct WorkPage: View {
     }
 
     private func read(_ address: Address) async {
+        let interruption: SessionNotice.Reason
         do {
             for try await session in await window.store.observeSession(address) {
-                try Task.checkCancellation()
-                readings[address] = session
-                feedInterruptions.removeValue(forKey: address)
+                guard !Task.isCancelled else { return }
+                feeds[address] = Feed(reading: session)
             }
-            guard !Task.isCancelled else { return }
-            feedInterruptions[address] = .closed
+            interruption = .closed
         } catch {
-            guard !Task.isCancelled else { return }
-            feedInterruptions[address] = .failed(error.localizedDescription)
+            interruption = .failed(error.localizedDescription)
         }
+        guard !Task.isCancelled else { return }
+        feeds[address, default: Feed()].interruption = interruption
     }
 }
 

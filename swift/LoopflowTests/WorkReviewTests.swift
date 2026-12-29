@@ -608,6 +608,37 @@ struct WorkReviewTests {
         }
     }
 
+    @Test(arguments: ["location.reload()", "location.href = 'other.html'"])
+    func localReviewPageKeepsDiskFilesOutOfThePageAndFrames(_ navigation: String) async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "page.html")
+        try "<title>Disk</title>Disk".write(to: url, atomically: true, encoding: .utf8)
+        try "<title>Other</title>Other".write(to: directory.appending(path: "other.html"),
+                                             atomically: true, encoding: .utf8)
+        let html = """
+            <title>Supplied</title>
+            <iframe src="other.html"></iframe>
+            <iframe srcdoc="<p>inline</p>"></iframe>
+            <iframe name="sub"></iframe>
+            <a id="anchor" target="sub" href="page.html#end">End</a>
+            <button onclick="\(navigation)">Go</button>
+            """
+        var opened: [TerminalHyperlink] = []
+        let page = TaskHTMLView(path: "page.html", html: html, baseURL: url) { opened.append($0) }
+        let (window, host) = CompanionFixture.mount(page)
+        defer { window.contentView = nil }
+        let web = try await host.waitForReviewPage(title: "Supplied")
+        _ = try await web.evaluateJavaScript("document.getElementById('anchor').click()")
+        _ = try await web.evaluateJavaScript("document.querySelector('button').click()")
+        try await web.clickLink("other.html")
+        try await eventually("sibling link handoff") { opened == [.page(path: "other.html", fragment: nil)] }
+        #expect(web.title == "Supplied")
+        let bodies = try await web.evaluateJavaScript("Array.from(frames, frame => frame.document.body.textContent)")
+        #expect(bodies as? [String] == ["", "inline", ""])
+    }
+
     @Test func localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
         let html = """
             <title>Link test</title>

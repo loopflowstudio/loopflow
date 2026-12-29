@@ -220,6 +220,33 @@ final class SessionChatTests: XCTestCase {
             """, arguments: ["href": href], in: nil, contentWorld: .page)
     }
 
+    func testMobileReviewKeepsSuppliedHTMLAndInlineFrames() async throws {
+        let html = """
+            <title>Review</title>
+            <iframe srcdoc="<p>inline</p>"></iframe>
+            <form action="about:blank"></form>
+            <p id="end">End</p>
+            """
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        var opened: [TerminalHyperlink] = []
+        let view = MobileReviewPage(html: html, path: "page.html", client: server.client(),
+                                    interaction: nil, openLink: { opened.append($0) })
+        try await capture(view, name: "review-navigation") { window in
+            let page = try await Self.reviewPage(in: window)
+            XCTAssertEqual(page.title, "Review")
+            let body = try await page.evaluateJavaScript("frames[0].document.body.textContent")
+            XCTAssertEqual(body as? String, "inline")
+            _ = try await page.evaluateJavaScript("location.href = 'https://example.com/'")
+            _ = try await page.evaluateJavaScript("document.forms[0].submit()")
+            _ = try await page.evaluateJavaScript("location.hash = '#end'")
+            try await Self.until {
+                (try? await page.evaluateJavaScript("document.querySelector(':target')?.id") as? String) == "end"
+            }
+            XCTAssertEqual(page.title, "Review")
+            XCTAssertTrue(opened.isEmpty)
+        }
+    }
+
     func testMobileReviewPageLinkRouting() throws {
         let sheet = MobileSheetStack()
         let notices = NoticeCenter()

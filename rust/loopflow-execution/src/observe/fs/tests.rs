@@ -10,10 +10,7 @@ use loopflow_harness::{transcript, HarnessKind};
 use loopflow_test_support::TestRepo;
 use notify::{event::CreateKind, Event, EventHandler, EventKind, PathsMut, RecursiveMode, Watcher};
 
-use super::{
-    watch_checkout_paths, Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths,
-    FS_EVENT_QUEUE_CAPACITY,
-};
+use super::{Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths, FS_EVENT_QUEUE_CAPACITY};
 #[cfg(target_os = "macos")]
 use crate::observe::{
     derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot,
@@ -49,8 +46,9 @@ impl Watcher for Backend {
     }
 
     fn paths_mut(&mut self) -> Box<dyn PathsMut + '_> {
-        let _ = self.applying.send(());
-        let _ = self.resume.recv_timeout(WAIT);
+        if self.applying.send(()).is_ok() {
+            let _ = self.resume.recv_timeout(WAIT);
+        }
         Box::new(BackendBatch {
             backend: self,
             batch: Batch::default(),
@@ -122,6 +120,43 @@ fn fake_cache() -> (Arc<Cache>, BackendControl) {
             committed: finished,
         },
     )
+}
+
+#[derive(Debug)]
+pub(crate) struct FakeFsWatch {
+    queue: Arc<super::FsEventQueue>,
+    committed: mpsc::Receiver<Batch>,
+}
+
+impl Cache {
+    pub(crate) fn with_fake_watcher() -> (Arc<Self>, FakeFsWatch) {
+        // Dropping the pause controls lets every backend commit proceed immediately.
+        let (cache, BackendControl { committed, .. }) = fake_cache();
+        let queue = cache.fs_watcher().unwrap().queue.clone();
+        (cache, FakeFsWatch { queue, committed })
+    }
+}
+
+impl FakeFsWatch {
+    // Wait for the worker, independently of whether any listener was notified.
+    fn flush(&self) {
+        let (processed, done) = mpsc::channel();
+        let mut state = self.queue.state.lock().unwrap();
+        state.processed = Some(processed);
+        self.queue.ready.notify_one();
+        drop(state);
+        done.recv().unwrap();
+    }
+
+    pub(crate) fn installed(&self) -> HashSet<PathBuf> {
+        self.flush();
+        self.committed.try_recv().unwrap().added
+    }
+
+    pub(crate) fn push_batch(&self, events: impl IntoIterator<Item = Event>) {
+        self.queue.push_batch(events.into_iter().map(Ok));
+        self.flush();
+    }
 }
 
 fn wait_for(mut ready: impl FnMut() -> bool) {
@@ -251,7 +286,8 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
 fn an_unpreparable_checkout_is_refused_before_registration() {
     const CHECKOUT: &str = "LOOPFLOW_TEST_WATCH_CHECKOUT";
     if let Some(checkout) = std::env::var_os(CHECKOUT) {
-        let error = watch_checkout_paths(Path::new(&checkout), |_| {})
+        let error = Cache::shared()
+            .watch_checkout_paths(Path::new(&checkout), |_| {})
             .expect_err("the missing checkout must fail before a watch is registered");
         assert_eq!(
             error.downcast_ref::<io::Error>().unwrap().kind(),
@@ -333,7 +369,7 @@ fn a_burst_commits_once_and_keeps_working_when_one_root_fails() {
     assert!(failed_event.recv_timeout(WAIT).unwrap().is_err());
 
     let queue = &cache.fs_watcher().unwrap().queue;
-    queue.push(create(b.path().join("after.txt")));
+    queue.push_batch([create(b.path().join("after.txt"))]);
     assert_eq!(
         second_event.recv_timeout(WAIT).unwrap().unwrap(),
         ["after.txt"]
@@ -365,14 +401,16 @@ fn a_blocked_listener_keeps_watches_unlocked_and_overflow_rescans_once() {
     assert_eq!(control.finish_batch().added.len(), 2);
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
 
-    watcher.queue.push(create(index));
+    watcher.queue.push_batch([create(index)]);
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [".git/index"]);
-    for _ in 0..=FS_EVENT_QUEUE_CAPACITY + 1 {
-        watcher.queue.push(create(metadata.join("storm.txt")));
-    }
+    watcher
+        .queue
+        .push_batch((0..=FS_EVENT_QUEUE_CAPACITY + 1).map(|_| create(metadata.join("storm.txt"))));
     resume.send(()).unwrap();
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);
-    watcher.queue.push(create(metadata.join("scratch/note.md")));
+    watcher
+        .queue
+        .push_batch([create(metadata.join("scratch/note.md"))]);
     assert_eq!(
         events.recv_timeout(WAIT).unwrap().unwrap(),
         ["scratch/note.md"]
@@ -431,7 +469,9 @@ fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
         find().is_none(),
         "the miss stays cached until a create event"
     );
-    watcher.queue.push(create(path.canonicalize().unwrap()));
+    watcher
+        .queue
+        .push_batch([create(path.canonicalize().unwrap())]);
     wait_for(|| {
         cache.refresh_due_at(SystemTime::now() + TURN_HINTED + Duration::from_millis(10));
         held.changed()

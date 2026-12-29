@@ -1629,12 +1629,21 @@ steering and switching Work preserve the terminal grid on your Machine.
   Run starts. If the Task has ended or been removed, the explanation appears in
   a Notice instead.
 - **Work actions.** Open the header’s `···` menu for
-  **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
-  **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
-  with any refusal reason) alongside Chat activity, **Live tail**, and Session
-  switching. **Auto** runs through checkpoints and merges without waiting;
-  **Attend** routes checkpoints to you. Repository Work omits **Complete Work**
-  and **Abandon Work** (and has no **Complete** swipe in the list).
+  **Run**, **Continue**, **Pause**, **Interrupt step**, **Review checkpoint**,
+  **Turn Auto on/off**, **Attend** or **Unattend**, **Complete Work**,
+  **Start from…**, and **Abandon Work** (along with any refusal reason)
+  alongside Chat activity, **Live tail**, and Session switching. **Auto** runs
+  through checkpoints and merges without waiting; **Attend** routes checkpoints
+  to you. Repository Work omits **Complete Work** and **Abandon Work** (and has
+  no **Complete** swipe in the list).
+
+  For example, tap **Pause** on a running Work (**Working**): its row and
+  **Agents** tile switch to **Pausing…** without a status dot while the Machine
+  stops the Run. Until a fresh reading arrives with the Machine’s status word
+  (**Stopped**, **Failed**, or **Waiting**), the Work stays under **Working**
+  with its **Agents** count and active agent label unchanged, and Run controls
+  stay disabled in the `···` menu. If the Machine refuses the pause, the prior
+  status returns; if the link drops, the row shows the last report time instead.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
   The row returns immediately. If the connection drops, Mobile waits for the

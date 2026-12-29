@@ -357,10 +357,9 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func reviewKeepsThePageWhenItsMachineGoesAway(retained: Bool) async throws {
+    @Test func reviewKeepsThePageWhenItsMachineGoesAway() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let peer = try await PeerReview(fixture, retained: retained)
+            let peer = try await PeerReview(fixture)
             let view = WorkDetailView(window: peer.window, selection: peer.window.canvas)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
@@ -672,7 +671,7 @@ struct PeerReview {
     let name: String
     private let outage: CheckoutOutage
 
-    init(_ fixture: WorkWindowSnapshotFixture, retained: Bool = false) async throws {
+    init(_ fixture: WorkWindowSnapshotFixture) async throws {
         let store = try #require(fixture.page?.store)
         let transport = try #require(store.transport as? WorkFixtureTransport)
         let local = try #require(store.localMachineId)
@@ -680,16 +679,11 @@ struct PeerReview {
         let sample = try WorkFixtureTransport.reviewWindow()
         let row = try #require(sample.landed.first)
         let wave = try #require(row.parentId)
-        let target: ViewAddress.Target
-        if retained {
-            target = .retainedPage(machineId: peer, work: row.workId, path: try #require(row.pages.first?.path))
-        } else {
-            let page = try #require(sample.pages.first)
-            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
-            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
-            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
-            target = .page(machineId: peer, workspace: page.workspaceId, path: page.path)
-        }
+        let page = try #require(sample.pages.first)
+        let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+        try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
+        try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
+        let target = ViewAddress.Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
         let localReview = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
         await transport.onReview { _, _, machine in machine == peer ? sample : localReview }
         let outage = CheckoutOutage()

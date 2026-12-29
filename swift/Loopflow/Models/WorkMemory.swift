@@ -1,30 +1,5 @@
 import Foundation
 
-/// Work selected by repository scope, Wave address or ID, or Task identifier or ID.
-public enum MemoryTarget: Hashable, Sendable, Encodable {
-    case ambient
-    case repository
-    case wave(String)
-    case task(String)
-
-    public var id: String? {
-        switch self {
-        case .ambient, .repository: nil
-        case .wave(let id), .task(let id): id
-        }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        let fields: TaggedFields = switch self {
-        case .ambient: TaggedFields("ambient")
-        case .repository: TaggedFields("repository")
-        case .wave(let id): TaggedFields("wave", ["id": id])
-        case .task(let id): TaggedFields("task", ["id": id])
-        }
-        try fields.encode(to: encoder, tag: "kind")
-    }
-}
-
 /// One note. Its text is its body; the first line reads as its heading.
 public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -78,16 +53,4 @@ public struct WorkMemoryReading: Decodable, Equatable, Sendable {
 
     /// Whether the note belongs to the selected Work rather than an ancestor.
     public func isLocal(_ entry: WorkMemoryEntry) -> Bool { entry.owner == selected }
-}
-
-public struct MemoryListArgs: Encodable, Equatable, Sendable {
-    public let target: MemoryTarget
-    public let local: Bool
-    public let retired: Bool
-
-    public init(target: MemoryTarget, local: Bool, retired: Bool) {
-        self.target = target
-        self.local = local
-        self.retired = retired
-    }
 }

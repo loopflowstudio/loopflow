@@ -10,8 +10,6 @@ use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 use serde_json::Value;
 
-use crate::lf::commands::memory::Target as MemoryTarget;
-use crate::lf::commands::write::Write;
 use crate::server::page_grant::{granted, CREATION_ID_SENTINEL};
 use crate::server::schema;
 use crate::server::wire::Operation;
@@ -122,7 +120,8 @@ fn compile_operation(
     }
 
     // Authors may name Work as people do; the wire takes its ID.
-    for field in ["work_id", "parent_id"] {
+    let promotion = (kind == "memory.promote").then_some("target");
+    for field in ["work_id", "parent_id"].into_iter().chain(promotion) {
         let Some(named) = object.get(field).and_then(Value::as_str) else {
             continue;
         };
@@ -155,7 +154,11 @@ fn compile_operation(
             "creation_id" => Some(Value::from(CREATION_ID_SENTINEL)),
             "parent_id" => repository(),
             "repository" if kind.starts_with("memory.") => repository(),
-            "target" if kind == "memory.add" => Some(serde_json::to_value(MemoryTarget::Ambient)?),
+            "work_id" if kind == "memory.add" => match checkout.steer {
+                Some(SteerTarget::Work { work_id }) => Some(Value::from(work_id.as_str())),
+                Some(SteerTarget::Session { .. }) => repository(),
+                _ => None,
+            },
             "target" if kind == "steer.send" => {
                 checkout.steer.map(serde_json::to_value).transpose()?
             }
@@ -178,28 +181,9 @@ fn compile_operation(
     }
 
     // Strict wire validation via deserializing `Operation` (enforces `deny_unknown_fields`).
-    let mut operation = serde_json::from_value(value).map_err(|err| {
+    serde_json::from_value(value).map_err(|err| {
         anyhow::anyhow!("line {line}: <{elem} data-lf=…> invalid `{kind}` operation: {err}")
-    })?;
-
-    // Freeze additions to the page's Work. An ambient promotion stays relative.
-    if let Operation::Write(Write::MemoryAdd {
-        repository,
-        target: target @ MemoryTarget::Ambient,
-        ..
-    }) = &mut operation
-    {
-        *target = match checkout.steer {
-            Some(SteerTarget::Work { work_id }) if work_id.as_str() != repository.as_str() => {
-                MemoryTarget::Task(work_id.to_string())
-            }
-            Some(SteerTarget::Work { .. } | SteerTarget::Session { .. }) => MemoryTarget::Repository,
-            _ => bail!(
-                "line {line}: <{elem} data-lf=…> `{kind}` requires `target` because the page's Work is unregistered"
-            ),
-        };
-    }
-    Ok(operation)
+    })
 }
 
 fn quoted_list(fields: &[&str]) -> String {
@@ -247,7 +231,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn additions_freeze_the_page_owner_but_promotions_keep_ambient() {
+    fn additions_freeze_the_page_owner_and_promotions_default_to_one_step() {
         use loopflow_model::contract::SteerTarget;
         use serde_json::json;
 
@@ -257,18 +241,15 @@ mod tests {
         let work = |id: &WorkId| SteerTarget::Work {
             work_id: id.clone(),
         };
-        for (steer, target) in [
-            (work(&task), json!({"kind":"task","id":task})),
-            (work(&wave), json!({"kind":"task","id":wave})),
-            (
-                work(&WorkId::parse(repo.as_str()).unwrap()),
-                json!({"kind":"repository"}),
-            ),
+        for (steer, owner) in [
+            (work(&task), json!(task)),
+            (work(&wave), json!(wave)),
+            (work(&WorkId::parse(repo.as_str()).unwrap()), json!(repo)),
             (
                 SteerTarget::Session {
                     session_id: "session_test".into(),
                 },
-                json!({"kind":"repository"}),
+                json!(repo),
             ),
         ] {
             let checkout = Checkout {
@@ -276,19 +257,24 @@ mod tests {
                 repository: Some(repo.clone()),
                 steer: Some(&steer),
             };
-            let (_, actions) = super::expand(&checkout, r#"
+            let (_, actions) = super::expand(
+                &checkout,
+                r#"
                 <button data-lf='{"kind":"memory.add","body":"Note"}'></button>
-                <button data-lf='{"kind":"memory.add","target":{"kind":"ambient"},"body":"Note"}'></button>
-                <button data-lf='{"kind":"memory.add","target":{"kind":"ambient","id":null},"body":"Note"}'></button>
-                <button data-lf='{"kind":"memory.promote","id":"mem_1","target":{"kind":"ambient"}}'></button>
-            "#).unwrap();
+                <button data-lf='{"kind":"memory.promote","id":"mem_1"}'></button>
+                <button data-lf='{"kind":"memory.promote","id":"mem_1","target":null}'></button>
+            "#,
+            )
+            .unwrap();
             assert_eq!(
                 actions[0],
-                json!({"kind":"memory.add","body":"Note","repository":repo,"target":target})
+                json!({"kind":"memory.add","body":"Note","repository":repo,"work_id":owner})
             );
-            assert_eq!(actions[1], actions[0]);
-            assert_eq!(actions[2], actions[0]);
-            assert_eq!(actions[3]["target"], json!({"kind":"ambient"}));
+            assert_eq!(
+                actions[1],
+                json!({"kind":"memory.promote","id":"mem_1","repository":repo,"target":null})
+            );
+            assert_eq!(actions[2], actions[1]);
         }
     }
 
@@ -299,7 +285,7 @@ mod tests {
             repository: None,
             steer: None,
         };
-        let add = r#"{"kind":"memory.add","body":"Note","target":{"kind":"ambient"}}"#;
+        let add = r#"{"kind":"memory.add","body":"Note"}"#;
         let error = compile_operation(&checkout, add, "button", 1).unwrap_err();
         assert!(
             error.to_string().contains("requires `repository`"),
@@ -307,10 +293,7 @@ mod tests {
         );
         checkout.repository = Some(RepositoryId::new());
         let error = compile_operation(&checkout, add, "button", 1).unwrap_err();
-        assert!(error.to_string().contains("requires `target`"), "{error}");
-        let promote = r#"{"kind":"memory.promote","id":"mem_1"}"#;
-        let error = compile_operation(&checkout, promote, "button", 1).unwrap_err();
-        assert!(error.to_string().contains("requires `target`"), "{error}");
+        assert!(error.to_string().contains("requires `work_id`"), "{error}");
         let foreign = r#"<button data-lf='{"kind":"memory.retire","repository":"repo_44444444444444444444444444444444","id":"mem_1"}'></button>"#;
         let error = super::expand(&checkout, foreign).unwrap_err();
         assert!(

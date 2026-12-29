@@ -3892,26 +3892,6 @@
       ],
       "type": "object"
     },
-    "ListArgs": {
-      "additionalProperties": false,
-      "properties": {
-        "local": {
-          "type": "boolean"
-        },
-        "retired": {
-          "type": "boolean"
-        },
-        "target": {
-          "$ref": "#/$defs/Target"
-        }
-      },
-      "required": [
-        "target",
-        "local",
-        "retired"
-      ],
-      "type": "object"
-    },
     "ListedRun": {
       "additionalProperties": false,
       "properties": {
@@ -9402,34 +9382,37 @@
           "description": "`lf memory list`: active or historical notes on this Work and its ancestors.",
           "examples": [
             {
-              "args": {
-                "local": false,
-                "retired": false,
-                "target": {
-                  "id": "task_11111111111111111111111111111111",
-                  "kind": "task"
-                }
-              },
-              "directory": "/repo",
-              "kind": "memory.ls"
+              "kind": "memory.ls",
+              "local": false,
+              "repository": "repo_33333333333333333333333333333333",
+              "retired": false,
+              "work_id": "task_11111111111111111111111111111111"
             }
           ],
           "properties": {
-            "args": {
-              "$ref": "#/$defs/ListArgs"
-            },
-            "directory": {
-              "type": "string"
-            },
             "kind": {
               "const": "memory.ls",
               "type": "string"
+            },
+            "local": {
+              "type": "boolean"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "retired": {
+              "type": "boolean"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
-            "directory",
-            "args"
+            "repository",
+            "work_id",
+            "local",
+            "retired"
           ],
           "type": "object",
           "x-audience": "public",
@@ -15786,71 +15769,6 @@
       ],
       "type": "object"
     },
-    "Target": {
-      "description": "Which Work owns or inherits the note. Ambient follows the checkout when one is supplied.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "ambient",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "repository",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "wave",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "id"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "id"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "Task": {
       "properties": {
         "assignee": {
@@ -19870,10 +19788,7 @@
               "body": "Keep the receipt.",
               "kind": "memory.add",
               "repository": "repo_33333333333333333333333333333333",
-              "target": {
-                "id": "task_11111111111111111111111111111111",
-                "kind": "task"
-              }
+              "work_id": "task_11111111111111111111111111111111"
             }
           ],
           "properties": {
@@ -19887,14 +19802,14 @@
             "repository": {
               "type": "string"
             },
-            "target": {
-              "$ref": "#/$defs/Target"
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
             "kind",
             "repository",
-            "target",
+            "work_id",
             "body"
           ],
           "type": "object",
@@ -19960,15 +19875,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.",
+          "description": "`lf memory promote`: move a note to the selected ancestor; null moves it one step up.",
           "examples": [
             {
               "id": "mem_11111111111111111111111111111111",
               "kind": "memory.promote",
               "repository": "repo_33333333333333333333333333333333",
-              "target": {
-                "kind": "ambient"
-              }
+              "target": null
             }
           ],
           "properties": {
@@ -19983,7 +19896,14 @@
               "type": "string"
             },
             "target": {
-              "$ref": "#/$defs/Target"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -22279,8 +22199,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 57,
-  "x-revision": 57,
+  "x-min-revision": 58,
+  "x-revision": 58,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

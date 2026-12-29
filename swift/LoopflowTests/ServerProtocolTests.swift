@@ -408,13 +408,12 @@ struct ServerProtocolTests {
     @Test func workMemoryReadsAndWritesUseTheSharedFixtures() throws {
         let repository = WorkId("repo_33333333333333333333333333333333")
         let id = "mem_11111111111111111111111111111111"
-        let task = MemoryTarget.task("task_11111111111111111111111111111111")
-        let args = MemoryListArgs(target: task, local: false, retired: false)
+        let task = WorkId("task_11111111111111111111111111111111")
         let operations: [(String, ServerOperation)] = [
-            ("memory_list", .read(.memoryLs(directory: "/repo", args: args))),
-            ("memory_add", .command(.memoryAdd(repository: repository, target: task, body: "Keep the receipt."))),
+            ("memory_list", .read(.memoryLs(repository: repository, workId: task, local: false, retired: false))),
+            ("memory_add", .command(.memoryAdd(repository: repository, workId: task, body: "Keep the receipt."))),
             ("memory_edit", .command(.memoryEdit(repository: repository, id: id, body: "Keep the immutable receipt."))),
-            ("memory_promote", .command(.memoryPromote(repository: repository, id: id, target: .ambient))),
+            ("memory_promote", .command(.memoryPromote(repository: repository, id: id, target: nil))),
             ("memory_retire", .command(.memoryRetire(repository: repository, id: id))),
         ]
         for (name, operation) in operations {
@@ -426,7 +425,7 @@ struct ServerProtocolTests {
             return
         }
         let notes = try result.decode(WorkMemoryReading.self)
-        #expect(notes.selected == WorkId("task_11111111111111111111111111111111"))
+        #expect(notes.selected == task)
         #expect(notes.entries.last?.owner == repository)
         #expect(notes.entries.map(notes.isLocal) == [true, false])
         #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])

@@ -1,7 +1,7 @@
-# Nullable `MachineReading.label` requires protocol revision 57
+# Machine readings allow a null label
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Revision 57 requires an exact match. Older clients receive
+servers together. Revision 58 requires an exact match. Older clients receive
 `incompatible` at handshake. No SQLite migration or manual cleanup is required.
 
 Clients of `machines.state`, `lf machine state --json`, and `lf ready --json`

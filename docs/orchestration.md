@@ -586,26 +586,32 @@ and expands:
   an adopted Session, `work.update`, `steer.send`, and memory writes.
   Omit `creation_id` to generate one per click.
 
-Memory buttons carry the checkout's `repository` ID, so Desktop and Mobile can
-run them on any Machine with that repository registered.
+Memory buttons carry the checkout's `repository` ID. Desktop and Mobile can
+run them on any Machine where the repository is registered, even if the
+checkout folder is missing.
 
-- For `memory.add`, omit `target` or use `{"kind":"ambient"}` to save to the
-  page's Work. The compiler resolves that Work at build time and fails if it
-  is unregistered. Repository and Session pages save to the repository.
-- For `memory.edit`, `memory.promote`, and `memory.retire`, use a full ID or a
-  unique prefix from `lf memory ls`. Promotion requires a target. Use
-  `{"kind":"ambient"}` to move the note one level up.
+- `memory.add` saves to the page's Work by default. Repository and Session
+  pages save to the repository. Set `work_id` to choose another Work.
+- `memory.edit`, `memory.promote`, and `memory.retire` take a note ID or unique
+  prefix from `lf memory ls`. Promotion moves one level up when `target` is
+  omitted or `null`. Set `target` to choose a specific ancestor.
+
+Both `work_id` and `target` accept a Work ID or an address such as `billing`
+or `LOO-14`. `lf page build` resolves addresses in this repository and fails
+if it cannot find the Work. The serving Machine checks IDs when the button runs.
 
 ```html
 <button data-lf='{"kind":"memory.add","body":"Retry budgets reset per Task, not per process."}'>Save note</button>
 <button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
+<button data-lf='{"kind":"memory.promote","id":"mem_4d8b"}'>Promote one level up</button>
+<button data-lf='{"kind":"memory.promote","id":"mem_4d8b","target":"billing"}'>Promote to billing</button>
 ```
 
 In the browser, **Run** applies the change and shows the note's full ID for use
 with `lf memory show`. On Desktop and Mobile, confirm in the native dialog.
 **Cancel** restores the button without sending the change.
 
-An ID found only in Personal Work or another repository appears as missing.
+A note ID found only in Personal Work or another repository appears as missing.
 To edit a Personal note, use
 [`lf memory edit`](work.md#memory) with its full ID.
 

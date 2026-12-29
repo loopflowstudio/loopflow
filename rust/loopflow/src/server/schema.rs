@@ -1041,7 +1041,7 @@ mod tests {
     #[test]
     fn current_operations_name_each_id_one_way() {
         // A path or a Wave name still stands for the Work these name.
-        const NOT_YET_BY_ID: [(&str, &str); 16] = [
+        const NOT_YET_BY_ID: [(&str, &str); 15] = [
             // A definition is a file in a checkout.
             ("config.scope", "directory"),
             ("config.show", "directory"),
@@ -1050,7 +1050,6 @@ mod tests {
             ("flow.run", "directory"),
             ("flow.show", "directory"),
             ("memory.budget", "directory"),
-            ("memory.ls", "directory"),
             ("repo.ci", "wave"),
             ("repo.tracker", "directory"),
             // A selector a person types, not an ID.

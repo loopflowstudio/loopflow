@@ -112,21 +112,25 @@ fn execution(
                 .as_ref()
                 .filter(|_| local.as_ref() == Some(&machine.machine))
                 .map(|store| &store.sqlite);
-            match machine.reading {
+            let name = if here.is_some() {
+                machine.trimmed_label().unwrap_or("this Machine")
+            } else {
+                machine.display_name()
+            };
+            match &machine.reading {
                 MachineReadingValue::Live { value } => {
-                    println!("{}", machine.label);
+                    println!("{name}");
                     print_state(value, ready, here)?;
                 }
                 MachineReadingValue::Cached { at, value } => {
                     println!(
-                        "{}: as of {}",
-                        machine.label,
+                        "{name}: as of {}",
                         loopflow_execution::output::format_time(at.0)
                     );
                     print_state(value, ready, here)?;
                 }
                 MachineReadingValue::Unreachable { reason, .. } => {
-                    println!("{}: unreachable ({reason})", machine.label);
+                    println!("{name}: unreachable ({reason})");
                 }
                 _ => {}
             }
@@ -135,17 +139,25 @@ fn execution(
     Ok(())
 }
 
-fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> anyhow::Result<()> {
-    for limit in state.provider_limits {
+fn print_state(
+    state: &MachineState,
+    ready: bool,
+    here: Option<&SqliteStore>,
+) -> anyhow::Result<()> {
+    for limit in &state.provider_limits {
         println!("  {}", limit.sentence);
     }
-    if let Some(disk) = state.disk {
+    if let Some(disk) = &state.disk {
         println!("  {}", disk.sentence);
     }
     let mut printed_landing = false;
     if !ready {
-        for workspace in state.unbound_workspaces {
-            if let Some(landing) = workspace.landing.filter(|l| !l.state.is_terminal()) {
+        for workspace in &state.unbound_workspaces {
+            if let Some(landing) = workspace
+                .landing
+                .as_ref()
+                .filter(|l| !l.state.is_terminal())
+            {
                 println!("  {}: {}", workspace.path, landing.sentence);
                 printed_landing = true;
             }
@@ -164,14 +176,11 @@ fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> 
     let labels = loopflow_execution::ops::machine_state::work_labels(
         state.works.iter().map(|work| &work.work_id),
     )?;
-    for work in state.works {
+    for work in &state.works {
         let label = &labels[&work.work_id];
         let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
-            println!(
-                "  {label}{attended}: {}",
-                super::work::execution_line(&work)
-            );
+            println!("  {label}{attended}: {}", super::work::execution_line(work));
             continue;
         }
         for checkpoint in work

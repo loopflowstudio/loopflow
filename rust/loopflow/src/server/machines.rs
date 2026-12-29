@@ -122,7 +122,9 @@ pub(super) fn resolve(
 ) -> MachineReadingValue<MachineState> {
     match answer {
         Ok(value) => MachineReadingValue::Live { value },
-        Err(error) if wrong_machine(&error) => unreachable(machine, error.to_string()),
+        Err(error) if wrong_machine(&error) => {
+            unreachable(machine, "Peer did not identify the expected Machine".into())
+        }
         Err(error) => {
             cached().map_or_else(|| unreachable(machine, error.to_string()), cached_reading)
         }
@@ -144,28 +146,18 @@ fn cached_reading(value: MachineState) -> MachineReadingValue<MachineState> {
     }
 }
 
-pub(super) fn held(reading: &MachineReadingValue<MachineState>) -> Option<&MachineState> {
-    match reading {
-        MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-            Some(value)
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn named<T>(machine: &Machine, reading: MachineReadingValue<T>) -> MachineReading<T> {
-    let label = machine
-        .label
-        .as_ref()
-        .filter(|s| !s.trim().is_empty())
-        .cloned()
-        .or_else(|| {
-            machine
-                .is_local()
-                .then(store::ownership::local_label)
-                .filter(|s| !s.trim().is_empty())
-        })
-        .unwrap_or_else(|| machine.id.to_string());
+    let trimmed = |name: &str| {
+        let name = name.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    };
+    let label = machine.label.as_deref().and_then(trimmed).or_else(|| {
+        machine
+            .is_local()
+            .then(store::ownership::local_label)
+            .as_deref()
+            .and_then(trimmed)
+    });
     MachineReading {
         machine: machine.id.clone(),
         label,
@@ -213,7 +205,7 @@ impl PeerWatch {
                 old => {
                     changed = true;
                     let previous = match old {
-                        Some(old) => held(&old.outcome.borrow().reading).cloned(),
+                        Some(old) => old.outcome.borrow().reading.held().cloned(),
                         None => {
                             let id = machine.id.clone();
                             tokio::task::spawn_blocking(move || {
@@ -297,7 +289,7 @@ impl PeerWatch {
                     .await
                     .expect_err("peer stream ends with its reason");
                 if send.send_if_modified(|report| {
-                    let next = resolve(&remote, Err(error), || held(&report.reading).cloned());
+                    let next = resolve(&remote, Err(error), || report.reading.held().cloned());
                     let changed = report.pending.take().is_some()
                         || !report.attempted
                         || report.reading != next;
@@ -341,7 +333,7 @@ async fn follow(
             if !current.accepts(answers) {
                 return Ok(());
             }
-            held(&current.reading) == Some(&state)
+            current.reading.held() == Some(&state)
         };
         let state = if unchanged {
             state
@@ -429,6 +421,20 @@ mod tests {
     use tokio::sync::Notify;
 
     #[test]
+    fn peer_readings_only_publish_nonblank_labels() {
+        let mut peer = machine();
+        for (label, expected) in [
+            (None, None),
+            (Some("  "), None),
+            (Some(" Mini "), Some("Mini")),
+        ] {
+            peer.label = label.map(str::to_owned);
+            let row = super::named(&peer, MachineReadingValue::Live { value: () });
+            assert_eq!(row.label.as_deref(), expected);
+        }
+    }
+
+    #[test]
     fn cold_watch_wakes_on_failure_and_rejects_a_different_machine() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -460,7 +466,8 @@ mod tests {
                 } else {
                     assert!(matches!(
                         watch.reading().reading,
-                        MachineReadingValue::Unreachable { .. }
+                        MachineReadingValue::Unreachable { reason, .. }
+                            if reason == "Peer did not identify the expected Machine"
                     ));
                 }
             }

@@ -9,9 +9,10 @@ use loopflow_execution::command::CommandIo;
 use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
+use loopflow_execution::set_aside::describe_machines;
 use loopflow_execution::store::{read_existing_registry, Store};
 use loopflow_model::contract::{
-    FleetState, FollowUp, LandedRow, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
+    FleetState, FollowUp, LandedRow, SetAside, Work, WorkDetail, WorkExecution,
 };
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -566,23 +567,20 @@ fn print_saved_tree<'a>(works: &'a [Work], aside: &[WorkId]) -> Vec<&'a Work> {
 }
 
 fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
-    let mut reasons: HashMap<_, BTreeMap<&str, Vec<&str>>> = hidden
+    let mut reasons: HashMap<_, BTreeMap<&str, Vec<_>>> = hidden
         .iter()
         .map(|work| (&work.id, BTreeMap::new()))
         .collect();
     for machine in &fleet.machines {
-        let state = match &machine.reading {
-            MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
-                value
-            }
-            _ => continue,
+        let Some(state) = machine.reading.held() else {
+            continue;
         };
         for registration in &state.repositories {
             if let Some(group) = reasons.get_mut(&registration.repository_id) {
                 group
                     .entry(&registration.sentence)
                     .or_default()
-                    .push(&machine.label);
+                    .push(machine);
             }
         }
     }
@@ -590,7 +588,7 @@ fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
     for work in hidden {
         let detail = reasons[&work.id]
             .iter()
-            .map(|(sentence, labels)| format!("{sentence} ({})", labels.join(", ")))
+            .map(|(sentence, machines)| format!("{sentence} ({})", describe_machines(machines)))
             .collect::<Vec<_>>()
             .join(" · ");
         println!("  {} — {detail}", work_label(work));

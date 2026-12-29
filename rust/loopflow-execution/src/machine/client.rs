@@ -1044,23 +1044,28 @@ pub fn wrong_machine(error: &anyhow::Error) -> bool {
         .is_some_and(|data| data["identity_mismatch"] == true)
 }
 
+// Keep the exact configured key for the suggested command.
+fn check_target(machine: &Machine) -> Option<&str> {
+    machine
+        .label
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+}
+
 /// Name the unreachable Machine while retaining a peer's typed refusal.
 pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error {
     let refusal = Error::refused(&error, ErrorCode::Unavailable);
     if refusal.code != ErrorCode::Unavailable || refusal.data.is_some() {
         return error;
     }
-    let name = machine.name();
-    let check = status_command(&name);
-    // SSH failures, timeouts and an exited `lf` already include a check.
-    let message = if refusal.message.contains("`ssh ") || refusal.message.contains(&check) {
-        refusal.message
-    } else {
-        format!(
-            "{name} is unavailable: {}; check `{check}`",
-            refusal.message
-        )
-    };
+    let mut message = refusal.message;
+    if let Some(name) = check_target(machine) {
+        let check = status_command(name);
+        // SSH failures, timeouts and an exited `lf` already include a check.
+        if !message.contains("`ssh ") && !message.contains(&check) {
+            message = format!("{name} is unavailable: {message}; check `{check}`");
+        }
+    }
     Error::new(ErrorCode::Unavailable, message)
         .with(serde_json::json!({
             "resource": "machine",
@@ -1080,12 +1085,14 @@ fn unanswered(
     if !timed_out(&error) {
         return error;
     }
-    let name = machine.name();
-    let message = anyhow::anyhow!(
-        "{name} did not answer within {}s; check `{}`",
-        within.as_secs_f64().ceil(),
-        status_command(&name)
-    );
+    let seconds = within.as_secs_f64().ceil();
+    let message = match check_target(machine) {
+        Some(name) => anyhow::anyhow!(
+            "{name} did not answer within {seconds}s; check `{}`",
+            status_command(name)
+        ),
+        None => anyhow::anyhow!("Machine did not answer within {seconds}s"),
+    };
     match code {
         ErrorCode::OutcomeUnknown => Error::outcome_unknown(&message),
         code => Error::new(code, message.to_string()),

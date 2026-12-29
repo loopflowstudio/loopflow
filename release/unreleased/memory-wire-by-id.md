@@ -1,7 +1,7 @@
-# Memory uses repository and Work IDs in protocol revision 57
+# Memory uses repository and Work IDs in protocol revision 58
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Revision 57 requires an exact match. Older clients receive
+servers together. Revision 58 requires an exact match. Older clients receive
 `incompatible`. No SQLite migration is required.
 
 Rebuild interactive browser pages and any native Review pages with memory
@@ -13,7 +13,8 @@ and repository from the served file's canonical path.
 
 Custom clients must send `repository` (`RepositoryId`) in place of `directory`
 for memory writes and `memory.ls`. The serving Machine uses the registered
-plan even if the checkout folder is missing.
+plan even if the checkout folder is missing. Forwarded peer reads and writes
+return `invalid` when `repository` differs from the sender's repository.
 
 - Move `local` and `retired` out of `memory.ls.args` and supply `work_id` (`WorkId`).
 - Replace `memory.add`'s `target` with `work_id` (`WorkId`).

@@ -121,7 +121,7 @@ private extension PortfolioFixture {
     func mobileTree() throws -> MobileWorkTree {
         let readings = try machines.map { id, report in
             let state = try #require(report.state)
-            return MachineReading<MachineState>(machine: id, label: report.name ?? id,
+            return MachineReading<MachineState>(machine: id, label: report.name,
                 reading: report.stateReach.isLive ? .live(value: state) : .cached(at: state.observedAt, value: state))
         }
         return MobileWorkTree(works: list.works, fleet: FleetState(machines: readings, setAside: setAside))
@@ -141,7 +141,7 @@ struct MobileWorkTreeTests {
     @Test func unnamedDestinationIsThePairedMachine() throws {
         let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing)
         let state = try #require(sample.machines["away"]?.state)
-        let fleet = FleetState(machines: [.init(machine: "away", label: "away", reading: .live(value: state))],
+        let fleet = FleetState(machines: [.init(machine: "away", label: nil, reading: .live(value: state))],
                                setAside: try #require(sample.setAside))
         let tree = MobileWorkTree(works: try #require(sample.work).works, fleet: fleet)
         let destination = try #require(tree.destinations(on: "away"))

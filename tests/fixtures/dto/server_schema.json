@@ -4099,7 +4099,10 @@
       "description": "The reader's knowledge of one Machine.",
       "properties": {
         "label": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "machine": {
           "type": "string"
@@ -14681,7 +14684,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "At least one Machine has no reading; the sentence names each.",
+          "description": "The sentence lists unread Machines and groups unnamed peers.",
           "properties": {
             "sentence": {
               "type": "string"
@@ -22196,8 +22199,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 57,
-  "x-revision": 57,
+  "x-min-revision": 58,
+  "x-revision": 58,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

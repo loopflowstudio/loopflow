@@ -58,9 +58,9 @@ struct HighlightedTextTests {
         let match = MarkdownBlocks.Highlight(block: 1, cell: 0, range: NSRange(location: 8, length: 4))
         let view = try MarkdownBlocks(source: source, highlight: match).environment(\.palette, palette).inspect()
         for label in ["Read file", "Open file", "file"] {
-            try expectHighlights(view.find(text: label), [("file", palette.codeWell)])
+            try expectHighlights(view.find(text: label), [("file", palette.inlineCodeFill)])
         }
-        try expectHighlights(view.find(text: "Try filename"), [("file", palette.codeWell), ("name", find)])
+        try expectHighlights(view.find(text: "Try filename"), [("file", palette.inlineCodeFill), ("name", find)])
 
         let code = MarkdownBlocks.Highlight(block: 5, cell: 0, range: NSRange(location: 4, length: 4))
         let fenced = try MarkdownBlocks(source: source, highlight: code).environment(\.palette, palette).inspect()
@@ -80,7 +80,7 @@ struct HighlightedTextTests {
         let code = try #require(text.range(of: token))
         text[code].font = scale.code
         text[code].foregroundColor = palette.text
-        text[code].backgroundColor = palette.codeWell
+        text[code].backgroundColor = palette.inlineCodeFill
         text[try #require(text.range(of: "needle"))].backgroundColor = palette.findMatch
         let link = try #require(text.range(of: "haystack"))
         if linked {

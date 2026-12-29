@@ -27,9 +27,9 @@ Machine placement, Task execution state, and compiled Graph views.
 
 Target wire types identify repositories by their `WorkId`. `Work` has one
 nullable field per modality (`repository`, `tracker`, `doc`, `chat`) and carries
-`ended`, `rank`, and `owner`. A `WorkOwner` can include a `machine_id`. Machine
-labels come from `MachineReading.label`. `WorkSpend` holds a flat
-`machines: Vec<MachineSpend>` with `completeness` and `synced_at`.
+`ended`, `rank`, and `owner`. A `WorkOwner` can include a `machine_id`.
+`WorkSpend` holds a flat `machines: Vec<MachineSpend>` with `completeness`
+and `synced_at`.
 
 A Machine reports its `MachineState` (`observed_at`, `read_at: Revisions`
 holding the `planning` revision that snapshot saw, `works: Vec<WorkExecution>`,
@@ -54,16 +54,21 @@ keeps its flat shape (`session_id`, `harness`, `model`, `label`) using the same
 canonical `label` format.
 `WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the
-owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries (`machine`, `label`,
-`reading`) inside `FleetState` alongside the fleet's `SetAside` conclusion (`state: "known"` with sorted `repositories`, or `state: "unknown"` with `sentence` naming each unread Machine):
+owning Machine's `Response.revisions` and next `MachineState.read_at`.
+
+`FleetState` pairs `MachineReading<MachineState>` entries with `SetAside`.
+Each reading carries its identity in `machine` and its name in `label`
+(required, `null` when unnamed). `MachineReading::display_name()` falls back
+to `another Machine`. A known `SetAside` lists sorted repository IDs in
+`repositories`. An unknown one describes unread Machines in `sentence`.
 
 ```json
 {
   "machines": [
     {"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "read_at": {"planning": 12}, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": [], "disk": null, "repositories": []}}},
-    {"machine": "home_…", "label": "Field kit", "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
+    {"machine": "home_…", "label": null, "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
   ],
-  "set_aside": {"state": "unknown", "sentence": "No reading from Field kit (unreachable: Machine did not answer)"}
+  "set_aside": {"state": "unknown", "sentence": "No reading from another Machine (unreachable: Machine did not answer)"}
 }
 ```
 

@@ -363,11 +363,11 @@ struct TaskListView: View {
                         }
                         .font(Typography.meta)
                         .foregroundStyle(theme.palette.textSecondary)
-                        .listRowBackground(theme.palette.stage)
+                        .listRowGround()
                     }
                     if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
                         emptyState(title)
-                            .listRowBackground(theme.palette.stage)
+                            .listRowGround()
                             .listRowSeparator(.hidden)
                     }
                 }
@@ -514,7 +514,7 @@ struct TaskListView: View {
             }
         }
         .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-        .listRowBackground(theme.palette.stage)
+        .listRowGround()
     }
 
     func link(_ task: MobileTaskRow) -> some View {
@@ -544,6 +544,6 @@ struct TaskListView: View {
             }
         }
         .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-        .listRowBackground(theme.palette.stage)
+        .listRowGround()
     }
 }

@@ -23,8 +23,7 @@ struct AppAppearanceTests {
                 let theme = try view.environment(\.theme)
                 #expect(theme.id == appearance.effectiveTheme.id)
                 #expect(theme.terminal == appearance.effectiveTheme.terminal)
-                #expect(try view.environment(\.palette).text == theme.palette.text)
-                #expect(try view.environment(\.palette).surface == theme.palette.surface)
+                #expect(try view.environment(\.palette).definition == theme.palette.definition)
                 #expect(try view.environment(\.colorScheme) == theme.colorScheme)
                 #expect(try view.preferredColorScheme() == theme.colorScheme)
             }
@@ -115,7 +114,7 @@ private struct AppearanceProbe: View {
 
     var body: some View {
         let _ = observe(scheme, palette.text)
-        Text("Work").foregroundStyle(palette.text).background(palette.surface)
+        Text("Work").foregroundStyle(palette.text).ground(\.surface)
     }
 }
 #endif

@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 57 requires an exact match
-(`x-revision: 57`, `x-min-revision: 57`). Older clients receive `incompatible`.
+servers together. Protocol revision 58 requires an exact match
+(`x-revision: 58`, `x-min-revision: 58`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -583,17 +583,22 @@ and `processes` revisions. Moving Work between repositories can change
 
 - `machines` lists this Machine first, then peers in Machine ID order, excluding
   ended rentals and peers without a route. Each `MachineReading<MachineState>`
-  carries `machine`, `label`, and `reading`. A peer identity mismatch always
-  yields `unreachable` and never falls back to a saved reading. This Machine's
-  own reading stays in memory only: a local failure yields `cached` while an
-  active subscription holds a prior reading, or `unreachable` on a cold start,
-  leaving healthy peer rows visible.
+  requires `machine`, `label`, and `reading`. The server uses the configured
+  label, then the short hostname for this Machine only, then `null`. The ID
+  stays in `machine`. For a null label, `lf machine state` and `lf ready`
+  print `this Machine` for the local Machine and `another Machine` for a peer.
+- A peer identity mismatch always yields `unreachable`, even with a saved
+  reading. This Machine's own reading stays in memory only. A local failure
+  yields `cached` while an active subscription holds a prior reading, or
+  `unreachable` on a cold start, leaving healthy peer rows visible.
 - When all readings are live or cached, `set_aside` is
   `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
   registered repositories with no `current` checkout and no execution in
   their subtrees. Any `unreachable` reading yields
   `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
-  repository visible.
+  repository visible. The sentence lists unread Machines by name and reason,
+  then `another Machine (unreachable: <reason>)` for one unnamed peer or
+  `<n> other Machines` for several.
 - One-shot reads contact peers concurrently with a three-second deadline.
   Both one-shot reads (including offline CLI reads) and subscriptions save
   each peer's unfiltered `MachineState` at

@@ -972,7 +972,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(feed.remoteMachineName("unreported"), "another Machine")
 
         feed.ready.apply([paired, "peer"].map {
-            .init(machine: $0, label: $0, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))
+            .init(machine: $0, label: nil, reading: .unreachable(lastSeenAt: nil, reason: "Offline"))
         })
         XCTAssertEqual(feed.machineName(paired), "the paired Machine")
         XCTAssertEqual(feed.machineName("peer"), "another Machine")

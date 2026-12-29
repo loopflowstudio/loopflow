@@ -158,7 +158,7 @@ final class MachineThemeTests: XCTestCase {
         func field(_ theme: ThemeDefinition) -> some View {
             // Paint the stage without publishing it to exercise the environment default.
             themed(InputField("Reply", text: .constant("Review the changes"), style: .bare)
-                .padding().background(theme.palette.stage), theme)
+                .padding().background(theme.palette.definition.stage.color), theme)
         }
         let theme = try builtin("Terracotta")
         let image = try await capturePixels(field(.dark), name: "selection-default-\(theme.name)") { window in
@@ -166,6 +166,34 @@ final class MachineThemeTests: XCTestCase {
             try await self.switchTheme(field(theme), in: window)
         }
         try checkSelection(image, theme: theme)
+    }
+
+    func testListRowGroundPaintsTheFieldAndItsSelection() async throws {
+        for theme in try [ThemeDefinition.dark, builtin("Terracotta Light")] {
+            let colors = theme.palette.definition
+            for raised in [false, true] {
+                let ground = raised ? colors.surface : colors.background
+                let list = List {
+                    InputField("Instructions", text: .constant("Review the changes"), style: .bare)
+                        .listRowGround(raised ? \.surface : nil)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .ground(\.background)
+
+                var frame = CGRect.zero
+                let name = raised ? "surface" : "inherited"
+                let image = try await capturePixels(themed(list, theme), name: "selection-row-\(name)-\(theme.name)") { window in
+                    try await self.selectAll(in: window)
+                    let field = try XCTUnwrap(window.firstView(UITextField.self))
+                    frame = field.convert(field.bounds, to: window)
+                }
+                // Only sample inside the bare field, away from the list background.
+                let field = try crop(image, to: frame)
+                try checkColor(field, fill: ground, theme: theme)
+                try checkColor(field, fill: colors.mobileTextSelection(on: ground), theme: theme)
+            }
+        }
     }
 
     func testListSearchCoversScrollingContentWithItsGround() async throws {
@@ -183,9 +211,12 @@ final class MachineThemeTests: XCTestCase {
             strip = CGRect(x: 0, y: frame.minY, width: Spacing.lg, height: frame.height)
         }
         try checkSelection(image, theme: theme)
-        let pixels = try XCTUnwrap(image.cgImage?.cropping(to: strip.applying(
-            CGAffineTransform(scaleX: image.scale, y: image.scale))))
-        try checkColor(UIImage(cgImage: pixels), fill: theme.palette.definition.background, theme: theme)
+        try checkColor(crop(image, to: strip), fill: theme.palette.definition.background, theme: theme)
+    }
+
+    private func crop(_ image: UIImage, to frame: CGRect) throws -> UIImage {
+        let pixels = frame.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
+        return UIImage(cgImage: try XCTUnwrap(image.cgImage?.cropping(to: pixels)))
     }
 
     func testWorkSearchSelectionFollowsTheMachineTheme() async throws {

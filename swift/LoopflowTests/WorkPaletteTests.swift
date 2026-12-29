@@ -86,8 +86,8 @@ struct WorkPaletteTests {
                 #expect(ratio(foreground, cardWash) >= 4.5, "\(theme): \(ink) on diff card")
             }
         }
-        for tint in [palette.requestTint, palette.codeWell] {
-            let inset = composite(rgb(tint, environment), over: stage)
+        let request = composite(rgb(palette.requestTint, environment), over: stage)
+        for inset in [well, request] {
             #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")
         }
     }

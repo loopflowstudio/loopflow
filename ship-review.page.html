@@ -1,0 +1,149 @@
+<h1>Ship review: retire <code>LoopflowPalette.commandBarBase</code></h1>
+
+<p>Task 686629 · PR #2377 · <code>ac2a87c80c</code> · Follow-up from PR #2361 (<code>6f30f1338f</code>, ship-review f2 choice 2a). Six files touched (38 insertions, 13 deletions).</p>
+
+<p><strong>Recommendation: advance.</strong> <code>codeWell</code> is now the single name for the 5% ink recessed well and <code>Composer</code> is the single name for the docked footer across <code>LoopflowDesign</code>, <code>Loopflow</code>, tests, and <code>DESIGN.md</code>. Both remaining <code>commandBarBase</code> sites publish their painted well through <code>@Environment(\.ground)</code>, focused tests pass, and rendered screenshots show zero visual regression across Dark, Light, and Terracotta. Full macOS and iOS suites are running on CI.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Zero pixel changes in Desktop or Mobile today. Both remaining <code>commandBarBase</code> surfaces now use <code>codeWell</code> directly and publish the composited ground underneath their children:</p>
+<ul>
+  <li>Focused <code>Composer</code> paints <code>palette.definition.codeWell</code> and publishes <code>well.over(ground)</code> through <code>@Environment(\.ground)</code>. Unfocused <code>Composer</code> stays clear and preserves the inherited ground.</li>
+  <li>The busy-send <code>Steer | Queue</code> delivery picker in <code>ChatComposerCard</code> uses <code>.codeWell(in:)</code> instead of a raw <code>.background(palette.commandBarBase, in:)</code>.</li>
+  <li>Any future direct child of <code>Composer</code> (for example a Mobile text input using <code>.textSelectionTint()</code>) now derives its tint from the actual composited well rather than falling back to <code>stage</code>.</li>
+</ul>
+
+<p>Verify locally with:</p>
+<pre><code>$ rg -i 'command ?bar' swift DESIGN.md
+(no matches)
+
+$ scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests|ThemeTests'</code></pre>
+
+<h2>Visual verification</h2>
+
+<p>Rendered QA screenshots under <code>.lf/scratch/screenshots/</code> (plus catalog crops under <code>.lf/scratch/inspect/</code>) were inspected across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+  <li><strong>Pane alignment:</strong> the docked <code>Composer</code> footer sits flush beneath the transcript behind a crisp 1&nbsp;px <code>stageEdge</code> top hairline with reading-column alignment intact on Desktop and Mobile.</li>
+  <li><strong>Control styling from <code>LoopflowDesign/</code>:</strong> <code>Composer</code>, <code>ChatComposerCard</code>, the recessed <code>Steer | Queue</code> <code>.codeWell(in:)</code> delivery picker, <code>+</code> attach button, model switcher, and <code>↑</code> send button all render with exact theme fills and strokes.</li>
+  <li><strong>Hierarchy &amp; legibility:</strong> <code>Heading &gt; Content &gt; Control/Metadata</code> holds across all three themes; the focused <code>Composer</code> well recedes behind the transcript and the active <code>Steer</code> underline, placeholder, and metadata text keep full contrast.</li>
+  <li><strong>No leaks:</strong> no internal IDs, raw file paths, or broken borders appear in any rendered capture.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h3>Loopflow Dark</h3>
+  <figure>
+    <img src="inspect/controls-loopflow-dark-compact.png" alt="Composer catalog control in Loopflow Dark">
+    <figcaption>Design catalog <code>Composer</code> specimen — top hairline, recessed 5% ink well, aligned input and send button.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-chat-narrow-loopflow-dark.png" alt="Desktop Chat narrow pane in Loopflow Dark">
+    <figcaption>Desktop Chat narrow — focused <code>Composer</code> footer and <code>Steer | Queue</code> delivery picker painted via <code>.codeWell(in:)</code>.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile-chat-compact-loopflow-dark.png" alt="Mobile Chat compact pane in Loopflow Dark">
+    <figcaption>Mobile Chat compact — docked <code>Composer</code> footer and controls over <code>stage</code>.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:light">
+  <h3>Loopflow Light</h3>
+  <figure>
+    <img src="inspect/controls-loopflow-light-compact.png" alt="Composer catalog control in Loopflow Light">
+    <figcaption>Design catalog <code>Composer</code> specimen in Loopflow Light.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-chat-narrow-loopflow-light.png" alt="Desktop Chat narrow pane in Loopflow Light">
+    <figcaption>Desktop Chat narrow in Loopflow Light — clean contrast on the recessed well and delivery picker.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile-chat-compact-loopflow-light.png" alt="Mobile Chat compact pane in Loopflow Light">
+    <figcaption>Mobile Chat compact in Loopflow Light.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:terracotta">
+  <h3>Terracotta (non-default bundled theme)</h3>
+  <figure>
+    <img src="inspect/controls-terracotta-compact.png" alt="Composer catalog control in Terracotta">
+    <figcaption>Design catalog <code>Composer</code> specimen in Terracotta — warm recessed well and hairline.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-chat-narrow-terracotta.png" alt="Desktop Chat narrow pane in Terracotta">
+    <figcaption>Desktop Chat narrow in Terracotta — warm palette tint preserved across transcript, footer well, and <code>Steer | Queue</code> picker.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/mobile-chat-compact-terracotta.png" alt="Mobile Chat compact pane in Terracotta">
+    <figcaption>Mobile Chat compact in Terracotta.</figcaption>
+  </figure>
+</section>
+
+<h2>How it works</h2>
+
+<p><code>EnvironmentValues.ground</code> (<code>public internal(set)</code> in <code>swift/LoopflowDesign/Tokens/Ground.swift</code>) tracks the opaque <code>ThemeRGB</code> directly behind any view. <code>Composer</code> lives inside <code>LoopflowDesign</code>, so it reads and updates <code>\.ground</code> directly without adding a new public modifier:</p>
+
+<lf-diff path="swift/LoopflowDesign/Data/Composer.swift" lines="4-25">
+  <lf-note line="18">Publishes <code>well.over(ground)</code> only when focused; unfocused leaves the inherited ground untouched. Using ternaries for both environment and background avoids an <code>if focused</code> view-identity branch.</lf-note>
+  <lf-note line="20">Keeps the unshaped <code>.background(_:)</code> overload so Mobile sheets retain automatic safe-area bleed.</lf-note>
+</lf-diff>
+
+<p>The busy-send delivery picker moves onto <code>.codeWell(in:)</code>, and the private <code>commandBar</code> property and three stale placement comments in <code>ChatComposerView</code> collapse into <code>composer</code>:</p>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatComposerView.swift" lines="31-118">
+  <lf-note line="110">Renamed from <code>commandBar</code> to match <code>Composer</code> and <code>DESIGN.md</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatComposerView.swift" lines="370-380">
+  <lf-note line="376">Replaces raw <code>palette.commandBarBase</code> so children inherit the composited well and lowers the <code>Loopflow.paletteReference</code> ratchet from 134 to 133.</lf-note>
+</lf-diff>
+
+<p>With zero remaining callers, the alias is deleted from <code>LoopflowPalette</code> and the documentation is updated to match:</p>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="69-77">
+  <lf-note old-line="73">Deleted with no deprecation shim.</lf-note>
+</lf-diff>
+
+<lf-diff path="DESIGN.md" lines="100-106"></lf-diff>
+<lf-diff path="DESIGN.md" lines="185-191"></lf-diff>
+
+<p>Because Desktop currently has no terminal reader of <code>\.ground</code> outside <code>CodeWell</code> and Mobile's <code>ChatComposerCard</code> republishes <code>\.stage</code> inside <code>Composer</code>, the contract is pinned by a headless render probe in <code>WorkPaletteTests</code>:</p>
+
+<lf-diff path="swift/LoopflowTests/WorkPaletteTests.swift" lines="86-112">
+  <lf-note line="99">Picks a bundled theme where <code>background != stage</code> (Loopflow Light sets both to white) so a fallback to the default <code>stage</code> ground would fail the assertion.</lf-note>
+  <lf-note line="107">Uses <code>OffscreenSnapshot.render</code> because sizing alone skips evaluating the child view body.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No new <code>View.codeWell(edgeToEdge:)</code> helper in <code>Ground.swift</code>.</strong> <code>edgeToEdge: false</code> reads like "rounded well" rather than "unpainted", and <code>Composer</code> is the only conditional unshaped well in the repository. Publishing <code>\.ground</code> inline inside <code>Composer</code> matches <code>Pane.swift</code>.</li>
+  <li><strong><code>MachineThemeTests.testComposerSelectionFollowsTheMachineTheme</code> stays on <code>bare: true</code>.</strong> <code>ChatComposerCard</code> paints <code>.ground(\.stage, in: outline)</code> inside <code>Composer</code>, so <code>ChatComposerInputIOS</code> already sits on opaque <code>stage</code> rather than <code>Composer</code>'s well.</li>
+  <li><strong>No view-identity assertion in <code>composerGround</code>.</strong> Both <code>.environment</code> and <code>.background</code> use ternaries, so there is no structural <code>if focused</code> branch whose regression the test could catch.</li>
+  <li><strong>Three placement comments deleted rather than reworded.</strong> The layout is already visible in <code>ChatComposerView.body</code> and documented in <code>DESIGN.md</code>.</li>
+  <li><strong>Security &amp; contracts.</strong> Pure SwiftUI token and environment propagation; no auth, secrets, persistence, or wire formats touched. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Catch ternary palette backgrounds in surfacesPublishTheirGround" recommendation="File Task">
+  <p><code>DesignDisciplineTests.surfacesPublishTheirGround</code> checks <code>\.background\s*\(\s*(?:theme\.)?palette\.(?:stage|background|surface|desk|codeWell)\b</code>, which misses ternary expressions—the exact pattern that let <code>Composer</code> paint without publishing <code>\.ground</code>.</p>
+  <p>Three current ternary sites escape the check:</p>
+  <ul>
+    <li><code>swift/Loopflow/Views/Chat/ChatComposerView.swift:73</code> — <code>.background(stageFocused ? palette.stage : Color.clear)</code></li>
+    <li><code>swift/LoopflowDesign/Data/RepositoryCard.swift:45</code> — <code>.background(hovered ? palette.surfaceMuted : palette.stage, in: shape)</code></li>
+    <li><code>swift/LoopflowDesign/Data/RowChrome.swift:54</code> — <code>.background(raised ? palette.stageUnfocused : .clear)</code></li>
+  </ul>
+  <p><strong>Choices:</strong> <strong>1a.</strong> File a follow-up Task to tighten the discipline regex and audit the three ternary sites (recommended). <strong>1b.</strong> Drop and leave ternary backgrounds unchecked.</p>
+  <button data-lf='{"kind":"work.create","title":"Catch ternary palette backgrounds in surfacesPublishTheirGround"}'>File Task (1a)</button>
+</lf-component>
+
+<p><strong>Dropped without action:</strong></p>
+<ul>
+  <li><strong>Internal <code>CodeWell(shape: nil, painted: focused)</code> helper in <code>Ground.swift</code>:</strong> 3 lines inline in <code>Composer</code> versus ~6 lines of internal plumbing for a single callsite; revisit only if a second conditional unshaped well appears.</li>
+  <li><strong>Environment-propagated pane focus from <code>Pane</code> to drop <code>Composer(focused:)</code>:</strong> separate small cleanup; every caller passes the right focus value today.</li>
+</ul>

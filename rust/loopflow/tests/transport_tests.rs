@@ -4226,7 +4226,6 @@ fn open_held_antigravity(fixture: &Fixture) -> (MachineServer, Terminal) {
 if [ "$1" = --version ]; then printf '1.5.13\n'; exit; fi
 printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
 if [ -n "$LF_LAUNCH_STEERS" ]; then
-  printf '%s\n' "$@" > "$HOME/wake-argv"
   printf 'steer opened in the same terminal\r\n'
 fi
 exec python3 "$HOME/bin/agy_fixture.py" "$@"
@@ -4249,14 +4248,14 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
     let fixture = Fixture::new();
     let home = fixture.home.path();
     let first_turn = home.join("tui-new");
-    match wake {
-        AntigravityWake::Warm => {}
-        AntigravityWake::Cold => {
-            std::fs::write(&first_turn, "Earlier request in the old thread").unwrap();
-        }
-        AntigravityWake::SlowExit => {
-            std::fs::write(home.join("tui-term-once"), "wait-for-release").unwrap();
-        }
+    let previous = "Earlier request in the old thread";
+    let cold = matches!(wake, AntigravityWake::Cold);
+    let slow = matches!(wake, AntigravityWake::SlowExit);
+    if cold {
+        std::fs::write(&first_turn, previous).unwrap();
+    }
+    if slow {
+        std::fs::write(home.join("tui-term-once"), "wait-for-release").unwrap();
     }
     let (_service, mut view) = open_held_antigravity(&fixture);
     let old_pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
@@ -4274,11 +4273,9 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
             )
             .unwrap()
     };
-    let old_thread = thread();
-    let cold = matches!(wake, AntigravityWake::Cold);
-    if cold {
+    let old_thread = cold.then(|| thread().expect("first turn recorded a thread"));
+    if let Some(thread) = &old_thread {
         std::fs::remove_file(first_turn).unwrap();
-        assert!(old_thread.is_some());
         let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
         assert_eq!(
             history
@@ -4286,40 +4283,47 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
                     "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
                 usage_at=unixepoch()-4200,peak_input_tokens=210000
              WHERE session_id=?1 AND provider_thread=?2",
-                    rusqlite::params![session, old_thread],
+                    [&session, thread],
                 )
                 .unwrap(),
             1
         );
     }
     std::fs::remove_file(home.join("tui-ready")).unwrap();
-    std::fs::remove_file(home.join("tui-heard.json")).unwrap();
     let original = "use the other table";
+    let late = "read this at the next boundary";
     let steer = fixture
         .command(&["steer", &session, original])
         .output()
         .unwrap();
     assert!(steer.status.success(), "{steer:?}");
-    if matches!(wake, AntigravityWake::SlowExit) {
+    // The PID is published after the opening hooks. Exiting any earlier can
+    // leave an unread steer that wakes the stopped session again.
+    let new_pid = if slow {
         assert_eq!(fixture.wait_file("term-received"), old_pid.to_string());
-        check_expired_wake(&fixture, &session, original);
-    }
+        check_expired_wake(&fixture, &session, original, late)
+    } else {
+        fixture.wait_file("tui-ready").parse().unwrap()
+    };
 
     view.wait_text("steer opened in the same terminal");
-    // The replacement publishes its PID only after its opening turn's hooks finish.
-    let new_pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
-    let arguments = fixture.wait_file("wake-argv");
-    assert!(arguments.lines().any(|arg| arg == "-i"));
+    #[derive(serde::Deserialize)]
+    struct Opening {
+        args: Vec<String>,
+        input: String,
+    }
+    let received = std::fs::read(home.join("received.json")).unwrap();
+    let Opening { args, input } = serde_json::from_slice(&received).unwrap();
+    assert!(input.contains(original), "{input}");
+    let arguments = args.join("\n");
     assert_eq!(arguments.matches(original).count(), 1, "{arguments}");
+    assert!(!arguments.contains(late), "{arguments}");
     if cold {
-        assert!(arguments.contains("210000 tokens"), "{arguments}");
-        assert!(arguments.contains("conversation.md"), "{arguments}");
+        for excerpt in ["210000 tokens", "conversation.md", previous] {
+            assert!(input.contains(excerpt), "{input}");
+        }
         assert!(
-            arguments.contains("Earlier request in the old thread"),
-            "{arguments}"
-        );
-        assert!(
-            !arguments.lines().any(|arg| arg == "--conversation"),
+            !args.iter().any(|arg| arg == "--conversation"),
             "{arguments}"
         );
     }
@@ -4353,12 +4357,11 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
     assert_eq!(fixture.launches(2).len(), 2);
 }
 
-fn check_expired_wake(fixture: &Fixture, session: &str, original: &str) {
+fn check_expired_wake(fixture: &Fixture, session: &str, original: &str, late: &str) -> libc::pid_t {
     use loopflow_model::id::SteerId;
     use loopflow_storage::steer::SteerDeliveryMode;
 
-    // The holder is waiting for the outgoing provider. Age its claim without
-    // spending the holder's shutdown grace period waiting for the lease.
+    // Age the claim while the outgoing provider is blocked in its SIGTERM handler.
     let home = fixture.home.path();
     let original_id: SteerId = fixture
         .sql()
@@ -4370,18 +4373,18 @@ fn check_expired_wake(fixture: &Fixture, session: &str, original: &str) {
         )
         .unwrap();
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
-    let late = store
+    let late_id = store
         .save_session_steer(
             session,
             "Fixture author",
-            "read this at the next boundary",
+            late,
             SteerDeliveryMode::Immediate,
         )
-        .unwrap();
+        .unwrap()
+        .id;
     let check_receipts = |delivered: bool| {
-        for id in [&original_id, &late.id] {
-            let receipt = store.steer_recipients(id).unwrap();
-            let reader = &receipt.readers[0];
+        for id in [&original_id, &late_id] {
+            let reader = &store.steer_recipients(id).unwrap().readers[0];
             assert_eq!(reader.session.as_str(), session);
             assert_eq!(reader.start_failure, None);
             assert_eq!(reader.delivered, delivered, "{id}");
@@ -4393,23 +4396,26 @@ fn check_expired_wake(fixture: &Fixture, session: &str, original: &str) {
     check_receipts(false);
     std::fs::write(home.join("release"), "").unwrap();
 
-    // Let PreInvocation confirm the launch and deliver the later steer before
-    // /exit. An unread steer could otherwise wake the stopped Session again.
-    let heard: Vec<Value> = serde_json::from_str(&fixture.wait_file("tui-heard.json")).unwrap();
-    assert_eq!(heard.len(), 1, "{heard:?}");
-    let arguments = fixture.wait_file("wake-argv");
-    assert!(!arguments.contains(&late.text), "{arguments}");
-    let inline = heard[0]["inline"].as_array().unwrap();
-    assert_eq!(inline.len(), 1, "{heard:?}");
-    let message = inline[0].as_str().unwrap();
-    assert_eq!(message.matches(&late.text).count(), 1, "{message}");
+    let pid = fixture.wait_file("tui-ready").parse().unwrap();
+    check_receipts(true);
+
+    #[derive(serde::Deserialize)]
+    struct Turn {
+        inline: [String; 1],
+        context: String,
+    }
+    let heard = std::fs::read(home.join("tui-heard.json")).unwrap();
+    let [Turn {
+        inline: [message],
+        context,
+    }]: [Turn; 1] = serde_json::from_slice(&heard).unwrap();
+    assert_eq!(message.matches(late).count(), 1, "{message}");
     assert!(!message.contains(original), "{message}");
-    let context = heard[0]["context"].as_str().unwrap();
     assert!(
-        !context.contains(original) && !context.contains(&late.text),
+        !context.contains(original) && !context.contains(late),
         "{context}"
     );
-    check_receipts(true);
+    pid
 }
 
 fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {

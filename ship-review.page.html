@@ -1,0 +1,109 @@
+<h1>Ship review: every painted ground publishes itself</h1>
+
+<p>Task <code>9aaf72</code> (PR <a href="https://github.com/loopflowstudio/loopflow/pull/2383">#2383</a>) at <code>171592ee1f</code>. All 14 escaping single-line <code>.background(palette.&lt;ground&gt;)</code> sites across Desktop, <code>LoopflowDesign</code>, and <code>LoopflowiOS</code> now paint and publish through <code>.ground(_:)</code>, and <code>DesignDisciplineTests.surfacesPublishTheirGround</code> catches ternary branches, <code>theme.palette.*</code>, and shape fills across all eight ground tokens.</p>
+
+<p><strong>Recommendation: advance.</strong> Code, docs, focused Swift tests (28/28 pass), concept review, and Desktop/catalog screenshot QA are clean at <code>171592ee1f</code>. Remaining verification is CI (including the <code>ios</code> build/test job for the five <code>LoopflowiOS</code> leaf sites) and one optional follow-up decision below.</p>
+
+<h2>What changes for the person</h2>
+
+<p><strong>Visible UI:</strong> no intended pixel change. Every migrated surface paints the same color and shape while now publishing <code>@Environment(\.ground)</code> to descendants and keeping SwiftUI view identity intact when a conditional ground toggles.</p>
+
+<p><strong>For Swift UI authors:</strong> conditional grounds now write <code>.ground(raised ? \.stageUnfocused : nil)</code> instead of branching on <code>.background(...)</code>. Passing <code>nil</code> paints clear, keeps child <code>@State</code> and focus mounted, and inherits the enclosing ground (or the inner palette's <code>stage</code> fallback). Any direct single-line <code>.background(...palette.&lt;ground&gt;...)</code> now fails <code>surfacesPublishTheirGround</code>.</p>
+
+<p>Run the focused acceptance check locally:</p>
+
+<pre><code>scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests'</code></pre>
+
+<h3>Visual verification (Dark, Light, Terracotta)</h3>
+
+<p>All 86 catalog renders matched <code>origin/main</code> pixel-for-pixel (0/86 diffs). Of 261 Desktop renders, 256 matched identically (3 theme-problem windows differ only in temporary fixture paths; 2 Agents captures differed on Brief focus animation timing and settled at <code>#25272A</code>). Fresh renders at <code>171592ee1f</code> were inspected across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+
+<ul>
+<li><strong>Pane alignment &amp; hierarchy:</strong> sidebar, center chat/work stage, and right Brief headers align cleanly on the top seam; monotonic heading &gt; body &gt; metadata contrast holds across all three themes.</li>
+<li><strong>Design controls:</strong> <code>MonogramTile</code>, raised/selected <code>RowChrome</code>, <code>RepositoryCard</code>, <code>Chip</code>, and composer/code wells all render through <code>LoopflowDesign</code> with hairline borders and zero stock AppKit bezels or capsule chrome.</li>
+<li><strong>Clean chrome:</strong> no leaked internal Work/Session IDs or host filesystem paths (fixture sample <code>/src/app</code> in the Repositories fixture only).</li>
+</ul>
+
+<figure>
+<img src="screenshots/qa-final/loopflow-dark/desktop-chat-wide-loopflow-dark.png" alt="Desktop chat view in Loopflow Dark showing composer well, code wells, and prompt surfaces">
+<figcaption><strong>Loopflow Dark</strong> — <code>ChatComposerView</code> well, code wells, and prompt rows.</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/qa-final/loopflow-light/desktop-repositories-wide-loopflow-light.png" alt="Desktop repositories view in Loopflow Light showing RepositoryCard surfaces and hairline borders">
+<figcaption><strong>Loopflow Light</strong> — <code>RepositoryCard</code> surfaces, hairline borders, and light-theme hierarchy.</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/qa-final/terracotta/desktop-work-agents-wide-terracotta.png" alt="Desktop work window in Terracotta showing MonogramTile, raised RowChrome, aligned panes, and composer">
+<figcaption><strong>Terracotta</strong> (non-default theme) — <code>MonogramTile</code>, raised/selected <code>RowChrome</code>, aligned pane headers, and composer.</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/catalog/controls-loopflow-dark-comfortable.png" alt="LoopflowDesign Controls catalog in Loopflow Dark showing Chip, MonogramTile, RowChrome, and Composer">
+<figcaption><strong>Design catalog (Loopflow Dark)</strong> — <code>Chip</code>, <code>MonogramTile</code>, <code>RowChrome</code>, and <code>Composer</code> controls.</figcaption>
+</figure>
+
+<h2>How it works</h2>
+
+<p>The change rests on two primitives future UI work builds on: optional-token <code>.ground(_:)</code> / <code>.ground(_:in:)</code> in <code>swift/LoopflowDesign/Tokens/Ground.swift</code>, and the eight-token rule in <code>DesignDisciplineTests.surfacesPublishTheirGround</code>.</p>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/Ground.swift">
+<lf-note line="4">Visibility widens from <code>private</code> to <code>fileprivate</code> so <code>SurfaceGround</code> can mutate <code>paintedGround</code> directly via <code>transformEnvironment</code>.</lf-note>
+<lf-note line="37">Writes only when <code>token</code> is non-<code>nil</code>. Avoiding an <code>if let token</code> branch keeps child <code>@State</code>/focus alive across toggles (<code>rowGround</code> test), and leaving <code>paintedGround</code> untouched when <code>nil</code> keeps the <code>stage</code> fallback relative to any inner <code>\.palette</code> override (<code>clearGround</code> test).</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowTests/DesignDisciplineTests.swift">
+<lf-note line="110">Line-wide <code>.*</code> catches both ternary branches and shape fills like <code>RoundedRectangle(...).fill(palette.surfaceElement)</code> across all eight ground tokens (<code>PaletteDefinition.readabilityErrors</code> plus <code>codeWell</code>).</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Services/Notice.swift">
+<lf-note line="193">Desktop renders notices in a separate <code>NSHostingView</code> (<code>NoticePresentation.swift</code>), so <code>NoticePill</code> supplies its presenting <code>palette</code> to <code>\.palette</code> before <code>.ground(\.surfaceElement, in: shape)</code> reads it (pinned by <code>noticeGround</code>).</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowDesign/Signals/Chip.swift">
+<lf-note line="34"><code>quiet</code> is <code>tone == .neutral</code>, where <code>WorkTone.fill(in:)</code> returns <code>.clear</code>; tinted chips keep their translucent tone fill while quiet chips paint and publish <code>\.surface</code>.</lf-note>
+</lf-diff>
+
+<p>The remaining migrated sites replace direct <code>.background(palette.&lt;ground&gt;)</code> calls with <code>.ground(...)</code> across <code>RowChrome</code>, <code>RepositoryCard</code>, <code>MonogramTile</code>, <code>ChatComposerView</code>, <code>ChatComposerControls</code>, <code>ChatCommandList</code>, <code>SessionChatView</code>, and five <code>LoopflowiOS</code> views (<code>MobileDeckView</code>, <code>MobileReadyView</code>, <code>SessionChatContainerView</code>, <code>TaskWorkspaceView</code>), lowering <code>design_ratchet_baseline.json</code> for <code>Loopflow</code> (<code>paletteReference</code> 133→127, <code>shapeConstructor</code> 50→49) and <code>LoopflowiOS</code> (<code>paletteReference</code> 73→68). Full reading order is in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>All eight ground tokens (14 sites) vs brief's three sites:</strong> adding only <code>stageUnfocused</code> plus ternary matching (5 sites, no iOS files) was rejected because <code>RepositoryCard</code> publishes <code>\.surfaceMuted</code> via <code>.ground</code>; leaving <code>surfaceMuted</code> out of the rule would treat the same token as a ground in one view and an unchecked color next door. Adding <code>surfaceElement</code> aligns the rule 1:1 with <code>PaletteDefinition.readabilityErrors</code> plus <code>codeWell</code>.</li>
+<li><strong><code>transformEnvironment(\.paintedGround)</code> vs <code>if let token</code> branching:</strong> branching on <code>token</code> would wrap content in <code>_ConditionalContent</code> and tear down child <code>@State</code> / text-view focus on focus or selection changes. Writing <code>\.ground = inherited</code> directly was also rejected because it would freeze the outer palette's <code>stage</code> over a nested <code>\.palette</code> override.</li>
+<li><strong>Five <code>LoopflowiOS</code> leaf sites in this PR:</strong> <code>DesignDisciplineTests.inputTargets</code> scans <code>LoopflowiOS</code>, so fixing all five leaf banners / highlighted source line keeps the test green without excluding iOS. None hosts a ground reader; CI runs the <code>ios</code> build and test suite.</li>
+<li><strong><code>ChatComposerView</code> Desktop branch &amp; <code>RowChrome</code> selection:</strong> <code>ChatComposerView</code> keeps <code>.ground(stageFocused ? \.stage : nil)</code> paint-identical rather than changing focus transitions without screenshot review. A raised, selected <code>RowChrome</code> publishes <code>stageUnfocused</code> under translucent <code>selectionFill</code>, matching <code>BorderedSurface(selected:)</code>.</li>
+<li><strong>Security &amp; architecture reviews:</strong> pure SwiftUI styling and static-lint test change — no credential forwarding, telemetry, outbound data, auth, install/release publishing, or wire/schema changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+<li>Corrected PR #2383's description copy: fixed the <code>design_ratchet_baseline.json</code> target names (<code>Loopflow</code> and <code>LoopflowiOS</code>, not <code>LoopflowDesign</code>/<code>LoopflowMac</code>) and replaced stale/inaccurate claims in <em>Risks and limits</em>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Make unpublished grounds unspellable from app targets" recommendation="File Task">
+<p><em>Separate outcome (~1 day on the <code>mobile</code> flow).</em> <code>surfacesPublishTheirGround</code> still checks a single-line <code>.background(</code> spelling rather than every ground paint. Today 22 <code>LoopflowiOS</code> <code>.listRowBackground(palette.&lt;ground&gt;)</code> sites (including rows that can host <code>InputField</code> / <code>MobileListSearch</code>), <code>TaskWorkspaceView.swift:886</code>/<code>:923</code> (<code>tint(.hunk)</code> returning <code>theme.palette.surface</code>), and <code>MarkdownBlocks.swift:257</code> (<code>.background { }</code> negative-inset <code>codeWell</code>) still escape it. Making the eight ground <code>Color</code> accessors on <code>LoopflowPalette</code> internal to <code>LoopflowDesign</code>, adding <code>.listRowGround(_:)</code>, giving the four <code>NSColor</code>/<code>UIColor</code> bridge reads a home, and deleting the regex lets the compiler hold the invariant. Publishing row grounds can change Mobile selection tints, so it belongs on the <code>mobile</code> flow with Simulator screenshots.</p>
+<p><strong>Choices:</strong> <code>1a</code> File Task · <code>1b</code> Drop</p>
+<button data-lf='{"kind":"work.create","title":"Make ground colours reachable from app targets only through .ground, and delete the surfacesPublishTheirGround regex"}'>File this Task</button>
+</lf-component>
+
+<p><strong>Dropped (no action):</strong></p>
+<ul>
+<li><code>Chip</code> / <code>WorkTone.neutral.fill(in:)</code> coupling — <code>quiet</code> and <code>WorkTone.fill</code> both special-case <code>.neutral</code> to <code>.clear</code>, and catalog captures catch regressions.</li>
+<li><code>NoticePill</code> setting <code>\.palette</code> explicitly — required because Desktop hosts notices in a separate <code>NSHostingView</code>, and pinned by <code>noticeGround</code>.</li>
+<li><code>SessionChatContainerView.message</code> dropping its own fill — both callers publish <code>\.surfaceMuted</code> once around the banner.</li>
+<li>Raised + selected <code>RowChrome</code> publishing <code>stageUnfocused</code> rather than a selection composite — matches <code>BorderedSurface(selected:)</code>.</li>
+<li>Eight ground token names listed in three places (<code>DesignDisciplineTests</code>, <code>PaletteDefinition.readabilityErrors</code>, <code>DESIGN.md</code>) — finding <code>1</code> deletes the regex copy.</li>
+<li>Same-line second modifier after <code>.background(</code> mentioning a ground token is flagged — zero occurrences today; a line break resolves any future case.</li>
+</ul>
+
+<h2>Deferred checks</h2>
+
+<ul>
+<li>CI checks on PR #2383 (in progress when this review ran, including <code>CI/macos / swift-test</code> and the <code>ios</code> build/tests for the five <code>LoopflowiOS</code> sites; <code>architecture-check</code>, <code>migration-check</code>, and <code>macos-inputs</code> already passed).</li>
+<li>Manual live-app focus toggle check (composer focus and command-list arrow selection keeping text-view first responder) and light-theme Desktop notice pill spot-check.</li>
+</ul>

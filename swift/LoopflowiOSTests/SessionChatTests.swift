@@ -1738,9 +1738,11 @@ final class SessionChatTests: XCTestCase {
         }
         XCTAssertEqual(TaskFeed(client: fixture.server.client()).ready.receipts.count, 1)
         workspace.sheet.dismissAll()
-        try await capture(view, name: "read-only-winner")
-        XCTAssertTrue(TaskFeed(client: fixture.server.client()).ready.receipts.isEmpty)
-        XCTAssertNoThrow(try workspace.inspect().find(text: "You chose Publish for review"))
+        let client = fixture.server.client()
+        try await capture(view, name: "read-only-winner") { _ in
+            try await Self.until { TaskFeed(client: client).ready.receipts.isEmpty }
+            XCTAssertNoThrow(try workspace.inspect().find(text: "You chose Publish for review"))
+        }
     }
 
     func testWaitingStorageRetryLoadsTheSavedAttemptWithoutSendingIt() async throws {

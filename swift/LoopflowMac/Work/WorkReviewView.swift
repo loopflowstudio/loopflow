@@ -133,7 +133,7 @@ struct WorkReviewView: View {
             PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
-                TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
+                TaskHTMLView(path: path, html: html) { window.openLink($0, files: .landed) }
             }
             .id(selected)
         } else if case .page(let machine, let id, let path, let fragment) = selected {
@@ -183,29 +183,22 @@ struct WorkReviewView: View {
         return owner
     }
 
-    static func baseURL(machine: String, local: String?, directory: String, path: String) -> URL? {
-        guard machine == local, directory.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: directory).appending(path: path).standardized
-    }
-
     private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
                         fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
         let comments = window.deck.transcripts.reviewQueues[owner]
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,
                           away: pageAway(files.machine)) { path, html in
-            let base = workspace.flatMap {
-                Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
-            }
+            let local = files.machine == store.localMachineId
             let bridge = html.contains(ReviewPageBridge.stamp)
                 ? TaskHTMLBridge(comments: comments, readImage: {
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
                 }, localDirectoryOverride: {
-                    if base != nil { return nil }
+                    if local { return nil }
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
-            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,
+            TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,
                          fragmentChanged: { [canvas = window.canvas] live in
                 let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,
                                                    path: path, fragment: live)

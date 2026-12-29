@@ -126,7 +126,7 @@ struct MobileReviewPage: View {
 
         init(page: MobileReviewPage) {
             self.page = page
-            links = ReviewPageLinks(path: page.path, baseURL: nil, fragment: page.fragment, openLink: page.openLink)
+            links = ReviewPageLinks(path: page.path, fragment: page.fragment, openLink: page.openLink)
             if let interaction = page.interaction, page.html.contains(ReviewPageBridge.stamp) {
                 bridge = ReviewPageBridge(comments: interaction.comments, path: page.path, html: page.html,
                                           readImage: interaction.readImage)

@@ -3147,7 +3147,7 @@ async fn session_boundary(
     if let Some(after) = after {
         tokio::task::spawn_blocking(move || {
             loopflow_execution::journal::request::isolate(|| {
-                super::boundary::after(after, terminals)
+                super::boundary::after(after, terminals.as_deref())
             })
         });
     }

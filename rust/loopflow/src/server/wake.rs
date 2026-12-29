@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
@@ -44,19 +43,6 @@ pub(super) const UNSIGNALLED: Duration = Duration::from_secs(60);
 const SEND_DEADLINE: Duration = Duration::from_secs(2);
 /// A provider's turn start loads nothing new; it answers once the turn exists.
 const TURN_START_DEADLINE: Duration = Duration::from_secs(15);
-
-/// Wake just the conversation whose hook made it reachable.
-pub(super) async fn after_boundary(
-    store: &SqliteStore,
-    session: String,
-    terminals: Option<Arc<Registry>>,
-) -> Result<()> {
-    let store = store.clone();
-    loopflow_execution::journal::request::spawn_blocking(move || {
-        wake_idle(&store, Some(&session), terminals.as_deref())
-    })
-    .await?
-}
 
 /// The last store revisions checked by recovery's store-watching thread.
 pub(super) struct Watcher {
@@ -296,7 +282,7 @@ fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<
     Ok(())
 }
 
-fn wake_idle(
+pub(super) fn wake_idle(
     store: &SqliteStore,
     session: Option<&str>,
     terminals: Option<&Registry>,
@@ -1215,7 +1201,7 @@ mod tests {
                         loopflow_storage::watch_reader_floor(&fixture.store_path(), move || {
                             stale.send(()).unwrap();
                         });
-                    boundary::after(After::Reachable(session.clone()), Some(registry.clone()));
+                    boundary::after(After::Reachable(session.clone()), Some(&registry));
                     observed
                         .try_recv()
                         .expect("boundary signaled server shutdown");
@@ -1420,9 +1406,26 @@ mod tests {
             };
             let after = report(moment, callback, inbox);
             assert!(
-                matches!(after, Some(super::super::boundary::After::Reachable(id)) if id == session),
+                matches!(&after, Some(super::super::boundary::After::Reachable(id)) if id == session),
                 "{harness:?} {wake_at:?}"
             );
+            // The follow-up must finish even when it has the last blocking worker.
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .max_blocking_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let wake = runtime.spawn_blocking(move || {
+                super::super::boundary::after(after.unwrap(), None);
+            });
+            let result = runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), wake).await
+            });
+            runtime.shutdown_background();
+            result
+                .expect("boundary wake stalled on the last worker")
+                .unwrap();
         } else {
             let mut stop = event("Stop");
             if harness == HarnessKind::Antigravity {
@@ -1465,8 +1468,8 @@ mod tests {
                     .contains("will wake when the Machine server runs"),
                 "{harness:?}"
             );
+            wake_idle(store, Some(session), None).unwrap();
         }
-        wake_idle(store, Some(session), None).unwrap();
         let text = message();
         if harness == HarnessKind::Antigravity {
             // Delivery is confirmed by the replacement's hook in the CLI fixture.

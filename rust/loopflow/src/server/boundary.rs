@@ -13,6 +13,7 @@ use anyhow::{anyhow, Result};
 use crate::server::wire::{BoundaryMoment, SessionBoundary, SessionBoundaryAnswer};
 use loopflow_execution::context_block::ContextDelivery;
 use loopflow_execution::git::turn_snapshots::{self, Boundary};
+use loopflow_execution::runtime::block_on;
 use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
 use loopflow_execution::store::SharedStore;
 use loopflow_execution::transport::registry::Registry;
@@ -267,73 +268,67 @@ fn reset_draft(
     Ok(())
 }
 
-/// Run what a boundary left, after its answer. Blocking; failures are logged,
-/// since no one waits for them.
-pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
-    let session = match &after {
-        After::TurnEnd(ended) => ended
-            .adapter
-            .as_ref()
-            .map(|adapter| adapter.session.clone()),
-        After::Reachable(session) => Some(session.clone()),
-    };
-    let ran = loopflow_execution::runtime::block_on(async {
-        let Some(store) = loopflow_execution::store::open_existing_store().await? else {
-            return Ok(());
-        };
-        match after {
-            After::TurnEnd(ended) => turn_end(Arc::new(store), ended, terminals).await,
-            After::Reachable(session) => {
-                super::wake::after_boundary(&store.sqlite, session, terminals).await
-            }
-        }
-    });
-    if let Err(error) = ran {
+/// Already on a blocking worker. A wake or switch can drive async work of
+/// its own, so run it outside block_on without queuing a second worker.
+pub(super) fn after(after: After, terminals: Option<&Registry>) {
+    if let Err(error) = follow_up(&after, terminals) {
         if super::reader_floor_unmet(&error) {
             return;
         }
+        let session = match &after {
+            After::TurnEnd(ended) => ended
+                .adapter
+                .as_ref()
+                .map(|adapter| adapter.session.as_str()),
+            After::Reachable(session) => Some(session.as_str()),
+        };
         tracing::warn!(?session, error = %format!("{error:#}"), "boundary follow-up failed");
     }
 }
 
-/// Record Codex history and refresh planning. Apply any queued switch before
-/// waking the Session with input that arrived during the turn.
-async fn turn_end(
-    store: SharedStore,
-    ended: TurnEnd,
-    terminals: Option<Arc<Registry>>,
-) -> Result<()> {
+fn follow_up(after: &After, terminals: Option<&Registry>) -> Result<()> {
+    let Some(store) = block_on(loopflow_execution::store::open_existing_store())? else {
+        return Ok(());
+    };
+    let store = Arc::new(store);
+    let session = match after {
+        After::Reachable(session) => session,
+        After::TurnEnd(ended) => {
+            block_on(refresh(&store, ended));
+            let Some(adapter) = &ended.adapter else {
+                return Ok(());
+            };
+            let session = &adapter.session;
+            if store.sqlite.pending_session_move(session)?.is_some() {
+                std::thread::sleep(MOVE_AFTER_STOP);
+                super::session_runtime::apply_pending_move(
+                    &store,
+                    terminals,
+                    &session.as_str().into(),
+                    &adapter.agent_process_id,
+                )?;
+            }
+            session
+        }
+    };
+    super::wake::wake_idle(&store.sqlite, Some(session), terminals)
+}
+
+/// Refresh Codex history and planning before applying a queued switch or wake.
+async fn refresh(store: &SharedStore, ended: &TurnEnd) {
     if let (Some(adapter), Some((endpoint, thread))) = (&ended.adapter, &ended.codex) {
         record_codex_turns(&store.sqlite, &adapter.session, thread, endpoint).await;
     }
     let repo = ended.repo.to_string_lossy();
     if tokio::time::timeout(
         PLANNING_REFRESH,
-        loopflow_execution::ops::tracker_events::sync_repository(&store, &repo),
+        loopflow_execution::ops::tracker_events::sync_repository(store, &repo),
     )
     .await
     .is_err()
     {
         tracing::warn!(repo = %repo, "planning refresh outlasted its turn-end budget");
     }
-    let Some(adapter) = ended.adapter else {
-        return Ok(());
-    };
-    let session = adapter.session;
-    if store.sqlite.pending_session_move(&session)?.is_some() {
-        tokio::time::sleep(MOVE_AFTER_STOP).await;
-        let (store, terminals, id) = (store.clone(), terminals.clone(), session.as_str().into());
-        loopflow_execution::journal::request::spawn_blocking(move || {
-            super::session_runtime::apply_pending_move(
-                &store,
-                terminals.as_deref(),
-                &id,
-                &adapter.agent_process_id,
-            )
-        })
-        .await??;
-    }
-    super::wake::after_boundary(&store.sqlite, session, terminals).await
 }
 
 /// Read a Codex conversation's turns from its app-server into the Session's

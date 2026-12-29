@@ -1,0 +1,10 @@
+at: 9ccbbf2a14136d8cb586e1536ec4bcfe30e9f663
+first:
+  - path: swift/LoopflowDesign/Controls/VerbatimTyping.swift
+    why: the one shared helper per platform
+  - path: swift/LoopflowDesign/Controls/Controls.swift
+    why: InputField adopts it
+  - path: swift/Loopflow/Services/Ghostty/TerminalSearchBar.swift
+    why: terminal Find adopts it
+  - path: swift/LoopflowTests/VerbatimTypingTests.swift
+    why: headless tests for all three

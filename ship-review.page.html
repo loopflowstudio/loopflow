@@ -1,0 +1,155 @@
+<h1>Ship review: load every Mac Review page on about:blank</h1>
+
+<p>Task <code>9ba34b</code> · PR #2386 · follow-up to PR #2381 (<code>e798d4</code>). Every native Review page—Desktop and Mobile, local and remote, live and retained—now loads its supplied HTML on <code>about:blank</code> with one link and navigation policy. No <code>file:</code> base URL or lexical path normalization remains in Mac Review.</p>
+
+<p><strong>Recommendation: advance.</strong> Concept review passed with no review targets, the diff removes 163 lines and adds 118 across 11 files, and Desktop/iOS tests plus rendered three-theme screenshots verified cleanly. Two follow-up calls wait below; neither blocks shipping.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Compiled pages behave identically on every host.</strong> Local Mac, remote Mac, retained landed pages, and iPhone all load on <code>about:blank</code>, fetch stamped captures through the native bridge, route sibling links (<code>tech-topics.html#topic:7</code>), scroll anchors (<code>#end</code>), open repo files (<code>file.rs#L12</code>), and run confirmed <code>data-lf</code> operations.</li>
+  <li><strong>Hand-written scratch pages lose <code>localStorage</code> and sibling files on local Mac.</strong> Matching remote Mac and iPhone, <code>localStorage</code> now throws <code>SecurityError</code> on local Mac (62 of 63 hand-written pages on this Machine already guard it in <code>try</code>; one page, <code>redesign-studio/index.html</code>, writes unguarded inside a click handler so no page fails at load). Embed images, styles, and scripts directly, or compile with <code>lf page build</code>. A mounted probe (<code>origins.log</code>) showed home-directory <code>.lf/scratch</code> checkouts already failed to load sibling files even with a <code>file:</code> base; only checkouts under <code>URL.temporaryDirectory</code> loaded them:
+<pre><code>Review probe scratch   ["file:",  0, 1, "rgb(0, 0, 0)", false]
+Review probe scratch   ["about:", 0, 1, "rgb(0, 0, 0)", false]
+Review probe temporary ["file:",  1, 1, "rgb(1, 2, 3)", true]
+Review probe temporary ["about:", 0, 1, "rgb(0, 0, 0)", false]</code></pre>
+  </li>
+  <li><strong>Absolute <code>file://</code> links with non-line fragments are refused everywhere.</strong> Links like <code>file:///co/page.html#topic:7</code> or <code>file:///co/notes.md#summary</code> now fall through to the shared Chat and Terminal parser and return <code>Use #L followed by a valid line number in a file link.</code> Previously, local Mac opened a sibling page and remote Mac/iPhone dropped the fragment to open the file. Relative links (<code>tech-topics.html#topic:7</code>, <code>notes.md#summary</code>) keep their existing behavior.</li>
+</ul>
+
+<p>Try the headless Desktop verification directly:</p>
+<pre><code>scripts/test_desktop.sh --filter 'TerminalHyperlinkTests|WorkReviewTests|WorkCompanionTests'</code></pre>
+
+<h3>Visual verification (Dark, Light, and Terracotta)</h3>
+
+<p>Verified rendered Desktop Review panes from <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> in both normal wide and remote-Machine-away held states:</p>
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> sidebar, Review list, and embedded HTML pane align cleanly with consistent gutters and no repeated headers or decorative chrome.</li>
+  <li><strong>Control styling:</strong> Review tab indicator, Retry buttons, and Steer composer match <code>LoopflowDesign</code> controls cleanly across all three themes.</li>
+  <li><strong>No leaks:</strong> no raw filesystem paths or internal Work/Workspace IDs appear in the Review list, banners, or page chrome.</li>
+</ul>
+
+<p><em>Not interactively exercised here:</em> a live Dev app launch against a real remote Machine and a hand-driven iPhone session (mounted local and remote <code>TaskHTMLView</code> tests, iOS link tests, and rendered screenshot fixtures stood in).</p>
+
+<p><strong>Desktop Review (wide) — Dark, Light, Terracotta:</strong></p>
+<img src="screenshots/desktop-work-review-wide-loopflow-dark.png" alt="Desktop Review pane wide in Loopflow Dark">
+<img src="screenshots/desktop-work-review-wide-loopflow-light.png" alt="Desktop Review pane wide in Loopflow Light">
+<img src="screenshots/desktop-work-review-wide-terracotta.png" alt="Desktop Review pane wide in Terracotta">
+
+<p><strong>Desktop Review (held while remote Machine is away) — Dark, Light, Terracotta:</strong></p>
+<img src="screenshots/desktop-work-review-held-wide-loopflow-dark.png" alt="Desktop Review held pane in Loopflow Dark">
+<img src="screenshots/desktop-work-review-held-wide-loopflow-light.png" alt="Desktop Review held pane in Loopflow Light">
+<img src="screenshots/desktop-work-review-held-wide-terracotta.png" alt="Desktop Review held pane in Terracotta">
+
+<h2>How it works</h2>
+
+<p>One constant, <code>URL.reviewDocument</code> (<code>about:blank</code>), replaces the per-page <code>baseURL</code> plumbing across <code>TerminalHyperlink</code>, <code>ReviewPageLinks</code>, <code>TaskHTMLView</code>, <code>WorkReviewView</code>, and <code>MobileReviewPage</code>.</p>
+
+<table>
+  <thead>
+    <tr><th>Surface / host</th><th>Document origin</th><th>Link &amp; navigation policy</th><th>Captures &amp; <code>data-lf</code> operations</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Desktop live — local Machine</strong></td>
+      <td><code>about:blank</code> (was <code>file://…</code>)</td>
+      <td><code>ReviewPageLinks</code> (<code>WebPage.NavigationDeciding</code>)</td>
+      <td>Bridge captures; stamped local <code>directory</code> kept (<code>local == true</code>)</td>
+    </tr>
+    <tr>
+      <td><strong>Desktop live — remote Machine</strong></td>
+      <td><code>about:blank</code></td>
+      <td><code>ReviewPageLinks</code></td>
+      <td>Bridge captures; <code>localDirectoryOverride</code> maps to <code>query.repositoryPath</code></td>
+    </tr>
+    <tr>
+      <td><strong>Desktop retained (landed)</strong></td>
+      <td><code>about:blank</code></td>
+      <td><code>ReviewPageLinks</code> (<code>files: .landed</code>)</td>
+      <td>Embedded HTML; read-only</td>
+    </tr>
+    <tr>
+      <td><strong>Mobile live &amp; retained</strong></td>
+      <td><code>about:blank</code> (<code>baseURL: nil</code>)</td>
+      <td><code>ReviewPageLinks</code> (<code>WKNavigationDelegate</code>)</td>
+      <td>Bridge captures; stamped path sent to connected Machine</td>
+    </tr>
+    <tr>
+      <td><strong>Browser loopback (<code>lf page show</code>)</strong></td>
+      <td><code>http://127.0.0.1:&lt;port&gt;/&lt;token&gt;/f/…</code></td>
+      <td>Server token + CSP + SHA-256</td>
+      <td>Unchanged (out of scope)</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Single document constant and unified link parsing</h3>
+<lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift" lines="1-90">
+  <lf-note line="4">Canonical address read by <code>reviewAnchor</code> and <code>ReviewPageLinks</code>; no second <code>"about:blank"</code> literal for document matching.</lf-note>
+  <lf-note line="57">Dropping <code>|| url.isFileURL</code> sends absolute <code>file://</code> links straight to the shared Chat and Terminal parser.</lf-note>
+</lf-diff>
+
+<h3>Shared navigation policy without same-origin bypass</h3>
+<lf-diff path="swift/Loopflow/Views/ReviewPageRules.swift" lines="35-138">
+  <lf-note old-line="104">Removed: on <code>about:blank</code> an opaque path cannot resolve a schemeless <code>href</code> to the document URL, and <code>#…</code> / <code>about:blank#…</code> are already handled.</lf-note>
+  <lf-note line="122">Initial load is allowed once against <code>.reviewDocument</code>; subsequent main-frame navigations are limited to in-document anchors.</lf-note>
+</lf-diff>
+
+<h3>Loaders drop <code>baseURL</code> and check locality directly</h3>
+<lf-diff path="swift/LoopflowMac/Views/TaskHTMLView.swift" lines="148-182">
+  <lf-note line="179">Uses WebKit's default <code>about:blank</code>; pinned by a mounted <code>location.href == "about:blank"</code> assertion in <code>WorkReviewTests</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="183-208">
+  <lf-note old-line="186">Deleted lexical <code>.standardized</code> <code>file:</code> URL builder.</lf-note>
+  <lf-note line="192">Locality is asked directly instead of inferred from <code>base != nil</code>.</lf-note>
+</lf-diff>
+
+<p>User-facing docs in <code>docs/surfaces.md</code> and <code>docs/security.md</code> now state the single <code>about:blank</code> rule, embedded-asset requirement for hand-written pages, and relative sibling page link policy.</p>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Security improves; no <code>lf security-review</code> needed.</strong> Local Mac Review pages no longer run with a <code>file:</code> origin or rely on lexical <code>.standardized</code> path comparison against WebKit's first-load URL. No auth, secrets, credentials, outbound network data, or new untrusted input surface was added.</li>
+  <li><strong>No <code>localStorage</code> shim.</strong> An injected in-memory shim would prevent the one unguarded click-handler write in <code>redesign-studio/index.html</code> from throwing, but would still forget state across reloads. Keeping <code>about:blank</code> behavior unmodified avoids a silent half-feature and matches remote Mac and iPhone.</li>
+  <li><strong>Sibling files stay out of native Review for now.</strong> Serving relative assets for unstamped scratch pages is a product choice (Finding 1 below), not a reason to keep a divergent <code>file:</code> origin on local Mac.</li>
+  <li><strong>WebKit default trusted by loaders.</strong> Neither <code>TaskHTMLView</code> nor <code>MobileReviewPage</code> passes <code>URL.reviewDocument</code> explicitly; Desktop is pinned by the mounted <code>location.href</code> test, and if WebKit's default ever changed, <code>decide</code> would cancel the initial load loudly (blank page).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Hand-written scratch pages with sibling assets" recommendation="File Task">
+  <p>107 of 262 hand-written <code>.lf/scratch/**/*.html</code> pages on this Machine reference relative images. Native Review on <code>about:blank</code> cannot load sibling files (and pre-change only loaded them from temporary directories). Decide whether native Review should bridge sibling files for unstamped pages, require <code>lf page build</code> with an explicit hint, or leave as documented. About a day once chosen.</p>
+  <lf-file path="docs/surfaces.md" lines="176-179"></lf-file>
+  <div data-choice="f1" data-label="1. Hand-written pages with sibling assets">
+    <button data-value="1a">1a. File Task: serve sibling scratch files through the capture path</button>
+    <button data-value="1b">1b. File Task: require lf page build and show a hint in Review</button>
+    <button data-value="1c">1c. Drop: leave as documented</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","parent_id":"task_a80074415fa642f6b74ebbda211093b6","title":"Decide sibling asset handling for hand-written Review pages","request":"107 of 262 hand-written scratch pages reference relative images that do not load on about:blank in native Review. Either bridge sibling scratch files through the capture path for unstamped pages or show an explicit hint to compile with lf page build."}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Unify where a page data-lf operation runs" recommendation="File Task">
+  <p>Three rules currently govern the target <code>directory</code> for compiled page operations: local Desktop sends the stamped builder directory to its own server, remote Desktop replaces it with this Mac's <code>query.repositoryPath</code> via <code>localDirectoryOverride</code>, and Mobile sends the stamped path untouched to the connected Machine. One host-owned rule would delete <code>localDirectoryOverride</code> and the <code>local</code> check in <code>WorkReviewView</code>. Needs half a day to investigate (especially <code>memory.*</code>).</p>
+  <div data-choice="f2" data-label="2. Unify page operation directory rules">
+    <button data-value="2a">2a. File Task: investigate and unify under one host-owned rule</button>
+    <button data-value="2b">2b. Drop: keep current localDirectoryOverride behavior</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","parent_id":"task_a80074415fa642f6b74ebbda211093b6","title":"Unify directory resolution for Review page data-lf operations","request":"Investigate replacing the three directory rules across local Desktop, remote Desktop (localDirectoryOverride), and Mobile with one host-owned repository rule, including verifying memory.* operations."}'>File Task</button></p>
+</lf-component>
+
+<h3>Dropped without a card</h3>
+<ul>
+  <li><strong>Rename <code>ReviewPageItem.isCompiledPath(_:)</code></strong> — path-shape helper whose name overstates its check; outside this diff (<code>ReviewList.swift</code> untouched), drop unless the area is touched again.</li>
+  <li><strong>Subframe anchor guard comment</strong> — <code>mainFrame == true ? policy : .cancel</code> in <code>ReviewPageRules.decide</code> lost its old disk-load comment during compress but still prevents inline frames from navigating blank; drop unless touched again.</li>
+  <li><strong>Pass <code>URL.reviewDocument</code> explicitly to loaders</strong> — Desktop already pins <code>location.href == "about:blank"</code> in a mounted test and a moved WebKit default fails loudly; drop.</li>
+  <li><strong><code>&lt;base href&gt;</code> in hand-written pages</strong> — would turn <code>#end</code> into a web-link handoff; speculative, no page found on this Machine; drop.</li>
+  <li><strong>Trace WebKit's temporary-directory read behavior</strong> — observed in <code>origins.log</code>; folds into Finding 1 if sibling loading is pursued; drop as a standalone investigation.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q3" data-label="3. localStorage on hand-written local Mac pages">
+  <p>3. Hand-written pages lose <code>localStorage</code> on local Mac (matching remote Mac and iPhone; 62/63 guard in <code>try</code>, 1 writes unguarded in a click handler). Keep the current no-shim behavior?</p>
+  <button data-value="3a">3a. Keep no-shim (current branch; recommended)</button>
+  <button data-value="3b">3b. Inject an in-memory localStorage shim across all hosts</button>
+</div>

@@ -79,7 +79,10 @@ actor HeldServer: ServerCarrier {
 
     func inspectCreation(_ id: UUID) { unconfirmed = id }
 
-    private static let changedPath = "src/changed.swift"
+    private var truncatedPatch: String?
+    func showTruncatedPatch(_ patch: String) { truncatedPatch = patch }
+
+    static let changedPath = "src/changed.swift"
     private static let changedLines = (4...100).map { "    case step\($0)" }
     static let repository = "repo_fixture"
     static let archive = "repo_archive"
@@ -612,7 +615,8 @@ actor HeldServer: ServerCarrier {
                 + Self.changedLines.map { "+" + $0 }
             answer(id, result: [
                 "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
-                "path": path, "patch": patch.joined(separator: "\n"), "binary": false, "truncated": false,
+                "path": path, "patch": truncatedPatch ?? patch.joined(separator: "\n"),
+                "binary": false, "truncated": truncatedPatch != nil,
             ])
         case "request" where kind == "work.changes":
             answer(id, result: [

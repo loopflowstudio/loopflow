@@ -2,3 +2,4 @@
 - Assumed: an empty file shows `"This file is empty"` as it does on Mac (Mobile showed a blank stage).
 - Assumed: aligning `CodeSurface` with sibling `DiffSurface` (`inset: CGFloat = 0`, `.padding(.vertical, Spacing.xxs)` per row, `.foregroundStyle(palette.text)`, shared internal `CodeLineScroll` width measurement, and dropping a single trailing newline before splitting lines) is strictly better than hardcoding `Spacing.md` inside `CodeSurface` and leaving Desktop panes double-padded. No irreversible choices block implementation.
 - Assumed the three named Swift samples can be fixed HeldServer fixtures. Only the file screenshot test requests these paths.
+- CI repair assumes the Project inventory is the source for seeded Linear Tasks. Read its retained issue directly so fixture setup does not depend on the separate foreground Task refresh deadline.

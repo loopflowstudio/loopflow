@@ -1,0 +1,39 @@
+Phone file sheets used a plain text view with its own scroll and highlight logic, so line numbers were missing, the cited line could land off-center, and a short first line could stop horizontal scrolling. Now they render through the same `CodeSurface` that Desktop uses, and both code surfaces share one scroll primitive.
+
+<!-- loopflow:task-pr-context:start -->
+> [!NOTE]
+> **Task:** Unify Mobile TaskFileView onto CodeSurface and delete CodeScroll · 6e0a74
+> **PR lifecycle:** Merge delivers the code. Record independent later work as Tasks and comments; complete the delivered outcome.
+<!-- loopflow:task-pr-context:end -->
+
+**What changes**
+
+- Mobile file sheets (`TaskFileView`) render source through `CodeSurface`: numbered lines, lazy syntax highlighting, per-line text selection, and the cited line highlighted with `selectionFill` across its full width. Long lines and short first lines both scroll horizontally to full width.
+- `CodeLineScroll` now holds the scroll view, cursor centering, and row-width measurement for both `CodeSurface` and `DiffSurface`. `DiffSurface` loses its private `LineWidth` key, and the iOS-only `CodeScroll` and `around` helper are deleted.
+- `CodeSurface` gains an `inset` parameter (default 0). Mobile passes `Spacing.md` so gutters align with the sheet header while row fills span the screen. Desktop panes keep zero inset.
+- A trailing newline no longer adds a numbered blank line. Blank lines inside the file are still numbered.
+- Mobile file states: an empty file shows “This file is empty”, and a file with no readable text shows “No readable text”. Retry increments an `attempt` counter, so the load restarts from the `.task(id:)` instead of a stored closure.
+- `DESIGN.md` documents the new `CodeLineScroll` split and the inset rules.
+
+**Risks and limits**
+
+- Row width is measured with a `PreferenceKey` on each rendered row. `LazyVStack` keeps this to visible rows, but very wide files have not been profiled.
+- The 1 MB cap on syntax highlighting still applies, so larger files render as plain text.
+
+**Walkthrough to check after merge**
+
+On an iPhone, open a Task, tap a file citation that points into the middle of a long file, and confirm the cited line is numbered, centered, and highlighted. Scroll sideways past a short first line. Open an empty file and a binary file to confirm the new states. These have not been checked on a device yet.
+
+**User interface changes**
+
+- Commands: None.
+- Views: Mobile Task file sheet shows numbered code with the cited-line highlight, plus the new empty and no-readable-text states; Retry reloads the file. Desktop code views (`CodeSurface`) now set text color explicitly and highlight the full row. Task recorded: none.
+
+**Model changes**
+
+None. No storage, migration, or SQL files changed.
+
+**CI repair**
+
+The Graph acquisition test timed out during Linear fixture setup. The fixture now reads the issue imported by Project inventory directly, removing the extra deadline-bound Task refresh. The test still checks that both Graph step types see the updated Task before spawning.
+

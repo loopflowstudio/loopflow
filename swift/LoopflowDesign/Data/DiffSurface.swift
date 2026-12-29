@@ -33,7 +33,8 @@ public struct DiffSurface: View {
     let maximum: Int
     let cursor: Int?
     let selected: Set<Int>
-    let select: (Int) -> Void
+    let inset: CGFloat
+    let select: ((Int) -> Void)?
     @Environment(\.palette) private var palette
     @State private var contentWidth: CGFloat = 0
 
@@ -45,11 +46,13 @@ public struct DiffSurface: View {
         }
     }
 
-    public init(rows: [Row], maximum: Int, cursor: Int?, selected: Set<Int>, select: @escaping (Int) -> Void) {
+    public init(rows: [Row], maximum: Int, cursor: Int? = nil, selected: Set<Int> = [],
+                inset: CGFloat = 0, select: ((Int) -> Void)? = nil) {
         self.rows = rows
         self.maximum = maximum
         self.cursor = cursor
         self.selected = selected
+        self.inset = inset
         self.select = select
     }
 
@@ -61,9 +64,12 @@ public struct DiffSurface: View {
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows.indices, id: \.self) { index in
-                            line(at: index, metrics: metrics, width: width)
-                                .contentShape(Rectangle())
-                                .onTapGesture { select(index) }
+                            let row = line(at: index, metrics: metrics, width: width)
+                            if let select {
+                                row.contentShape(Rectangle()).onTapGesture { select(index) }
+                            } else {
+                                row
+                            }
                         }
                     }
                     .font(Typography.mono)
@@ -92,6 +98,7 @@ public struct DiffSurface: View {
         }
         .foregroundStyle(paint.gutter)
         .fixedSize()
+        .padding(.horizontal, inset)
         .overlay {
             GeometryReader { proxy in
                 Color.clear.preference(key: LineWidth.self, value: proxy.size.width)

@@ -173,36 +173,6 @@ public enum TaskFileState: String, Decodable, Sendable {
     }
 }
 
-/// A raw patch row, including headers and markers that occupy space but have no source line.
-public struct PatchLine: Sendable {
-    public enum Kind: Sendable { case header, hunk, added, removed, context }
-
-    public let text: Substring
-    public let kind: Kind
-    public let newLine: Int?
-
-    public static func parse(_ patch: String) -> [PatchLine] {
-        var next: Int?
-        // Git delimits rows with LF. Swift treats CRLF as one character.
-        let rows = patch.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
-        return rows.map { text in
-            if text.hasPrefix("@@") {
-                next = ReviewDiff.hunkSpan(String(text)).new
-                return PatchLine(text: text, kind: .hunk, newLine: nil)
-            }
-            if text.hasPrefix("diff ") { next = nil }
-            guard let number = next else { return PatchLine(text: text, kind: .header, newLine: nil) }
-            switch text.first {
-            case "+", " ":
-                next = number + 1
-                return PatchLine(text: text, kind: text.first == "+" ? .added : .context, newLine: number)
-            case "-": return PatchLine(text: text, kind: .removed, newLine: nil)
-            default: return PatchLine(text: text, kind: .context, newLine: nil)
-            }
-        }
-    }
-}
-
 public struct TaskFileRecovery: Decodable, Sendable, Hashable, Identifiable {
     public var id: String { directory }
     public let directory: String

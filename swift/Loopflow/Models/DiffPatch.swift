@@ -20,8 +20,9 @@ public struct ReviewDiff: Equatable, Sendable {
         var files: [ReviewFile] = []
         var current: FileBuilder?
         var old = 0, new = 0
-        for raw in patch.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(raw.hasSuffix("\r") ? raw.dropLast() : raw)
+        // Git delimits rows with LF. Swift treats CRLF as one character.
+        for raw in patch.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
+            let line = String(raw)
             if line.hasPrefix("diff --git ") {
                 if let current { files.append(current.build()) }
                 current = FileBuilder(header: line)

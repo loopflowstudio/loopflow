@@ -847,11 +847,11 @@ struct TaskDiffView: View {
     let line: Int?
     let sheet: MobileSheetStack
     let machine: String?
-    @Environment(\.theme) private var theme
     @State private var diff = Loaded<Patch>.loading
 
-    private struct Patch {
-        let rows: [PatchLine]
+    private struct Patch: Sendable {
+        let rows: [DiffSurface.Row]
+        let maximum: Int
         let target: Int?
         let binary: Bool
         let truncated: Bool
@@ -868,28 +868,15 @@ struct TaskDiffView: View {
             case .value(let diff) where diff.binary:
                 StateView("Binary file")
             case .value(let diff):
-                CodeScroll(target: diff.target) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(diff.rows.indices, id: \.self) { index in
-                            let row = diff.rows[index]
-                            let line = Text(verbatim: row.text.isEmpty ? " " : String(row.text))
-                                .font(Typography.mono)
-                                .foregroundStyle(theme.palette.text)
-                                .padding(.horizontal, Spacing.md)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            switch row.kind {
-                            case .hunk: line.codeWell(in: .rect)
-                            case .added: line.background(theme.palette.diffAdded.line)
-                            case .removed: line.background(theme.palette.diffRemoved.line)
-                            case .header, .context: line
-                            }
-                        }
-                        if diff.truncated {
-                            Text("The rest of this diff is too long to show.")
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .padding(Spacing.md)
-                        }
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    if diff.truncated {
+                        InlineCallout("The rest of this diff is too long to show.", tone: .stopped)
+                            .padding([.horizontal, .top], Spacing.md)
+                    }
+                    if diff.rows.isEmpty {
+                        StateView("No text changes")
+                    } else {
+                        DiffSurface(rows: diff.rows, maximum: diff.maximum, cursor: diff.target, inset: Spacing.md)
                     }
                 }
             }
@@ -903,14 +890,22 @@ struct TaskDiffView: View {
         do {
             let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
             guard !Task.isCancelled else { return }
-            let rows = snapshot.binary ? [] : PatchLine.parse(snapshot.patch)
-            let target = line.flatMap { number in rows.firstIndex { $0.newLine == number } }
-            if let line, target == nil {
+            let patch = await Task.detached { [line] in
+                let file = snapshot.binary ? nil : ReviewDiff.parse(snapshot.patch).files.first
+                let binary = snapshot.binary || file?.status == .binary
+                let rows = binary ? [] : file?.rows ?? []
+                let maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
+                let target = line.flatMap { number in rows.firstIndex { $0.new == number } }
+                return Patch(rows: rows, maximum: maximum, target: target, binary: binary, truncated: snapshot.truncated)
+            }.value
+            guard !Task.isCancelled else { return }
+            if let line, patch.target == nil {
                 sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))
                 return
             }
-            diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))
+            diff = .value(patch)
         } catch {
+            guard !Task.isCancelled else { return }
             diff = .failed(machineConnectionMessage(error))
         }
     }

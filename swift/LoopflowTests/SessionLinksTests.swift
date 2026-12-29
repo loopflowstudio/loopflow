@@ -15,26 +15,26 @@ func transcriptWithDirectories(_ directories: String...) -> ChatTranscript {
 }
 
 struct SessionLinksTests {
-    @Test func diffRowsFollowNewLineNumbersAcrossHunks() {
-        let rows = PatchLine.parse("""
+    @Test func diffRowsFollowNewLineNumbersAcrossHunks() throws {
+        let patch = """
+            diff --git a/file b/file
             --- a/file
             +++ b/file
             @@ -3,2 +3,2 @@
-             context
-            -old
-            \\ No newline at end of file
-            +new
-            @@ -20 +25,3 @@
+             context\r
+            -old value\r
+            +new value\r
+            @@ -20 +25,2 @@
              last
             +addition
             \\ No newline at end of file
 
-            """)
-        #expect(rows.map(\.newLine) == [nil, nil, nil, 3, nil, nil, 4, nil, 25, 26, nil, nil])
-        #expect(rows.map(\.kind) == [.header, .header, .hunk, .context, .removed, .context,
-                                    .added, .hunk, .context, .added, .context, .context])
-        let crlf = PatchLine.parse("@@ -1 +1,2 @@\n context\r\n+new\r\n")
-        #expect(crlf.map(\.newLine) == [nil, 1, 2, nil])
+            """
+        let rows = try #require(ReviewDiff.parse(patch).files.first).rows
+        #expect(rows.map(\.old) == [nil, 3, 4, nil, nil, 20, nil])
+        #expect(rows.map(\.new) == [nil, 3, nil, 4, nil, 25, 26])
+        #expect(rows.map(\.text) == ["@@ -3,2 +3,2 @@", "context", "old value", "new value",
+                                     "@@ -20 +25,2 @@", "last", "addition"])
     }
 
     @Test(arguments: [

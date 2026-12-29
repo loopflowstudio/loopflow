@@ -27,6 +27,8 @@ use super::{
 };
 use loopflow_storage::sqlite::ViewerHold;
 
+const NUDGE: Duration = Duration::from_millis(400);
+
 /// PTY output read from the holder, with the line discipline it was written under.
 pub(super) struct Chunk {
     pub bytes: Vec<u8>,
@@ -80,7 +82,8 @@ pub(super) struct Hosted {
     /// Rebuild an adopted screen through this PTY position before admitting
     /// viewers. Queries through this position have already had their chance.
     replayed_through: Option<u64>,
-    redraw: bool,
+    nudge_restore_at: Option<Instant>,
+    reported_focus: Option<bool>,
     /// Editing input that arrived after the last turn boundary.
     draft: Option<Instant>,
 }
@@ -147,7 +150,8 @@ impl Hosted {
             title,
             reported_status: None,
             replayed_through: None,
-            redraw: false,
+            nudge_restore_at: None,
+            reported_focus: None,
             draft: None,
             id,
         };
@@ -171,10 +175,6 @@ impl Hosted {
         self.replayed_through.is_some()
     }
 
-    pub fn take_redraw(&mut self) -> bool {
-        std::mem::take(&mut self.redraw)
-    }
-
     /// Reload the receipts when taking up a terminal or replacing its child.
     fn read_provider(&mut self) {
         self.exit_record = read_kept::<ProviderReceipt>(&self.directory.join(EXIT_RECORD))
@@ -192,11 +192,6 @@ impl Hosted {
             }
             self.client = Some(native::NativeClient::new(started.exit, started.detach));
         }
-    }
-
-    /// The rows and columns the execution is drawn at.
-    pub fn size(&self) -> (u16, u16) {
-        self.size
     }
 
     pub fn observe_screen(&mut self, sender: ScreenSender, child: &Source) {
@@ -292,7 +287,6 @@ impl Hosted {
     pub fn pass(&mut self, child: &mut Source, worker: &mpsc::Sender<StoreWork>) -> Result<Pass> {
         let child_pid = child.pid();
         let previous_owner = self.sizing.id().map(str::to_owned);
-        let mut size_change = false;
         let mut theme_change = false;
         let mut attaching = Vec::new();
         // Observe every connection before reading its requests.
@@ -312,6 +306,7 @@ impl Hosted {
                 viewers,
                 writer,
                 sizing,
+                reported_focus,
                 pending_input,
                 output,
                 client,
@@ -373,9 +368,14 @@ impl Hosted {
                                 if focused {
                                     sizing.touch(viewer);
                                 }
-                                if sizing.held_by(viewer) && output.terminal.focus_reporting() {
+                                if sizing.held_by(viewer)
+                                    && output.terminal.focus_reporting()
+                                    && *reported_focus != Some(focused)
+                                {
                                     let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
-                                    let _ = pending_input.push(report);
+                                    if pending_input.push(report) {
+                                        *reported_focus = Some(focused);
+                                    }
                                 }
                             }
                             Request::Controlled { ready } => {
@@ -420,7 +420,6 @@ impl Hosted {
                             }
                             Request::Resize { rows, cols } => {
                                 viewer.size = dimensions(rows, cols);
-                                size_change |= sizing.held_by(viewer);
                             }
                             Request::Theme { theme } if viewer.attached => {
                                 viewer.theme = Some(theme);
@@ -450,24 +449,22 @@ impl Hosted {
             .find(|viewer| self.sizing.held_by(viewer));
         let owner_name = owner.and_then(|viewer| viewer.name.clone());
         let owner_change = previous_owner.as_deref() != self.sizing.id();
-        let new_size = owner
-            .filter(|_| owner_change || size_change)
-            .map(|viewer| viewer.size);
         let theme = owner
             .filter(|_| owner_change || theme_change || !attaching.is_empty())
             .and_then(|viewer| viewer.theme.clone());
-        let resized = new_size.is_some_and(|size| size != self.size);
-        if let Some((rows, cols)) = new_size {
-            if resized {
-                self.grid_revision += 1;
-                if let Some(screen) = &mut self.screen {
-                    screen.resize(rows, cols);
-                }
+        let previous_revision = self.grid_revision;
+        let resize = owner
+            .map(|viewer| viewer.size)
+            .filter(|size| *size != self.size);
+        if let Some((rows, cols)) = resize {
+            self.grid_revision += 1;
+            if let Some(screen) = &mut self.screen {
+                screen.resize(rows, cols);
             }
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
         }
-        let mut continuing_owner = false;
+        let mut fresh_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
             let fresh = attaching.contains(&viewer.id);
@@ -478,10 +475,9 @@ impl Hosted {
                 viewer.catch_up = from.and_then(|from| child.catch_up(from));
                 if let (Some(from), Some(_)) = (from, &viewer.catch_up) {
                     viewer.position = from;
-                    viewer.catching_up = true;
-                    continuing_owner |= self.sizing.held_by(viewer);
+                    viewer.catch_up_revision = Some(previous_revision);
                 } else {
-                    self.redraw |= !resized && self.output.terminal.history_truncated();
+                    fresh_owner |= self.sizing.held_by(viewer);
                     // Select the new owner's dimensions before painting its first
                     // screen, without waiting for a provider redraw.
                     paint(&self.output, child, viewer)?;
@@ -490,7 +486,7 @@ impl Hosted {
                     }
                 }
             }
-            if new_size.is_some() || fresh {
+            if resize.is_some() || fresh {
                 viewer.event(Event::Resize {
                     rows: self.size.0,
                     cols: self.size.1,
@@ -526,19 +522,15 @@ impl Hosted {
                 }
             }
         }
-        if let Some((rows, cols)) = new_size {
-            if resized || !continuing_owner {
-                child.resize(rows, cols);
-            }
-        }
         // The view that sizes the terminal answers the agent's queries. While
         // it catches up it throws its answers away; the retained screen
         // answers live queries meanwhile, and when no view is attached.
         let answering = !self
             .viewers
             .iter()
-            .any(|v| self.sizing.held_by(v) && !v.catching_up);
-        self.title.set_viewed(self.viewers.iter().any(Viewer::live));
+            .any(|v| self.sizing.held_by(v) && v.current());
+        let viewed = self.viewers.iter().any(Viewer::live);
+        self.title.set_viewed(viewed);
         if let Some(name) = self.title.tick() {
             self.output.title(&name);
         }
@@ -546,6 +538,7 @@ impl Hosted {
         let mut at = child.position();
         let chunks = child.read(16);
         if child.pid() != child_pid {
+            self.reported_focus = None;
             self.read_provider();
         }
         for chunk in chunks {
@@ -559,7 +552,7 @@ impl Hosted {
             self.deliver_chunk(start + split as u64, chunk.raw, live, answering);
         }
         self.check_gap(at, child.position());
-        self.catch_up(child, resized)?;
+        fresh_owner |= self.catch_up(child)?;
         // After the reads: a provider that prints once and waits wakes nothing further.
         publish_reports(&mut self.output, &mut self.viewers);
         place_events(&self.output, &mut self.viewers, self.announced);
@@ -633,6 +626,10 @@ impl Hosted {
                         .is_none())
         }) {
             self.replayed_through = None;
+        }
+        let repaint = fresh_owner || (viewed && self.grid_revision != previous_revision);
+        if let Some(cols) = self.repaint_width(resize.is_some(), repaint, Instant::now()) {
+            child.resize(self.size.0, cols);
         }
         let delivered = self.settling.as_mut().and_then(|settling| {
             let settled = settling.poll()?;
@@ -757,6 +754,9 @@ impl Hosted {
             return;
         }
         let replies = self.output.terminal.write(bytes, answering);
+        if !self.output.terminal.focus_reporting() {
+            self.reported_focus = None;
+        }
         if let Some(screen) = &mut self.screen {
             screen.write(bytes);
         }
@@ -795,9 +795,14 @@ impl Hosted {
     /// Bring views that continued from a position to the live stream with
     /// PTY bytes from the holder's ring. One that reaches it receives the
     /// current state again; one the ring no longer reaches is painted afresh.
-    fn catch_up(&mut self, child: &Source, resized: bool) -> Result<()> {
+    fn catch_up(&mut self, child: &Source) -> Result<bool> {
+        let mut fresh_owner = false;
         let live = child.position();
-        for viewer in self.viewers.iter_mut().filter(|v| v.catching_up) {
+        for viewer in self
+            .viewers
+            .iter_mut()
+            .filter(|v| v.catch_up_revision.is_some())
+        {
             let at = viewer.position;
             if at > live {
                 // Ahead of a screen still being rebuilt from the ring: the
@@ -821,7 +826,8 @@ impl Hosted {
                     Err(error) => {
                         tracing::debug!(%error, viewer = %viewer.id, "view cannot continue from its position; painting it afresh");
                         viewer.catch_up = None;
-                        self.redraw |= !resized && self.output.terminal.history_truncated();
+                        fresh_owner |= self.sizing.held_by(viewer)
+                            && viewer.catch_up_revision == Some(self.grid_revision);
                         paint(&self.output, child, viewer)?;
                         viewer.event(Event::Live);
                         continue;
@@ -830,12 +836,30 @@ impl Hosted {
             }
             if viewer.position == live {
                 viewer.catch_up = None;
-                viewer.catching_up = false;
+                viewer.catch_up_revision = None;
                 viewer.stream(Tag::Aside, &self.output.state())?;
                 viewer.event(Event::Live);
             }
         }
-        Ok(())
+        Ok(fresh_owner)
+    }
+
+    // A real resize repaints on its own and supersedes any pending restore.
+    // A truncated snapshot needs a dimension change for caching TUIs.
+    fn repaint_width(&mut self, resized: bool, repaint: bool, now: Instant) -> Option<u16> {
+        let cols = self.size.1;
+        if resized || self.nudge_restore_at.is_some_and(|at| now >= at) {
+            self.nudge_restore_at = None;
+            return Some(cols);
+        }
+        if !repaint || self.nudge_restore_at.is_some() {
+            return None;
+        }
+        if self.output.terminal.history_truncated() {
+            self.nudge_restore_at = Some(now + NUDGE);
+            return Some(cols.saturating_sub(1).max(2));
+        }
+        Some(cols)
     }
 
     fn check_gap(&mut self, previous: u64, next: u64) {
@@ -887,6 +911,7 @@ impl Hosted {
             .filter(|viewer| viewer.live())
             .map(|viewer| viewer.heartbeat_at + HEARTBEAT_TIMEOUT)
             .chain(deadline)
+            .chain(self.nudge_restore_at)
             .chain(Some(Instant::now() + Duration::from_secs(10)))
             .chain(child.retry_at())
             .chain(self.settling.as_ref().and_then(Settling::deadline))
@@ -963,7 +988,33 @@ pub(super) fn remove_kept(file: &std::path::Path) {
 /// that screen covers.
 fn paint(output: &output::Output, child: &Source, viewer: &mut Viewer) -> Result<()> {
     viewer.stream(Tag::Snapshot, &output.snapshot())?;
-    viewer.catching_up = false;
+    viewer.catch_up_revision = None;
     viewer.place(child.position());
     Ok(())
+}
+
+#[test]
+fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    let directory = tempfile::tempdir().unwrap();
+    let (waker, _reader) = UnixStream::pair().unwrap();
+    let watchers = Watchers::spawn();
+    let mut hosted =
+        Hosted::new(TerminalId::new(), directory.path().into(), waker, &watchers).unwrap();
+    hosted.take_up(24, 80, 1, 1);
+    let now = Instant::now();
+    assert_eq!(hosted.repaint_width(false, false, now), None);
+    assert_eq!(hosted.repaint_width(false, true, now), Some(79));
+    hosted.size = (24, 120);
+    assert_eq!(
+        hosted.repaint_width(true, false, now + NUDGE / 2),
+        Some(120)
+    );
+    assert_eq!(hosted.repaint_width(false, false, now + NUDGE), None);
+
+    // Losing the last viewer during the next repaint still restores the grid.
+    let later = now + NUDGE;
+    assert_eq!(hosted.repaint_width(false, true, later), Some(119));
+    assert_eq!(hosted.repaint_width(false, false, later + NUDGE), Some(120));
+    assert_eq!(hosted.repaint_width(false, false, later + NUDGE), None);
 }

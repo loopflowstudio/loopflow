@@ -62,8 +62,6 @@ pub struct Source {
     requests: Option<UnixStream>,
     unsent: VecDeque<u8>,
     raw: bool,
-    /// Where the stream resumed after the ring passed `at`.
-    gap: Option<u64>,
     ended: Option<Ended>,
     reported: bool,
     retry_at: Option<Instant>,
@@ -92,7 +90,6 @@ impl Source {
             requests: None,
             unsent: VecDeque::new(),
             raw: false,
-            gap: None,
             ended: None,
             reported: false,
             retry_at: None,
@@ -157,12 +154,6 @@ impl Source {
         let ended = self.ended.clone()?;
         self.reported = true;
         Some(ended)
-    }
-
-    /// Where output resumed after bytes this server never read were dropped
-    /// from the ring; the screen built so far is missing them.
-    pub fn take_gap(&mut self) -> Option<u64> {
-        self.gap.take()
     }
 
     /// When a lost connection is next tried.
@@ -242,7 +233,6 @@ impl Source {
                 Frame::Cycle(cycle) => self.pid = cycle.pid,
                 Frame::Gap(gap) => {
                     self.at = gap.ring_start;
-                    self.gap = Some(gap.ring_start);
                 }
                 Frame::Exit(exit) => {
                     self.ended = Some(Ended::Exited(exit));

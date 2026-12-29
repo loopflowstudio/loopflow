@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::terminal::{AlternateScreen, RESET_MODES};
+use super::terminal::{ViewerModes, RESET_MODES};
 use super::LIMIT;
 
 /// Output after a client restores its terminal is exit text only if the client
@@ -21,7 +21,7 @@ pub(super) struct NativeClient {
     was_raw: bool,
     held: Vec<u8>,
     since: Option<Instant>,
-    alternate: AlternateScreen,
+    modes: ViewerModes,
 }
 
 impl NativeClient {
@@ -32,14 +32,14 @@ impl NativeClient {
             was_raw: false,
             held: Vec::new(),
             since: None,
-            alternate: AlternateScreen::default(),
+            modes: ViewerModes::default(),
         }
     }
 
     /// Bytes to deliver now from output read while the client's terminal was
     /// `raw` or not.
     pub fn accept(&mut self, raw: bool, bytes: &[u8]) -> Vec<u8> {
-        self.alternate.observe(bytes);
+        self.modes.observe(bytes);
         if raw {
             self.was_raw = true;
             self.since = None;
@@ -92,7 +92,7 @@ impl NativeClient {
         let mut bytes = Vec::new();
         if self.was_raw && raw {
             restore();
-            if self.alternate.entered {
+            if self.modes.alternate_screen {
                 bytes.extend_from_slice(b"\x1b[?1049l");
             }
             bytes.extend_from_slice(RESET_MODES);

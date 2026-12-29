@@ -4,7 +4,8 @@ The viewer renders the PTY stream. On the server, `Terminal` keeps up to 2 MiB
 of raw output. One scanner tracks current modes and OSC metadata. A second
 scans evicted bytes so replay can begin at a complete character or control
 sequence with the modes active at that position. After a holder gap those
-starting modes are unknown and the server asks the program to redraw.
+starting modes are unknown, so `Terminal` marks history truncated and the
+transport asks the program to redraw once viewed.
 
 A fresh viewer receives filtered history, current directory, title and Program
 Status, then any unfinished sequence that live output will complete. The filter

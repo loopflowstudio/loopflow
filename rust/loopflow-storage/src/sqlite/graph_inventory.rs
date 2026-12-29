@@ -134,8 +134,8 @@ pub(super) fn graphs_in(
 }
 
 fn graph_wave_in(conn: &Connection, graph: &GraphExecution) -> StoreResult<Option<WaveId>> {
-    Ok(match &graph.task_id {
-        Some(task) => super::durable::task_wave_in(conn, task)?,
+    match &graph.task_id {
+        Some(task) => super::durable::task_wave_in(conn, task),
         None => conn
             .query_row(
                 "SELECT c.wave_id FROM run_steps gs
@@ -148,8 +148,8 @@ fn graph_wave_in(conn: &Connection, graph: &GraphExecution) -> StoreResult<Optio
             .optional()?
             .map(|id| WaveId::parse(&id))
             .transpose()
-            .map_err(invalid)?,
-    })
+            .map_err(invalid),
+    }
 }
 
 /// The Graph's inventory entry in its Wave.

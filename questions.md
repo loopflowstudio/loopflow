@@ -2,16 +2,27 @@
 
 1. **Forwarded memory writes (`run_here`):** if `repository` differs from
    `sender.repository`, refuse it or overwrite it? Today `directory` is overwritten,
-   so the sender's repository silently wins. Assumed: refuse with
-   `require_peer_work`-style `Invalid`. A mismatched repository means a bug, and
-   refusing doesn't make the write unspellable, it makes the bug visible. Both are
-   reversible.
-2. **Ambient `memory.add` from a page:** the plan freezes it at build to the
-   page's own Work, which is what local Desktop does today. The alternative is
-   "ambient on a served write = repository". It's simpler, but a Task page's
-   ambient note would quietly move up to the repository. Assumed: freeze at build.
-3. **Which Machine runs a remote page's operation on Desktop:** it stays local.
-   Routing to the page's Machine would make sense if memory didn't sync across
-   Machines. Assumed: memory syncs through plan carriers ("Notes whose owning
-   Work has not reached this Machine stay out until it does"), so the serving
-   Machine doesn't matter.
+   so the sender's repository silently wins. Assumed: refuse with `ErrorCode::Invalid`
+   (matching `check_peer_steer`). A mismatched repository indicates a caller bug,
+   and refusing makes it visible rather than silently mutating another repo. Both
+   are reversible.
+2. **Ambient `memory.add` from a page:** freeze `target: ambient` (and omitted
+   `target`) at build to the page's own Work derived from `(checkout.repository,
+   checkout.steer)` (canonical `WorkId` for Task/Wave, `repository` for
+   Repository/Session, and fail at build if the page's Work is unregistered),
+   matching local Desktop behavior today without shipping dead buttons. The
+   alternative — "ambient on a served write = repository" — is simpler, but a
+   Task page's ambient note would quietly drift up to the repository. Assumed:
+   freeze at build (`memory.promote`'s `ambient` stays `"ambient"`, meaning one
+   step up).
+3. **Which Machine runs a remote page's operation on Desktop:** stays local (same
+   as today). Routing to the page's Machine would only matter if memory did not
+   sync across Machines. Assumed: memory syncs via plan carriers, so executing on
+   the local server keeps the Desktop bridge uniform with zero routing logic.
+4. **`Read::MemoryList` (`memory.ls`) in rev 56 vs follow-up:** wire protocol
+   already takes an exact-match breaking bump (`55 → 56`). Keeping 91c11c
+   writes-only avoids touching `read.rs` / `subscribe_list` / `WorkMemorySheet`
+   in this PR, at the cost of a temporary dual `(directory, repository)` on
+   `WorkMemoryView` and a future `56 → 57` bump when `memory.ls` moves. Assumed:
+   keep writes-only in 91c11c and defer `memory.ls` to a follow-up (see
+   `## Deferred findings` in `plan.md`).

@@ -87,18 +87,12 @@ All five buckets measure allocated disk bytes via `symlink_metadata()` (`meta.bl
 
 ## Passes
 
-1. **Pass 1 — Footprint measurement & `footprint` check (`loopflow-execution` + `doctor`):**
-   - Add `ScanBudget::with_limits` in `rust/loopflow-execution/src/store/file_retention.rs`.
-   - Give `Scan` a budget-taking constructor and make `Scan::sizes` reachable from `disk/footprint.rs`; move the MiB formatter from `commands/machine.rs` into `disk`.
-   - Create `rust/loopflow-execution/src/disk/footprint.rs` (re-exported from `disk.rs`) with `FOOTPRINT_WARNING_BYTES` (`10 GiB`), `Footprint`, `footprint`, `footprint_with_budget`, and `footprint_check`.
-   - Wire `footprint` field and `footprint` check into `DoctorReport` in `rust/loopflow/src/lf/commands/doctor.rs` (passing `install_root` only when `!custom_home_selected()`).
-   - Unit tests in `disk/footprint.rs`: all five buckets, sparse files (`allocated < logical`), hardlink deduplication, symlink loop safety, threshold warning vs ok, truncation warning with small budget, unreadable directory warning, absent/missing home creating nothing, and `install_root` inclusion vs omission.
-   - Integration tests in `rust/loopflow/tests/doctor_tests.rs`: end-to-end `lf machine doctor --json` and human output on populated Home verifying exact allocated bytes, read-only / no-copy guarantee (`loopflow.db`, `history.db`, `$LF_HOME`, `$TMPDIR` unchanged), and `tests/fixtures/dto/doctor_footprint.json` round-trip + missing-field rejection.
+1. **Built 1381c6fa3** — Footprint, doctor, DTO fixture and docs. Two unit and 13 doctor tests passed across runs. Live Home reported 1,414.0 MiB complete. The budget covers all directory enumeration. Check served parity in rust/loopflow/tests/served_reads.rs where WAL allocation can change between calls.
 
 2. **Pass 2 — Protocol revision, fixtures, served-read parity & docs:**
    - Bump `REVISION` and `MIN_REVISION` (`52 -> 53`) in `rust/loopflow-execution/src/machine/wire.rs`, `swift/Loopflow/Services/ServerProtocol.swift`, and `rust/loopflow-execution/tests/fixtures/dto/server/{hello,welcome,status}.json`.
    - Regenerate `tests/fixtures/dto/server_schema.json` with `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`.
-   - Add `release/unreleased/doctor-footprint.md` and update `docs/telemetry.md` and `docs/troubleshooting.md`.
+   - Add `release/unreleased/doctor-footprint.md` (docs already updated).
    - Verify `server::schema::`, `dto_fixtures::`, `served_reads::`, `swift test --disable-sandbox --package-path swift --filter ServerProtocolTests`, and `uv run python scripts/check_repo_rules.py` (plus `scripts/check_architecture.py`).
 
 ## Deferred findings

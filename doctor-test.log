@@ -1,0 +1,121 @@
+   Compiling syn v3.0.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.1
+   Compiling siphasher v1.0.4
+   Compiling phf_shared v0.14.0
+   Compiling zerovec v0.11.5
+   Compiling serde_derive v1.0.229
+   Compiling fastrand v2.3.0
+   Compiling phf_generator v0.14.0
+   Compiling futures-macro v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling tinystr v0.8.2
+   Compiling ref-cast-impl v1.0.27
+   Compiling icu_locale_core v2.1.1
+   Compiling serde v1.0.229
+   Compiling ref-cast v1.0.27
+   Compiling zerotrie v0.2.3
+   Compiling potential_utf v0.1.4
+   Compiling icu_collections v2.1.1
+   Compiling icu_provider v2.1.1
+   Compiling thiserror-impl v2.0.21
+   Compiling tokio-util v0.7.19
+   Compiling phf_macros v0.14.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling rustls v0.23.37
+   Compiling thiserror v2.0.21
+   Compiling h2 v0.4.13
+   Compiling schemars_derive v1.2.2
+   Compiling phf v0.14.0
+   Compiling icu_properties v2.1.2
+   Compiling icu_normalizer v2.1.1
+   Compiling string_cache_codegen v0.11.2
+   Compiling phf_codegen v0.14.0
+   Compiling precomputed-hash v0.1.1
+   Compiling schemars v1.2.2
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-storage)
+   Compiling hyper v1.8.1
+   Compiling web_atoms v0.3.0
+   Compiling idna_adapter v1.2.1
+   Compiling hyper-util v0.1.20
+   Compiling idna v1.1.0
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-model)
+   Compiling string_cache v0.11.0
+   Compiling tower v0.5.3
+   Compiling dtoa v1.0.11
+   Compiling dtoa-short v0.3.5
+   Compiling url v2.5.8
+   Compiling tokio-rustls v0.26.4
+   Compiling clap_derive v4.6.7
+   Compiling tendril v0.5.1
+   Compiling cssparser-macros v0.7.1
+   Compiling derive_more-impl v2.1.1
+   Compiling serde_yaml_ng v0.10.0
+   Compiling derive_more v2.1.1
+   Compiling cssparser v0.38.0
+   Compiling markup5ever v0.40.0
+   Compiling clap v4.6.7
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling tungstenite v0.30.0
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling serde_urlencoded v0.7.1
+   Compiling servo_arc v0.5.0
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-execution)
+   Compiling axum v0.8.9
+   Compiling tokio-tungstenite v0.30.0
+   Compiling selectors v0.41.0
+   Compiling chrono v0.4.45
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-harness)
+   Compiling reqwest v0.13.5
+   Compiling html5ever v0.40.1
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-definitions)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-test-support)
+   Compiling secrecy v0.8.0
+   Compiling async-trait v0.1.92
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow)
+   Compiling ego-tree v0.11.1
+   Compiling scraper v0.29.0
+   Compiling ahash v0.8.12
+   Compiling fluent-uri v0.4.1
+   Compiling referencing v0.60.2
+   Compiling jsonschema-value v0.60.2
+   Compiling email_address v0.2.9
+   Compiling jsonschema v0.60.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 13s
+     Running tests/integration.rs (target/debug/deps/integration-39a34ff7f636b623)
+
+running 13 tests
+test doctor_tests::disk_report_wire ... ok
+test doctor_tests::doctor_warns_when_the_server_refuses ... ok
+test doctor_tests::footprint_requires_every_wire_field ... ok
+test doctor_tests::doctor_keeps_reporting_when_the_database_is_corrupt ... ok
+test doctor_tests::doctor_does_not_initialize_a_missing_database ... ok
+Preparing worktree (new branch 'done')
+HEAD is now at 32a99e3 ignore builds
+test doctor_tests::doctor_routes_file_access_through_running_server ... ok
+test doctor_tests::prune_reports_sizing_warnings_without_failing_and_counts_home_worktrees_once ... ok
+test doctor_tests::disk_preview_and_prune ... ok
+test doctor_tests::server_maintenance_prunes_finished_worktrees_and_keeps_protected_checkouts ... ok
+test doctor_tests::doctor_measures_home_without_writing_databases_or_copying_to_temp ... FAILED
+test doctor_tests::doctor_json_reports_the_build_revision_and_freshness_check ... ok
+test doctor_tests::doctor_warns_about_a_cleaner_that_removed_nothing_and_still_succeeds ... ok
+test doctor_tests::reads_answer_from_a_store_a_newer_build_migrated ... ok
+
+failures:
+
+---- doctor_tests::doctor_measures_home_without_writing_databases_or_copying_to_temp stdout ----
+
+thread 'doctor_tests::doctor_measures_home_without_writing_databases_or_copying_to_temp' (160720767) panicked at rust/loopflow/tests/doctor_tests.rs:75:14:
+called `Result::unwrap()` on an `Err` value: SqliteFailure(Error { code: DatabaseBusy, extended_code: 5 }, Some("database is locked"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    doctor_tests::doctor_measures_home_without_writing_databases_or_copying_to_temp
+
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 673 filtered out; finished in 58.78s
+
+error: test failed, to rerun pass `-p loopflow --test integration`

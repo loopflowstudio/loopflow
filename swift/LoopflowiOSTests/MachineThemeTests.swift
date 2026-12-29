@@ -71,6 +71,7 @@ final class MachineThemeTests: XCTestCase {
             let image = try await capturePixels(themed(form, theme), name: "selection-follow-up-\(theme.name)") { window in
                 let field = try XCTUnwrap(window.firstView(UITextField.self))
                 XCTAssertTrue(field.becomeFirstResponder())
+                assertTyping(field, .prose)
                 field.insertText("Check offline recovery")
                 field.selectAll(nil)
             }
@@ -78,7 +79,7 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
-    func testInputsKeepStraightPunctuationAndProseAutocorrection() async throws {
+    func testInputsAreLiteralUnlessProse() async throws {
         var note = "Note"
         var instructions = "Work"
         let fields = VStack {
@@ -87,25 +88,20 @@ final class MachineThemeTests: XCTestCase {
             TextEditor(text: .constant("Raw"))
             InputField("Title", text: .constant("Title"))
             InputField("Note", text: Binding(get: { note }, set: { note = $0 }), lines: .growing(1...6))
+                .prose()
             InputField("Work instructions", text: Binding(get: { instructions }, set: { instructions = $0 }),
                        lines: .editor, style: .bare)
+                .prose()
             InputField.search("Search", text: .constant("Search"))
             InputField.code("Agents", text: .constant("Code"))
         }
         try await capture(fields, name: "input-punctuation") { window in
             let command = #"lf worktree create "auth probe" --stack"#
-            @MainActor func check(_ input: UIView & UIKeyInput, raw: Bool = false,
-                                  autocorrection: UITextAutocorrectionType = .default, line: UInt = #line) {
+            @MainActor func check(_ input: UIView & UIKeyInput, _ expected: TypingTraits, line: UInt = #line) {
                 XCTAssertTrue(input.becomeFirstResponder(), line: line)
                 input.selectAll(nil)
                 input.insertText(command)
-                XCTAssertEqual(input.smartQuotesType, raw ? .default : .no, line: line)
-                XCTAssertEqual(input.smartDashesType, raw ? .default : .no, line: line)
-                XCTAssertEqual(input.smartInsertDeleteType, raw ? .default : .no, line: line)
-                XCTAssertEqual(input.autocorrectionType, autocorrection, line: line)
-                if autocorrection == .no {
-                    XCTAssertEqual(input.autocapitalizationType, UITextAutocapitalizationType.none, line: line)
-                }
+                assertTyping(input, expected, line: line)
             }
 
             @MainActor func field(_ text: String) throws -> UITextField {
@@ -114,15 +110,15 @@ final class MachineThemeTests: XCTestCase {
             @MainActor func editor(_ text: String) throws -> UITextView {
                 try XCTUnwrap(window.firstView(UITextView.self) { $0.text == text })
             }
-            try check(field("Single"), raw: true)
-            try check(editor("Vertical"), raw: true)
-            try check(editor("Raw"), raw: true)
-            try check(field("Title"))
-            try check(field("Search"), autocorrection: .no)
-            try check(editor("Code"), autocorrection: .no)
-            try check(editor(note))
+            try check(field("Single"), .raw)
+            try check(editor("Vertical"), .raw)
+            try check(editor("Raw"), .raw)
+            try check(field("Title"), .literal)
+            try check(field("Search"), .literal)
+            try check(editor("Code"), .literal)
+            try check(editor(note), .prose)
             try await Self.until { note == command }
-            try check(editor(instructions))
+            try check(editor(instructions), .prose)
             XCTAssertEqual(instructions, command)
         }
     }
@@ -235,8 +231,11 @@ final class MachineThemeTests: XCTestCase {
         let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
             .padding().codeWell().padding().ground(\.stage)
         for theme in try captureThemes() {
-            let image = try await capturePixels(themed(diff, theme), name: "selection-note-\(theme.name)",
-                                          interact: selectAll)
+            let image = try await capturePixels(themed(diff, theme), name: "selection-note-\(theme.name)") { window in
+                try await self.selectAll(in: window)
+                let note = try XCTUnwrap(window.firstView(UITextView.self) { $0.isFirstResponder })
+                assertTyping(note, .prose)
+            }
             try checkSelection(image, theme: theme)
         }
     }

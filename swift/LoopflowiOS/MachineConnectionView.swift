@@ -204,7 +204,6 @@ struct MachineAddressView: View {
                             InputField("machine.tailnet.ts.net", text: $address, focus: $addressFocused) {
                                 accept(address)
                             }
-                            .asTyped()
                             .textContentType(.URL)
                             .keyboardType(.URL)
                             .submitLabel(.continue)

@@ -338,11 +338,7 @@ final class SessionTerminalTests: XCTestCase {
             try await self.until { replyField() != nil }
             let reply = try XCTUnwrap(replyField())
             XCTAssertTrue(reply.becomeFirstResponder())
-            XCTAssertEqual(reply.autocorrectionType, .no)
-            XCTAssertEqual(reply.autocapitalizationType, .none)
-            XCTAssertEqual(reply.smartQuotesType, .no)
-            XCTAssertEqual(reply.smartDashesType, .no)
-            XCTAssertEqual(reply.smartInsertDeleteType, .no)
+            assertTyping(reply, .literal)
 
             reply.insertText("lf status")
             try await self.until { link.replies.draft(for: .session(session)) == "lf status" }

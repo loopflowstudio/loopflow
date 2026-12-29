@@ -17,6 +17,10 @@ def _workflow(name: str) -> dict:
     return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
 
 
+def _job_commands(job: dict) -> str:
+    return "\n".join(step["run"] for step in job["steps"] if "run" in step)
+
+
 def test_main_packages_build_every_green_main_commit_without_deploying():
     main = _workflow("main-packages")
     workflow = _workflow("package-build")
@@ -37,11 +41,10 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     }
     assert "inputs.release_tag" in workflow["env"]["LOOPFLOW_BUILD_PROVENANCE"]
     assert "development" in workflow["env"]["LOOPFLOW_BUILD_PROVENANCE"]
-    checkout = workflow["jobs"]["native-packages"]["steps"][0]
-    assert checkout["with"]["fetch-depth"] == "0"
     assert workflow["env"]["LOOPFLOW_RELEASE_TAG"] == "${{ inputs.release_tag }}"
 
     native = workflow["jobs"]["native-packages"]
+    assert native["steps"][0]["with"]["fetch-depth"] == "0"
     assert "needs" not in native
     targets = {entry["target"] for entry in native["strategy"]["matrix"]["include"]}
     assert targets == {
@@ -51,8 +54,8 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
         "aarch64-unknown-linux-gnu",
     }
 
-    commands = "\n".join(step.get("run", "") for step in native["steps"])
-    assert "cargo build --release" in commands
+    commands = _job_commands(native)
+    assert "cargo build --release --locked" in commands
     assert "tar czf" in commands
     assert "package-smoke/lf --version" in commands
     assert "package-smoke/lf --help" in commands
@@ -71,10 +74,18 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
 
     acceptance = workflow["jobs"]["acceptance"]
     assert acceptance["if"] == "inputs.release_tag == ''"
-    acceptance_commands = "\n".join(step.get("run", "") for step in acceptance["steps"])
+    acceptance_commands = _job_commands(acceptance)
+    assert "cargo test --locked" in acceptance_commands
     assert "agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in" in (
         acceptance_commands
     )
+
+
+def test_package_cargo_commands_use_the_checked_in_lockfile() -> None:
+    for job in _workflow("package-build")["jobs"].values():
+        for line in _job_commands(job).splitlines():
+            if line.lstrip().startswith("cargo "):
+                assert "--locked" in line.partition(" -- ")[0].split(), line
 
 
 def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revision():
@@ -94,7 +105,7 @@ def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revisi
         if step.get("uses", "").startswith("actions/download-artifact@")
     ]
     assert downloads == [{"name": "lf-aarch64-apple-darwin", "path": "package"}]
-    commands = "\n".join(step.get("run", "") for step in desktop["steps"])
+    commands = _job_commands(desktop)
     assert 'LF_RELEASE_BINARY="$PWD/package/lf" uv run --locked' in commands
     assert "xcrun stapler validate swift/dist/Loopflow.dmg" in commands
     assert any(step.get("with", {}).get("name") == "Loopflow-dmg" for step in desktop["steps"])
@@ -134,14 +145,14 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
         "release_tag": "${{ needs.plan.outputs.tag }}",
         "revision": "${{ needs.plan.outputs.commit }}",
     }
-    assert jobs["publish"]["needs"] == ["plan", "build"]
-    assert jobs["publish"]["environment"]["name"] == "release"
-    assert jobs["publish"]["permissions"] == {"contents": "write"}
-    steps = jobs["publish"]["steps"]
-    commands = "\n".join(step.get("run", "") for step in steps)
+    publish = jobs["publish"]
+    assert publish["needs"] == ["plan", "build"]
+    assert publish["environment"]["name"] == "release"
+    assert publish["permissions"] == {"contents": "write"}
+    commands = _job_commands(publish)
     assert commands.index("ci_release.py stage") < commands.index("ci_release.py publish")
     assert commands.index("ci_release.py publish") < commands.index("ci_release.py verify")
-    stage = next(step for step in steps if "ci_release.py stage" in step.get("run", ""))
+    stage = next(step for step in publish["steps"] if "ci_release.py stage" in step.get("run", ""))
     assert stage["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 

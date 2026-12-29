@@ -598,7 +598,9 @@ final class MobileTaskCreationTests: XCTestCase {
                 let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
                     .environment(\.theme, theme).environment(\.palette, theme.palette)
                     .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
-                try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { _ in
+                try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { window in
+                    let instructions = try XCTUnwrap(window.firstView(UITextView.self) { $0.isEditable })
+                    assertTyping(instructions, .prose)
                     await model.submit { _ in XCTFail() }
                     XCTAssertEqual(model.agentChoices, client.agents)
                     try await Task.sleep(for: .milliseconds(250))

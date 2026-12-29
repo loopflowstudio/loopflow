@@ -98,11 +98,12 @@ fn prepare_prompt(
     };
     let effective = crate::config::settings::resolve(config, resolved_skill.as_ref())?;
     let config = &effective.config;
-    let (agent, fallback_agents) = if persist {
+    let (agent, fallbacks) = if persist {
         crate::agent::MachineAgents::default().for_prompt(config, mode)?
     } else {
         config.resolve_agents()?
     };
+    let fallbacks = crate::agent::AgentFallbacks::from_config(config, fallbacks);
     let route = crate::agent::selection_route(config, &agent)?;
     let mut docs = config.context.docs.clone();
     docs.extend(requested_docs);
@@ -200,7 +201,7 @@ fn prepare_prompt(
         output_schema: None,
         agent,
         route: Some(route),
-        fallback_agents,
+        fallbacks,
         max_turns: None,
         resume_token: None,
         cwd: Some(repo_root),

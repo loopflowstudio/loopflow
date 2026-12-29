@@ -70,6 +70,7 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 
   ```swift
   InputField("Note for your next message", text: $draft, lines: .growing(1...6))
+      .prose()
       .padding(Spacing.sm)
       .codeWell()
       .ground(\.stage)
@@ -207,17 +208,17 @@ Signals render inside the declared slot of the smallest scope containing their c
 
   ```swift
   InputField("Reply", text: $draft, lines: .growing(1...6), focus: $replying)
-      .asTyped()
   InputField("Work instructions", text: $prompt, lines: .editor, style: .bare, focus: $editing)
+      .prose()
       .modifier(BorderedSurface())
   InputField.search("Find a file", text: $term, focus: $searching) { openFirstMatch() }
   InputField.code("Agent overrides", text: $yaml)
   ```
 
   - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.
-  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged.
-  - On Mobile, every `InputField` preserves straight quotes, double hyphens, and spacing. Prose keeps autocorrection and autocapitalization. For commands, addresses, tokens, and search terms, call `.asTyped()` before other modifiers to disable both. `InputField.search` and `InputField.code` already do this.
-  - In native editors such as Chat and terminal Find, call `keepTypedText()` on the `NSTextView` or `UITextView` to apply the same platform rule.
+  - On Mobile, autocorrection and autocapitalization are off by default. Call `.prose()` for Work instructions, diff notes, follow-up reasons, and Review answers to keep iOS defaults for autocorrection and sentence capitalization. All fields preserve straight quotes, double hyphens, and spacing.
+  - On macOS, every `InputField` disables smart quotes, smart dashes, text replacement, and automatic spelling correction. Spell-check underlines are unchanged. `.prose()` has no effect.
+  - In native editors, `NSTextView.keepTypedText()` applies the macOS rule. `UITextView.keepTypedText()` preserves punctuation and spacing and leaves autocorrection to the editor.
   - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
   - `InputField.search` shows a magnifier and, while the field has text, a clear button. Mobile labels the Return key “Search”. Pass `focus` and `onSubmit` as needed. Callers handle Escape so Settings can clear the field and sheets can dismiss. Apply `.ground(_:)` after `.modifier(MobileListSearch(...))` so the opaque search bar below navigation inherits the list’s ground.
   - Use `InputField.trigger("Search", shortcut: "⌘K") { openSearch() }` for a button with a magnifier and keycap.

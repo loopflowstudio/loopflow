@@ -4,8 +4,8 @@ use anyhow::{anyhow, Context, Result};
 use std::io::Write;
 
 use loopflow_execution::agent::run_agent;
-use loopflow_execution::agent::AgentConfig;
 use loopflow_execution::agent::ProcessConfig;
+use loopflow_execution::agent::{AgentConfig, AgentFallbacks};
 use loopflow_execution::session_record::{AttributionSource, SessionCaptureSpec};
 
 pub fn run(selector: &str) -> Result<()> {
@@ -47,6 +47,7 @@ fn replay_at(home: &std::path::Path, selector: &str) -> Result<String> {
         yolo: request.skip_permissions,
         chrome: request.chrome,
         codex_service_tier: request.codex_service_tier,
+        fallbacks: AgentFallbacks::Pinned(Vec::new()),
         ..AgentConfig::new(agent)
     };
     config.apply_agent_override()?;

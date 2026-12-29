@@ -1,0 +1,10 @@
+at: 91bc9783d76b999c60b85920c93ad191a06f89dc
+first:
+  - path: rust/loopflow-model/src/durable.rs
+    why: Machine label helper
+  - path: rust/loopflow-execution/src/store/machines.rs
+    why: shared display_label, hydration
+  - path: rust/loopflow-execution/src/machine/ssh.rs
+    why: SSH error builders
+  - path: rust/loopflow-execution/src/machine/client.rs
+    why: incompatible_on and repair commands

@@ -122,7 +122,9 @@ pub(super) fn resolve(
 ) -> MachineReadingValue<MachineState> {
     match answer {
         Ok(value) => MachineReadingValue::Live { value },
-        Err(error) if wrong_machine(&error) => unreachable(machine, error.to_string()),
+        Err(error) if wrong_machine(&error) => {
+            unreachable(machine, "Peer did not identify the expected Machine".into())
+        }
         Err(error) => {
             cached().map_or_else(|| unreachable(machine, error.to_string()), cached_reading)
         }
@@ -154,18 +156,17 @@ pub(super) fn held(reading: &MachineReadingValue<MachineState>) -> Option<&Machi
 }
 
 pub(super) fn named<T>(machine: &Machine, reading: MachineReadingValue<T>) -> MachineReading<T> {
-    let label = machine
-        .label
-        .as_ref()
-        .filter(|s| !s.trim().is_empty())
-        .cloned()
-        .or_else(|| {
-            machine
-                .is_local()
-                .then(store::ownership::local_label)
-                .filter(|s| !s.trim().is_empty())
-        })
-        .unwrap_or_else(|| machine.id.to_string());
+    let trimmed = |name: &str| {
+        let name = name.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    };
+    let label = machine.label.as_deref().and_then(trimmed).or_else(|| {
+        machine
+            .is_local()
+            .then(store::ownership::local_label)
+            .as_deref()
+            .and_then(trimmed)
+    });
     MachineReading {
         machine: machine.id.clone(),
         label,
@@ -429,6 +430,20 @@ mod tests {
     use tokio::sync::Notify;
 
     #[test]
+    fn peer_readings_only_publish_nonblank_labels() {
+        let mut peer = machine();
+        for (label, expected) in [
+            (None, None),
+            (Some("  "), None),
+            (Some(" Mini "), Some("Mini")),
+        ] {
+            peer.label = label.map(str::to_owned);
+            let row = super::named(&peer, MachineReadingValue::Live { value: () });
+            assert_eq!(row.label.as_deref(), expected);
+        }
+    }
+
+    #[test]
     fn cold_watch_wakes_on_failure_and_rejects_a_different_machine() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -460,7 +475,8 @@ mod tests {
                 } else {
                     assert!(matches!(
                         watch.reading().reading,
-                        MachineReadingValue::Unreachable { .. }
+                        MachineReadingValue::Unreachable { reason, .. }
+                            if reason == "Peer did not identify the expected Machine"
                     ));
                 }
             }

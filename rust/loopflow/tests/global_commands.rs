@@ -358,7 +358,7 @@ fn work_ls_all_set_aside() {
         format!(
             "My Work · saved plan\n\nSet aside (1)\n  {repository} — Checkout missing at {}. ({})\n",
             missing.display(),
-            fleet.machines[0].label
+            fleet.machines[0].display_name()
         )
     );
     assert_eq!(read(&["work", "ls"]), plain);
@@ -391,6 +391,70 @@ fn work_ls_all_set_aside() {
     assert!(
         unavailable.contains("Retained child\n\nSet-aside standing unavailable: "),
         "{unavailable}"
+    );
+}
+
+#[test]
+fn unnamed_peers_keep_their_identity_only_in_machine_data() {
+    use loopflow_model::durable::MachineId;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let registry = home.path().join(".lf");
+    let _store = loopflow_execution::store::open_sqlite(&registry.join("loopflow.db")).unwrap();
+    let read = |args: &[&str]| {
+        success(
+            command(home.path(), home.path(), args)
+                .env("PATH", home.path()) // No ssh.
+                .output()
+                .unwrap(),
+        )
+    };
+    let peer = MachineId::new();
+    let other = MachineId::new();
+    let config = registry.join("config.yaml");
+    fs::write(
+        &config,
+        format!("machines:\n  '': {{id: {peer}}}\nconnections:\n  {peer}: offline.invalid\n"),
+    )
+    .unwrap();
+    let fleet: serde_json::Value =
+        serde_json::from_str(&read(&["machine", "state", "--json"])).unwrap();
+    assert_eq!(fleet["machines"][1]["machine"], peer.as_str());
+    assert_eq!(
+        fleet["machines"][1].get("label"),
+        Some(&serde_json::Value::Null)
+    );
+    for output in [read(&["machine", "state"]), read(&["ready"])] {
+        assert!(
+            output.contains("another Machine: unreachable (could not start ssh)"),
+            "{output}"
+        );
+        assert!(!output.contains("home_"), "{output}");
+    }
+    let work = read(&["work", "ls", "--all"]);
+    assert!(
+        work.ends_with("Nothing set aside. No reading from another Machine (unreachable: could not start ssh)\n"),
+        "{work}"
+    );
+
+    fs::write(
+        config,
+        format!(
+            "machines:
+  '': {{id: {peer}}}
+  ' ': {{id: {other}}}
+connections:
+  {peer}: offline.invalid
+  {other}: away.invalid
+"
+        ),
+    )
+    .unwrap();
+    let work = read(&["work", "ls", "--all"]);
+    assert!(
+        work.ends_with("Nothing set aside. No reading from 2 other Machines\n"),
+        "{work}"
     );
 }
 

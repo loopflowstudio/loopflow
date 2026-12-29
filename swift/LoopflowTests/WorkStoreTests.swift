@@ -465,13 +465,13 @@ struct WorkStoreTests {
 
     @Test func unnamedMachinesStayReadableAcrossCacheAndDesktop() async throws {
         let id = "home_opaque"
-        func report(_ label: String) -> MachineReport {
+        func report(_ label: String?) -> MachineReport {
             MachineReport(.init(machine: id, label: label, reading: .unreachable(lastSeenAt: nil, reason: "offline")),
                           holding: nil)
         }
         #expect(report("  Workshop\n").name == "Workshop")
         #expect(MachineReport(name: "  ", state: nil).name == nil)
-        for label in [id, " \(id) ", "\n"] {
+        for label in [nil, "", "  ", "\n"] {
             let machine = report(label)
             #expect(machine.name == nil)
             #expect(machine.displayName == "another Machine")
@@ -483,7 +483,7 @@ struct WorkStoreTests {
 
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let machines = [id: report(id)]
+        let machines = [id: report(nil)]
         let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: .init(machines: machines))
         let work = WorkId("task_one")
         for machine in [id, "unreported"] {

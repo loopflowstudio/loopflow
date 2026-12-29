@@ -12,8 +12,24 @@ use crate::id::WorkId;
 #[schemars(rename = "MachineReading_{T}")]
 pub struct MachineReading<T> {
     pub machine: MachineId,
-    pub label: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub label: Option<String>,
     pub reading: MachineReadingValue<T>,
+}
+
+impl<T> MachineReading<T> {
+    pub const UNNAMED: &'static str = "another Machine";
+
+    pub fn trimmed_label(&self) -> Option<&str> {
+        self.label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn display_name(&self) -> &str {
+        self.trimmed_label().unwrap_or(Self::UNNAMED)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

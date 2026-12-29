@@ -234,6 +234,9 @@ struct ContractFixtureTests {
         }
         #expect(Set(readings.map(\.machine)).count == readings.count)
         #expect(readings[0].label == "Laptop" && readings[2].label == "Mini")
+        #expect(readings[3].label == nil)
+        #expect(fleet.setAside == .unknown(sentence:
+            "No reading from Mini (unreachable: Machine did not answer), another Machine (unreachable: Machine did not answer)"))
         #expect(live.observedAt.rawValue > at.rawValue && at == cached.observedAt)
         #expect(lastSeen?.rawValue == 1796506970 && unknownLastSeen == nil)
     }

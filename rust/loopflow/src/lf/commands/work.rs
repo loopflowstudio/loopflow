@@ -566,7 +566,7 @@ fn print_saved_tree<'a>(works: &'a [Work], aside: &[WorkId]) -> Vec<&'a Work> {
 }
 
 fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
-    let mut reasons: HashMap<_, BTreeMap<&str, Vec<&str>>> = hidden
+    let mut reasons: HashMap<_, BTreeMap<&str, Vec<_>>> = hidden
         .iter()
         .map(|work| (&work.id, BTreeMap::new()))
         .collect();
@@ -582,7 +582,7 @@ fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
                 group
                     .entry(&registration.sentence)
                     .or_default()
-                    .push(&machine.label);
+                    .push(machine);
             }
         }
     }
@@ -590,7 +590,12 @@ fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
     for work in hidden {
         let detail = reasons[&work.id]
             .iter()
-            .map(|(sentence, labels)| format!("{sentence} ({})", labels.join(", ")))
+            .map(|(sentence, machines)| {
+                format!(
+                    "{sentence} ({})",
+                    loopflow_execution::set_aside::describe_machines(machines)
+                )
+            })
             .collect::<Vec<_>>()
             .join(" · ");
         println!("  {} — {detail}", work_label(work));

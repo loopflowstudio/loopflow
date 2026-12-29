@@ -185,11 +185,24 @@ fn contract_execution_round_trips_and_requires_keys() {
 
 #[test]
 fn contract_machine_readings_round_trip_and_require_keys() {
-    assert_contract::<FleetState>(&fixture("machine_reading"));
+    let fleet = assert_contract::<FleetState>(&fixture("machine_reading"));
+    assert_eq!(fleet.machines[3].label, None);
     let mut known = fixture("fleet_known");
     assert_contract::<FleetState>(&known);
     known["set_aside"]["state"] = json!("pending");
     assert!(serde_json::from_value::<FleetState>(known).is_err());
+}
+
+#[test]
+fn machine_display_names_trim_labels_and_never_substitute_identity() {
+    let mut row: MachineReading<MachineState> =
+        serde_json::from_value(fixture("machine_reading")["machines"][3].clone()).unwrap();
+    assert_eq!(row.display_name(), "another Machine");
+    row.label = Some("  \n".into());
+    assert_eq!(row.trimmed_label(), None);
+    assert_eq!(row.display_name(), "another Machine");
+    row.label = Some("  Workshop\n".into());
+    assert_eq!(row.display_name(), "Workshop");
 }
 
 #[test]

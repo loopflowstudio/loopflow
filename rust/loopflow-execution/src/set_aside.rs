@@ -24,12 +24,8 @@ pub fn fold(
             MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
                 value
             }
-            MachineReadingValue::Unreachable { reason, .. } => {
-                unread.push(format!("{} (unreachable: {reason})", machine.label));
-                continue;
-            }
             _ => {
-                unread.push(machine.label.clone());
+                unread.push(machine);
                 continue;
             }
         };
@@ -44,7 +40,7 @@ pub fn fold(
     }
     if !unread.is_empty() {
         return Ok(SetAside::Unknown {
-            sentence: format!("No reading from {}", unread.join(", ")),
+            sentence: format!("No reading from {}", describe_machines(&unread)),
         });
     }
     candidates.retain(|id| !current.contains(id));
@@ -56,6 +52,30 @@ pub fn fold(
     let mut repositories: Vec<_> = candidates.into_iter().cloned().collect();
     repositories.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
     Ok(SetAside::Known { repositories })
+}
+
+/// List Machines sharing a set-aside reason, keeping a single unread peer's diagnosis.
+pub fn describe_machines(machines: &[&MachineReading<MachineState>]) -> String {
+    let describe = |machine: &MachineReading<MachineState>| {
+        let name = machine.display_name();
+        match &machine.reading {
+            MachineReadingValue::Unreachable { reason, .. } => {
+                format!("{name} (unreachable: {reason})")
+            }
+            _ => name.to_owned(),
+        }
+    };
+    let (named, unnamed): (Vec<_>, Vec<_>) = machines
+        .iter()
+        .copied()
+        .partition(|machine| machine.trimmed_label().is_some());
+    let mut names: Vec<_> = named.into_iter().map(describe).collect();
+    match unnamed.as_slice() {
+        [] => {}
+        [machine] => names.push(describe(machine)),
+        many => names.push(format!("{} other Machines", many.len())),
+    }
+    names.join(", ")
 }
 
 #[cfg(test)]
@@ -84,6 +104,30 @@ mod tests {
         assert_eq!(
             fold(&fleet.machines, |_| panic!("no ancestry needed")).unwrap(),
             fleet.set_aside
+        );
+    }
+
+    #[test]
+    fn unnamed_machines_are_counted_after_named_machines() {
+        let mut fleet = readings();
+        let machines = &mut fleet.machines;
+        machines[2].label = Some("  \n".into());
+        assert_eq!(
+            fold(machines, |_| panic!("no ancestry needed")).unwrap(),
+            SetAside::Unknown {
+                sentence: "No reading from 2 other Machines".into()
+            }
+        );
+        machines[0].label = None;
+        machines[1].label = Some("  Mini ".into());
+        assert_eq!(
+            describe_machines(&[&machines[0], &machines[1]]),
+            "Mini, another Machine"
+        );
+        machines[1].label = Some(" ".into());
+        assert_eq!(
+            describe_machines(&[&machines[0], &machines[1]]),
+            "2 other Machines"
         );
     }
 

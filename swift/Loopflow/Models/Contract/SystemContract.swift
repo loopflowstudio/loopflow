@@ -1,14 +1,14 @@
 /// A Machine's identity and the reader's evidence about it.
 public struct MachineReading<Value: Codable>: Codable {
     public let machine: String
-    public let label: String
+    public let label: String?
     public let reading: MachineReadingValue<Value>
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case machine, label, reading
     }
 
-    public init(machine: String, label: String, reading: MachineReadingValue<Value>) {
+    public init(machine: String, label: String?, reading: MachineReadingValue<Value>) {
         self.machine = machine
         self.label = label
         self.reading = reading
@@ -17,8 +17,15 @@ public struct MachineReading<Value: Codable>: Codable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         machine = try fields.decode(String.self, forKey: .machine)
-        label = try fields.decode(String.self, forKey: .label)
+        label = try fields.decode(String?.self, forKey: .label)
         reading = try fields.decode(MachineReadingValue<Value>.self, forKey: .reading)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(machine, forKey: .machine)
+        try fields.encode(label, forKey: .label)
+        try fields.encode(reading, forKey: .reading)
     }
 }
 

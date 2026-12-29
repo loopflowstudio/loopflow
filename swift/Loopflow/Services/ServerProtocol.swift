@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 55 adds local tracker.sync.
-    public static let revision = 55
-    public static let minRevision = 55
+    /// Revision 56 requires a nullable label on each Machine reading.
+    public static let revision = 56
+    public static let minRevision = 56
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

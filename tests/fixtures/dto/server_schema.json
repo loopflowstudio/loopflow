@@ -4119,7 +4119,10 @@
       "description": "The reader's knowledge of one Machine.",
       "properties": {
         "label": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "machine": {
           "type": "string"
@@ -22276,8 +22279,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 55,
-  "x-revision": 55,
+  "x-min-revision": 56,
+  "x-revision": 56,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -46,7 +46,7 @@
     },
     {
       "machine": "home_00000000000000000000000000000004",
-      "label": "home_00000000000000000000000000000004",
+      "label": null,
       "reading": {
         "kind": "unreachable",
         "last_seen_at": null,
@@ -56,6 +56,6 @@
   ],
   "set_aside": {
     "state": "unknown",
-    "sentence": "No reading from Mini (unreachable: Machine did not answer), home_00000000000000000000000000000004 (unreachable: Machine did not answer)"
+    "sentence": "No reading from Mini (unreachable: Machine did not answer), another Machine (unreachable: Machine did not answer)"
   }
 }

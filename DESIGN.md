@@ -90,7 +90,7 @@ Choose surfaces by **role and direction from the stage**. In light themes, `stag
 - **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`.
 - **No leading-edge stripes.** Selection is a rounded `selectionFill` plus crisp ink (as in Finder, Things, Linear, Zed); status is carried by tone ink or a dot. A vertical bar on the left edge of a row, card, callout, checkpoint, quote or turn is forbidden, whatever it is called. `DesignDisciplineTests` rejects them.
 - **Bottom `2 pt` line:** the only remaining `spine`, marking the active mode in `SegmentedSwitch` / mode bars. `FilterChip` carries none: filter-on uses fill and border ring.
-- **No decorative chips.** Tables, cards and sidebars carry hierarchy with typography, alignment and whitespace. `Chip` is for a signal that a person must read (tone + label), never ornament.
+- **No decorative chips.** Tables, cards and sidebars carry hierarchy with typography, alignment and whitespace.
 
 ## Colour, contrast & bundled themes
 
@@ -130,7 +130,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | `headerTitle` | 14.5 pt | `Atkinson 600` (`-1.5%` tracking) | Active Work title in the `32 pt` `WindowHeader` (`text` ink) |
 | `text` | 13 pt | `Atkinson 400` (`600` in prose emphasis only; never on row selection) | Body prose (`1.5` leading, `66ch` measure), rows, body buttons |
 | `mono` | 12 pt | `Spline Sans Mono 400` | Code, diffs, paths, SHAs, commands, verbatim machine errors |
-| `meta` | 11 pt | `Atkinson 400` (`1.35` leading, `.monospacedDigit()` on counts) | `WindowHeader`, `PaneHeader`, chips, timestamps, header buttons, facts |
+| `meta` | 11 pt | `Atkinson 400` (`1.35` leading, `.monospacedDigit()` on counts) | `WindowHeader`, `PaneHeader`, filter chips, timestamps, header buttons, facts |
 
 - **Monotonic hierarchy:** `Heading > Content > Control/Metadata` on every surface (`15 pt` semibold > `13 pt` body > `11–12 pt` controls and metadata on Mac).
 - **Density invariance:** **Compact** (default) and **Comfortable** adjust strip heights, insets, row pitch, and control targets without changing type sizes, so Compact never inverts heading over prose. iOS follows Dynamic Type relative to Apple text styles and has no Compact/Comfortable toggle.
@@ -158,7 +158,7 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 Signals render inside the declared slot of the smallest scope containing their cause — never as floating strips between `WindowHeader` and the canvas:
 
 - **Window stream failure:** `WindowHeader.alert` (one-line truncated message with full text in popover and **Retry** restarting fleet and work-list observation).
-- **Machine health / freshness:** Trailing compact warning icon + count in `WindowHeader` (`.warning` for disk warning/unreachable, `.neutral` for cached/disk unknown) opening `MachineHealthPopover` with each Machine's name, verbatim sentence, `as of` timestamp, and **Retry**.
+- **Machine health / freshness.** `WindowHeader` counts affected Machines. Its icon uses `warning` for low disk space or unreachable Machines and `textTertiary` otherwise. `MachineHealthPopover` shows each Machine's name, verbatim sentence, `as of` timestamp when available, and **Retry**.
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Inline notices and retained-content errors.** `InlineCallout` requires an explicit `tone: CalloutTone` for its sentence. Optional `detail` and verbatim mono `machine` text are selectable. Actions follow the text. The container uses `CornerRadius.container`, a 1 pt border, and no left stripe.
   - Use `.failure` for a failed operation, such as a file read that offers **Retry**.
@@ -169,7 +169,12 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 ### Data (`swift/LoopflowDesign/Data/`)
 
-- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
+- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list. Both `MetaLine` and `MetaText` use `textSecondary` unless you pass a `WorkTone` of `.warning` or `.failure`.
+
+  ```swift
+  MetaLine([.init("1 waiting", tone: .warning), .init("2 working")]).monospacedDigit()
+  ```
+
 - **`RowChrome`** gives the primary button and its siblings one rounded hover, selection and focus area. Selection changes only the fill. The row owns the `4 pt` horizontal gutters and gaps. Labels add insets only to align columns.
   - Clicks on gutters, gaps and status marks select once. Put disclosures in `leading` and independent controls in `actions`. Clicks on a disabled `RexIconButton` do nothing. Clicks on a disabled toggle select the row.
   - Attach accessibility and help modifiers to the primary button’s label. Row modifiers also reach sibling controls. Use `.accessibilityElement(children: .ignore)` with an explicit label and value for composite labels like `ViewThatFits`.
@@ -211,7 +216,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Overview · Review` on repositories, `Brief · Files` on unbound Desktop Workspaces/Sessions, and `Brief · Changes · Files · Workflow · Review` on bound Work — plus `Shell` on Mobile bound Work): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
-- **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
+- **`FilterChip`:** a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
 - **`InputField`** owns SwiftUI text input across Desktop, Mobile, shared views, and the design catalog. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField`, `.searchable`, `.autocorrectionDisabled`, and `.textInputAutocapitalization` outside `Controls.swift`. Only `ChatComposerInputIOS` may call `.textSelectionTint()` elsewhere.

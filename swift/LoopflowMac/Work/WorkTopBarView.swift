@@ -153,8 +153,8 @@ struct WorkHealthSummary: Equatable {
 
     var machineCount: Int { Set(rows.map(\.id.machine)).count }
 
-    var tone: WorkTone {
-        rows.contains { $0.id.kind == .diskLow || $0.id.kind == .unreachable } ? .warning : .neutral
+    var tone: WorkTone? {
+        rows.contains { $0.id.kind == .diskLow || $0.id.kind == .unreachable } ? .warning : nil
     }
 }
 
@@ -169,7 +169,7 @@ struct MachineHealthPopover: View {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(Typography.text)
-                    .foregroundStyle(summary.tone.ink(in: palette))
+                    .foregroundStyle(summary.tone?.ink(in: palette) ?? palette.textTertiary)
                 Text(summary.machineCount.formatted())
                     .font(Typography.meta.monospacedDigit())
                     .foregroundStyle(palette.text)
@@ -201,7 +201,7 @@ struct MachineHealthPopover: View {
                     Text(verbatim: row.machineName).font(Typography.textStrong)
                     Text(verbatim: row.sentence).font(Typography.meta)
                     if let evidence = row.evidence {
-                        Text(verbatim: evidence).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        MetaText(evidence)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

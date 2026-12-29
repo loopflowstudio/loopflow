@@ -126,6 +126,8 @@ struct OffscreenSnapshotHarnessTests {
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
+        case sessionFailure = "LoopflowMac.WorkPage · Session feed and viewer failures"
+        case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
@@ -262,6 +264,8 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "session-failure", scene: .sessionFailure, viewports: [("pane", 640, 620)]),
+            Surface(group: "desktop", name: "shell-close-failure", scene: .shellCloseFailure, viewports: [("pane", 640, 260)]),
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
                     viewports: [("per-folder", 760, 560), ("granted", 760, 560), ("binary", 760, 560)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
@@ -359,7 +363,7 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
         let includePage = reviewPage || surface.stage != nil
-            || [.overview, .unboundSession, .reviewUnavailable].contains(surface.scene)
+            || [.overview, .unboundSession, .reviewUnavailable, .sessionFailure, .shellCloseFailure].contains(surface.scene)
         try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
@@ -415,11 +419,25 @@ struct OffscreenSnapshotHarnessTests {
             let peer = reviewPage ? try await PeerReview(fixture) : nil
             if surface.scene == .reviewUnread { try await peer?.disconnect() }
             for viewport in surface.viewports {
+                let size = NSSize(width: viewport.width, height: viewport.height)
+                let failures = surface.scene == .sessionFailure
+                    ? try await sessionFailureSnapshots(fixture, size: size, themes: themes, density: density) : [:]
                 for theme in themes {
-                    let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
                     if let peer {
                         bitmap = try await reviewSnapshot(surface.scene, peer: peer, size: size, theme: theme, density: density)
+                    } else if let failure = failures[theme.name] {
+                        bitmap = failure
+                    } else if surface.scene == .shellCloseFailure {
+                        let window = try #require(fixture.page)
+                        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                        let checkout = try #require(window.store.projection.checkouts(for: window.canvas).first)
+                        let dock = WorkShellDockStore(checkout: checkout, store: window.store)
+                        await transport.failShellClose(ServerError(code: "unavailable", message: "transport: connection lost", data: .null))
+                        await dock.close(dock.selected)
+                        let view = WorkShellDockView(window: window, dock: dock, id: dock.selected, focused: true,
+                                                     visible: true, destinationSwitcher: nil)
+                        bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: density)
                     } else if let refusal {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
@@ -619,6 +637,63 @@ struct OffscreenSnapshotHarnessTests {
         })
         try await peer.reconnect()
         return bitmap
+    }
+
+    // Keep the same failed feed and viewer launch mounted while switching themes.
+    private func sessionFailureSnapshots(_ fixture: WorkWindowSnapshotFixture, size: NSSize,
+                                         themes: [ThemeDefinition], density: InterfaceDensity) async throws -> [String: NSBitmapImageRep] {
+        let window = try #require(fixture.page)
+        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+        let studio = try #require(window.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+        let id = "session_work_fixture"
+        let selection = ViewAddress.Place.session(machineId: studio, id: id)
+        window.navigate(to: .init(place: selection))
+        await transport.failViewerLaunch(ServerError(code: "unavailable", message: "Ghostty is not installed.", data: .null))
+        let page = WorkPage(window: window, selection: selection)
+        let (panel, host) = CompanionFixture.mount(
+            OffscreenSnapshot.themed(page, size: size, theme: try #require(themes.first), density: density),
+            width: size.width, height: size.height)
+        defer { panel.contentView = nil }
+        try await eventually("session feed opens") {
+            panel.layoutIfNeeded()
+            return await transport.hasSessionFeed(id, on: studio)
+        }
+        await transport.finishSessionFeed(id, on: studio, throwing: RegistryQueryError("transport: stream reset"))
+        try await host.waitForAX("Session “Fixture Work 4” unavailable")
+        try await host.waitForAX("Retry")
+        try await OpenViewerMenu().select(in: host)
+        var images: [String: NSBitmapImageRep] = [:]
+        for theme in themes {
+            host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+            host.rootView = OffscreenSnapshot.themed(page, size: size, theme: theme, density: density)
+            try await host.waitForAX("Ghostty is not installed.")
+            images[theme.name] = try OffscreenSnapshot.bitmap(of: host)
+        }
+        return images
+    }
+
+    @MainActor private final class OpenViewerMenu: NSObject {
+        func select(in host: NSView) async throws {
+            let button = try await host.waitForAX("Pane options")
+            let show = NSSelectorFromString("accessibilityPerformShowMenu")
+            try #require(button.responds(to: show))
+            NotificationCenter.default.addObserver(self, selector: #selector(opened),
+                                                   name: NSMenu.didBeginTrackingNotification, object: nil)
+            defer { NotificationCenter.default.removeObserver(self) }
+            button.perform(show)
+            try await host.waitForAX("Could not open viewer")
+        }
+
+        @objc func opened(_ notification: Notification) {
+            guard let menu = notification.object as? NSMenu else { return }
+            // Dispatch the real menu action, then leave AppKit nothing to position on a headless screen.
+            menu.cancelTrackingWithoutAnimation()
+            defer { menu.removeAllItems() }
+            guard let viewers = menu.item(withTitle: "Open in…")?.submenu else { return }
+            viewers.update()
+            let index = viewers.indexOfItem(withTitle: "Open in Ghostty")
+            if index >= 0 { viewers.performActionForItem(at: index) }
+        }
     }
 
     private func connectionSnapshot(_ scene: Scene, fixture: WorkWindowSnapshotFixture,

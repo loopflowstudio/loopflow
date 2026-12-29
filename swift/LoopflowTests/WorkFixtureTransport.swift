@@ -48,6 +48,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
+    private var viewerFailure: ServerError?
     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
     private var loseCheckpointResponse = false
     private(set) var checkpointReads: [WaitingStop.ID] = []
@@ -928,8 +929,11 @@ extension WorkFixtureTransport {
         closedShells.append(id)
     }
 
+    func failViewerLaunch(_ error: ServerError) { viewerFailure = error }
+
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) throws {
         callCount += 1
+        if let viewerFailure { throw viewerFailure }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let reading = sessions[machine]?[session] else { throw FixtureError.invalidFixture }
         viewerLaunches.append((viewer, session, machine))

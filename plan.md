@@ -1,78 +1,90 @@
-# Retire `commandBarBase`; the Composer becomes a real code well
+# Retire `LoopflowPalette.commandBarBase` in favor of `codeWell`
 
-Task 686629. Indivisible change, one PR, about 40 lines. Flow: `desktop`.
+Task 686629 · Flow: `desktop` · Follow-up from PR #2361 (`6f30f1338f`, ship-review f2 choice 2a). One indivisible pass (~30 lines). Plan-reviewed by `concept-review` on 2026-12-28 (page: `.lf/scratch/concept-review.html`).
 
-## What was found
+## Outcome & demo
 
-`LoopflowPalette.commandBarBase` returns `codeWell` (`swift/LoopflowDesign/Tokens/BrandColors.swift:73`). Four references: `Composer.swift:17`, `ChatComposerView.swift:379`, `WorkPaletteTests.swift:89`, `DESIGN.md:103`.
+`codeWell` is the single name for the 5% ink well, and `Composer` is the single name for the docked footer, across `LoopflowDesign`, `Loopflow`, tests, and `DESIGN.md`. Both remaining `commandBarBase` surfaces publish their painted well through `@Environment(\.ground)`, with zero visual pixel changes on Desktop or Mobile.
 
-The alias does more than duplicate a name. `DesignDisciplineTests.surfacesPublishTheirGround` rejects `.background(palette.codeWell…)` so every well publishes `@Environment(\.ground)`. The alias name is not in that rule, so both sites paint the 5% ink without publishing it:
+**Headless acceptance check:**
+```bash
+rg -i 'command ?bar' swift DESIGN.md # zero matches (covers commandBarBase and the leftover Command Bar name)
+scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests|ThemeTests'
+```
+The new `WorkPaletteTests` headless `NSHostingView` probe renders a child inside `Composer(focused: true)` and `Composer(focused: false)` over `.ground(\.background)` and verifies:
 
-- **`Composer`** paints the well behind the docked input. Since #2361 the Mobile Chat editor (`ChatComposerInputIOS`, `.textSelectionTint()`) derives its selection tint from the ground. Inside a focused `Composer` it reads the stage while sitting on well-over-stage, so the tint is computed for the wrong color.
-- **Busy send mode picker** (`ChatComposerView.deliveryPicker`) paints a well inside the Composer's well. Nothing inside it reads the ground today.
+1. Focused `Composer` publishes `palette.definition.codeWell.over(ground)` to `@Environment(\.ground)`.
+2. Unfocused `Composer` leaves `@Environment(\.ground)` unchanged.
 
-A plain rename would fail the discipline test at `ChatComposerView.swift:379` and slip past it at `Composer.swift:17` (the rule's regex does not see through `focused ? … : .clear`). The fix is to route both through the `codeWell` modifier, which is what the rule asks for.
+No identity assertion: `Composer` applies both modifiers with ternaries, so no `if focused` branch exists to guard.
 
-## What to build
+## Noun inventory
 
-1. **`Ground.swift`**: one new spelling for a well with no shape, and `CodeWell` takes an optional shape the way `SurfaceGround` already does.
+| Noun | Disposition | Reason / target |
+|---|---|---|
+| `LoopflowPalette.commandBarBase` | **deleted** | Duplicate alias returning `codeWell`; bypassed `surfacesPublishTheirGround`. |
+| `LoopflowPalette.codeWell` / `PaletteDefinition.codeWell` | **survives** | Canonical 5% ink `ThemePaint` token and SwiftUI color. |
+| `View.codeWell(in:)` (`Ground.swift`) | **survives** | Shaped well modifier that paints and publishes `well.over(ground)`. Used directly by `ChatComposerView.deliveryPicker`. |
+| `View.codeWell(edgeToEdge:)` (proposed in design draft) | **dropped** | Rejected before creation: `edgeToEdge: false` misreads as "rounded well" rather than "unpainted", and `Composer` is the sole conditional unshaped well in the repo. |
+| `Composer` (`Composer.swift`) | **survives** | Docked pane footer surface inside `LoopflowDesign`. Publishes `focused ? well.over(ground) : ground` via `internal(set)` `EnvironmentValues.ground` (matching `Pane.swift`) and keeps its unshaped `.background(focused ? well.color : .clear)` for safe-area bleed and identity stability. |
+| "Command Bar" (`ChatComposerView.commandBar`, doc comments at `:40` and `:94`) | **collapsed into `Composer`** | Same footer under its retired name. `DESIGN.md:155,188` and the type say `Composer`; rename the private property to `composer` and the two comments to "the Composer". |
 
-   ```swift
-   /// A well that fills its bounds and, like an unshaped ground, extends under the safe area.
-   /// Unpainted, it leaves the ground as it was.
-   func codeWell(edgeToEdge painted: Bool) -> some View {
-       modifier(CodeWell<Rectangle>(shape: nil, painted: painted))
-   }
+No migration-only pieces.
 
-   private struct CodeWell<S: Shape>: ViewModifier {
-       let shape: S?
-       var painted = true
-       // ground published: painted ? well.over(ground) : ground
-       // shape != nil → .background(well.color, in: shape)
-       // shape == nil → .background(painted ? well.color : .clear)
-   }
-   ```
+## Source of truth & affected surfaces
 
-2. **`Composer.swift:17`** → `.codeWell(edgeToEdge: focused)`.
-3. **`ChatComposerView.swift:379`** → `.codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.control))`.
-4. Delete `commandBarBase` from `BrandColors.swift`, from the tint list in `WorkPaletteTests.swift:89`, and from `DESIGN.md:103`. Add `.codeWell(edgeToEdge:)` to the ground paragraph at `DESIGN.md:69`.
+- **Canonical token & ground contract:** `PaletteDefinition.codeWell` in `swift/LoopflowDesign/Tokens/BrandColors.swift` and `EnvironmentValues.ground` (`public internal(set)`) in `swift/LoopflowDesign/Tokens/Ground.swift`.
+- **Consumers touched:**
+  1. `swift/LoopflowDesign/Tokens/BrandColors.swift:73` — delete `public var commandBarBase: Color { codeWell }`.
+  2. `swift/LoopflowDesign/Data/Composer.swift:4-22` — read `@Environment(\.ground)`, publish `focused ? well.over(ground) : ground`, and paint `.background(focused ? well.color : .clear)` (preserving unshaped safe-area extension in Mobile sheets like `MobileSheetContainerView` and avoiding an `if focused` identity branch around `content`).
+     - Callers of `Composer`: `Loopflow/Views/Chat/ChatComposerView.swift:115`, `LoopflowMac/Work/WorkSessionComposerView.swift:200`, `LoopflowTests/DesignCatalog/DesignCatalogView.swift:268`.
+     - Who reads the published ground: `CodeWell` (passes it on), and on iOS only `TextSelectionTint` (`Controls.swift:232`) and `MobileListSearch`. Nothing on Mac ends the chain, and in `ChatComposerView` the card republishes `stage`, so the shipped apps show no change. The probe test is the evidence that the contract holds.
+     - Note from code probe: in `ChatComposerView`, `ChatComposerCard` (`ChatComposerView.swift:303`) paints `.ground(\.stage, in: outline)` inside `Composer`, so `ChatComposerInputIOS` already reads `stage` (not `Composer`'s well) and `deliveryPicker` paints a single well over `stage` (not a stacked well). Publishing `ground` from `Composer` keeps `WorkSessionComposerView`, `DesignCatalogView` (`Composer { InputField(...) }`), and any future direct child of `Composer` accurate.
+  3. `swift/Loopflow/Views/Chat/ChatComposerView.swift:379` — replace `.background(palette.commandBarBase, in: RoundedRectangle(cornerRadius: CornerRadius.control))` with `.codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.control))`.
+  4. `swift/LoopflowTests/WorkPaletteTests.swift:89` — drop `palette.commandBarBase` from the inset tint loop (leaving `[palette.requestTint, palette.codeWell]`), and add the `Composer` ground probe test.
+  5. `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json` — lower `Loopflow.paletteReference` by one, to the count `DesignRatchetTests` reports (expected `134` → `133`; `shapeConstructor` stays `50`).
+  6. `DESIGN.md:103,188` — remove `, \`commandBarBase\`` from the `PaletteDefinition.readabilityErrors` list (leaving `codeWell` and `requestTint`, matching `PaletteDefinition.insetGrounds`) and document `Composer`'s focused `codeWell` ground-publishing contract (updated in `write-docs`).
+  7. `swift/Loopflow/Views/Chat/ChatComposerView.swift:34,40,94,113` — rename private `commandBar` to `composer` and say "the Composer" in both doc comments.
+- **Absent / error states:** `@Environment(\.ground)` defaults to `palette.definition.stage` when unset; unfocused `Composer` leaves the inherited ground untouched. Any remaining reference to `commandBarBase` is a compile error.
 
-## Constraints
+## Boundaries & security
 
-- **One modifier, no `if focused`.** The Composer holds a focused text input. Branching the view tree on `focused` changes its identity and drops first responder and draft state. The Bool travels into the modifier; the `shape` branch is constant per call site.
-- **Keep the safe-area bleed.** `Composer` uses the unshaped `.background(Color)`, which extends under the safe area; `.background(_:in:)` does not. `SurfaceGround` carries the same comment for the same reason. `.codeWell(in: Rectangle())` would clip the well above the home indicator on iPhone.
-- **Pixels do not move.** Same paint, same shapes, same bleed. The only behavior change is the published ground.
-- The ground a focused Composer publishes is the well over stage or over background. Both are already validated grounds (`mobileTextSelectionGrounds`: "stage code well", "background code well"), so no theme can newly fail.
+- Pure SwiftUI design-token and environment propagation change; no auth, secrets, outbound data, persistence, or untrusted input. `lf security-review` is not needed.
+- Zero runtime overhead beyond one `ThemeRGB.mixed` calculation on `Composer.body` evaluation.
+- Both `well.over(stage)` and `well.over(background)` are already validated in `PaletteDefinition.mobileTextSelectionGrounds` across all 24 built-in themes.
 
-## Demo
+## What goes
 
-On an iPhone Simulator, open a Chat on a `Terracotta` Machine, type a line in the composer, select a word. The selection fill matches the theme's selection color exactly instead of the slightly darker mix it shows today. Desktop looks identical before and after.
+- Delete `LoopflowPalette.commandBarBase` from `swift/LoopflowDesign/Tokens/BrandColors.swift`.
+- Remove `palette.commandBarBase` from `swift/LoopflowTests/WorkPaletteTests.swift` and `DESIGN.md`.
+- No deprecation shim or typealias.
+- **Exclusions (out of scope):** tightening `DesignDisciplineTests.surfacesPublishTheirGround` to inspect ternaries (`ChatComposerView.swift:74`, `RepositoryCard.swift:45`).
 
-## How to verify
+## Passes
 
-- `rg commandBarBase swift DESIGN.md` → no matches.
-- New headless test in `LoopflowTests` (next to the ground checks in `ThemeTests`): a probe view inside `Composer { }` on `.ground(\.stage)` reads `\.ground == codeWell.over(stage)`; inside `Composer(focused: false)` it reads `stage`. This is the test that fails if the Composer stops publishing.
-- `DesignDisciplineTests` and `WorkPaletteTests` pass (the `swift` suite from `uv run python scripts/test.py`).
-- `LoopflowiOSTests/MachineThemeTests` pass; extend `testComposerSelectionFollowsTheMachineTheme` or add a sibling that wraps the controls in `Composer` on `.ground(\.stage)` and runs `checkSelection(image, theme:)` without `bare: true`.
-
-## Delete — do not maintain
-
-- `LoopflowPalette.commandBarBase` and every mention. Nothing survives; `codeWell` is the single name.
-- No deprecated shim, no typealias.
-
-## Slices
-
-1. `CodeWell` optional shape + `codeWell(edgeToEdge:)` + Composer + probe test (the only part with risk: identity and safe area).
-2. Picker call site, alias deletion, test list, `DESIGN.md`.
-3. Screenshots.
+**Pass 1 (complete, indivisible):**
+1. Delete `LoopflowPalette.commandBarBase` in `BrandColors.swift`.
+2. Update `Composer.swift` to publish `focused ? well.over(ground) : ground` and paint `focused ? well.color : .clear`.
+3. Update `ChatComposerView.swift:379` to `.codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.control))`.
+4. Rename `commandBar` → `composer` in `ChatComposerView.swift` (property and two comments). Update `WorkPaletteTests.swift` (remove `commandBarBase`, add `Composer` ground probe), and update `design_ratchet_baseline.json` (`Loopflow.paletteReference`: `134` → `133`). (`DESIGN.md` updated in `write-docs`.)
+5. Run `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests|ThemeTests'`, inspect rendered screenshots (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`), and run `uv run python scripts/test.py` for affected suites (`swift`, `ios`).
 
 ## Visual Intent
 
-- **Chrome budget.** No chrome added, folded, or resized. The composer keeps its `72–76 pt` resting footer.
-- **Hierarchy.** Unchanged. The composer well still recedes behind the transcript; the send button stays the footer's one accent.
-- **Surfaces and themes.** Reuses the `codeWell` modifier in `LoopflowDesign/Tokens/Ground.swift`; no new token or paint. One stage level per pane holds.
-- **Visual verification.** `uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`; compare the Composer and Busy send mode picker against `main` in `Loopflow Dark`, `Loopflow Light`, and `Terracotta` and expect no pixel change. One Simulator capture of a selected word in the Chat composer on `Terracotta`, with the home-indicator edge of the composer in frame.
+- **Chrome budget.** No chrome added, folded, or resized. The resting composer stays `72–76 pt` and unmounted under TUI; `WindowHeader` and `PaneHeader` budgets are untouched.
+- **Hierarchy.** Unchanged. The composer well recedes behind the transcript, the send button remains the footer's single accent, and `Heading > Content > Control/Metadata` and `sidebarFirstControl.minY == topRowStage.minY` remain intact.
+- **Surfaces and themes.** Reuses `PaletteDefinition.codeWell`, `View.codeWell(in:)`, and `EnvironmentValues.ground` in `LoopflowDesign/Tokens/`; no new tokens, paints, or public modifiers. One stage level per pane holds across all 24 built-in themes.
+- **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`, and inspect the Composer and Chat composer PNGs directly across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` expecting zero pixel regression (same paint, same shapes, same safe-area bleed).
 
-## Placement
+## Docs updated
 
-Wave `flow`, under LOO-1270, as filed.
+- `DESIGN.md` — removed `commandBarBase` from `PaletteDefinition.readabilityErrors` and documented `Composer`'s focused `codeWell` ground-publishing behavior.
+
+## Deferred findings
+
+For `ship-review`. None blocks this pass.
+
+- **Fourth hand-written ground publisher.** After this pass `SurfaceGround`, `CodeWell`, `Pane` and `Composer` each write `\.ground`, and `Composer` repeats `CodeWell`'s `well.over(ground)` line. Alternative: an internal `CodeWell(shape: nil, painted: focused)` in `Ground.swift` (no public modifier, same optional-shape branch `SurfaceGround` already has). Kept inline per kickoff because it is three lines against about six; revisit when a second conditional or unshaped well appears.
+- **`Composer(focused:)` restates `Pane(isFocused:)`.** Callers pass the same pane-focus fact to both. A pane-focus environment value published by `Pane` would remove the parameter. Separate outcome, small; no caller is wrong today.
+- **Ternary backgrounds escape `surfacesPublishTheirGround`.** Already listed as out of scope (`ChatComposerView.swift:74`, `RepositoryCard.swift:45`). `Composer`'s own `focused ? well.color : .clear` is fine because it publishes.
+- **Note:** on Mac no view consumes `\.ground` except `CodeWell` passing it on; the contract only changes pixels on iOS selection tint.

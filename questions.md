@@ -1,15 +1,12 @@
 # Open questions — Task 686629
 
-## Assumed (reversible)
+## Settled in kickoff (reversible)
 
-- **The Composer publishes its well as the ground.** The brief asks only for a rename. A rename alone fails `surfacesPublishTheirGround` at the picker, so the modifier is the smallest passing change, and it changes the Mobile Chat selection tint inside a focused Composer. Assumed wanted, since #2361 set that rule. To keep the old tint, the Composer would need an exemption in the discipline test instead.
-- **Spelling `codeWell(edgeToEdge:)`.** Chosen over flipping `.codeWell()` to unshaped (which would mirror `.ground(_:)` but changes four rounded-row callers).
-
-## Not verified
-
-- Whether the Composer actually reaches the bottom safe area on iPhone today. The design preserves the bleed either way; the Simulator capture settles it.
+- **Keep `Ground.swift` unchanged; publish `\.ground` directly inside `Composer.swift`.** Passed over adding `View.codeWell(edgeToEdge: Bool)` to `Ground.swift` because `edgeToEdge: false` reads as "rounded well" rather than "unpainted", and `Composer` is the sole conditional unshaped well in the repo. `Composer` lives inside `LoopflowDesign` with `internal(set)` access to `EnvironmentValues.ground`, matching `Pane.swift`. If a second conditional unshaped well appears later, extract the helper then.
+- **Keep `MachineThemeTests.testComposerSelectionFollowsTheMachineTheme` on `bare: true`.** Code probe showed `ChatComposerCard` (`ChatComposerView.swift:303`) paints `.ground(\.stage, in: outline)` inside `Composer`, so `ChatComposerInputIOS` sits on opaque `stage` (not `Composer`'s well) and `deliveryPicker` paints a single well over `stage` (not a stacked well). Neither changes pixels or selection tint.
+- **Dropped the view-identity assertion from the `Composer` probe (concept-review).** `Composer` uses ternaries for both the published ground and the paint, so there is no `if focused` branch whose regression the test would catch. Add it back if `Composer` ever branches on `focused` around `content`.
+- **Renamed the leftover "Command Bar" to `Composer` in `ChatComposerView` (concept-review).** Private property and two comments; `DESIGN.md` and the type already say `Composer`. Simplest option taken: fold it into this pass rather than file a Task for three lines.
 
 ## Left out of scope
 
-- `surfacesPublishTheirGround` does not see through a ternary. `ChatComposerView.swift:74` (`stageFocused ? palette.stage : Color.clear`) and `RepositoryCard.swift:45` paint grounds unpublished. Tightening the regex would flag both.
-- The Busy send mode picker is a well on a well (about 10% ink) when the pane is focused and a single well when it is not. `WorkPaletteTests` checks `textTertiary` on one well only.
+- `DesignDisciplineTests.surfacesPublishTheirGround` does not inspect ternaries (`ChatComposerView.swift:74` `stageFocused ? palette.stage : Color.clear` and `RepositoryCard.swift:45`). Tightening that regex is a separate change.

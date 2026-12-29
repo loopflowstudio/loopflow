@@ -27,3 +27,5 @@
    keep writes-only in 91c11c and defer `memory.ls` to a follow-up (see
    `## Deferred findings` in `plan.md`).
 5. The loopback grant uses `discover_repo_root` because `working_directory_in` falls back to the parent directory outside Git. Store the verified path with the upload semaphore so an upload grant always has a checkout.
+6. For compression, keep the revision 56 wire and read path intact. Use the existing Swift WorkId for the repository throughout memory writes and check typed Rust operations before serializing the grant.
+7. If Git discovery fails for a page source, keep the existing cwd fallback for page rendering but leave the repository unset. A memory button should never inherit an unrelated invocation directory's plan.

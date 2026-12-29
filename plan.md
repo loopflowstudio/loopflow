@@ -127,17 +127,7 @@ color, or visual hierarchy changes** across Desktop and Mobile.
 - Unused `const directory` and `"directory"` skip entry in `summarizeOperation` (`rust/loopflow-definitions/src/builtins/page/runtime.js`).
 
 **Explicitly excluded:**
-- `Read::MemoryList` / `watchMemory(directory:)` and `Read::MemoryBudget` stay on `directory` (see `## Implementation findings
-
-- An explicit ambient target with `id: null` also decodes as ambient. Freeze after strict decoding. Confirmed with a failing then passing CLI build probe and covered by the compiler test.
-- Existing browser pages send the stamped protocol revision at handshake. Rebuild all interactive browser pages, plus native pages with memory buttons.
-- SQLite EXPLAIN confirms indexed ID lookups on both repository_plans and tasks.
-
-- `working_directory_in` falls back to its input outside Git. Use `discover_repo_root` for loopback so documents outside Git have no grant. Keep the verified checkout with the upload permits.
-- Cargo has `autotests = false`. The standalone `--test page_tests` target does not exist. Run the page filters on `--test integration`.
-- The compiler rejects an explicitly foreign memory repository as well as withholding its grant. Desktop and Mobile submit the button directly after confirmation.
-
-## Deferred findings`).
+- `Read::MemoryList` / `watchMemory(directory:)` and `Read::MemoryBudget` stay on `directory` (see `## Deferred findings`).
 - CLI `Scope::Cli` cwd-based ambient resolution stays.
 - Desktop continues sending remote Review page operations to the local server (memory syncs via plan carriers; see `.lf/scratch/questions.md`).
 

@@ -161,9 +161,9 @@ loopback browser pages receive a per-page scoped capability instead.
   - The WebSocket at `/<token>/machine` permits only the stamped dock steer
     target and declared `data-lf` operations (`work.create` without `run`,
     `work.update`, `steer.send`, `memory.*`) confined to that checkout's
-    repository. Other requests, including reads,
-    subscriptions, and WebSocket upload tickets, return `invalid`. Unstamped
-    HTML receives no operations or upload access.
+    repository. Other requests, including reads, subscriptions, and WebSocket
+    upload tickets, return `invalid`. For unstamped HTML or files outside a Git
+    checkout, the token grants access only to the document itself.
 - **Native review.** Inline Chat cards render only the stamp's `controls` as
   plain text. Full pages in Desktop and Mobile load their supplied HTML once on
   `about:blank` (with no `file:` origin), block network requests, and require

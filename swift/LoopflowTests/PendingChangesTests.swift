@@ -122,7 +122,7 @@ struct PendingChangesTests {
         changes.read("memory", Reading.available(true, readAt: previous))
 
         func retire() -> Task<Void, Never> {
-            changes.make(.memoryRetire(directory: "/repo", id: id), subject: "Note", verb: "retired", notices: notices)
+            changes.make(.memoryRetire(repository: "repo_33333333333333333333333333333333", id: id), subject: "Note", verb: "retired", notices: notices)
         }
 
         let refused = retire()

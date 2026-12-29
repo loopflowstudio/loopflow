@@ -9,6 +9,8 @@ use loopflow_model::contract::SteerTarget;
 use loopflow_model::id::WorkId;
 use serde_json::Value;
 
+use crate::lf::commands::memory::Target as MemoryTarget;
+use crate::lf::commands::write::Write;
 use crate::server::page_grant::{declared, in_repository, CREATION_ID_SENTINEL};
 use crate::server::schema;
 use crate::server::wire::Operation;
@@ -49,7 +51,7 @@ pub(super) fn expand(checkout: &Checkout<'_>, body: &str) -> Result<(String, Vec
         out.push_str(&escape_single_quoted_attr(&strict_json));
         out.push('\'');
         cursor = range.end;
-        if let Some(value) = declared(checkout.root, checkout.steer, &operation) {
+        if let Some(value) = declared(checkout.steer, &operation) {
             if in_repository(checkout.repository.as_ref(), &value) {
                 operations.push(value);
             }
@@ -137,13 +139,6 @@ fn compile_operation(
         if object.contains_key(field) {
             continue;
         }
-        if field == "directory" {
-            object.insert(
-                field.to_owned(),
-                Value::String(checkout.root.to_string_lossy().into_owned()),
-            );
-            continue;
-        }
         if field == "creation_id" {
             object.insert(
                 field.to_owned(),
@@ -151,13 +146,20 @@ fn compile_operation(
             );
             continue;
         }
-        if field == "parent_id" {
+        if field == "parent_id" || (field == "repository" && kind.starts_with("memory.")) {
             if let Some(repository) = &checkout.repository {
                 object.insert(field.to_owned(), serde_json::to_value(repository)?);
             }
             continue;
         }
-        if field == "target" {
+        if field == "target" && kind == "memory.add" {
+            object.insert(
+                field.to_owned(),
+                serde_json::to_value(MemoryTarget::Ambient)?,
+            );
+            continue;
+        }
+        if field == "target" && kind == "steer.send" {
             if let Some(steer) = checkout.steer {
                 object.insert(field.to_owned(), serde_json::to_value(steer)?);
             }
@@ -182,10 +184,33 @@ fn compile_operation(
         );
     }
 
+    if kind.starts_with("memory.") && !in_repository(checkout.repository.as_ref(), &value) {
+        bail!("line {line}: <{elem} data-lf=…> `{kind}` requires the page's registered repository");
+    }
+
     // Strict wire validation via deserializing `Operation` (enforces `deny_unknown_fields`).
-    serde_json::from_value(value).map_err(|err| {
+    let mut operation = serde_json::from_value(value).map_err(|err| {
         anyhow::anyhow!("line {line}: <{elem} data-lf=…> invalid `{kind}` operation: {err}")
-    })
+    })?;
+
+    // Freeze additions to the page's Work. An ambient promotion stays relative.
+    if let Operation::Write(Write::MemoryAdd {
+        repository,
+        target: target @ MemoryTarget::Ambient,
+        ..
+    }) = &mut operation
+    {
+        *target = match checkout.steer {
+            Some(SteerTarget::Work { work_id }) if work_id.as_str() != repository.as_str() => {
+                MemoryTarget::Task(work_id.to_string())
+            }
+            Some(SteerTarget::Work { .. } | SteerTarget::Session { .. }) => MemoryTarget::Repository,
+            _ => bail!(
+                "line {line}: <{elem} data-lf=…> `{kind}` requires `target` because the page's Work is unregistered"
+            ),
+        };
+    }
+    Ok(operation)
 }
 
 fn quoted_list(fields: &[&str]) -> String {
@@ -230,6 +255,90 @@ mod tests {
     use super::{compile_operation, Checkout, CREATION_ID_SENTINEL};
     use loopflow_model::id::WorkId;
     use std::path::Path;
+
+    #[test]
+    fn additions_freeze_the_page_owner_but_promotions_keep_ambient() {
+        use loopflow_model::contract::SteerTarget;
+        use serde_json::json;
+
+        let repo = WorkId::parse("repo_33333333333333333333333333333333").unwrap();
+        let task = WorkId::parse("task_11111111111111111111111111111111").unwrap();
+        let wave = WorkId::parse("22222222-2222-4222-8222-222222222222").unwrap();
+        for (steer, target) in [
+            (
+                SteerTarget::Work {
+                    work_id: task.clone(),
+                },
+                json!({"kind":"task","id":task}),
+            ),
+            (
+                SteerTarget::Work {
+                    work_id: wave.clone(),
+                },
+                json!({"kind":"task","id":wave}),
+            ),
+            (
+                SteerTarget::Work {
+                    work_id: repo.clone(),
+                },
+                json!({"kind":"repository"}),
+            ),
+            (
+                SteerTarget::Session {
+                    session_id: "session_test".into(),
+                },
+                json!({"kind":"repository"}),
+            ),
+        ] {
+            let checkout = Checkout {
+                root: Path::new("/other/machine"),
+                repository: Some(repo.clone()),
+                steer: Some(&steer),
+            };
+            let (_, actions) = super::expand(&checkout, r#"
+                <button data-lf='{"kind":"memory.add","body":"Note"}'></button>
+                <button data-lf='{"kind":"memory.add","target":{"kind":"ambient"},"body":"Note"}'></button>
+                <button data-lf='{"kind":"memory.add","target":{"kind":"ambient","id":null},"body":"Note"}'></button>
+                <button data-lf='{"kind":"memory.promote","id":"mem_1","target":{"kind":"ambient"}}'></button>
+            "#).unwrap();
+            assert_eq!(
+                actions[0],
+                json!({"kind":"memory.add","body":"Note","repository":repo,"target":target})
+            );
+            assert_eq!(actions[1], actions[0]);
+            assert_eq!(actions[2], actions[0]);
+            assert_eq!(actions[3]["target"], json!({"kind":"ambient"}));
+            assert!(compile_operation(
+                &checkout,
+                r#"{"kind":"memory.promote","id":"mem_1"}"#,
+                "button",
+                1
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("requires `target`"));
+        }
+    }
+
+    #[test]
+    fn memory_cannot_supply_a_missing_or_foreign_registration() {
+        let mut checkout = Checkout {
+            root: Path::new("/other/machine"),
+            repository: None,
+            steer: None,
+        };
+        let add = r#"{"kind":"memory.add","body":"Note","target":{"kind":"ambient"}}"#;
+        let error = compile_operation(&checkout, add, "button", 1).unwrap_err();
+        assert!(
+            error.to_string().contains("requires `repository`"),
+            "{error}"
+        );
+        checkout.repository = Some(WorkId::parse("repo_33333333333333333333333333333333").unwrap());
+        let error = compile_operation(&checkout, add, "button", 1).unwrap_err();
+        assert!(error.to_string().contains("requires `target`"), "{error}");
+        let foreign = r#"{"kind":"memory.retire","repository":"repo_44444444444444444444444444444444","id":"mem_1"}"#;
+        assert!(compile_operation(&checkout, foreign, "button", 1).is_err());
+    }
 
     #[test]
     fn data_lf_expands_partial_work_create_into_strict_operation_and_rejects_unknown_fields() {

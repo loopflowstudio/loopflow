@@ -193,11 +193,12 @@ async fn repository_page_memory() {
     let html = fs::read_to_string(repo.path().join("memory.html")).unwrap();
     let stamp = page_stamp(&html);
     let mut ws = connect_page(&reqwest::Url::parse(url.trim()).unwrap()).await;
+    assert!(stamp.get("directory").is_none());
     let mut operations = stamp["operations"].as_array().unwrap().iter().enumerate();
     let mut send = async |expected: &Value| {
         let (index, operation) = operations.next().unwrap();
         let mut stamped = expected.clone();
-        stamped["directory"] = json!(channel);
+        stamped["repository"] = json!(root);
         assert_eq!(*operation, stamped);
         let request = json!({"type":"request", "id":format!("save-{index}"), "operation":operation,
             "idempotency_key":format!("page-memory-{index}")});
@@ -530,7 +531,9 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     );
     let foreign: serde_json::Value = serde_json::from_slice(&foreign.stdout).unwrap();
     let foreign_id = foreign["task"]["id"].as_str().unwrap();
+    let foreign_repo = foreign["task"]["parent_id"].as_str().unwrap();
     let foreign_actions = [
+        serde_json::json!({"kind":"memory.add","repository":foreign_repo,"target":{"kind":"repository"},"body":"Taken over"}),
         serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
         serde_json::json!({"kind": "steer.send", "sender_session_id": null, "target": {"kind": "work", "work_id": foreign_id},
             "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
@@ -538,6 +541,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let (head, rest) = page_html.split_once(r#"id="lf-page">"#).unwrap();
     let (stamp, tail) = rest.split_once("</script>").unwrap();
     let mut stamp: serde_json::Value = serde_json::from_str(stamp).unwrap();
+    stamp["directory"] = serde_json::json!(other.path().canonicalize().unwrap());
     stamp["steer"] = serde_json::json!({"kind": "work", "work_id": foreign_id});
     stamp["operations"] = serde_json::json!(foreign_actions);
     fs::write(

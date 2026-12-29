@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::lf::Cli;
 use crate::server::page_grant::{repository_work, PageActions, WorkStamp};
 use loopflow_model::contract::SteerTarget;
+use loopflow_model::id::WorkId;
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
@@ -72,11 +73,12 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let steer = resolve_steer_target(&work, &repo_root);
+    let repository = repository_work(&repo_root);
+    let steer = resolve_steer_target(&work, &repo_root, repository.as_ref());
     let (body, operations) = operations::expand(
         &operations::Checkout {
             root: &repo_root,
-            repository: repository_work(&repo_root),
+            repository,
             steer: steer.as_ref(),
         },
         &body,
@@ -118,7 +120,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
         actions: PageActions {
             steer,
             work,
-            directory: repo_root,
             operations,
             images,
         },
@@ -283,7 +284,11 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
 
 /// Whom the dock steers: the stamped Work by ID, or the Session. `None` when
 /// this Machine's plan names no such Work.
-fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarget> {
+fn resolve_steer_target(
+    work: &WorkStamp,
+    repo_root: &Path,
+    repository: Option<&WorkId>,
+) -> Option<SteerTarget> {
     let work_id = match work {
         WorkStamp::Session { session } => {
             return Some(SteerTarget::Session {
@@ -296,7 +301,7 @@ fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarge
                 .flatten()?
                 .id
         }
-        WorkStamp::Repository => repository_work(repo_root)?,
+        WorkStamp::Repository => repository?.clone(),
     };
     Some(SteerTarget::Work { work_id })
 }

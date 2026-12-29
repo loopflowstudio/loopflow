@@ -38,7 +38,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
 
-use super::page_grant::PageActions;
+use super::page_grant::{repository_work, PageActions};
 use super::service::{self, Greeting, Messages, Server};
 use super::ticket::Admission;
 use super::wire::MAX_BULK;
@@ -126,7 +126,7 @@ struct GrantedFile {
 pub(super) struct PageGrant {
     files: HashMap<PathBuf, GrantedFile>,
     actions: Option<PageActions>,
-    uploads: Option<Arc<Semaphore>>,
+    uploads: Option<(PathBuf, Arc<Semaphore>)>,
 }
 
 impl PageGrant {
@@ -146,26 +146,34 @@ impl PageGrant {
         if !content_type.starts_with("text/html") {
             return Ok(grant);
         }
-        grant.actions = PageActions::from_html(&bytes);
+        // The canonical document path determines the checkout, never the stamp.
+        let Some(root) = path
+            .parent()
+            .and_then(|parent| {
+                loopflow_execution::repo::discover_repo_root(parent)
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|root| root.canonicalize().ok())
+            .filter(|root| path.starts_with(root))
+        else {
+            return Ok(grant);
+        };
+        let repository = repository_work(&root);
+        grant.actions = PageActions::from_html(&bytes, repository.as_ref());
         let Some(page) = &mut grant.actions else {
             return Ok(grant);
         };
-
-        // An authored stamp can only grant file access in the document's checkout.
-        let images = std::mem::take(&mut page.images);
-        let root = &page.directory;
-        if !path.starts_with(root) || root.canonicalize().ok().as_ref() != Some(root) {
-            return Ok(grant);
-        }
         if page.steer.is_some() {
-            grant.uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));
+            grant.uploads = Some((root.clone(), Arc::new(Semaphore::new(MAX_ATTACHMENTS))));
         }
+        let images = std::mem::take(&mut page.images);
         for image in images {
             let absolute = root.join(&image.path);
             if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&absolute) {
                 continue;
             }
-            let Some(content_type) = image.verified_mime(root) else {
+            let Some(content_type) = image.verified_mime(&root) else {
                 continue;
             };
             grant.files.insert(
@@ -339,7 +347,7 @@ async fn handle_attachment(
     grant: &PageGrant,
     origin: &str,
 ) -> Response<Full<Bytes>> {
-    let (Some(page), Some(uploads)) = (&grant.actions, &grant.uploads) else {
+    let Some((checkout, uploads)) = &grant.uploads else {
         return empty(StatusCode::NOT_FOUND);
     };
     if !matches!(
@@ -371,7 +379,7 @@ async fn handle_attachment(
         }
         Err(_) => return empty(StatusCode::BAD_REQUEST),
     };
-    let directory = page.directory.clone();
+    let directory = checkout.clone();
     let saved = spawn_blocking(move || {
         if directory.canonicalize().ok().as_ref() != Some(&directory) {
             return Err(StatusCode::NOT_FOUND);
@@ -701,6 +709,17 @@ mod tests {
             assert!(socket.upgrade().is_none());
             assert_eq!(handle.grants.lock().unwrap().len(), MAX_GRANTS);
         });
+    }
+
+    #[test]
+    fn a_stamp_outside_git_grants_only_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().canonicalize().unwrap().join("page.html");
+        std::fs::write(&path, r#"<script type="application/json" id="lf-page">{"work":{"kind":"repository"},"directory":"/","steer":null}</script>"#).unwrap();
+        let grant = super::PageGrant::read(&path).unwrap();
+        assert!(grant.actions.is_none());
+        assert!(grant.uploads.is_none());
+        assert_eq!(grant.files.len(), 1);
     }
 
     #[test]

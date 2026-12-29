@@ -9,17 +9,14 @@ import WebKit
 struct TaskHTMLBridge {
     let comments: ReviewComments
     let readImage: ReviewPageBridge.ReadImage
-    let localDirectoryOverride: @MainActor () async throws -> String?
 }
 
 @MainActor
 private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
     let document: ReviewPageBridge
-    let localDirectoryOverride: @MainActor () async throws -> String?
 
     init(bridge: TaskHTMLBridge, path: String, html: String) {
         document = ReviewPageBridge(comments: bridge.comments, path: path, html: html, readImage: bridge.readImage)
-        localDirectoryOverride = bridge.localDirectoryOverride
     }
 
     func userContentController(
@@ -37,14 +34,11 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
 
         case "operation":
             guard let rawOperation = payload["operation"],
-                  case .object(var fields)? = try? Self.jsonValue(from: rawOperation) else {
+                  let operation = try? Self.jsonValue(from: rawOperation),
+                  case .object = operation else {
                 return (["error": "Invalid operation payload"], nil)
             }
             do {
-                if fields["directory"] != nil, let directory = try await localDirectoryOverride() {
-                    fields["directory"] = .string(directory)
-                }
-                let operation = JSONValue.object(fields)
                 guard await Self.confirmOperation(operation, in: message.webView?.window) else {
                     return (["cancelled": true], nil)
                 }

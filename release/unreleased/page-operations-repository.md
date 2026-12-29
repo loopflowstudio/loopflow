@@ -5,9 +5,10 @@ servers together to protocol revision 56 (`x-revision: 56`,
 `x-min-revision: 56`). Older clients receive `incompatible` at handshake. No
 SQLite migration is required.
 
-Rebuild existing Review pages that contain `memory.*` action buttons with
-`lf page build`. Pre-revision-56 pages stamp a Machine-local `directory` path on
-`memory.*` operations and return `invalid` on click until rebuilt.
+Run `lf page build` again for interactive browser pages. The browser sends
+the revision stored at build time, so older pages cannot connect to the
+updated server. On Desktop and Mobile, rebuild pages with `memory.*` buttons.
+The server rejects older buttons that send a Machine-local `directory` path.
 
 For custom clients:
 

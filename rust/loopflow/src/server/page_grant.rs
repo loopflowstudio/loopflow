@@ -1,6 +1,6 @@
 //! The compiler and the Loopback carrier share the page's capability manifest.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,7 +16,6 @@ pub(crate) const CREATION_ID_SENTINEL: &str = "__LF_CREATION_ID__";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct PageActions {
-    pub(crate) directory: PathBuf,
     pub(crate) work: WorkStamp,
     /// Whom the page's dock steers: this one target and no other.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -37,7 +36,7 @@ pub(crate) enum WorkStamp {
 }
 
 impl PageActions {
-    pub(super) fn from_html(bytes: &[u8]) -> Option<Self> {
+    pub(super) fn from_html(bytes: &[u8], repository: Option<&WorkId>) -> Option<Self> {
         use scraper::{ElementRef, Html, Selector};
         let html = Html::parse_document(std::str::from_utf8(bytes).ok()?);
         let selector = Selector::parse("#lf-page").expect("static page stamp selector");
@@ -55,38 +54,24 @@ impl PageActions {
             return None;
         }
         let mut actions: Self = serde_json::from_str(&stamp.text().collect::<String>()).ok()?;
-        if !actions.directory.is_absolute() {
-            return None;
-        }
-        actions.operations = std::mem::take(&mut actions.operations)
+        actions.steer = actions.steer.filter(|target| steers_in(repository, target));
+        actions.operations = actions
+            .operations
             .into_iter()
             .filter_map(|value| {
                 let operation = serde_json::from_value(value).ok()?;
-                declared(&actions.directory, actions.steer.as_ref(), &operation)
+                declared(actions.steer.as_ref(), &operation)
             })
+            .filter(|value| in_repository(repository, value))
             .collect();
-        actions.confine();
         Some(actions)
-    }
-
-    /// The stamp is the page's own claim: a grant keeps only what addresses the
-    /// repository of the directory it names.
-    fn confine(&mut self) {
-        let repository = repository_work(&self.directory);
-        let repository = repository.as_ref();
-        self.operations
-            .retain(|operation| in_repository(repository, operation));
-        self.steer = self
-            .steer
-            .take()
-            .filter(|target| steers_in(repository, target));
     }
 
     pub(super) fn allows(&self, operation: &Operation) -> bool {
         if self.allows_dock(operation) {
             return true;
         }
-        let Some(requested) = declared(&self.directory, self.steer.as_ref(), operation) else {
+        let Some(requested) = declared(self.steer.as_ref(), operation) else {
             return false;
         };
         self.operations.iter().any(|entry| {
@@ -139,6 +124,9 @@ pub(crate) fn repository_work(directory: &Path) -> Option<WorkId> {
 /// A page grants Work operations only for Work in its own repository.
 pub(crate) fn in_repository(repository: Option<&WorkId>, operation: &Value) -> bool {
     let named = match operation["kind"].as_str() {
+        Some("memory.add" | "memory.edit" | "memory.promote" | "memory.retire") => {
+            return repository.is_some_and(|id| operation["repository"] == id.as_str());
+        }
         Some("work.create") => "parent_id",
         Some("work.update") => "work_id",
         _ => return true,
@@ -183,14 +171,9 @@ fn steers_in(repository: Option<&WorkId>, target: &SteerTarget) -> bool {
 
 /// A review page may file and steer Work and edit memory, nothing else; the
 /// browser carrier never grants Session operations. Recheck even a hand-written
-/// stamp: a steer goes to the page's own target, and an operation that names a
-/// directory names the page's. Repository containment of IDs is checked by
-/// `in_repository`, both at build and at grant.
-pub(crate) fn declared(
-    directory: &Path,
-    steer: Option<&SteerTarget>,
-    operation: &Operation,
-) -> Option<Value> {
+/// stamp. A steer goes to the page's own target. `in_repository` checks
+/// repository containment both at build and at grant.
+pub(crate) fn declared(steer: Option<&SteerTarget>, operation: &Operation) -> Option<Value> {
     let Operation::Write(change) = operation else {
         return None;
     };
@@ -201,7 +184,11 @@ pub(crate) fn declared(
             session_id: None,
             ..
         }
-        | Write::WorkUpdate { .. } => true,
+        | Write::WorkUpdate { .. }
+        | Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryPromote { .. }
+        | Write::MemoryRetire { .. } => true,
         Write::SteerSend {
             sender_session_id: None,
             target,
@@ -209,12 +196,6 @@ pub(crate) fn declared(
             machine: None,
             ..
         } => steer == Some(target),
-        Write::MemoryAdd { .. }
-        | Write::MemoryEdit { .. }
-        | Write::MemoryPromote { .. }
-        | Write::MemoryRetire { .. } => {
-            value["directory"].as_str().map(Path::new) == Some(directory)
-        }
         _ => false,
     };
     allowed.then_some(value)
@@ -222,10 +203,27 @@ pub(crate) fn declared(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::{PageActions, WorkStamp};
     use crate::server::wire::ClientMessage;
+
+    #[test]
+    fn memory_requires_the_served_repository() {
+        let repo =
+            loopflow_model::id::WorkId::parse("repo_33333333333333333333333333333333").unwrap();
+        let other =
+            loopflow_model::id::WorkId::parse("repo_44444444444444444444444444444444").unwrap();
+        for kind in [
+            "memory.add",
+            "memory.edit",
+            "memory.promote",
+            "memory.retire",
+        ] {
+            let value = serde_json::json!({"kind": kind, "repository": repo});
+            assert!(super::in_repository(Some(&repo), &value));
+            assert!(!super::in_repository(Some(&other), &value));
+            assert!(!super::in_repository(None, &value));
+        }
+    }
 
     #[test]
     fn neither_the_dock_nor_a_stamped_action_can_exclude_a_session() {
@@ -236,7 +234,6 @@ mod tests {
                 .unwrap(),
         };
         let mut page = PageActions {
-            directory: PathBuf::from("/nowhere"),
             work: WorkStamp::Repository,
             steer: Some(target.clone()),
             operations: Vec::new(),
@@ -270,7 +267,6 @@ mod tests {
             };
             let value = serde_json::to_value(&operation).unwrap();
             let page = |operations| PageActions {
-                directory: PathBuf::from(value["directory"].as_str().unwrap_or("/nowhere")),
                 work: WorkStamp::Repository,
                 steer: None,
                 operations,

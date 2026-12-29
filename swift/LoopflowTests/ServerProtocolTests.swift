@@ -406,16 +406,17 @@ struct ServerProtocolTests {
     }
 
     @Test func workMemoryReadsAndWritesUseTheSharedFixtures() throws {
+        let repository = "repo_33333333333333333333333333333333"
         let directory = "/repo"
         let id = "mem_11111111111111111111111111111111"
         let task = MemoryTarget.task("task_11111111111111111111111111111111")
         let args = MemoryListArgs(target: task, local: false, retired: false)
         let operations: [(String, ServerOperation)] = [
             ("memory_list", .read(.memoryLs(directory: directory, args: args))),
-            ("memory_add", .command(.memoryAdd(directory: directory, target: task, body: "Keep the receipt."))),
-            ("memory_edit", .command(.memoryEdit(directory: directory, id: id, body: "Keep the immutable receipt."))),
-            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, target: .ambient))),
-            ("memory_retire", .command(.memoryRetire(directory: directory, id: id))),
+            ("memory_add", .command(.memoryAdd(repository: repository, target: task, body: "Keep the receipt."))),
+            ("memory_edit", .command(.memoryEdit(repository: repository, id: id, body: "Keep the immutable receipt."))),
+            ("memory_promote", .command(.memoryPromote(repository: repository, id: id, target: .ambient))),
+            ("memory_retire", .command(.memoryRetire(repository: repository, id: id))),
         ]
         for (name, operation) in operations {
             #expect(try encoded(.request(id: name, operation: operation, idempotencyKey: nil)) == value(name))

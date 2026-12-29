@@ -38,7 +38,7 @@ No new types, flags, config keys, tables, or workflow inputs are introduced.
     - `desktop-app` already invokes `uv run --locked python scripts/release-loopflow.py` with `LF_RELEASE_BINARY="$PWD/package/lf"` from `native-packages`.
   - `scripts/release-loopflow.py`
     - `_copy_bundled_tools`: local fallback (`LF_RELEASE_BINARY` unset) changes from `["cargo", "build", "--release", "--bin", "lf"]` to `["cargo", "build", "--release", "--locked", "--bin", "lf"]`. Invoked by `scripts/loopflow-dev.py release` or direct `python3 scripts/release-loopflow.py`.
-  - `python/tests/test_release_automation.py`: update assertion from `"cargo build --release"` to `"cargo build --release --locked"` and assert `"cargo test --locked"` in `acceptance`.
+  - `python/tests/test_release_automation.py`: enforce the invariant across every `cargo` step in `package-build.yml` (every job step running `cargo ` passes `--locked`), in addition to pinning `"cargo build --release --locked"` in `native-packages` and `"cargo test --locked"` in `acceptance`.
   - `python/tests/test_release_loopflow.py`: add unit test covering `_copy_bundled_tools` when `LF_RELEASE_BINARY` is unset, asserting `--locked` is passed to `cargo build`.
 - **Absent / error states:** If `Cargo.lock` is missing or out of sync with any workspace `Cargo.toml`, Cargo exits non-zero immediately before compiling or updating the lockfile, failing the package build instead of shipping silently resolved crate versions.
 - **Probed facts:**
@@ -69,6 +69,11 @@ Single pass — cohesive, small change across workflow, local release script, an
 1. **Lock release Cargo builds and pin with tests**
    - Edit `.github/workflows/package-build.yml`: add `--locked` to `cargo build --release` in `native-packages` and `cargo test` in `acceptance`.
    - Edit `scripts/release-loopflow.py`: add `"--locked"` to `cargo_cmd` in `_copy_bundled_tools`.
-   - Edit `python/tests/test_release_automation.py`: assert `"cargo build --release --locked"` in `native-packages` and `"cargo test --locked"` in `acceptance`.
+   - Edit `python/tests/test_release_automation.py`: assert that every `cargo` step across `package-build.yml` includes `--locked`, and pin `"cargo build --release --locked"` in `native-packages` and `"cargo test --locked"` in `acceptance`.
    - Edit `python/tests/test_release_loopflow.py`: test that `_copy_bundled_tools` passes `"--locked"` when `LF_RELEASE_BINARY` is unset.
    - Verify with the demo commands above (plus `uv run ruff check` on touched Python files).
+
+## Deferred findings
+
+- **SwiftPM release build remains unlocked (`scripts/release-loopflow.py:331`, `.github/workflows/macos.yml:72,77`) — separate outcome (small):** `release-loopflow.py` runs `swift build -c release` without `--only-use-versions-from-resolved-file`, even though `scripts/third_party.py` already hashes `swift/Package.resolved` alongside `Cargo.lock` into `inventory.json` and `scripts/build_xcode_ci.py` passes `-disableAutomaticPackageResolution`. A stale `Package.resolved` would resolve fresh Sparkle versions and fail late in `third_party.py` after compiling. Kept out of LOO-1122's Cargo scope; worth a small follow-up Task under LOO-1172 once verified on macOS CI with the `swift/.build` cache and `GhosttyKit` binary target.
+- **Local worktree builder and PR CI Cargo commands — note:** `scripts/install.py:135` (`install.py local`) runs `cargo build -p loopflow --release` without `--locked` (unlike `scripts/loopflow-dev.py:571`), and `ci.yml` (`cargo clippy`, `cargo nextest archive`) / `macos.yml` (`cargo test --no-run`) rely on `ci.yml:364` (`cargo fetch --locked`). Leaving these untouched is intentional: `install.py local` is a developer worktree build and PR CI already fails on lockfile drift in `python-test`.

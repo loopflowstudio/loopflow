@@ -1,0 +1,13 @@
+at: ac2a87c80c5c4b03e7149efc5566bbb92337a891
+first:
+  - path: swift/LoopflowDesign/Data/Composer.swift
+    why: Composer publishes its painted well as ground
+  - path: swift/Loopflow/Views/Chat/ChatComposerView.swift
+    why: Delivery picker uses codeWell; Command Bar renamed
+  - path: DESIGN.md
+    why: Composer focus fill documented
+  - path: swift/LoopflowTests/WorkPaletteTests.swift
+    why: Headless probe of Composer ground
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: Ratchet count update

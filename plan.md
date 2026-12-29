@@ -30,7 +30,7 @@ and confirm each lands where it did before.
 
 ## Probe & inventory facts
 
-**`file:` base loads no sibling files on macOS 26.7.4.** Probing both `WKWebView.loadHTMLString`
+**The original CLI probe loaded no sibling files on macOS 26.7.4.** Probing both `WKWebView.loadHTMLString`
 and `WebPage.load(html:baseURL:)` with relative, nested, `../`, and absolute `file://` `<img>`,
 `<link rel=stylesheet>`, `<script src>`, and `fetch("d.json")`:
 
@@ -42,16 +42,19 @@ and `WebPage.load(html:baseURL:)` with relative, nested, `../`, and absolute `fi
 | `localStorage` | works | throws `SecurityError` |
 | `location.href` | the `file://` URL | `about:blank` |
 
-WebKit grants the content process no filesystem read access for HTML-string loads, so relative
-assets in hand-written pages already fail on the local Mac just as on remote Machines and iPhone.
-(Probe ran as an unsandboxed CLI binary; Desktop cannot be more permissive. Confirm once in Dev
-app before the edit so the PR states it flatly.)
+**Correction during implementation.** A mounted pre-change `TaskHTMLView` in a debug
+AppKit window loaded no sibling PNG, CSS or script from this checkout’s `.lf/scratch` with
+either base. But in `URL.temporaryDirectory`, the same `file:` base loaded all three.
+An embedded PNG loaded in every case. The original blanket claim about filesystem access
+was wrong. See `.lf/scratch/origins.log` and `ReviewOriginProbe.swift`. Temporary checkouts
+can lose sibling resources. Keep the single document policy and use stamped captures.
+This was a mounted Swift test, not a separate launch of the Dev app.
 
 **Scratch page inventory on this Machine** (331 listable `.lf/scratch/**/*.html` excluding
 `*.page.html` across `~/.lf/workspaces` and `~/src`): 69 compiled (`#lf-page` stamp), 262
 hand-written.
 - 107 hand-written pages reference relative `<img>`, 40 relative CSS `url()`, 11 `<video>`/`<source>`,
-  10 `<link>`, 3 `<iframe>`. None render in Review on any host today; unchanged by this Task.
+  10 `<link>`, 3 `<iframe>`. Only the references were counted. Actual loading depends on the directory as above.
 - 63 hand-written pages touch `localStorage` (theme/picks). 62 wrap access in `try` (they lose
   reload persistence on local Mac, matching remote Mac and iPhone); 1 (`redesign-studio/index.html`)
   has an unguarded write in a click handler. Compiled pages use the native bridge and already wrap
@@ -153,31 +156,7 @@ exactly the shared answer.
 
 ## Passes
 
-Single indivisible pass (~−70 lines net, one PR):
-
-1. **`swift/Loopflow/Models/TerminalHyperlink.swift`:**
-   - Add `public static let reviewDocument = URL(string: "about:blank")!` to the `URL` extension and replace
-     `reviewAnchor(in:)` with `var reviewAnchor: String?` anchored to it.
-   - Change `init?(pageLink url: URL, from path: String)` (drop `in document: URL`, `blank`, `base`, and `|| url.isFileURL`).
-   - `resolve(_ linkedPath:)` calls `checkoutRelativePath(linkedPath, in: "")` and prefixes `directory`.
-2. **`swift/Loopflow/Views/ReviewPageRules.swift`:**
-   - Delete `public private(set) var document: URL`.
-   - Drop `baseURL:` from `init` and `depart()`.
-   - Update `observe`, `decide`, and `activate` to use `URL.reviewDocument` and `url.reviewAnchor`; reword the subframe comment (`// Anchors stay in the main frame.`); drop the dead `link.href.split("#")[0] === location.href.split("#")[0]` check from `install(in:)`.
-3. **Call sites (`TaskHTMLView.swift`, `WorkReviewView.swift`, `MobileReviewPage.swift`):**
-   - `TaskHTMLView`: remove `baseURL: URL?`; call `ReviewPageLinks(path:fragment:openLink:)`, `links.depart()`, and `page.load(html: html, baseURL: .reviewDocument)` (`TaskHTMLView` is in the `LoopflowMac` module, so `reviewDocument` is `public`; `reviewAnchor` stays internal).
-   - `WorkReviewView`: delete `baseURL(machine:local:directory:path:)`; compute `let local = files.machine == store.localMachineId` for `localDirectoryOverride` (`if local { return nil }`); drop `baseURL:` at both `TaskHTMLView` call sites.
-   - `MobileReviewPage`: drop `baseURL: nil` from `ReviewPageLinks(...)` (`loadHTMLString(page.html, baseURL: nil)` stays).
-4. **Tests & docs:**
-   - Update `TerminalHyperlinkTests.swift`, `WorkCompanionTests.swift`, `WorkReviewTests.swift` (adding `location.href == "about:blank"` check and keeping explicit `file://` disk-iframe/redirect coverage + `href="#end"` subframe anchor check), and `swift/LoopflowiOSTests/SessionChatTests.swift`.
-   - Docs written (2026-12-28):
-     - `docs/surfaces.md` (self-contained `about:blank` document behavior for Desktop/Mobile Review pages; clarified relative compiled `.html` links in Desktop and Mobile link tables)
-     - `docs/security.md` (stated `about:blank` with no `file:` origin under **Native review**)
-5. **Verify:**
-   - Run `scripts/test_desktop.sh --filter 'TerminalHyperlinkTests|WorkReviewTests|WorkCompanionTests|DesignDisciplineTests|DesignRatchetTests'`.
-   - Run `uv run python scripts/test_ios.py` (or check `uv run python scripts/test.py --list` for exact affected suites).
-   - Capture and inspect Review screenshots (`uv run python scripts/loopflow-dev.py screenshots`) across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
-   - Confirm in Dev app once on a hand-written page with a sibling `<img>` (before/after) and one compiled page with captures + links.
+Built in a2d758d73d. 106 Desktop and two iOS tests passed. Inspected three themes and checked a real compiled page in mounted TaskHTMLView (see probe.log). A separate interactive Dev launch remains deferred. See the temporary-directory correction above.
 
 ## Visual Intent
 
@@ -193,8 +172,8 @@ No pixel changes; recorded because the change touches `swift/` UI views.
 From concept-review (plan review, 2026-12-28). None blocks this Task; `ship-review` decides each.
 
 - **Hand-written pages with files beside them.** Review lists every scratch `.html`; 107 of 262
-  hand-written pages on this Machine reference a relative picture that has never loaded in native
-  Review. Options: Review reads sibling scratch files for unstamped pages through the path stamped
+  hand-written pages on this Machine reference a relative picture. Native Review on
+  `about:blank` does not load these. Options: Review reads sibling scratch files for unstamped pages through the path stamped
   captures use, or pictures require `lf page build` and Review says so. About a day once chosen.
   Recommendation: file a Task.
 - **Where a page operation runs has three rules.** Local Desktop sends the stamped builder

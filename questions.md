@@ -10,10 +10,9 @@
    `localStorage`): the same single page has an access outside a `try`, in a click handler, so no
    page stops running at load.
 
-2. **Relative images, CSS, video, and fonts in hand-written pages render nowhere in Review today**
-   (107 pages with a relative `<img>`). The `file:` base never loaded them. This Task leaves that as
-   it is. Making them render is a separate outcome: either `lf page build` becomes the only way a
-   page shows pictures, or Review reads sibling scratch files for unstamped pages too. Not filed.
+2. **Sibling assets in hand-written pages.** The inventory found 107 pages with relative
+   images. Native Review now requires self-contained pages or stamped captures. Whether to
+   support sibling assets through the bridge remains a separate decision.
 
 3. **Absolute `file://` links to a sibling compiled page** no longer resolve to `.page`:
    `file:///co/tech-topics.html` opens in Files (via `TerminalHyperlink(url:)`) and
@@ -24,6 +23,9 @@
    file today and is refused after. Accepted as the same rule Chat and Terminal apply; pinned by
    two new `pageLinksKeepTheSharedChecks` rows.
 
-4. **The probe ran outside the app.** `WKWebView` and `WebPage` in an unsandboxed command-line binary
-   loaded no sibling file on a `file:` base. Implementation should confirm once inside the Dev app
-   (a hand-written page with a sibling `<img>`, before the change) so the PR can state it flatly.
+4. The mounted pre-change TaskHTMLView gave different answers by directory.
+   Under this checkout's .lf/scratch neither base loaded shot.png, style.css or go.js.
+   Under URL.temporaryDirectory the file base loaded all three. An embedded copy of
+   the PNG loaded in all four cases (see origins.log and ReviewOriginProbe.swift).
+   Assuming the single about:blank policy still applies to temporary checkouts.
+   Those pages can lose sibling resources. Document that exception for review.

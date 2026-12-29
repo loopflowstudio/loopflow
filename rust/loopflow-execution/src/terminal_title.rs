@@ -10,6 +10,7 @@ use crate::store::session_projection;
 use crate::terminal_host::{in_rex, RexBlock};
 use anyhow::Context;
 use loopflow_storage::session::PrimaryScope;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
@@ -102,13 +103,13 @@ fn rename_rex(block: &RexBlock, name: &str) -> anyhow::Result<()> {
 
 /// A host whose own names for this terminal Loopflow keeps current.
 #[derive(Debug)]
-enum HostNames {
+enum TitleHost {
     Rex(RexBlock),
     Cmux { workspace: String, surface: String },
     Tmux { pane: String },
 }
 
-impl HostNames {
+impl TitleHost {
     fn current() -> Option<Self> {
         if in_rex() {
             match RexBlock::current() {
@@ -181,15 +182,16 @@ impl HostNames {
 }
 
 /// The names one attached terminal projects onto its host.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Names {
-    /// The Task's workspace name; taskless Sessions leave the workspace alone.
-    pub workspace: Option<WorkspaceName>,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalNames {
     /// The Session's terminal title, for the tab or window.
     pub terminal: String,
+    /// Taskless Sessions leave the workspace alone.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub workspace: Option<WorkspaceName>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceName {
     identifier: String,
     name: String,
@@ -230,7 +232,10 @@ enum HostRename<'a> {
 /// Renames that bring the host from the `previous` names lf published to `current`.
 /// lf writes only on its own changes; a workspace rename is then still gated
 /// on the name cmux shows, so a hand-edited name stays.
-fn renames_due<'a>(previous: Option<&Names>, current: &'a Names) -> Vec<HostRename<'a>> {
+fn renames_due<'a>(
+    previous: Option<&TerminalNames>,
+    current: &'a TerminalNames,
+) -> Vec<HostRename<'a>> {
     let mut due = Vec::new();
     if let Some(workspace) = &current.workspace {
         if previous.and_then(|names| names.workspace.as_ref()) != Some(workspace) {
@@ -259,7 +264,7 @@ pub(crate) struct TerminalTitle {
 #[derive(Debug, PartialEq)]
 enum ViewerPoll {
     Unchanged,
-    Read(Names),
+    Read(TerminalNames),
     Detached,
 }
 
@@ -286,7 +291,7 @@ impl TerminalTitle {
         database: PathBuf,
         store: &SqliteStore,
         session: &LfSession,
-    ) -> anyhow::Result<(Self, Names)> {
+    ) -> anyhow::Result<(Self, TerminalNames)> {
         let seen_revisions = TitleRevisions::of(store.revisions()?);
         let name = session_title(store, session)?;
         Ok((
@@ -357,14 +362,14 @@ impl TerminalTitle {
 enum HostState {
     #[default]
     Unresolved,
-    Connected(HostNames),
+    Connected(TitleHost),
     Detached,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct HostTitle {
     state: HostState,
-    published: Option<Names>,
+    published: Option<TerminalNames>,
 }
 
 impl HostTitle {
@@ -376,9 +381,9 @@ impl HostTitle {
         self.state = HostState::Detached;
     }
 
-    pub fn apply(&mut self, mut names: Names) {
+    pub fn apply(&mut self, mut names: TerminalNames) {
         if matches!(self.state, HostState::Unresolved) {
-            self.state = HostNames::current().map_or(HostState::Detached, HostState::Connected);
+            self.state = TitleHost::current().map_or(HostState::Detached, HostState::Connected);
         }
         let HostState::Connected(host) = &self.state else {
             return;
@@ -413,9 +418,7 @@ impl HostTitle {
 impl Drop for HostTitle {
     /// A tmux window names its running program again once the Session leaves it.
     fn drop(&mut self) {
-        if let (HostState::Connected(HostNames::Tmux { pane }), Some(_)) =
-            (&self.state, &self.published)
-        {
+        if let HostState::Connected(TitleHost::Tmux { pane }) = &self.state {
             let _ = host_command(
                 "tmux",
                 &["set-option", "-wu", "-t", pane, "automatic-rename"],
@@ -823,7 +826,7 @@ impl OutputTitle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TitleUpdate {
-    pub names: Names,
+    pub names: TerminalNames,
     pub session: String,
 }
 
@@ -951,7 +954,7 @@ fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<Ses
     Ok(SessionTitle {
         update: TitleUpdate {
             session: session.title.to_string(),
-            names: Names {
+            names: TerminalNames {
                 workspace: task
                     .as_ref()
                     .map(|task| WorkspaceName::new(&task.identifier, &task.title)),
@@ -1022,8 +1025,8 @@ mod tests {
 
     use super::{
         display_title, duration_until_unix, now_unix, output_title, renames_due, run_title_reader,
-        workspace_name, HostRename, Names, OutputTitle, ReaderConfig, SessionTitle, TerminalTitle,
-        TitleReader, ViewerPoll, WorkspaceName,
+        workspace_name, HostRename, OutputTitle, ReaderConfig, SessionTitle, TerminalNames,
+        TerminalTitle, TitleReader, ViewerPoll, WorkspaceName,
     };
 
     #[test]
@@ -1102,7 +1105,7 @@ mod tests {
 
     #[test]
     fn task_workspace_follows_only_the_task_title() {
-        let names = |title: &str, terminal: &str| Names {
+        let names = |title: &str, terminal: &str| TerminalNames {
             workspace: Some(WorkspaceName::new("LOO-609", title)),
             terminal: terminal.to_string(),
         };
@@ -1124,7 +1127,7 @@ mod tests {
             renames_due(Some(&published), &retitled),
             [HostRename::Workspace(retitled.workspace.as_ref().unwrap())]
         );
-        let taskless = Names {
+        let taskless = TerminalNames {
             workspace: None,
             terminal: "demo".to_string(),
         };
@@ -1391,7 +1394,7 @@ esac
         let session = fixture.store.session(&fixture.session_id).unwrap().unwrap();
         let (mut title, mut names) =
             TerminalTitle::from_session(fixture.path.clone(), &fixture.store, &session).unwrap();
-        title.host.state = super::HostState::Connected(super::HostNames::Rex(super::RexBlock {
+        title.host.state = super::HostState::Connected(super::TitleHost::Rex(super::RexBlock {
             bin_dir: Some(dir.into()),
             server: "unix:///test".into(),
             block: "mine".into(),

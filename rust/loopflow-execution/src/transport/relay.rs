@@ -453,7 +453,7 @@ fn view(
     returns: Option<&ReturnCommand>,
 ) -> Result<Option<CloseReason>> {
     let placement = local.map(|_| viewer_placement());
-    let mut placement_sent = false;
+    let mut pending_placement = placement.as_deref();
     let can_reconnect = local.is_some() || route.is_some();
     let mut recovering = route.as_ref().is_some_and(|route| route.recovering);
     let mut resume_input = true;
@@ -511,7 +511,7 @@ fn view(
             decoder = Decoder::default();
             attached = false;
             returning = None;
-            placement_sent = false;
+            pending_placement = placement.as_deref();
             reports_focus = false;
             recovering = true;
             resume_input = true;
@@ -703,13 +703,7 @@ fn view(
                         | Event::Theme { .. }
                         | Event::Owner { .. }
                         | Event::ProgramStatus { .. } => {}
-                        Event::Title {
-                            terminal,
-                            workspace,
-                        } => title.apply(crate::terminal_title::Names {
-                            terminal,
-                            workspace,
-                        }),
+                        Event::Title(names) => title.apply(names),
                         Event::Directory { cwd } => {
                             if let Err(error) = std::env::set_current_dir(&cwd) {
                                 tracing::debug!(%error, "viewer cannot enter execution directory");
@@ -790,9 +784,9 @@ fn view(
                 }
             }
         }
-        if attached && returning.is_some() && !placement_sent {
-            if let Some(placement) = placement.as_ref().and_then(|value| value.get()) {
-                placement_sent = true;
+        if attached && returning.is_some() {
+            if let Some(placement) = pending_placement.and_then(std::sync::OnceLock::get) {
+                pending_placement = None;
                 let _ = send(
                     &mut socket,
                     Request::Placement {

@@ -629,11 +629,9 @@ lf session bind <session> --work LOO-12              # make it the Task's primar
 ```
 
 New Sessions take their title from the request, Skill, or Task (a name you set
-is never overwritten by `--suggest`). For held work sessions, titles stream from
-the server to OSC terminal titles and native host tabs (Rex, cmux, tmux) on
-both local and remote views, updating live with availability and Run state and
-carrying through to detach and exit notices
-([Live tab titles](workspaces.md#live-tab-titles)).
+is never overwritten by `--suggest`). For held Sessions, a rename updates
+[local and remote tabs](workspaces.md#live-tab-titles) and the message you see
+when you detach or exit.
 
 `lf session bind` assigns an unbound interactive Session to a Work without
 moving its directory; `lf resume` from an unowned worktree or `lf resume <TASK>`

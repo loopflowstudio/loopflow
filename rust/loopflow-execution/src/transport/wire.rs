@@ -245,11 +245,7 @@ pub enum Event {
     Return {
         detach: String,
     },
-    Title {
-        terminal: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        workspace: Option<crate::terminal_title::WorkspaceName>,
-    },
+    Title(crate::terminal_title::TerminalNames),
     /// The execution's directory. Hosts read a terminal's foreground process as
     /// well as its reports, so the viewer enters it: host and viewer share a
     /// Machine, and the two sources must not disagree.
@@ -424,17 +420,17 @@ mod tests {
 
     #[test]
     fn mobile_title_fixture_keeps_owner_event_sequence() {
+        use crate::terminal_title::{TerminalNames, WorkspaceName};
+
         let events = [
-            Event::Title {
+            Event::Title(TerminalNames {
                 terminal: "LOO-12 Retry".into(),
-                workspace: Some(crate::terminal_title::WorkspaceName::new(
-                    "LOO-12", "Budget",
-                )),
-            },
-            Event::Title {
+                workspace: Some(WorkspaceName::new("LOO-12", "Budget")),
+            }),
+            Event::Title(TerminalNames {
                 terminal: "Chat".into(),
                 workspace: None,
-            },
+            }),
             Event::Owner {
                 viewer: Some("mobile-viewer".into()),
                 name: None,

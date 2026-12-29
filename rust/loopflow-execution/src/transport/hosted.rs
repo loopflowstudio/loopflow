@@ -502,15 +502,15 @@ impl Hosted {
         }
         let viewed = self.viewers.iter().any(Viewer::live);
         self.title.set_viewed(viewed);
-        let changed = self.title.tick();
+        let update = self.title.tick();
         let mut return_changed = false;
-        if let Some(update) = changed {
+        if let Some(update) = update {
             self.output.title(&update.names.terminal);
             if let (Some(client), Some(exit)) = (&mut self.client, &self.exit_record) {
                 return_changed = client.rename(&exit.session, &update.session);
             }
         }
-        let title_changed = changed.is_some();
+        let title_changed = update.is_some();
         let mut fresh_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
@@ -555,10 +555,7 @@ impl Hosted {
             }
             if fresh || title_changed {
                 if let Some(update) = self.title.latest() {
-                    viewer.event(Event::Title {
-                        terminal: update.names.terminal.clone(),
-                        workspace: update.names.workspace.clone(),
-                    });
+                    viewer.event(Event::Title(update.names.clone()));
                 }
             }
             if fresh {

@@ -1,5 +1,6 @@
-# Open assumptions (3ff70f design, headless)
+# Open assumptions (3ff70f concept-review, headless)
 
-- Session-notice tone stays `.neutral` as #2411 set it, though an unreadable session arguably reads as `.warning`. Kept out of scope; this Task is anatomy.
-- The feed-ended case becomes its own sentence ("Session <id> feed closed") with no machine line, instead of shoehorning our sentence into `machine:`.
-- `ThemeEditor.swift:75` `detail: $0` may also be machine text; implement checks and moves it only if so.
+- Resolved (concept-review): Split `SessionNotice.tone` by `Reason` — clean session feed EOF (`machine: nil`) stays `.neutral`, while thrown stream errors (`machine: error.localizedDescription`) use `.failure`, matching `DESIGN.md` and every other `machine:` error callout in the codebase. Reversible 1-line computed property; supersedes kickoff's earlier assumption that both cases stay `.neutral`.
+- Resolved (concept-review): Use `SessionStatus.title` (`"Session “\(title)” unavailable"` / `"Session “\(title)” feed closed"`, falling back to `"Session unavailable"` / `"Session feed closed"` when blank) instead of interpolating raw `address.id` (`LfSessionId`) into Atkinson prose. Reversible UI copy; aligns with `DESIGN.md` and `WorkSessionPane.sessionLabel` / `WorkDetailView.sessionLine`.
+- Resolved: `ThemeEditor.swift:75` (`detail: $0`) reads `AppearanceStore.draftErrors` (`theme.readabilityErrors`), which are Loopflow-authored contrast validation sentences, not machine bytes — stays on `detail:`.
+- Resolved: `WorkFixtureTransport.workReviewPr` throws `RegistryQueryError("Offline")` by default, so the existing `work-review-revert` Desktop screenshot scene already renders `LandedDetail`'s `"PR summary unavailable"` callout; adding `InlineCallout("Session feed closed", tone: .neutral)` right below line 292 in `DesignCatalogView.swift` covers both the `.failure` + mono `machine:` and `.neutral` fact halves of `SessionNotice` in `--catalog` screenshots without wiring a fake failing session feed.

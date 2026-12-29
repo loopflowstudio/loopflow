@@ -228,14 +228,14 @@ public struct ReviewSegment: Equatable, Sendable {
 
 /// One edit read in order: the words both sides share, the words removed
 /// and the words added in their place, as a redline shows them.
-public struct ReviewWords: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case same, removed, added }
-    public let text: String
-    public let kind: Kind
+private struct ReviewWords: Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case same, removed, added }
+    let text: String
+    let kind: Kind
 
     /// Nil when the two texts are not one edit: they share less than half
     /// their tokens, or are too long to compare word by word.
-    public static func edit(_ old: String, _ new: String) -> [ReviewWords]? {
+    static func edit(_ old: String, _ new: String) -> [ReviewWords]? {
         let a = ReviewSegment.tokens(old), b = ReviewSegment.tokens(new)
         // Bound the quadratic table; very long lines keep line-level color.
         guard a.count * b.count <= 160_000, let table = LongestCommon.table(a, b) else { return nil }
@@ -272,8 +272,8 @@ public struct ReviewWords: Equatable, Sendable {
 }
 
 /// Longest common subsequence lengths: `table[i][j]` covers `a[i...]` and `b[j...]`.
-public enum LongestCommon {
-    public static func table<T: Equatable>(_ a: [T], _ b: [T]) -> [[Int]]? {
+private enum LongestCommon {
+    static func table<T: Equatable>(_ a: [T], _ b: [T]) -> [[Int]]? {
         guard !a.isEmpty, !b.isEmpty else { return nil }
         var table = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
         for i in stride(from: a.count - 1, through: 0, by: -1) {

@@ -6181,27 +6181,27 @@ mod tests {
                 &mut client,
                 "unregistered",
                 Write::MemoryAdd {
-                    directory: directory.clone(),
+                    repository: loopflow_model::durable::RepositoryId::new(),
                     target: Target::Repository,
                     body: "First note".into(),
                 },
             )
             .await;
             assert!(
-                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, message, .. } if message.contains("lf memory add")),
+                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
                 "{reply:?}"
             );
             assert_eq!(store.repository_id(path).unwrap(), None);
             assert!(!directory.join(".git/loopflow").exists());
             assert_eq!(store.planning_revision().unwrap(), revision);
 
-            create_task(&store, &repo, "Registered");
+            let task = create_task(&store, &repo, "Registered");
             let revision = store.planning_revision().unwrap();
             let reply = write_request(
                 &mut client,
                 "personal",
                 Write::MemoryRetire {
-                    directory,
+                    repository: task.repository_id,
                     id: personal.to_string(),
                 },
             )
@@ -6220,6 +6220,74 @@ mod tests {
     }
 
     #[test]
+    fn served_memory_follows_the_registered_plan_even_without_a_checkout() {
+        with_empty_home(async {
+            use crate::lf::commands::{
+                memory::Target,
+                write::{Write, WriteContext, WriteResult},
+            };
+            use loopflow_execution::engine::steer::SteerDeliveryContext;
+            use loopflow_execution::machine::wire::{Selection, Sender};
+
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let path = repo.path().canonicalize().unwrap();
+            let task = create_task(&store, &repo, "Offline");
+            let sender = Sender {
+                repository: task.repository_id.clone(),
+                selection: Selection::origin_only().unwrap(),
+                secrets: Default::default(),
+            };
+            drop(repo);
+            assert!(!path.exists());
+            let path = path.to_str().unwrap();
+            let add = |repository| Write::MemoryAdd {
+                repository,
+                target: Target::Ambient,
+                body: "Keep the plan".into(),
+            };
+            let change = add(task.repository_id.clone());
+            let foreign = add(loopflow_model::durable::RepositoryId::new());
+            let saved = tokio::task::spawn_blocking(move || {
+                let forward = |write: Write| {
+                    write.run_here(
+                        &sender,
+                        SteerDeliveryContext::Offline,
+                        &mut WriteContext::default(),
+                    )
+                };
+                let error = forward(foreign).unwrap_err();
+                assert_eq!(
+                    error
+                        .downcast_ref::<loopflow_execution::engine::Error>()
+                        .unwrap()
+                        .code,
+                    ErrorCode::Invalid
+                );
+                let WriteResult::MemoryAdd(saved) = forward(change).unwrap() else {
+                    unreachable!()
+                };
+                saved
+            })
+            .await
+            .unwrap();
+            let note = store.show_memory(path, saved.id.as_str()).unwrap();
+            assert_eq!(note.owner.as_str(), task.repository_id.as_str());
+
+            assert!(store.remove_registration(path).unwrap());
+            let revision = store.planning_revision().unwrap();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let reply = write_request(&mut client, "removed", add(task.repository_id)).await;
+            assert!(
+                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
+                "{reply:?}"
+            );
+            assert_eq!(store.planning_revision().unwrap(), revision);
+        });
+    }
+
+    #[test]
     fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
         with_empty_home(async {
             use crate::lf::commands::memory::{ListArgs, Target};
@@ -6230,7 +6298,7 @@ mod tests {
             let directory = repo.path().canonicalize().unwrap();
             let task = create_task(&store, &repo, "Has memory");
             let query = Read::MemoryList {
-                directory: directory.clone(),
+                directory,
                 args: ListArgs {
                     target: Target::Task(task.id.to_string()),
                     local: false,
@@ -6251,7 +6319,7 @@ mod tests {
                 &mut writes,
                 "add",
                 Write::MemoryAdd {
-                    directory: directory.clone(),
+                    repository: task.repository_id.clone(),
                     target: Target::Task(task.id.to_string()),
                     body: "Keep the receipt.".into(),
                 },
@@ -6272,7 +6340,7 @@ mod tests {
                     &mut writes,
                     "edit",
                     Write::MemoryEdit {
-                        directory: directory.clone(),
+                        repository: task.repository_id.clone(),
                         id: id.clone(),
                         body: "Receipt\n\nKeep the immutable receipt.".into(),
                     },
@@ -6291,7 +6359,7 @@ mod tests {
                     &mut writes,
                     "promote",
                     Write::MemoryPromote {
-                        directory: directory.clone(),
+                        repository: task.repository_id.clone(),
                         id: id.clone(),
                         target: Target::Ambient,
                     },
@@ -6315,7 +6383,7 @@ mod tests {
                     &mut writes,
                     "retire",
                     Write::MemoryRetire {
-                        directory,
+                        repository: task.repository_id,
                         id: id.clone()
                     }
                 )

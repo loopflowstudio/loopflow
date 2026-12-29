@@ -10,6 +10,7 @@ use loopflow_execution::ops::work_move::packet::other_machine;
 use loopflow_model::durable::{
     Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
 };
+use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
 use loopflow_storage::sqlite::SqliteStore;
 
 use super::rental::{release_if_unstarted, PlacedTask};
@@ -226,15 +227,22 @@ pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
     Ok(registered_directory(read_registry()?.as_ref(), id)?.into())
 }
 
-fn registered_directory(store: Option<&SqliteStore>, id: &RepositoryId) -> Result<String> {
-    let record = match store {
+pub(super) fn registration(
+    store: Option<&SqliteStore>,
+    id: &RepositoryId,
+) -> Result<RepositoryCheckoutRecord> {
+    Ok(match store {
         Some(store) => store.repository_checkout_record(id)?,
-        None => loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord {
+        None => RepositoryCheckoutRecord {
             path: None,
             removed: false,
             remote_url: None,
         },
-    };
+    })
+}
+
+fn registered_directory(store: Option<&SqliteStore>, id: &RepositoryId) -> Result<String> {
+    let record = registration(store, id)?;
     // Addressed reads may still enter a removed folder. Launches check standing separately.
     if let Some(path) = &record.path {
         if Path::new(path).is_dir() {

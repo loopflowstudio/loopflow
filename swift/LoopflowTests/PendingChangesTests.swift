@@ -118,11 +118,12 @@ struct PendingChangesTests {
     @Test func retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() async {
         let changes = changes()
         let id = "mem_11111111111111111111111111111111"
+        let repository = WorkId("repo_33333333333333333333333333333333")
         let previous = at(4)
         changes.read("memory", Reading.available(true, readAt: previous))
 
         func retire() -> Task<Void, Never> {
-            changes.make(.memoryRetire(directory: "/repo", id: id), subject: "Note", verb: "retired", notices: notices)
+            changes.make(.memoryRetire(repository: repository, id: id), subject: "Note", verb: "retired", notices: notices)
         }
 
         let refused = retire()

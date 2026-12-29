@@ -13,7 +13,6 @@
   const pagePath = String(stamp.path || ".lf/scratch/page.html");
   const buildId = String(stamp.build_id || "0");
   const work = stamp.work || { kind: "repository" };
-  const directory = String(stamp.directory || "");
   const protocol =
     stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
   const protocolRevision = Number(protocol && protocol.revision);
@@ -1011,7 +1010,7 @@
   function summarizeOperation(op) {
     const parts = [op.kind || "operation"];
     for (const [k, v] of Object.entries(op)) {
-      if (k === "kind" || k === "directory" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
+      if (k === "kind" || k === "repository" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
         continue;
       }
       if (Array.isArray(v) && v.length === 0) continue;

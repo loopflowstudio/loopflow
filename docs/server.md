@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 54 requires an exact match
-(`x-revision: 54`, `x-min-revision: 54`). Older clients receive `incompatible`.
+servers together. Protocol revision 56 requires an exact match
+(`x-revision: 56`, `x-min-revision: 56`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -262,7 +262,8 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) for the declared names plus `Loopflow Light` and `Loopflow Dark` from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
-| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
+| `memory.*` | `memory.{add,edit,retire,promote}` take `repository` (`RepositoryId`). The serving Machine uses its registered plan even if the folder is missing. A removed or unknown registration returns `not_found` with reason `checkout_missing`. On the wire, an ambient target adds to the repository or promotes one level up. Review pages resolve ambient additions to the page's Work at build time. Reads (`memory.ls`, `memory.budget`) still take `directory`. |
+| `repo.*`, `usage.*` | `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
 | `repositories.{get,set}` | Read [repository membership](#repositories-and-usage) on this Machine (`repositories.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`repositories.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models (`id`, `monospace`, `is_default`), and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
@@ -1038,13 +1039,14 @@ the local Unix socket to mint a per-page 32-byte random capability URL
 active grants per server lifetime) and opens it in your browser so `⌘↩` and
 declared action buttons speak directly to `lf server` over WebSocket.
 
-- Each page token serves only its minted HTML build over HTTP (`404` for any
-  other path or changed file). Run `lf page show` again after rebuilding. The
-  token restricts its WebSocket to the page's stamped dock steer
-  target and the `data-lf` operations compiled into `#lf-page` (only
-  `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted,
-  and page-granted `steer.send` requests must set `sender_session_id: null`;
-  pages without `#lf-page` receive zero WebSocket operations).
+- Each token serves the page and its verified scratch images. Changed files
+  and other paths return `404`. Run `lf page show` again after rebuilding.
+- The server derives the checkout from the served file's canonical path.
+  Without a Git checkout or a `#lf-page` stamp, the token grants no WebSocket
+  operations. Within the checkout's repository, the token allows the stamped
+  dock target and declared `work.create` (without `run` or an adopted Session),
+  `work.update`, `steer.send`, and memory writes. Page steers must set
+  `sender_session_id: null`.
 - `lf server status` never prints tokens, and tokens are never written to disk.
 - Restarting or stopping the server invalidates all page tokens. Any open
   browser tab shows a banner

@@ -172,11 +172,11 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
 
 /// Server writes sent by Desktop or iOS, encoded as Rust's `Write`.
 public enum ServedWrite: Equatable, Sendable, Encodable {
-    case memoryAdd(directory: String, target: MemoryTarget, body: String)
-    case memoryEdit(directory: String, id: String, body: String)
+    case memoryAdd(repository: WorkId, target: MemoryTarget, body: String)
+    case memoryEdit(repository: WorkId, id: String, body: String)
     /// `.ambient` moves the note one step up.
-    case memoryPromote(directory: String, id: String, target: MemoryTarget)
-    case memoryRetire(directory: String, id: String)
+    case memoryPromote(repository: WorkId, id: String, target: MemoryTarget)
+    case memoryRetire(repository: WorkId, id: String)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
     case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
     case workComplete(work: WorkId, children: TaskChildPolicy?)
@@ -239,14 +239,14 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .workspaceSync(let workspace):
             TaggedFields("workspace.sync", ["workspace_id": workspace, "machine": String?.none, "onto": String?.none,
                 "preview": false, "manual": false, "continue": false, "abort": false, "adopt": false])
-        case .memoryAdd(let directory, let target, let body):
-            TaggedFields("memory.add", ["directory": directory, "target": target, "body": body])
-        case .memoryEdit(let directory, let id, let body):
-            TaggedFields("memory.edit", ["directory": directory, "id": id, "body": body])
-        case .memoryPromote(let directory, let id, let target):
-            TaggedFields("memory.promote", ["directory": directory, "id": id, "target": target])
-        case .memoryRetire(let directory, let id):
-            TaggedFields("memory.retire", ["directory": directory, "id": id])
+        case .memoryAdd(let repository, let target, let body):
+            TaggedFields("memory.add", ["repository": repository, "target": target, "body": body])
+        case .memoryEdit(let repository, let id, let body):
+            TaggedFields("memory.edit", ["repository": repository, "id": id, "body": body])
+        case .memoryPromote(let repository, let id, let target):
+            TaggedFields("memory.promote", ["repository": repository, "id": id, "target": target])
+        case .memoryRetire(let repository, let id):
+            TaggedFields("memory.retire", ["repository": repository, "id": id])
         case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run, let follows):
             TaggedFields("work.create", ["creation_id": creationID, "parent_id": parent, "title": title,
                 "request": request, "flow": flow, "session_id": session, "run": run, "follows": follows])

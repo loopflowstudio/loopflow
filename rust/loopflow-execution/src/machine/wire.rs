@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 55 adds local tracker.sync.
-pub const REVISION: u32 = 55;
-pub const MIN_REVISION: u32 = 55;
+/// Revision 56 addresses memory writes by repository.
+pub const REVISION: u32 = 56;
+pub const MIN_REVISION: u32 = 56;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

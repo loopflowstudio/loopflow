@@ -152,16 +152,18 @@ loopback browser pages receive a per-page scoped capability instead.
     captures listed in its `#lf-page` stamp under `.lf/scratch/`. The server
     checks canonical paths, opens with `O_NOFOLLOW`, and verifies SHA-256 on
     each read. Changed files and unstamped siblings return `404`.
-  - `POST /<token>/attachments` requires a steer grant and a document inside
-    the stamped checkout. The server checks PNG/JPEG content types and file
-    signatures, limits uploads to 20 MiB each and 64 saves per grant, and
+  - `POST /<token>/attachments` requires a steer grant and a document inside a
+    Git checkout (derived by the server from the served file's canonical path on
+    disk, never from `#lf-page`). The server checks PNG/JPEG content types and
+    file signatures, limits uploads to 20 MiB each and 64 saves per grant, and
     creates new files exclusively under `<checkout>/.lf/scratch/attachments/`
     with symlink checks. Page scripts can exercise this grant directly.
   - The WebSocket at `/<token>/machine` permits only the stamped dock steer
     target and declared `data-lf` operations (`work.create` without `run`,
-    `work.update`, `steer.send`, `memory.*`). Other requests, including reads,
-    subscriptions, and WebSocket upload tickets, return `invalid`. Unstamped
-    HTML receives no operations or upload access.
+    `work.update`, `steer.send`, `memory.*`) confined to that checkout's
+    repository. Other requests, including reads, subscriptions, and WebSocket
+    upload tickets, return `invalid`. For unstamped HTML or files outside a Git
+    checkout, the token grants access only to the document itself.
 - **Native review.** Inline Chat cards render only the stamp's `controls` as
   plain text. Full pages in Desktop and Mobile load their supplied HTML once on
   `about:blank` (with no `file:` origin), block network requests, and require

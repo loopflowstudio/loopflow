@@ -142,7 +142,7 @@ struct WorkReviewView: View {
             let pageID = selected.withoutFragment
             let listed = review.pages.first { $0.id == pageID }
             if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
-                reader(files, workspace: workspace, path: path, fragment: fragment,
+                reader(files, path: path, fragment: fragment,
                        owner: owner, title: store.projection.work(owner)?.displayName ?? listed?.workTitle)
                     .id(pageID)
             } else {
@@ -183,20 +183,15 @@ struct WorkReviewView: View {
         return owner
     }
 
-    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
+    private func reader(_ files: WorkspaceAddress, path: String,
                         fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
         let comments = window.deck.transcripts.reviewQueues[owner]
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,
                           away: pageAway(files.machine)) { path, html in
-            let local = files.machine == store.localMachineId
             let bridge = html.contains(ReviewPageBridge.stamp)
                 ? TaskHTMLBridge(comments: comments, readImage: {
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
-                }, localDirectoryOverride: {
-                    if local { return nil }
-                    guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
-                    return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
             TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,
                          fragmentChanged: { [canvas = window.canvas] live in

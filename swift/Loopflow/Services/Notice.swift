@@ -188,7 +188,7 @@ struct NoticePill: View {
         .padding(.leading, Spacing.lg)
         .padding(.trailing, Spacing.md)
         .padding(.vertical, Spacing.sm)
-        .ground(\.surfaceElement, in: shape)
+        .ground(.surfaceElement, in: shape)
         .overlay(shape.strokeBorder(palette.border, lineWidth: 1))
         .environment(\.palette, palette) // The Desktop panel has its own hosting view.
         .frame(maxWidth: widthLimit)

@@ -131,7 +131,7 @@ struct TaskWorkspaceView: View {
                 panelHeader(.chat, row: current)
                 chatPanel.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .ground(\.stage)
+            .ground(.stage)
             .preference(key: MobilePanelAsOf.self, value: chatAsOf)
             .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
 
@@ -139,7 +139,7 @@ struct TaskWorkspaceView: View {
                 panelHeader(.companion, row: current)
                 companion.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .ground(\.stage)
+            .ground(.stage)
             .mobilePanel(.companion, in: deck, width: width, covered: inSheet)
         }
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
@@ -715,7 +715,7 @@ struct TaskChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ground(\.stage)
+        .ground(.stage)
         .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
         .task(id: [machine, String(connectionRetry)]) { await load() }
     }
@@ -781,7 +781,7 @@ struct TaskFileView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ground(\.stage)
+        .ground(.stage)
         .task(id: attempt) {
             file = .loading
             let result: Loaded<TaskFileSnapshot>
@@ -847,7 +847,7 @@ struct TaskDiffView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ground(\.stage)
+        .ground(.stage)
         .task { await load() }
     }
 

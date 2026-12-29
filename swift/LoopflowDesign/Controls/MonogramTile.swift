@@ -11,7 +11,7 @@ struct MonogramTile: View {
             .font(Typography.meta.bold())
             .foregroundStyle(palette.text)
             .frame(width: 18, height: 18)
-            .ground(\.surfaceElement, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+            .ground(.surfaceElement, in: RoundedRectangle(cornerRadius: CornerRadius.control))
             .accessibilityHidden(true)
     }
 }

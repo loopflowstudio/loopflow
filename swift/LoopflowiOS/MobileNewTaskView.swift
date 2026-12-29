@@ -71,7 +71,7 @@ struct MobileNewTaskView: View {
                 if error != nil { scroll.scrollTo(edge: .bottom) }
             }
             .scrollDismissesKeyboard(.interactively)
-            .ground(\.background)
+            .ground(.background)
             .foregroundStyle(theme.palette.text)
             .safeAreaInset(edge: .bottom) { actions(destinations) }
             .navigationTitle("New Work")
@@ -158,7 +158,7 @@ struct MobileNewTaskView: View {
             }
         }
         .frame(maxWidth: .infinity).padding(Spacing.lg)
-        .ground(\.background)
+        .ground(.background)
     }
 }
 

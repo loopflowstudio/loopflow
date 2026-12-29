@@ -34,7 +34,7 @@ public struct WindowScaffold<Header: View, SidebarHeader: View, Sidebar: View, C
                     .padding(.leading, sidebarVisible ? 0 : Spacing.gutter)
             }
         }
-        .ground(\.desk)
+        .ground(.desk)
         .containerShape(UnevenRoundedRectangle(
             topLeadingRadius: 0, bottomLeadingRadius: metrics.bottomTrailingCornerRadius,
             bottomTrailingRadius: metrics.bottomTrailingCornerRadius, topTrailingRadius: 0))

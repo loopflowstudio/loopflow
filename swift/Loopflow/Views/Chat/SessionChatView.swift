@@ -537,7 +537,7 @@ public struct SessionChatView: View {
                         .foregroundStyle(palette.actionInk)
                         .padding(.horizontal, Spacing.md)
                         .frame(minHeight: HitTarget.control)
-                        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.borderStrong) }
                         .contentShape(RoundedRectangle(cornerRadius: CornerRadius.control))
                 }
@@ -633,7 +633,7 @@ public struct SessionChatView: View {
         }
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
-        .ground(\.surfaceMuted)
+        .ground(.surfaceMuted)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
     }
 
@@ -750,7 +750,7 @@ private struct ChatReadingOverlay: View {
         .padding(.horizontal, density.textInset)
         .readingColumn(density)
         .frame(minHeight: HitTarget.control)
-        .ground(\.stage)
+        .ground(.stage)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
         .contentShape(Rectangle())
     }

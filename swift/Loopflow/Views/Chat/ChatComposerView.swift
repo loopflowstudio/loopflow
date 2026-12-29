@@ -70,7 +70,7 @@ struct ChatComposerView: View {
             .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xs)
             .readingColumn(density)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .ground(stageFocused ? \.stage : nil)
+            .ground(stageFocused ? .stage : nil)
         }
     }
 
@@ -297,7 +297,7 @@ struct ChatComposerCard<Input: View>: View {
             .padding(.horizontal, Spacing.xs)
         }
         .padding(.vertical, Spacing.xs)
-        .ground(\.stage, in: outline)
+        .ground(.stage, in: outline)
         .overlay {
             outline.strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
                 .allowsHitTesting(false)
@@ -470,7 +470,7 @@ private struct ChatAttachmentChip: View {
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.sm)
         .frame(maxWidth: 240, minHeight: HitTarget.control)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 }

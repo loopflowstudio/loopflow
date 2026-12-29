@@ -230,7 +230,7 @@ struct MachineAddressView: View {
                     }
                     .padding(Spacing.xxl)
                 }
-                .ground(\.background)
+                .ground(.background)
                 .safeAreaInset(edge: .bottom) {
                     if enteringAddress {
                         VStack(spacing: Spacing.sm) {
@@ -243,7 +243,7 @@ struct MachineAddressView: View {
                                 .disabled(connecting)
                         }
                         .padding(Spacing.lg)
-                        .ground(\.background)
+                        .ground(.background)
                     }
                 }
                 .onChange(of: error) { _, value in

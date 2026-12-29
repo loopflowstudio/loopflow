@@ -67,8 +67,8 @@ hand-written.
 | Noun | Disposition | Reason / target |
 |---|---|---|
 | `WorkReviewView.baseURL(machine:local:directory:path:)` | **deleted** | Only existed to construct a `file:` base URL for local Mac pages and lexically `.standardized`-normalize it. |
-| `TaskHTMLView.baseURL` | **deleted** | Every `TaskHTMLView` loads on `URL.reviewDocument` (`about:blank`). |
-| `ReviewPageLinks.document` (mutable `URL`) | **deleted** | The address is one constant, `URL.reviewDocument` (`about:blank`), beside `reviewAnchor` in `TerminalHyperlink.swift`. `ReviewPageLinks` and `TaskHTMLView` read it; `baseURL:` leaves `init` and `depart()`. |
+| `TaskHTMLView.baseURL` | **deleted** | Every `TaskHTMLView` uses WebKit’s default `about:blank`. |
+| `ReviewPageLinks.document` (mutable `URL`) | **deleted** | The address is one constant, `URL.reviewDocument` (`about:blank`), beside `reviewAnchor` in `TerminalHyperlink.swift`. `ReviewPageLinks` reads it. `TaskHTMLView` uses `page.load(html:)`. |
 | `URL.reviewAnchor(in document: URL)` | **collapsed** | Becomes computed property `URL.reviewAnchor: String?` matching only `reviewDocument` followed by `#…` or `%23…`. No second `"about:blank"` literal. |
 | `TerminalHyperlink.init?(pageLink:from:in:)` `document`, `blank`, `base`, `url.isFileURL` guard arm | **deleted** | Becomes `init?(pageLink:from:)`; `about:/` path handling needs no `blank` check, `resolve` always uses `checkoutRelativePath(_, in: "")`, and `file://` URLs fall straight through to shared `TerminalHyperlink(url:)`. |
 | `ReviewPageLinks.install` same-origin `link.href.split("#")[0] === location.href.split("#")[0]` branch | **deleted** | Dead on `about:blank` (opaque path cannot resolve a schemeless `href` to `about:blank`; `#…` and `about:blank#…` are already handled above it). |

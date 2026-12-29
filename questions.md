@@ -29,3 +29,7 @@
    the PNG loaded in all four cases (see origins.log and ReviewOriginProbe.swift).
    Assuming the single about:blank policy still applies to temporary checkouts.
    Those pages can lose sibling resources. Document that exception for review.
+
+5. Use WebKit's default for WebPage.load(html:). The installed macOS SDK declares
+   about:blank as the default, and the mounted local and remote tests check location.href.
+   Keep URL.reviewDocument internal to the shared navigation policy.

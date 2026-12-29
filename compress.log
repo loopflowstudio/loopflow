@@ -1,0 +1,161 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.32s
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/11] Compiling Loopflow TerminalHyperlink.swift
+[6/11] Compiling Loopflow ReviewPageRules.swift
+[7/11] Emitting module Loopflow
+[8/14] Emitting module LoopflowMac
+[9/14] Compiling LoopflowMac TaskHTMLView.swift
+[9/14] Write Objects.LinkFileList
+[10/14] Linking LoopflowMac
+[11/14] Applying LoopflowMac
+[13/17] Compiling LoopflowTests TerminalHyperlinkTests.swift
+[14/17] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1253:24: warning: no calls to throwing functions occur within 'try' expression
+1251 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1252 |             }
+1253 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1254 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1255 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9ba34b-use-about-blank/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[15/17] Compiling LoopflowTests WorkReviewTests.swift
+[15/17] Write Objects.LinkFileList
+[16/17] Linking LoopflowSwiftPackageTests
+Build complete! (14.17s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 22:51:30.337.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 22:51:30.338.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 22:51:30.338.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 22:51:30.338.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Terminal links" started.
+◇ Test reviewLoadsOnlyTheSuppliedDocument() started.
+✔ Test reviewLoadsOnlyTheSuppliedDocument() passed after 0.001 seconds.
+◇ Test reviewAnchorsStayInTheMainFrame(_:) started.
+◇ Test case passing 1 argument target → "about:blank%23end" to reviewAnchorsStayInTheMainFrame(_:) started.
+◇ Test case passing 1 argument target → "about:blank%23" to reviewAnchorsStayInTheMainFrame(_:) started.
+◇ Test case passing 1 argument target → "about:blank#end" to reviewAnchorsStayInTheMainFrame(_:) started.
+◇ Test case passing 1 argument target → "about:blank#" to reviewAnchorsStayInTheMainFrame(_:) started.
+✔ Test reviewAnchorsStayInTheMainFrame(_:) with 4 test cases passed after 0.001 seconds.
+◇ Test reviewHandsOffWebLinksForEveryTarget(_:) started.
+◇ Test case passing 1 argument mainFrame → true to reviewHandsOffWebLinksForEveryTarget(_:) started.
+◇ Test case passing 1 argument mainFrame → false to reviewHandsOffWebLinksForEveryTarget(_:) started.
+◇ Test case passing 1 argument mainFrame → nil to reviewHandsOffWebLinksForEveryTarget(_:) started.
+✔ Test reviewHandsOffWebLinksForEveryTarget(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+◇ Test case passing 2 arguments url → "about:blank%23topic:7&node:work", anchor → "topic:7&node:work" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+◇ Test case passing 2 arguments url → "about:blank%23", anchor → "" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+◇ Test case passing 2 arguments url → "about:blank#a%20b", anchor → "a%20b" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+◇ Test case passing 2 arguments url → "about:blank#", anchor → "" to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+◇ Test case passing 2 arguments url → "about:blanket#end", anchor → nil to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+◇ Test case passing 2 arguments url → "about:blank", anchor → nil to reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) started.
+✔ Test reviewAnchorOnlyAcceptsTheDisplayedDocument(_:_:) with 6 test cases passed after 0.001 seconds.
+◇ Test siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "tech-topics.html#topic:7", path → "tech-topics.html", fragment → "topic:7" to siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "about:/tech-topics.html#topic:7", path → "tech-topics.html", fragment → "topic:7" to siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "./tech-topics.html#topic%3A7", path → "tech-topics.html", fragment → "topic:7" to siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#Links", path → "map.html", fragment → "Links" to siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#L12", path → "map.html", fragment → "L12" to siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#", path → "map.html", fragment → nil to siblingPagesKeepTheirFragments(_:_:_:) started.
+◇ Test case passing 3 arguments href → "sub/other.html", path → "sub/other.html", fragment → nil to siblingPagesKeepTheirFragments(_:_:_:) started.
+✔ Test siblingPagesKeepTheirFragments(_:_:_:) with 7 test cases passed after 0.001 seconds.
+◇ Test sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "notes.txt#topic:7" to sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "map.page.html#x" to sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "map.page.html#L12" to sourceLinksKeepOnlyLineNumbers(_:) started.
+✔ Test sourceLinksKeepOnlyLineNumbers(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+◇ Test case passing 1 argument target → "sub/a%20b.rs#L3" to pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+◇ Test case passing 1 argument target → "about:/sub/a%20b.rs#L3" to pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+✔ Test pageFilesKeepTheirLineAcrossAnchorJumps(_:) with 2 test cases passed after 0.001 seconds.
+◇ Test pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "https://user@example.com" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/#end" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "mailto:team@example.com" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "loopflow://open/task/LOO-1" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "slack://x" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "data:text/plain,hello" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/other.rs#L3" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/page.html#topic:7" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/notes.md#summary" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/page.html" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "../outside.rs" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "sub/%2e%2e/file.rs" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "notes.txt#L0" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "about:blanket%23end" to pageLinksKeepTheSharedChecks(_:) started.
+✔ Test pageLinksKeepTheSharedChecks(_:) with 14 test cases passed after 0.001 seconds.
+◇ Test pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:/https://example.com" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file://user@host/file.md#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/file.md?query#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "../other.html#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:blank%23%0a" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "map.html?query#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file://user@host/map.html" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "page.html#%E2%80%AE" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:/sub/%2e%2e/file.rs" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "//host/file.md" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "//host/page.html#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+✔ Test pageResolutionCannotTurnInvalidPathsIntoLinks(_:) with 11 test cases passed after 0.001 seconds.
+✔ Suite "Terminal links" passed after 0.006 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test reviewPageKeepsDiskFilesOutOfThePageAndFrames(_:) started.
+◇ Test case passing 1 argument navigation → "location.reload()" to reviewPageKeepsDiskFilesOutOfThePageAndFrames(_:) started.
+◇ Test case passing 1 argument navigation → "location.href = document.querySelector('iframe').src" to reviewPageKeepsDiskFilesOutOfThePageAndFrames(_:) started.
+✔ Test reviewPageKeepsDiskFilesOutOfThePageAndFrames(_:) with 2 test cases passed after 0.355 seconds.
+◇ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+✔ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.187 seconds.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace() started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace() passed after 0.322 seconds.
+◇ Test rewrittenPageRestoresTheLivePanel() started.
+✔ Test rewrittenPageRestoresTheLivePanel() passed after 1.639 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → true to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → false to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) with 2 test cases passed after 1.709 seconds.
+✔ Suite WorkReviewTests passed after 4.216 seconds.
+✔ Test run with 14 tests in 2 suites passed after 4.222 seconds.

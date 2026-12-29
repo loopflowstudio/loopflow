@@ -37,7 +37,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
     private let path: String
     private weak var page: Browser?
     public private(set) var document: URL
-    private var loaded = false
+    private var awaitingInitialLoad = true
     private var fragment: String?
     public var openLink: @MainActor (TerminalHyperlink) -> Void
 
@@ -58,7 +58,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 
     public func depart(baseURL: URL?) {
         page = nil
-        loaded = false
+        awaitingInitialLoad = true
         document = baseURL ?? URL(string: "about:blank")!
     }
 
@@ -116,16 +116,17 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 
     func decide(_ type: WKNavigationType, _ url: URL?, mainFrame: Bool?) -> WKNavigationActionPolicy {
         if type == .linkActivated {
+            let policy = activate(url)
             // An anchor targeting a subframe could load the main file from disk.
-            return activate(url) == .allow && mainFrame == true ? .allow : .cancel
+            return mainFrame == true ? policy : .cancel
         }
         guard type == .other, let url, let mainFrame else { return .cancel }
         guard mainFrame else {
             return ["about:blank", "about:srcdoc"].contains(url.absoluteString) ? .allow : .cancel
         }
         // A script can navigate back to the same URL before arrive(in:) runs.
-        if url == document, !loaded {
-            loaded = true
+        if awaitingInitialLoad, url == document {
+            awaitingInitialLoad = false
             return .allow
         }
         return url.reviewAnchor(in: document) != nil ? .allow : .cancel

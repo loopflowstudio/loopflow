@@ -165,15 +165,14 @@ loopback browser pages receive a per-page scoped capability instead.
 - **Native review.** Inline Chat cards render only the stamp's `controls` as
   plain text. Full pages in Desktop and Mobile load their supplied HTML once,
   block network requests, and require native confirmation for `data-lf`
-  operations. After the initial load, non-link navigations—including script
-  redirects (`location.href`), reloads, form submissions, `<meta>` refreshes,
-  and file or remote `<iframe>` loads—are cancelled silently; only
-  same-document `#fragment` moves in the main frame, inline
-  `about:blank` / `about:srcdoc` frames, and links routed through
-  [Loopflow's link policy](surfaces.md#links-in-chat-and-terminal-panes) are
-  allowed. The bridge verifies stamped scratch paths and SHA-256 before
-  returning capture bytes. Marked PNGs stay in memory until Chat saves them as
-  Session attachments on send.
+  operations. Links in any frame follow
+  [Loopflow's link policy](surfaces.md#links-in-chat-and-terminal-panes).
+  Only same-document anchors in the main frame and inline frames
+  (`about:blank` or `about:srcdoc`) can load in place. Desktop and Mobile
+  silently cancel script redirects, `<meta>` refreshes, reloads, form submissions,
+  and attempts to load files or remote pages in frames. The bridge verifies
+  stamped scratch paths and SHA-256 before returning capture bytes. Marked
+  PNGs stay in memory until Chat saves them as Session attachments on send.
 - **Local-socket and peer-only operations:** minting a page URL (`page.url`),
   reading runtime counters (`server.diagnostics`), managing phone access
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,

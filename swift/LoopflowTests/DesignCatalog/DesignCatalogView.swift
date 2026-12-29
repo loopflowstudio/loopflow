@@ -361,10 +361,8 @@ struct DesignCatalogView: View {
                 let colors = theme.palette
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text(theme.name).font(Typography.textStrong).foregroundStyle(colors.text)
-                    HStack(spacing: Spacing.xs) {
-                        Chip("Waiting · 1", tone: .warning)
-                        Chip("Working · 2", tone: .neutral)
-                    }
+                    MetaLine([.init("1 waiting", tone: .warning), .init("2 working")])
+                        .monospacedDigit()
                 }
                 .padding(Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)

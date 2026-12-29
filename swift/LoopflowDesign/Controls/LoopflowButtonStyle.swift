@@ -50,7 +50,7 @@ public struct LoopflowButtonStyle: ButtonStyle {
         case .neutral: palette.text
         case .quiet: hovering ? palette.text : palette.textSecondary
         case .accent: palette.accentText
-        case .success: palette.successTone.inkRGB.contrastingText.color
+        case .success: palette.definition.successTone.inkRGB.contrastingText.color
         case .destructive: palette.failure
         }
     }
@@ -76,7 +76,7 @@ public struct LoopflowButtonStyle: ButtonStyle {
         if role == .quiet { return pressed ? palette.selectionFill : (hovering ? palette.hoverFill : .clear) }
         if role == .accent { return pressed ? palette.accentPressed : (hovering ? palette.accentHover : palette.accent) }
         if role == .success {
-            let base = palette.successTone.inkRGB
+            let base = palette.definition.successTone.inkRGB
             let shift = ThemeRGB(base.contrastingText.hex ^ 0xFFFFFF)
             if pressed { return base.mixed(with: shift, amount: 0.16).color }
             if hovering { return base.mixed(with: shift, amount: 0.08).color }

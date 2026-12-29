@@ -84,8 +84,8 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
 
     private func row(_ receipt: ProofReceipt) -> some View {
         let (symbol, color): (String, Color) = switch receipt.outcome {
-        case .passed: ("checkmark.circle", palette.successTone.ink)
-        case .failed: ("xmark.circle", palette.failureTone.ink)
+        case .passed: ("checkmark.circle", palette.success)
+        case .failed: ("xmark.circle", palette.failure)
         case .running: ("clock", palette.textSecondary)
         case .unknown: ("questionmark.circle", palette.textSecondary)
         }

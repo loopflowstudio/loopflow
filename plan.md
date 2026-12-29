@@ -89,11 +89,7 @@ All five buckets measure allocated disk bytes via `symlink_metadata()` (`meta.bl
 
 1. **Built 1381c6fa3** — Footprint, doctor, DTO fixture and docs. Two unit and 13 doctor tests passed across runs. Live Home reported 1,414.0 MiB complete. The budget covers all directory enumeration. Check served parity in rust/loopflow/tests/served_reads.rs where WAL allocation can change between calls.
 
-2. **Pass 2 — Protocol revision, fixtures, served-read parity & docs:**
-   - Bump `REVISION` and `MIN_REVISION` (`52 -> 53`) in `rust/loopflow-execution/src/machine/wire.rs`, `swift/Loopflow/Services/ServerProtocol.swift`, and `rust/loopflow-execution/tests/fixtures/dto/server/{hello,welcome,status}.json`.
-   - Regenerate `tests/fixtures/dto/server_schema.json` with `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`.
-   - Add `release/unreleased/doctor-footprint.md` (docs already updated).
-   - Verify `server::schema::`, `dto_fixtures::`, `served_reads::`, `swift test --disable-sandbox --package-path swift --filter ServerProtocolTests`, and `uv run python scripts/check_repo_rules.py` (plus `scripts/check_architecture.py`).
+2. **Built ce10e5720** — Revision 53, handshake fixtures, schema and release note. All 72 focused Rust tests passed including full doctor parity. Repository rules and architecture passed. Swift ServerProtocolTests deferred to CI because local Swift 6.1 cannot load the 6.2 manifest.
 
 ## Deferred findings
 

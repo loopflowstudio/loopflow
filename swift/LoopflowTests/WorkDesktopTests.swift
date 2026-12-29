@@ -734,6 +734,25 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func paneNoticesCarryToneAndMachineText() {
+        let error = "transport: access denied\n  (exit 1)"
+        let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
+            (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
+            (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
+            (.startTerminalFailed(error), "Terminal failed to start", nil, error, .failure),
+            (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
+            (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
+            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),
+        ]
+        for (notice, sentence, detail, machine, tone) in cases {
+            let callout = notice.callout
+            #expect(callout.sentence == sentence)
+            #expect(callout.detail == detail)
+            #expect(callout.machine == machine)
+            #expect(callout.tone == tone)
+        }
+    }
+
     @Test func workPageReservesTheComposerForChatBeforeItsTranscriptOpens() async throws {
         try await withFixture { workWindow, fixture in
             let work = try #require(await fixture.snapshot().machines.values.first { $0.name == "Studio Mac" }?.state?.works.first?.workId)

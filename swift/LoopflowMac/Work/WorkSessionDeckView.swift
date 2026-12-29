@@ -450,6 +450,32 @@ private extension WorkPage {
     }
 }
 
+enum PaneNotice: Equatable {
+    case openViewerFailed(String)
+    case insertNotesFailed(String)
+    case startTerminalFailed(String)
+    case attachTerminalFailed(String)
+    case attachmentUnavailable
+    case waitForTerminal
+
+    @MainActor var callout: InlineCallout<EmptyView> {
+        switch self {
+        case .openViewerFailed(let error):
+            InlineCallout("Could not open viewer", machine: error, tone: .failure)
+        case .insertNotesFailed(let error):
+            InlineCallout("Could not insert notes", machine: error, tone: .failure)
+        case .startTerminalFailed(let error):
+            InlineCallout("Terminal failed to start", machine: error, tone: .failure)
+        case .attachTerminalFailed(let error):
+            InlineCallout("Could not attach terminal", machine: error, tone: .failure)
+        case .attachmentUnavailable:
+            InlineCallout("Terminal attachment unavailable", detail: "Use Open in… to try another viewer.", tone: .failure)
+        case .waitForTerminal:
+            InlineCallout("Wait for the terminal to open before inserting notes.", tone: .neutral)
+        }
+    }
+}
+
 private struct WorkSessionPane: View {
     let window: WorkWindow
     private var deck: WorkSessionDeckStore { window.deck }
@@ -477,7 +503,7 @@ private struct WorkSessionPane: View {
     @State private var steerFocus = 0
     @State private var attachment: WorkTerminalAttachment?
     @State private var readingAttachment = true
-    @State private var message: String?
+    @State private var notice: PaneNotice?
     @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
 
@@ -508,8 +534,8 @@ private struct WorkSessionPane: View {
                     Task {
                         do {
                             try await window.store.openViewer(viewer, for: address)
-                            message = nil
-                        } catch { message = error.localizedDescription }
+                            notice = nil
+                        } catch { notice = .openViewerFailed(error.localizedDescription) }
                     }
                 }
                 .onTapGesture { if !focused { focus(showsTerminal) } }
@@ -524,12 +550,11 @@ private struct WorkSessionPane: View {
                         }
                     }
                 }
-                ForEach(sessionNotices) { notice in
-                    notice.callout
-                        .padding(.horizontal, Spacing.paneInset)
+                ForEach(sessionNotices) { interruption in
+                    interruption.callout.padding([.horizontal, .top], Spacing.paneInset)
                 }
-                if let message {
-                    Text(message).font(Typography.meta).padding(Spacing.xs)
+                if let notice {
+                    notice.callout.padding([.horizontal, .top], Spacing.paneInset)
                 }
                 if showsTerminal {
                     if let model = transcript?.model {
@@ -664,10 +689,11 @@ private struct WorkSessionPane: View {
             if let warning = transcript.draftFile.warning {
                 InlineCallout(warning, tone: .warning) {
                     Button("Retry", action: transcript.draftFile.retryStorage)
-                }.padding(Spacing.sm)
+                }.padding([.horizontal, .top], Spacing.paneInset)
             }
             if let failure = transcript.pagingFailure {
-                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure).padding(Spacing.sm)
+                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure)
+                    .padding([.horizontal, .top], Spacing.paneInset)
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,
@@ -834,10 +860,10 @@ private struct WorkSessionPane: View {
         guard insertion == nil else { return }
         let terminal = address.terminal
         guard let surface = deck.surfaces.surfaceIncarnation(for: terminal) else {
-            message = "Wait for the terminal to open before inserting notes."
+            notice = .waitForTerminal
             return
         }
-        message = nil
+        notice = nil
         insertion = Task {
             defer { if !Task.isCancelled { insertion = nil } }
             do {
@@ -851,7 +877,7 @@ private struct WorkSessionPane: View {
                 }
                 focus(true)
             } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
+                if !Task.isCancelled { notice = .insertNotesFailed(error.localizedDescription) }
             }
         }
     }
@@ -863,12 +889,17 @@ private struct WorkSessionPane: View {
                     isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
+                            switch notice {
+                            case .waitForTerminal, .startTerminalFailed: notice = nil
+                            default: break
+                            }
                             if let status = deck.surfaces.programStatus(for: address.terminal) {
                                 deck.trackProgramStatus(status, for: address)
                             }
                         }
                     },
-                    onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
+                    onSurfaceFailed: { error in Task { notice = .startTerminalFailed(error) } },
+                    onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
             } else if readingAttachment {
@@ -885,14 +916,14 @@ private struct WorkSessionPane: View {
                 let result = try await deck.attachment(for: address, from: window.store)
                 try Task.checkCancellation()
                 attachment = result
-                message = result == nil ? "Terminal attachment unavailable. Use Open in… to try another viewer." : nil
+                notice = result == nil ? .attachmentUnavailable : nil
             } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
+                if !Task.isCancelled { notice = .attachTerminalFailed(error.localizedDescription) }
             }
         }
         .onDisappear {
             cancelInsertion()
-            message = nil
+            notice = nil
         }
     }
 }

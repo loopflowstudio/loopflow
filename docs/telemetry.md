@@ -418,7 +418,7 @@ lf session replay <run-id>
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs (`--work W`, `--current`, `--limit N`)
 lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error
-lf machine doctor             # installation, store, Loopflow history policy, lock contention, PTYs, and stray processes
+lf machine doctor             # installation, store, Loopflow history policy, disk footprint, lock contention, PTYs, and stray processes
 lf machine doctor --plan      # read-only check of repository planning
 lf machine doctor --retention # what providers (Claude, Codex, OpenCode, Pi) still keep in their native transcripts
 lf machine doctor --disk      # read-only Loopflow disk accounting and prune preview
@@ -427,8 +427,12 @@ lf machine doctor --prune     # reclaim expired Loopflow history, captures, stal
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
 `--json`) and lists any stray agent processes left behind after a crash so you
-can inspect and stop them by PID. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
-for the files and worktrees covered by `--prune`.
+can inspect and stop them by PID.
+
+For allocated bytes by category and scan status, run
+`lf machine doctor --json | jq .footprint`. The check warns above 10 GiB or
+when the scan is incomplete. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+for the paths counted and what `--prune` removes.
 
 ## Reference
 

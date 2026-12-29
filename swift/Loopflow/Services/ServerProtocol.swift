@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 52 requires working_directory on every transcript tool.
-    public static let revision = 52
-    public static let minRevision = 52
+    /// Revision 53 requires footprint on machine.doctor reports.
+    public static let revision = 53
+    public static let minRevision = 53
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

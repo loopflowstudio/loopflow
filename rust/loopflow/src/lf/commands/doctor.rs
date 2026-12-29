@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
+use loopflow_execution::disk::Footprint;
 use loopflow_execution::output::Colors;
 use loopflow_execution::process::diagnosis::{Check, Status};
 use loopflow_execution::process::OsProcess;
@@ -17,6 +18,7 @@ use loopflow_model::contract::FileAccess;
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct DoctorReport {
     store: StoreReport,
+    footprint: Footprint,
     file_access: Option<FileAccess>,
     checks: Vec<Check>,
 }
@@ -108,6 +110,8 @@ fn report_with(reading: Result<Option<FileAccess>>) -> Result<DoctorReport> {
         &loopflow_execution::store::lf_home_dir(),
         dirs::home_dir().as_deref(),
     ));
+    let footprint = loopflow_execution::observe::footprint(&database_path);
+    checks.push(footprint.check());
     let file_access = match reading {
         Ok(Some(access)) => {
             checks.push(file_access_check(&access));
@@ -129,6 +133,7 @@ fn report_with(reading: Result<Option<FileAccess>>) -> Result<DoctorReport> {
     };
     Ok(DoctorReport {
         store: store_report,
+        footprint,
         file_access,
         checks,
     })

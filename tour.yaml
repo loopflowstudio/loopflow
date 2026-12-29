@@ -1,0 +1,8 @@
+at: 73fbbcf4a871a2e643a3ee6c74fc695ddc78ca01
+first:
+  - path: rust/loopflow-execution/src/ops/task/workspace.rs
+    why: Cache-held watch plus the ignored-write regression tests
+  - path: rust/loopflow-execution/src/observe/fs.rs
+    why: watch_checkout_paths becomes a Cache method
+  - path: rust/loopflow-execution/src/observe/fs/tests.rs
+    why: Fake watcher helper for cross-module tests

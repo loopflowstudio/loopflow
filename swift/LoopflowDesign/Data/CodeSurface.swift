@@ -18,14 +18,14 @@ public struct CodeSurface: View {
 
     public var body: some View {
         let metrics = CodeMetrics(maximum: lines.count)
-        CodeLineScroll(indices: lines.indices, cursor: cursor, verticalInset: inset) { index, width in
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+        CodeLineScroll(indices: lines.indices, cursor: cursor, horizontalInset: inset, verticalInset: inset) { index in
+            let content = HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
                 metrics.number(index + 1).foregroundStyle(palette.textSecondary)
                 syntax.text(lines[index], palette: palette)
                     .textSelection(.enabled)
                     .foregroundStyle(palette.text)
             }
-            .codeLine(width: width, inset: inset, fill: index == cursor ? palette.selectionFill : .clear)
+            return (content, index == cursor ? palette.selectionFill : .clear)
         }
     }
 }

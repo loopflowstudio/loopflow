@@ -79,9 +79,6 @@ actor HeldServer: ServerCarrier {
 
     func inspectCreation(_ id: UUID) { unconfirmed = id }
 
-    private var files: [String: String] = [:]
-    func showFile(_ path: String, content: String) { files[path] = content }
-
     private var truncatedHunk: String?
     func showTruncatedHunk(_ hunk: String) { truncatedHunk = hunk }
 
@@ -560,7 +557,21 @@ actor HeldServer: ServerCarrier {
             let path = try XCTUnwrap(operation?["path"] as? String)
             let maxBytes = operation?["max_bytes"] as? Int
             fileReads.append((path, maxBytes))
-            let fixture = switch path {
+            let content = switch path {
+            case "Empty.swift": ""
+            case "Version.swift": "let version = 2\n"
+            case "Reconnect.swift":
+                (1...12).map { index in
+                    """
+                    func step\(index)() async throws {
+                        // Restore the previous session
+                        let attempt = \(index)
+                        try await reconnect(attempt)
+                        log("Connection restored after retrying the previous request")
+                    }
+
+                    """
+                }.joined(separator: "\n")
             case Self.changedPath:
                 (["// Reconnect", "enum Step {", "    case start"] + Self.changedLines + ["}"]).joined(separator: "\n")
             case "AGENTS.md":
@@ -598,7 +609,6 @@ actor HeldServer: ServerCarrier {
                 """
             default: "First line\nRequested line\nThird line"
             }
-            let content = files[path] ?? fixture
             let missing = path == "swift/\(Self.changedPath)"
             let state: TaskFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
             answer(id, result: [

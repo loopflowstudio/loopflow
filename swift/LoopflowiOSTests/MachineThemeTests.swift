@@ -251,20 +251,6 @@ final class MachineThemeTests: XCTestCase {
         let server = try HeldServer(machineID: machineID)
         let client = server.client()
         let task = try await client.task(id: HeldServer.task(1))
-        let steps = (1...12).map { index in
-            """
-            func step\(index)() async throws {
-                // Restore the previous session
-                let attempt = \(index)
-                try await reconnect(attempt)
-                log("Connection restored after retrying the previous request")
-            }
-
-            """
-        }
-        await server.showFile("Reconnect.swift", content: steps.joined(separator: "\n"))
-        await server.showFile("Version.swift", content: "let version = 2\n")
-        await server.showFile("Empty.swift", content: "")
 
         func file(_ path: String, line: Int? = nil) -> some View {
             let sheet = MobileSheetStack()

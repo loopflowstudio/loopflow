@@ -3,8 +3,10 @@ import SwiftUI
 struct CodeLineScroll<Row: View>: View {
     let indices: Range<Int>
     let cursor: Int?
+    let horizontalInset: CGFloat
     var verticalInset: CGFloat = 0
-    @ViewBuilder let row: (Int, CGFloat) -> Row
+    var select: ((Int) -> Void)?
+    let row: (Int) -> (content: Row, fill: Color)
     @State private var contentWidth: CGFloat = 0
 
     var body: some View {
@@ -14,7 +16,7 @@ struct CodeLineScroll<Row: View>: View {
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(indices, id: \.self) { index in
-                            row(index, width)
+                            line(at: index, width: width)
                         }
                     }
                     .font(Typography.mono)
@@ -30,21 +32,11 @@ struct CodeLineScroll<Row: View>: View {
             }
         }
     }
-}
 
-// LazyVStack takes its width from the first row. Measure each line before
-// stretching its background to the widest visible line or the viewport.
-private struct LineWidth: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-extension View {
-    func codeLine(width: CGFloat, inset: CGFloat, fill: Color) -> some View {
-        fixedSize()
-            .padding(.horizontal, inset)
+    @ViewBuilder private func line(at index: Int, width: CGFloat) -> some View {
+        let (content, fill) = row(index)
+        let line = content.fixedSize()
+            .padding(.horizontal, horizontalInset)
             .overlay {
                 GeometryReader { proxy in
                     Color.clear.preference(key: LineWidth.self, value: proxy.size.width)
@@ -54,5 +46,19 @@ extension View {
             .frame(minWidth: width, alignment: .leading)
             .padding(.vertical, Spacing.xxs)
             .background(fill)
+        if let select {
+            line.contentShape(Rectangle()).onTapGesture { select(index) }
+        } else {
+            line
+        }
+    }
+}
+
+// LazyVStack takes its width from the first row. Measure each line before
+// stretching its background to the widest visible line or the viewport.
+private struct LineWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

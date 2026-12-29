@@ -49,31 +49,22 @@ public struct DiffSurface: View {
 
     public var body: some View {
         let metrics = CodeMetrics(maximum: maximum)
-        CodeLineScroll(indices: rows.indices, cursor: cursor) { index, width in
-            let row = line(at: index, metrics: metrics, width: width)
-            if let select {
-                row.contentShape(Rectangle()).onTapGesture { select(index) }
-            } else {
-                row
+        CodeLineScroll(indices: rows.indices, cursor: cursor, horizontalInset: inset, select: select) { index in
+            let row = rows[index]
+            let paint = palette.diffLine(row, selected: selected.contains(index), cursor: cursor == index)
+            let content = HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                if !row.isHunk {
+                    metrics.number(row.old)
+                    metrics.number(row.new)
+                    Text(verbatim: paint.marker + " ")
+                }
+                HighlightedText(paint.code)
+                    .textSelection(.enabled)
+                    .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
             }
+            .foregroundStyle(paint.gutter)
+            return (content, paint.fill)
         }
-    }
-
-    private func line(at index: Int, metrics: CodeMetrics, width: CGFloat) -> some View {
-        let row = rows[index]
-        let paint = palette.diffLine(row, selected: selected.contains(index), cursor: cursor == index)
-        return HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-            if !row.isHunk {
-                metrics.number(row.old)
-                metrics.number(row.new)
-                Text(verbatim: paint.marker + " ")
-            }
-            HighlightedText(paint.code)
-                .textSelection(.enabled)
-                .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
-        }
-        .foregroundStyle(paint.gutter)
-        .codeLine(width: width, inset: inset, fill: paint.fill)
     }
 }
 

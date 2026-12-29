@@ -193,18 +193,12 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`UsageButterfly`** mirrors token counts across one baseline. Heights are `176 pt` (full), `40 pt` (card) and `16 pt` (spark, without ticks or hover). Unmetered buckets stay blank.
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
 - **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI. When focused, it paints `codeWell` and publishes the result through `@Environment(\.ground)`. Otherwise it stays clear and inherits the ground.
-- **`CodeMetrics` and `RunRail`:** Companion reading surfaces for $O(1)$ monospaced gutter sizing (`CodeMetrics`) and ordered executed Run steps (`RunRail`).
-- **`CodeSurface`** renders a read-only source snapshot with `CodeMetrics` line numbers, lazy per-line local syntax highlighting mapped to `LoopflowPalette`, explicit `palette.text` ink, and per-line text selection. A single trailing newline is dropped so POSIX files do not show a phantom final line. `line` centers that 1-based row and spans its full width with `palette.selectionFill`. `inset` defaults to `0` for already-padded Desktop panes; read-only Mobile sheets pass `inset: Spacing.md` so the gutter aligns with the sheet header and clears its divider while `selectionFill` spans the screen.
+- **`RunRail`** shows executed Run steps in order.
+- **`CodeSurface`** numbers source lines, highlights syntax lazily, and supports per-line text selection. A final newline ends the last line. Pass a 1-based `line` to center it and highlight the full row with `palette.selectionFill`.
+- **`DiffSurface`** renders selectable hunks with `palette.diffLine` line and word highlights. Compute `maximum` alongside the patch off the main actor for $O(1)$ gutter sizing with `CodeMetrics`. `cursor` centers and highlights a row. Desktop Changes passes `select:` for navigation and Shift-click notes. Omit it on Mobile to leave text selection alone.
 
-  ```swift
-  // Desktop padded pane: flush with DiffSurface, line 3 centered and highlighted
-  CodeSurface(source: content, path: "Transport.swift", line: 3)
+  Both surfaces default to zero inset inside padded Desktop panes. Mobile sheets pass `inset: Spacing.md` to align gutters with the header while row fills span the screen.
 
-  // Mobile sheet: Spacing.md gutter and top/bottom inset, full-width selectionFill
-  CodeSurface(source: content, path: path, line: line, inset: Spacing.md)
-  ```
-
-- **`DiffSurface`** renders selectable hunks with `palette.diffLine` line and word highlights. Compute `maximum` alongside the patch off the main actor for $O(1)$ gutter sizing. `cursor` centers and highlights a row. Desktop Changes passes `select:` for navigation and Shift-click notes. Read-only Mobile sheets omit it so taps leave text selection alone, and use `inset: Spacing.md` to align gutters with the header while fills span the screen.
 - **`HighlightedText`** renders an `AttributedString` that may contain `backgroundColor` runs, even on Mobile or with selection disabled. It draws run backgrounds on a non-selectable copy behind the text because TextKit drops them inside a selection. Apply layout modifiers such as `.font` and `.lineSpacing` to `HighlightedText` so both layers wrap together. Strings without backgrounds render once. Foreground-only syntax coloring can use `Text` directly.
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)

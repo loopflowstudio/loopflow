@@ -782,18 +782,15 @@ struct TaskFileView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ground(\.stage)
-        .task(id: attempt) { await load() }
-    }
-
-    private func load() async {
-        file = .loading
-        do {
-            let snapshot = try await client.file(task: task.id, path: path)
-            guard !Task.isCancelled else { return }
-            file = .value(snapshot)
-        } catch {
-            guard !Task.isCancelled else { return }
-            file = .failed(machineConnectionMessage(error))
+        .task(id: attempt) {
+            file = .loading
+            let result: Loaded<TaskFileSnapshot>
+            do {
+                result = .value(try await client.file(task: task.id, path: path))
+            } catch {
+                result = .failed(machineConnectionMessage(error))
+            }
+            if !Task.isCancelled { file = result }
         }
     }
 }

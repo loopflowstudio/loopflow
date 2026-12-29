@@ -1,4 +1,4 @@
-import LoopflowDesign
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -643,6 +643,44 @@ struct WorkDesktopTests {
             #expect(await fixture.checkpointWrites == [
                 .init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: first.value),
             ])
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func workPageNamesTheInterruptedSessionAndSeparatesTheFailure(failed: Bool) async throws {
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let studio = try #require(workWindow.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+            let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+            let selection = ViewAddress.Place.session(machineId: studio, id: address.id)
+            workWindow.navigate(to: .init(place: selection))
+            let (window, host) = CompanionFixture.mount(WorkPage(window: workWindow, selection: selection), width: 1100)
+            defer { window.contentView = nil }
+            try await eventually("session feed opens") {
+                window.layoutIfNeeded()
+                return await fixture.hasSessionFeed(address.id, on: studio)
+            }
+            let error = failed ? RegistryQueryError("transport: stream reset") : nil
+            await fixture.finishSessionFeed(address.id, on: studio, throwing: error)
+            let sentence = failed ? "Session “Fixture Work 4” unavailable" : "Session “Fixture Work 4” feed closed"
+            try await host.waitForAX(sentence)
+            if failed { try await host.waitForAX("transport: stream reset") }
+        }
+    }
+
+    @Test func briefKeepsCleanAndFailedFeedsDistinctEvenWithMatchingTitles() async throws {
+        try await withFixture { window, _ in
+            let notices = [
+                SessionNotice(id: .init(machine: "a", id: "raw"), title: " Review ", reason: .closed),
+                SessionNotice(id: .init(machine: "b", id: "raw"), title: "Review", reason: .failed("rpc: EOF")),
+            ]
+            let brief = WorkDetailView(window: window, selection: window.canvas, sessionNotices: notices)
+            let callouts = try brief.inspect().findAll(InlineCallout<EmptyView>.self).map { try $0.actualView() }
+            #expect(callouts.map(\.sentence) == ["Session “Review” feed closed", "Session “Review” unavailable"])
+            #expect(callouts.map(\.tone) == [.neutral, .failure])
+            #expect(callouts.map(\.machine) == [nil, "rpc: EOF"])
+            #expect(callouts.allSatisfy { $0.detail == nil })
+            let blank = SessionNotice(id: notices[0].id, title: " \n", reason: .closed)
+            #expect(blank.callout.sentence == "Session feed closed")
         }
     }
 

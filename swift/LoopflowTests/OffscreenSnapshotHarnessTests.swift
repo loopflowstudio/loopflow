@@ -511,7 +511,8 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
-                            density: density, alsoVisible: showsList ? "Landed" : nil, capture: page ? capturePage : nil)
+                            density: density, alsoVisible: showsList ? "Landed" : nil,
+                            capture: page ? capturePage : reverting ? captureRevert : nil)
                     } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
@@ -777,6 +778,12 @@ struct OffscreenSnapshotHarnessTests {
         try await host.waitForAX(label)
         if let alsoVisible { try await host.waitForAX(alsoVisible) }
         if let capture { return try await capture(host) }
+        return try OffscreenSnapshot.bitmap(of: host)
+    }
+
+    private func captureRevert(_ host: NSView) async throws -> NSBitmapImageRep {
+        try await host.waitForAX("Offline")
+        try await host.waitForAX("Proof-of-work receipts · 1 command")
         return try OffscreenSnapshot.bitmap(of: host)
     }
 
@@ -1318,18 +1325,6 @@ final class WorkWindowSnapshotFixture {
             fields["landed"] = [WorkFixtureTransport.openMerge(from: row), row]
             fields["follow_ups"] = [link]
         }
-        let summary = """
-                Saved drafts now survive a dropped connection. The composer clears a draft only after the server confirms delivery.
-
-                ## Verification
-                Reconnected twice with a draft in flight. Both Macs received a single copy.
-                """
-        let pr: [String: Any] = [
-            "title": "Retain queued drafts", "merge_commit": "abcd1234", "merged_at": NSNull(),
-            "body": ["state": "available", "text": summary],
-        ]
-        let data = try JSONSerialization.data(withJSONObject: pr)
-        await transport.setReviewPr(try JSONDecoder().decode(LandedPr.self, from: data))
         let row = try #require(sample.landed.first { !$0.open })
         let wave = try #require(row.parentId)
         let local = try #require(store.localMachineId)

@@ -2,6 +2,8 @@
 import AppKit
 import SwiftUI
 import Testing
+import ViewInspector
+@testable import LoopflowDesign
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -39,6 +41,11 @@ struct WorkShellDockTests {
             await transport.failShellClose(ServerError(code: "unavailable", message: "Offline", data: .null))
             await dock.close(first)
             #expect(workWindow.shellDock === dock && dock.viewers[first]?.close == .failed("Offline"))
+            let view = WorkShellDockView(window: workWindow, dock: dock, id: first, focused: true,
+                                         visible: true, destinationSwitcher: nil)
+            let callout = try view.inspect().find(InlineCallout<Button<Text>>.self).actualView()
+            #expect(callout.sentence == "Could not confirm shell closure")
+            #expect(callout.machine == "Offline" && callout.detail == nil && callout.tone == .failure)
             await transport.failShellClose(nil)
             await dock.close(first)
             #expect(await transport.closedShells == [second, first])

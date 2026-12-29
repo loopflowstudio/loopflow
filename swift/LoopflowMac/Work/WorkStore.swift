@@ -591,18 +591,18 @@ final class WorkStore {
     }
 
     func attachment(for address: WorkTreeProjection.SessionAddress) async throws -> WorkTerminalAttachment? {
-        guard projection.hasWakeableSession(address) else { throw WorkMachineUnavailable() }
+        guard projection.wakeableSession(at: address) != nil else { throw WorkMachineUnavailable() }
         do {
             return try await transport.attachment(for: address.id, on: address.machine)
         } catch where ServerLink.lostLink(error) || (error as? ServerError)?.code == .unavailable {
             try await Task.sleep(for: .milliseconds(250))
-            guard projection.hasWakeableSession(address) else { throw WorkMachineUnavailable() }
+            guard projection.wakeableSession(at: address) != nil else { throw WorkMachineUnavailable() }
             return try await transport.attachment(for: address.id, on: address.machine)
         }
     }
 
     func openViewer(_ viewer: WorkTerminalViewer, for address: WorkTreeProjection.SessionAddress) async throws {
-        guard projection.hasWakeableSession(address) else { throw WorkMachineUnavailable() }
+        guard projection.wakeableSession(at: address) != nil else { throw WorkMachineUnavailable() }
         try await transport.openViewer(viewer, session: address.id, on: address.machine)
     }
 

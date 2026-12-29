@@ -112,7 +112,7 @@ public struct LandedDetail: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 header
                 if let failure {
-                    InlineCallout("PR summary unavailable", detail: failure, tone: .failure) {
+                    InlineCallout("PR summary unavailable", machine: failure, tone: .failure) {
                         Button("Retry") { attempt += 1 }
                     }
                 }
@@ -211,7 +211,7 @@ struct FollowUpForm: View {
             InputField(reverting ? "Reason (optional)" : "What needs following up?", text: $note, focus: $focused)
                 .prose()
             if let failure {
-                InlineCallout("Could not confirm creation", detail: failure, tone: .failure)
+                InlineCallout("Could not confirm creation", machine: failure, tone: .failure)
             }
             HStack(spacing: Spacing.sm) {
                 Button(reverting ? "Open revert PR" : "File Work") {

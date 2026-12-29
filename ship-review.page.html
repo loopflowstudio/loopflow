@@ -1,0 +1,143 @@
+<h1>LOO-1139 Ship Review: Keep macOS filesystem watch changes local to their checkout</h1>
+
+<p><strong>PR #2409</strong> at <code>3be6207dd8</code> (base <code>04cfdd9efc</code>) with all CI checks passing (including Linux build/tests, macOS 15 &amp; 26 process tests, and Swift tests; no Swift UI code changed, only regenerated <code>ThirdPartyNotices</code> after removing <code>fsevent-sys</code>). The dead <code>was_installed</code> branch noted in concept review was already removed in <code>b36e01abca</code>, so no additional code fixes were needed here.</p>
+
+<section>
+  <h2>What changes for the person</h2>
+  <p>Opening or closing a Task checkout or linked worktree on macOS no longer restarts a shared FSEvents stream across every open subscription. Neighboring status watches, Task Files views, and transcript roots stay undisturbed while edits in active checkouts continue arriving.</p>
+
+  <ul>
+    <li><strong>Before:</strong> Adding or removing any macOS checkout watch restarted one shared <code>notify::FsEventWatcher</code>; Git Trace2 measured <strong>8 extra <code>git status</code> runs on open and 8 on close</strong> with 8 other checkouts held, plus a full rescan on every open Task Files watch.</li>
+    <li><strong>After:</strong> Git Trace2 on <code>neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits</code> measured <strong>3 total <code>git status</code> runs</strong> in checkout A (initial read, first watch install, and one real edit) across two rounds of 8 linked-worktree opens and closes — <strong>0</strong> extra refreshes and <strong>0</strong> Task Files rescans from neighbors.</li>
+    <li><strong>Try it locally on macOS:</strong>
+      <pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib observe::fs::tests::neighbor_churn_leaves_status_and_task_files_quiet_and_preserves_edits -- --nocapture &lt; /dev/null</code></pre>
+    </li>
+  </ul>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>Two structural changes separate watch demand from native stream management: held <code>FactSlot</code>s drive checkout status watches asynchronously on <code>observe-fs</code>, and macOS runs one immutable-root <code>FSEventStream</code> per canonical directory on a single serial GCD dispatch queue.</p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="slots" title="Held FactSlots &amp; Hold" kicker="observe.rs" delta="no reader-thread git" diff="changed">Single owner of checkout status demand</lf-node>
+        <lf-node key="files" title="TaskFilesWatch &amp; Transcripts" kicker="workspace.rs / fs.rs" delta="String errors" diff="changed">Explicit registrations via FsWatchGuard</lf-node>
+        <lf-node key="worker" title="observe-fs &amp; FsWatches" kicker="observe/fs.rs" delta="FsEvent + RootWatcher" diff="changed">Sole owner of prep, reconcile, and routing</lf-node>
+        <lf-node key="macos" title="MacOsFsEvents" kicker="observe/fs/macos.rs" delta="1 stream per root" diff="added">Per-root FSEventStream on one serial GCD queue</lf-node>
+        <lf-tier label="Demand">slots files</lf-tier>
+        <lf-tier label="Worker">worker</lf-tier>
+        <lf-tier label="OS Backend">macos</lf-tier>
+        <lf-edge from="slots" to="worker" diff="changed"/>
+        <lf-edge from="files" to="worker"/>
+        <lf-edge from="worker" to="macos" diff="added"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:slots">
+        <h3>Held <code>FactSlot</code>s &amp; <code>Hold</code></h3>
+        <p><code>Cache::hold_checkout_watches</code>, <code>Hold._checkouts</code>, and the duplicate checkout holder count are gone. Every checkout-holding capture resolves <code>Weak&lt;FsWatcher&gt;</code> so whichever overlapping <code>Hold</code> drops last notifies <code>observe-fs</code>, and <code>refresh_due_at</code> wakes reconciliation if polling discovers a checkout that was missing at subscription time.</p>
+        <lf-diff path="rust/loopflow-execution/src/observe.rs" lines="1097-1122">
+          <lf-note line="1106">Resolved on every checkout-holding capture (not just 0 → 1) so overlapping holds never leak a stream when the second capture drops last.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/observe.rs" lines="943-956">
+          <lf-note line="947">Auto-recovers a checkout that did not exist when its subscription opened, without needing the caller to unhold.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:files">
+        <h3><code>TaskFilesWatch</code> &amp; transcript registrations</h3>
+        <p><code>FsWatchGuard</code> now serves only explicit registrations (<code>Sink::Paths</code> and <code>Sink::Transcripts</code>). Moving <code>notify</code> behind <code>RootWatcher</code> removes <code>notify::Error</code> from <code>ops/task/workspace.rs</code> and keeps Task Files callbacks on <code>Result&lt;Vec&lt;String&gt;, String&gt;</code>.</p>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="64-110"/>
+      </section>
+
+      <section data-panel="node:worker">
+        <h3><code>observe-fs</code> worker, preparation, and reconciliation</h3>
+        <p><code>prepare_checkouts</code> runs <code>stat_stamp</code> and <code>WatchPaths::checkout</code> outside all mutexes. Failed preparations cache <code>(checkout_stamp, git_stamp)</code> so neighbor churn spawns 0 <code>git rev-parse</code> calls against an unchanged missing checkout. <code>reconcile_watches</code> unwatches removed roots before adding new ones, and already-<code>Installed</code> watches keep their roots untouched.</p>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="453-535">
+          <lf-note line="474">Both stat and Git run outside Cache::entries and FsWatcher::watches locks so readers stay responsive under slow disks or Git calls.</lf-note>
+          <lf-note line="515">Removing unwanted roots before adding new ones frees FSEvents slots immediately when operating near the macOS per-process limit.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="536-578">
+          <lf-note line="545">Installed watches never reset on neighbor changes; only newly installed watches trigger an initial rescan.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:macos">
+        <h3><code>MacOsFsEvents</code> — one stream per canonical root</h3>
+        <p>Each canonical root gets its own <code>FSEventStream</code> scheduled on one serial <code>dispatch_queue_t</code> (<code>studio.loopflow.observe-fs</code>), dropping <code>notify</code> and <code>fsevent-sys</code> from macOS builds. Callbacks never block or take watcher locks; rescan flags clamp out-of-root paths (such as <code>"/"</code> on <code>KERNEL_DROPPED</code>) to the stream's own root.</p>
+        <lf-file path="rust/loopflow-execution/src/observe/fs/macos.rs" lines="39-101">
+          <lf-note line="41">FSEventStreamStart can return true for missing paths, so watch_root checks is_dir() first.</lf-note>
+          <lf-note line="84">Per FSEvents.h, a stream that fails Start must be invalidated and released without calling Stop.</lf-note>
+        </lf-file>
+        <lf-file path="rust/loopflow-execution/src/observe/fs/macos.rs" lines="145-162">
+          <lf-note line="148">Clamping out-of-root rescan flags keeps kernel/user drops local to watches overlapping this stream's root.</lf-note>
+        </lf-file>
+      </section>
+    </div>
+  </div>
+
+  <h3>Key internal types future work builds on</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Location</th>
+        <th>Contract</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>FsEvent</code></td>
+        <td><code>observe/fs.rs</code></td>
+        <td><code>Path { path, created }</code> | <code>Rescan(Option&lt;PathBuf&gt;)</code> | non-macOS <code>Error(String)</code>. Replaces <code>notify::Result&lt;notify::Event&gt;</code> in the 4096-entry callback queue.</td>
+      </tr>
+      <tr>
+        <td><code>RootWatcher</code></td>
+        <td><code>observe/fs.rs</code></td>
+        <td><code>watch_root</code> / <code>unwatch_root</code> returning <code>Result&lt;(), String&gt;</code>. Implemented by <code>MacOsFsEvents</code> on macOS, <code>notify::RecommendedWatcher</code> elsewhere, and the test double.</td>
+      </tr>
+      <tr>
+        <td><code>CheckoutWatch</code></td>
+        <td><code>observe/fs.rs</code></td>
+        <td><code>Result&lt;Watch, (StatStamp, StatStamp)&gt;</code> — holds either a prepared <code>Sink::Checkout</code> watch or the failed checkout/<code>.git</code> stat stamps to suppress redundant retries.</td>
+      </tr>
+      <tr>
+        <td><code>MacOsFsEvents</code> / <code>StreamContext</code></td>
+        <td><code>observe/fs/macos.rs</code></td>
+        <td>Owns per-root <code>FsEventStream</code>s on one serial GCD queue; heap-allocated <code>StreamContext</code> is freed solely by CoreServices' async <code>release_context</code> callback.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>Per-root FSEvents stream ceiling (512/process):</strong> Probing macOS 26.7.4 hit a hard limit at 512 active streams (stream #513 returns <code>FSEventStreamStart == 0</code>; 16/64/128/256/512 streams started in 4/14/26/54/111 ms, teardown of 512 took 6.9 ms, thread count stayed flat at 3 while removing <code>notify-rs fsevents loop</code>). A busy Machine (~10–50 checkouts + 4–8 transcript roots = ~25–110 streams) stays 4–20× below the ceiling. At saturation, status watches fall back to 3 s polling and <code>TaskFilesWatch::reading()</code> surfaces <code>Err</code> until a removed watch frees a slot. Alternative passed over: coalescing streams under a shared parent directory, which reintroduces broad rescans and still struggles across arbitrary user repo paths.</li>
+    <li><strong>Direct macOS FFI vs <code>notify</code> / <code>fsevent-sys</code>:</strong> Writing ~120 lines of documented <code>extern "C"</code> bindings removes <code>notify</code> and <code>fsevent-sys</code> from macOS builds (and <code>ThirdPartyNotices</code>) while exposing <code>FSEventStreamStart</code> failure and per-stream <code>StreamContext</code> root clamping directly. Linux stays on <code>notify = { version = "8", default-features = false }</code> (<code>inotify</code>) with <code>watch_held_checkouts = false</code> so recursive watches never exhaust <code>max_user_watches</code>.</li>
+    <li><strong>Missing checkout recovery:</strong> A checkout absent at subscription time stays on 3 s polling until polling observes a change in its held fact and triggers <code>wanted_changed()</code>. Alternative passed over: polling the filesystem directly from <code>observe-fs</code>, which would duplicate refresh scheduling already owned by <code>Cache::refresh_due_at</code>.</li>
+    <li><strong>Security &amp; review scope:</strong> Local filesystem metadata only — no credentials, remote hosts, wire DTOs, or SQLite schema changes. Event paths decode via <code>OsStr::from_bytes</code> without UTF-8 panics across <code>extern "C"</code>, flags use bitmasks, and event storms cap at 4096 queued entries. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Re-bind FSEventStream after RootChanged on checkout move or replace" recommendation="Drop">
+    <p><strong>Context:</strong> When a watched checkout directory is moved or replaced at the same path, <code>StreamContext::record</code> maps <code>kFSEventStreamEventFlagRootChanged</code> to a scoped <code>FsEvent::Rescan(Some(root))</code> so active watches rescan immediately. However, the existing <code>FSEventStream</code> still follows the moved inode rather than a newly created directory at the old path.</p>
+    <p><strong>Recommendation:</strong> Do not file a duplicate Task — parent Task <strong>LOO-1179</strong> (<em>Keep an open Task file view accurate when its checkout or watcher changes</em>) already owns checkout move/replacement recovery. Only file a separate macOS sub-Task if you want stream re-binding tracked independently of LOO-1179.</p>
+    <lf-file path="rust/loopflow-execution/src/observe/fs/macos.rs" lines="145-160"/>
+    <button data-lf='{"kind":"work.create","parent_id":"task_2eff4bdc5b344a12b3caa4542e3cdd91","title":"Re-bind macOS FSEventStream after RootChanged when a checkout directory is replaced"}'>File sub-Task under LOO-1179</button>
+  </lf-component>
+
+  <p><strong>Dropped:</strong> Pure-filesystem <code>.git</code> discovery in <code>WatchPaths::checkout</code> — <code>git rev-parse --absolute-git-dir</code> now runs off the reading thread once per checkout open and is pinned by <code>an_unpreparable_checkout_is_refused_before_registration</code>; not worth rewriting here.</p>
+
+  <h3>Open questions</h3>
+  <ol>
+    <li><strong><code>RootChanged</code> stream re-binding (f1):</strong> Keep inside parent Task <strong>LOO-1179</strong> (recommended), or spin out the dedicated macOS sub-Task above?</li>
+    <li><strong>512-stream ceiling visibility:</strong> When a Machine approaches or hits the macOS 512-stream limit, is the existing <code>Could not install filesystem watch</code> warning plus 3 s polling fallback enough, or should a future Task surface active stream counts in status/diagnostics?</li>
+  </ol>
+</section>

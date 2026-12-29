@@ -5,6 +5,7 @@ import Foundation
 import Testing
 import LoopflowDesign
 import ViewInspector
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -311,6 +312,62 @@ struct WorkCompanionTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func pageRecoversWithoutARetry(startsAway: Bool) async throws {
+        func reader(_ page: String?) -> PageReader<Text> {
+            PageReader(path: "review.html", attempt: .constant(0), away: page == nil ? .machine("Mini") : nil, load: {
+                guard let page else { throw RegistryQueryError("Offline") }
+                return page
+            }) { _, html in Text(html) }
+        }
+        let (window, host) = Fixture.mount(reader(startsAway ? nil : "First read"))
+        defer { window.contentView = nil }
+        let notice = "Mini is away; showing what was last read"
+        if startsAway {
+            try await host.waitForAX("Mini is away. This page opens when it reconnects.")
+            #expect(host.axElement("Page unavailable") != nil)
+        } else {
+            try await host.waitForAX("First read")
+            host.rootView = reader(nil)
+            try await host.waitForAX(notice)
+            #expect(host.axElement("First read") != nil)
+            #expect(host.axElement("Page unavailable") == nil)
+        }
+        #expect(host.axElement("Retry") != nil)
+        #expect(host.axElement("Offline") == nil)
+        host.rootView = reader("New read")
+        try await host.waitForAX("New read")
+        #expect(host.axElement(notice) == nil)
+        #expect(host.axElement("Page unavailable") == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func reviewKeepsThePageWhenItsMachineGoesAway(retained: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let peer = try await PeerReview(fixture, retained: retained)
+            let view = WorkDetailView(window: peer.window, selection: peer.window.canvas)
+            let (window, host) = Fixture.mount(view)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage()
+            _ = try await web.evaluateJavaScript("document.body.style.height = '3000px'; scrollTo(0, 400)")
+            try await peer.disconnect()
+            try await host.waitForAX(peer.notice)
+            #expect(host.axElement("Page unavailable") == nil)
+            #expect(host.axElement("Review unavailable on \(peer.name)") == nil)
+            #expect(try await host.waitForReviewPage() === web)
+            let offset = try await web.evaluateJavaScript("scrollY")
+            #expect(offset as? Int == 400)
+            try await peer.reconnect()
+            try await eventually("Review recovers without Retry") {
+                window.layoutIfNeeded()
+                return host.axElement(peer.notice) == nil && host.axElement("Page unavailable") == nil
+            }
+            #expect(try await host.waitForReviewPage() === web)
+            let restored = try await web.evaluateJavaScript("scrollY")
+            #expect(restored as? Int == 400)
+        }
+    }
+
     @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
         let primary = RunId(rawValue: "run_00000000000000000000000000000001")
         let earlier = RunId(rawValue: "run_00000000000000000000000000000002")
@@ -587,6 +644,61 @@ struct WorkCompanionTests {
     }
 }
 
+@MainActor
+struct PeerReview {
+    let window: WorkWindow
+    private let transport: WorkFixtureTransport
+    private let machine: String
+    private let state: MachineState
+    let name: String
+    private let outage: CheckoutOutage
+
+    init(_ fixture: WorkWindowSnapshotFixture, retained: Bool = false) async throws {
+        let store = try #require(fixture.page?.store)
+        let transport = try #require(store.transport as? WorkFixtureTransport)
+        let local = try #require(store.localMachineId)
+        let peer = try #require(store.machines.keys.first { $0 != local })
+        let sample = try WorkFixtureTransport.reviewWindow()
+        let row = try #require(sample.landed.first)
+        let wave = try #require(row.parentId)
+        let target: ViewAddress.Target
+        if retained {
+            target = .retainedPage(machineId: peer, work: row.workId, path: try #require(row.pages.first?.path))
+        } else {
+            let page = try #require(sample.pages.first)
+            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
+            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
+            target = .page(machineId: peer, workspace: page.workspaceId, path: page.path)
+        }
+        let localReview = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+        await transport.onReview { _, _, machine in machine == peer ? sample : localReview }
+        let outage = CheckoutOutage()
+        let query = CompanionFixture.query { try await outage.read($0) }
+        window = store.fixtureWindow(for: WorkWindowID(), query: query)
+        window.navigate(to: .init(place: .work(wave), target: target))
+        self.transport = transport
+        self.outage = outage
+        machine = peer
+        state = try #require(store.machines[peer]?.state)
+        name = store.machineName(peer)
+    }
+
+    var notice: String { "\(name) is away; showing what was last read" }
+
+    func disconnect() async throws {
+        await outage.fail(.file)
+        await transport.disconnect(machine)
+        try await awaitWorkChange { !window.store.isLive(machine) }
+    }
+
+    func reconnect(fileFails: Bool = false) async throws {
+        if !fileFails { await outage.fail(nil) }
+        await transport.publishState(.live(value: state), to: machine)
+        try await awaitWorkChange { window.store.isLive(machine) }
+    }
+}
+
 private actor CheckoutOutage {
     enum Request { case changes, patch, file, folder, history }
     private var failed: Request?
@@ -607,7 +719,8 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
-    @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+    @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
+                                                height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
                               styleMask: .borderless, backing: .buffered, defer: false)

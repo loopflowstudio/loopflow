@@ -1,0 +1,13 @@
+at: 3be6207dd89018b7560e96d86d418d87b6a6d5c3
+first:
+  - path: rust/loopflow-execution/src/observe/fs/macos.rs
+    why: per-root FSEvents streams
+  - path: rust/loopflow-execution/src/observe/fs.rs
+    why: checkout watches derived from held facts
+  - path: rust/loopflow-execution/src/observe/fs/tests.rs
+    why: neighbor-worktree isolation tests
+hide:
+  - path: Cargo.lock
+    why: dependency removal fallout
+  - path: swift/LoopflowMac/ThirdPartyNotices/
+    why: notices regenerated after dropping fsevent-sys

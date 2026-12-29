@@ -189,9 +189,10 @@ lf ready --json                                       # Waiting Work and provide
 ```
 
 Both Machine commands return `FleetState` (`{ "machines": […], "set_aside": … }`).
-Each entry in `machines` has `machine`, `label`, and `reading`. Check
-`reading.kind` before reading `reading.value`. When every Machine has a live
-or cached reading, `set_aside` is `{ "state": "known", "repositories": […] }`.
+Each entry in `machines` has `machine`, required-nullable `label` (`null` when
+unnamed), and `reading`. Check `reading.kind` before reading `reading.value`.
+When every Machine has a live or cached reading, `set_aside` is
+`{ "state": "known", "repositories": […] }`.
 If any Machine is unread, it is `{ "state": "unknown", "sentence": "…" }`.
 `lf ready` filters execution to Waiting Work and leaves `set_aside` unchanged.
 

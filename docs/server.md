@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 54 requires an exact match
-(`x-revision: 54`, `x-min-revision: 54`). Older clients receive `incompatible`.
+servers together. Protocol revision 56 requires an exact match
+(`x-revision: 56`, `x-min-revision: 56`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -582,17 +582,43 @@ and `processes` revisions. Moving Work between repositories can change
 
 - `machines` lists this Machine first, then peers in Machine ID order, excluding
   ended rentals and peers without a route. Each `MachineReading<MachineState>`
-  carries `machine`, `label`, and `reading`. A peer identity mismatch always
-  yields `unreachable` and never falls back to a saved reading. This Machine's
-  own reading stays in memory only: a local failure yields `cached` while an
-  active subscription holds a prior reading, or `unreachable` on a cold start,
-  leaving healthy peer rows visible.
+  carries `machine`, required-nullable `label` (`string | null`), and `reading`.
+  `label` carries the Machine's configured label (or local hostname for this
+  Machine), or `null` when unnamed — never a raw `MachineId` (`home_…`).
+  Omitting the `"label"` key fails decoding. In plain CLI output
+  (`lf machine state` and `lf ready`), an unnamed local Machine prints as
+  `this Machine` and an unnamed peer prints as `another Machine`. A peer
+  identity mismatch always yields `unreachable` and never falls back to a saved
+  reading. This Machine's own reading stays in memory only: a local failure
+  yields `cached` while an active subscription holds a prior reading, or
+  `unreachable` on a cold start, leaving healthy peer rows visible.
 - When all readings are live or cached, `set_aside` is
   `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
   registered repositories with no `current` checkout and no execution in
   their subtrees. Any `unreachable` reading yields
   `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
-  repository visible.
+  repository visible. Named unread Machines appear in order with their reason,
+  followed by `another Machine (unreachable: <reason>)` for one unnamed unread
+  peer or `<n> other Machines` when two or more unnamed peers are unread.
+
+```text
+$ lf machine state --json | jq '{machines: [.machines[] | {machine, label, kind: .reading.kind}], set_aside}'
+{
+  "machines": [
+    { "machine": "home_00000000000000000000000000000001", "label": "Laptop", "kind": "live" },
+    { "machine": "home_00000000000000000000000000000004", "label": null, "kind": "unreachable" }
+  ],
+  "set_aside": {
+    "state": "unknown",
+    "sentence": "No reading from another Machine (unreachable: Machine did not answer)"
+  }
+}
+
+$ lf machine state
+Laptop
+  No Work on this Machine.
+another Machine: unreachable (Machine did not answer)
+```
 - One-shot reads contact peers concurrently with a three-second deadline.
   Both one-shot reads (including offline CLI reads) and subscriptions save
   each peer's unfiltered `MachineState` at

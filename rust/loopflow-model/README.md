@@ -28,7 +28,10 @@ Machine placement, Task execution state, and compiled Graph views.
 Target wire types identify repositories by their `WorkId`. `Work` has one
 nullable field per modality (`repository`, `tracker`, `doc`, `chat`) and carries
 `ended`, `rank`, and `owner`. A `WorkOwner` can include a `machine_id`. Machine
-labels come from `MachineReading.label`. `WorkSpend` holds a flat
+labels come from required-nullable `MachineReading.label` (`Option<String>`,
+`null` when unnamed — never a raw `MachineId`); Rust surfaces normalize with
+`MachineReading::trimmed_label()` and fall back with
+`MachineReading::display_name()` (`"another Machine"`). `WorkSpend` holds a flat
 `machines: Vec<MachineSpend>` with `completeness` and `synced_at`.
 
 A Machine reports its `MachineState` (`observed_at`, `read_at: Revisions`
@@ -54,16 +57,20 @@ keeps its flat shape (`session_id`, `harness`, `model`, `label`) using the same
 canonical `label` format.
 `WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the
-owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries (`machine`, `label`,
-`reading`) inside `FleetState` alongside the fleet's `SetAside` conclusion (`state: "known"` with sorted `repositories`, or `state: "unknown"` with `sentence` naming each unread Machine):
+owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries
+(`machine`, required-nullable `label`, `reading`) inside `FleetState` alongside
+the fleet's `SetAside` conclusion (`state: "known"` with sorted `repositories`,
+or `state: "unknown"` with `sentence` naming each named unread Machine and
+collapsing unnamed unread peers to `another Machine (unreachable: …)` for one
+or `{n} other Machines` for two or more):
 
 ```json
 {
   "machines": [
     {"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "read_at": {"planning": 12}, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": [], "disk": null, "repositories": []}}},
-    {"machine": "home_…", "label": "Field kit", "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
+    {"machine": "home_…", "label": null, "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
   ],
-  "set_aside": {"state": "unknown", "sentence": "No reading from Field kit (unreachable: Machine did not answer)"}
+  "set_aside": {"state": "unknown", "sentence": "No reading from another Machine (unreachable: Machine did not answer)"}
 }
 ```
 

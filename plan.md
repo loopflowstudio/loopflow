@@ -146,11 +146,7 @@ public func prose() -> InputField {
 
 ## Passes
 
-**Pass 1 (complete, indivisible change):**
-1. Update `swift/LoopflowDesign/Controls/Controls.swift`: add `.prose` to `private enum Role`, extract `platformControl` branching on `role == .prose`, add `public func prose() -> InputField`; delete `asTyped()`; drop `.asTyped()` from `.search` and `.code` (keeping `-> some View`).
-2. Update the 8 non-`Controls` call sites (4 `.prose()` additions, 4 `.asTyped()` removals).
-3. Update `MachineThemeTests.swift`, `MobileTaskCreationTests.swift`, `VerbatimTypingTests.swift`, `DesignDisciplineTests.swift`, and `DESIGN.md` (lines 72 and 208–221).
-4. Run the headless iOS Simulator tests (with `--screenshots`), Desktop discipline + verbatim tests, and `rg -n '\basTyped\b' swift DESIGN.md`.
+Pass 1 complete in `60e257b567` (docs `68bb4d3236`). All six Simulator and 18 Desktop tests passed, no `asTyped` references remain in Swift or DESIGN.md, and all 24 captures in `.lf/scratch/screenshots/` were inspected. UIKit traits verify keyboard behavior because the captures omit the system keyboard.
 
 ## Deferred findings
 

@@ -1,0 +1,254 @@
+<header>
+  <h1>Ship Review · LOO-1095: Report a failed Codex resume as a failure to the calling terminal</h1>
+  <p>
+    <strong>PR #2406</strong> · Branch <code>jack/loo-1095-report-a-failed-codex-resume-as-a-failure-to</code>
+    (<code>b96c2a06b</code> over <code>b67974ef2</code> · 14 Rust files, no SQLite migrations, no wire DTO changes).
+    Reading order: <code data-path=".lf/scratch/tour.yaml">.lf/scratch/tour.yaml</code>.
+  </p>
+  <p>
+    <strong>CI status at review time:</strong> <code>architecture-check</code>, <code>migration-check</code>,
+    <code>rust-lint</code>, <code>python-test</code>, <code>website-test</code>, and <code>macos-inputs</code> passed;
+    <code>rust-build</code>, <code>e2e-smoke</code>, <code>task-installation</code>, and <code>macos/*</code> jobs are still running on CI.
+  </p>
+</header>
+
+<section>
+  <h2>What changes for the person</h2>
+  <p>
+    When <code>lf session resume &lt;id&gt;</code> attaches to a held Session whose provider (or Codex <code>--remote</code> client)
+    exits non-zero, the calling terminal now deterministically receives the provider&rsquo;s non-zero exit code and diagnostic line,
+    and <code>agent_sessions.agent_exit_code</code> records that code. Previously, three overlapping races could turn a provider crash
+    into exit <code>0</code> with empty stderr:
+  </p>
+  <ul>
+    <li>Background recovery (<code>reap_in</code>) releasing a dead held child&rsquo;s attachment before <code>settle_exit</code> ran, which <code>observe_exit</code> and <code>lifetime::Client::check</code> misread as a clean move/interrupt.</li>
+    <li><code>Settling</code>&rsquo;s 800&nbsp;ms fallback returning an empty line list when SQLite settlement was slow.</li>
+    <li>Initial <code>attach_with_terminal</code> receiving <code>Answered::Waiting</code> or hitting stdin EOF in <code>reconnect_held</code> and returning <code>Ok(())</code> instead of waiting for <code>Answered::Ended</code>.</li>
+  </ul>
+
+  <pre><code>$ lf session resume &lt;session-id&gt;
+codex exited with 24.
+$ echo $?
+24</code></pre>
+
+  <p>
+    Live views print the line on stdout; viewers that connect after the terminal has already ended read the stored exit and print it on stderr.
+    To reproduce and verify locally (running the restored <code>fail-terminal</code> sub-case from PR #1968):
+  </p>
+  <pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --test integration \
+  codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay &lt; /dev/null</code></pre>
+
+  <p>
+    <strong>Session launch &amp; Machine server note:</strong> No CLI server requirements or startup latency changed.
+    Held-terminal <code>lf session resume</code> still requires the Machine server; direct Chat (<code>lf -i</code>) still runs with
+    the Machine server stopped. Moving <code>self.live.insert</code> ahead of <code>record_opened</code> in
+    <code>Registry::launch_terminal</code> is an in-memory mutex insert with zero added I/O or startup delay.
+  </p>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>
+    Three defense-in-depth layers keep provider failures intact across all five harnesses (Codex, Claude, Pi, OpenCode, Antigravity).
+    Select a layer in the map to inspect the exact hunks and callouts.
+  </p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="layer">
+        <lf-node key="exit" title="1 · Departure &amp; Settled" kicker="exit.rs · transport.rs · lifetime.rs" diff="changed">
+          Deleted <code>attachment_lost</code>; only a recorded <code>Departure</code> counts as a move; unified <code>Settled::new</code> carries a single optional line.
+        </lf-node>
+        <lf-node key="recovery" title="2 · Recovery Ownership" kicker="agent_process.rs · server/recovery.rs" diff="changed">
+          <code>reap_in</code> skips any agent whose <code>LfSessionId</code> is owned by a live held terminal in <code>Registry</code>.
+        </lf-node>
+        <lf-node key="attach" title="3 · Registry &amp; Relay Attach" kicker="registry.rs · relay.rs" diff="changed">
+          Claims <code>self.live</code> before publishing <code>child.pid</code>; retries <code>Waiting</code> on first attach and keeps closed stdin waiting for <code>Ended</code>.
+        </lf-node>
+        <lf-tier label="Exit judgment">exit</lf-tier>
+        <lf-tier label="Server recovery">recovery</lf-tier>
+        <lf-tier label="Viewer attach">attach</lf-tier>
+        <lf-edge from="recovery" to="exit" diff="changed" />
+        <lf-edge from="attach" to="recovery" diff="changed" />
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="layer:exit">
+        <h3>Layer 1 · Single <code>Departure</code> proof &amp; unified <code>Settled::new</code></h3>
+        <p>
+          <code>exit::attachment_lost</code> is deleted. <code>observe_exit</code>, <code>lifetime::Client::check</code>, and Chat&rsquo;s
+          <code>run_provider</code> read <code>departure</code> directly, so a released attachment without a recorded mover never
+          manufactures exit <code>0</code>. <code>Settled::new</code> builds the exact same code and optional line for normal settlement
+          and for <code>Settling</code>&rsquo;s 800&nbsp;ms timeout fallback.
+        </p>
+
+        <lf-diff path="rust/loopflow-execution/src/harness/exit.rs" lines="32-54">
+          <lf-note line="39">Single constructor shared by <code>settle_exit</code> and <code>Settling::spawn</code>&rsquo;s fallback; a recorded departure forces code 0 and supplies the notice line, otherwise any non-zero exit carries <code>&lt;provider&gt; exited with N.</code>.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/harness/exit.rs" lines="164-175">
+          <lf-note line="171"><code>interrupted</code> stays strictly caller-interrupted; non-departure attachment loss no longer flips <code>NativeOutcome::failed()</code> to <code>false</code>.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/transport.rs" lines="78-135">
+          <lf-note line="100">Pre-builds the 800&nbsp;ms fallback with <code>Settled::new</code> so slow SQLite writes still deliver <code>codex exited with 24.</code> instead of an empty line list.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/transport/lifetime.rs" lines="86-96">
+          <lf-note line="93">When a client attachment is released with <code>notice == None</code>, the watcher clears <code>attached</code> and returns <code>Ok(false)</code> without waking <code>Hosted</code> to SIGTERM the child or synthesizing code 0.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="layer:recovery">
+        <h3>Layer 2 · Live held terminals own settlement over background recovery</h3>
+        <p>
+          <code>AgentProcessState.session_id</code> now decodes directly as <code>LfSessionId</code> in <code>loopflow-storage</code>,
+          so <code>server/recovery.rs</code> passes a single <code>held</code> closure into both <code>ops::recovery::settle</code> and
+          <code>recover_conversations</code>.
+        </p>
+
+        <lf-diff path="rust/loopflow/src/server/recovery.rs" lines="173-186">
+          <lf-note line="176">One <code>held</code> predicate backed by <code>terminals.held_terminal(session).is_some()</code> now guards both agent reaping and conversation recovery.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/harness/agent_process.rs" lines="540-578">
+          <lf-note line="573">Skips agents (including reservations and just-exited children) while the Machine server&rsquo;s live terminal registry owns their session.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="layer:attach">
+        <h3>Layer 3 · Launch-to-live ordering &amp; closed-stdin initial attach</h3>
+        <p>
+          <code>Registry::launch_terminal</code> claims <code>self.live</code> before <code>record_opened</code> writes
+          <code>attached_pid = child.pid</code> (closing the launch window against <code>reap_in</code>), and
+          <code>attach_with_terminal</code> retries <code>registry::Waiting</code> and converges on <code>finish_local_view</code>
+          so fast-exiting or closed-stdin resumes report the stored exit code.
+        </p>
+
+        <lf-diff path="rust/loopflow-execution/src/transport/registry.rs" lines="998-1020">
+          <lf-note line="1002">Inserting into <code>self.live</code> before <code>record_opened</code> ensures <code>reap_in</code> cannot observe a freshly dead <code>child.pid</code> as unowned; rolls back on <code>Entry::new</code> or <code>Command::Add</code> failure.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/transport/relay.rs" lines="261-276">
+          <lf-note line="265">First attach now enters <code>reconnect_held</code> on <code>registry::Waiting</code> and routes stored <code>Ended</code> exits through shared <code>finish_local_view</code>.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow-execution/src/transport/relay.rs" lines="860-900">
+          <lf-note line="891">Sets <code>fd.fd = -1</code> on stdin EOF so POSIX <code>poll</code> sleeps out the retry backoff instead of returning <code>Ok(None)</code> (exit 0); only a real TTY can detach via <code>Ctrl+]</code>.</lf-note>
+        </lf-diff>
+
+        <lf-diff path="rust/loopflow/tests/context_launch_tests.rs" lines="477-500">
+          <lf-note line="480">Restores the <code>fail-terminal</code> (exit 24) resume case deleted in PR #1968 and asserts both exit status <code>24</code> and <code>codex exited with 24.</code>.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+
+  <h3>Key types &amp; contracts future work builds on</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Symbol</th>
+        <th>Change</th>
+        <th>Contract</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>harness::exit::Settled</code></td>
+        <td><code>lines: Vec&lt;String&gt;</code> &rarr; <code>line: Option&lt;String&gt;</code>; added <code>Settled::new</code></td>
+        <td>At most one viewer line: departure notice (code 0, <code>moved: true</code>) or <code>&lt;provider&gt; exited with N.</code> (non-zero, <code>moved: false</code>).</td>
+      </tr>
+      <tr>
+        <td><code>loopflow_storage::process::AgentProcessState</code></td>
+        <td><code>session_id: String</code> &rarr; <code>LfSessionId</code></td>
+        <td>Typed at SQLite row decode; no schema or migration change.</td>
+      </tr>
+      <tr>
+        <td><code>reap_agent_processes</code> / <code>ops::recovery::settle</code></td>
+        <td>Added <code>held: impl Fn(&amp;LfSessionId) -&gt; bool</code></td>
+        <td>Reaper skips sessions currently owned by a live held terminal; standalone callers and crashed-server recovery pass <code>|_| false</code>.</td>
+      </tr>
+      <tr>
+        <td><code>transport::registry::Waiting</code></td>
+        <td>New internal error (not <code>engine::Error</code>)</td>
+        <td>Distinguishes live-server <code>Answered::Waiting</code> from &ldquo;server not running&rdquo; on first attach while keeping <code>!err.is::&lt;engine::Error&gt;()</code>.</td>
+      </tr>
+      <tr>
+        <td><code>transport::relay::finish_local_view</code></td>
+        <td>Replaced <code>ended_exit</code> + duplicate branches</td>
+        <td>Single path for <code>OtherRevision</code> exec-replacement and stored <code>exit_code</code> reporting on both initial attach and reconnect.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Passed over &mdash; storing server PID in <code>attached_pid</code>:</strong>
+      Rejected because six existing queries (<code>held_task_conversations</code>, <code>can_retire_held_task</code>,
+      <code>resident_sessions</code>, <code>idle_conversations</code>, <code>recorded_lfs</code>, <code>prepare_resume</code>)
+      rely on <code>attached_pid</code> naming the foreground child. Threading <code>Registry::held_terminal</code> into
+      <code>reap_in</code> cleanly separates live server ownership from crashed-server orphans without a staged SQLite migration.
+    </li>
+    <li>
+      <strong>Passed over &mdash; fixing only Layer 1 (<code>observe_exit</code>) or only Layer 2 (<code>reap_in</code>):</strong>
+      Layer 1 alone would let <code>reap_in</code> race <code>finish_attachment</code> and prematurely stamp <code>completed_at</code>
+      on failed unbound interactive sessions; Layer 2 alone would leave non-departure attachment changes (e.g., post-death resume or
+      &gt;800&nbsp;ms <code>SETTLE_WAIT</code>) able to mask a provider crash as exit 0.
+    </li>
+    <li>
+      <strong>Passed over &mdash; checking <code>held_terminals.ended_at IS NULL</code> in SQL inside <code>reap_in</code>:</strong>
+      Rejected because orphaned <code>held_terminals</code> rows after a server crash (and standalone unit tests without a running server)
+      must remain reapable.
+    </li>
+    <li>
+      <strong>Intentional behavior change &mdash; closed-stdin wait on <code>Waiting</code>:</strong>
+      Previously, a non-TTY caller whose stdin hit EOF during <code>reconnect_held</code> detached with exit 0. Now it keeps retrying
+      until the server answers <code>Hosted</code>, <code>Ended</code>, or <code>OtherRevision</code> (see Question 1 below).
+    </li>
+    <li>
+      <strong>Security &amp; architecture review:</strong> No changes to authentication, credential forwarding, telemetry, outbound traffic,
+      SQLite schema, or public wire DTOs; neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.
+    </li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="d1" title="1 · Unbounded closed-stdin retry in reconnect_held" recommendation="Drop">
+    <p>
+      <strong>What happens:</strong> When initial attach or reconnect receives <code>Answered::Waiting</code> with stdin closed
+      (e.g., <code>/dev/null</code> or a closed pipe), <code>reconnect_held</code> sets <code>fd.fd = -1</code> and keeps retrying
+      every &le;2&nbsp;s until the server answers <code>Hosted</code>, <code>Ended</code>, or <code>OtherRevision</code>.
+      If the Machine server itself dies permanently mid-wait, a closed-stdin caller never detaches on its own (matching an interactive
+      terminal where nobody presses <code>Ctrl+]</code>).
+    </p>
+    <p>
+      <strong>Recommendation &mdash; Drop:</strong> Keep parity with interactive terminals. Normal headless automation uses batch/worker
+      mode rather than <code>attach_with_terminal</code>, and a running server always resolves <code>Waiting</code> to <code>Hosted</code>
+      or <code>Ended</code>. File a follow-up only if scripted/piped <code>lf session resume</code> callers need a bounded wait when the
+      Machine server dies mid-settlement.
+    </p>
+    <div data-choice="q1" data-label="1 · Closed-stdin retry in reconnect_held">
+      <button data-value="1a">1a · Drop (keep current parity with interactive views)</button>
+      <button data-value="1b">1b · File Task to cap closed-stdin retry when the server disappears</button>
+    </div>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Bound closed-stdin reconnect wait when held terminal server stops answering"}'>File follow-up Task</button>
+    </p>
+  </lf-component>
+
+  <h3>Dropped findings</h3>
+  <ul>
+    <li><strong>Overloaded <code>attached_pid</code> column on held terminals</strong> &mdash; Drop: <code>Registry::held_terminal</code> already separates live server ownership from crashed-server orphans without a 6-query staged SQLite migration.</li>
+    <li><strong><code>Unsettled::record</code> passing raw holder <code>code</code> to <code>store.end_terminal</code> on server-down takeovers</strong> &mdash; Drop: pre-existing outside LOO-1095; only affects a late viewer reconnecting to the superseded terminal ID after a server-down move, and <code>None</code> (unknown exit) must stay distinct from <code>Some(0)</code>.</li>
+    <li><strong>Brief <code>held_terminal == None</code> window after <code>Pass::Ended</code> (&gt;800&nbsp;ms <code>SETTLE_WAIT</code>) or <code>Command::Resolved</code></strong> &mdash; Drop: Layer 1 (<code>Departure</code>-only takeover) and <code>Settled::new</code> already guarantee the real exit code, diagnostic line, and <code>agent_exit_code</code> survive.</li>
+    <li><strong>Internal <code>registry::Waiting</code> vs. broader <code>ConnectError</code> enum</strong> &mdash; Drop: keeping <code>Waiting</code> beside <code>OtherRevision</code> preserves <code>!err.is::&lt;engine::Error&gt;()</code> without churning unrelated callers.</li>
+  </ul>
+</section>

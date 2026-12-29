@@ -1,10 +1,31 @@
 at: b96c2a06bc6410f2cddabd9ec76e5be93f135fd5
 first:
   - path: rust/loopflow-execution/src/harness/exit.rs
-    why: exit line type carried through settlement
+    why: deletes attachment_lost; unifies Settled::new and Departure proof
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: chat path checks departure and NativeOutcome::failed
+  - path: rust/loopflow-execution/src/transport.rs
+    why: 800 ms settlement fallback reuses Settled::new
+  - path: rust/loopflow-execution/src/transport/lifetime.rs
+    why: client watcher ignores non-departure detachment
+  - path: rust/loopflow-execution/src/transport/hosted.rs
+    why: stores string departure and prints single exit line
+  - path: rust/loopflow-storage/src/process.rs
+    why: decodes AgentProcessState.session_id as LfSessionId
+  - path: rust/loopflow-execution/src/harness/agent_process.rs
+    why: reaper skips agents owned by a live held terminal
+  - path: rust/loopflow-execution/src/ops/recovery.rs
+    why: threads held predicate into reap_agent_processes
+  - path: rust/loopflow/src/server/recovery.rs
+    why: passes terminals.held_terminal into recovery settle
   - path: rust/loopflow-execution/src/transport/registry.rs
-    why: attach waits for settlement
+    why: registers live before record_opened; returns Waiting
   - path: rust/loopflow-execution/src/transport/relay.rs
-    why: relays failure to the terminal
+    why: unifies finish_local_view; keeps closed-stdin retry waiting
   - path: rust/loopflow-execution/src/transport/registry_tests.rs
-    why: regression test
+    why: tests closed-stdin first attach through Waiting to Ended(24)
+  - path: rust/loopflow/tests/context_launch_tests.rs
+    why: restores Codex fail-terminal exit 24 resume assertion
+hide:
+  - path: rust/loopflow/src/server/wake.rs
+    why: existing test callers updated for held predicate

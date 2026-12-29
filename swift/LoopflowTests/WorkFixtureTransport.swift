@@ -34,6 +34,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
+    private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
@@ -47,6 +48,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
+    private var viewerFailure: ServerError?
     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
     private var loseCheckpointResponse = false
     private(set) var checkpointReads: [WaitingStop.ID] = []
@@ -865,6 +867,7 @@ extension WorkFixtureTransport {
 
     func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
         callCount += 1
+        sessionFeedOpens[.init(machine: machine, id: id), default: 0] += 1
         let (stream, continuation) = AsyncThrowingStream<Session, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         guard isAvailable(machine), let session = sessions[machine]?[id] else {
             continuation.finish(throwing: FixtureError.offline)
@@ -926,8 +929,11 @@ extension WorkFixtureTransport {
         closedShells.append(id)
     }
 
+    func failViewerLaunch(_ error: ServerError) { viewerFailure = error }
+
     func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) throws {
         callCount += 1
+        if let viewerFailure { throw viewerFailure }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let reading = sessions[machine]?[session] else { throw FixtureError.invalidFixture }
         viewerLaunches.append((viewer, session, machine))

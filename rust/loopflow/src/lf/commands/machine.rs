@@ -3,17 +3,15 @@
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use std::io::{self, IsTerminal, Write};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use crate::lf::{MachineAuthCommand, MachineCommand, OndemandCommand};
 use loopflow_execution::machine::client::{service_is_stopped, Connection};
 use loopflow_execution::machine::connection::{
-    find_machine, install_command, local_machine, pinned_install_command, probe, probe_machine,
-    report_version, update_command, verify_identity, ConnectionFailure, FailureKind,
-    INSTALL_COMMAND,
+    find_machine, local_machine, pinned_install_command, probe, probe_machine, report_version,
+    update_command, verify_identity, ConnectionFailure, FailureKind,
 };
 use loopflow_execution::machine::login;
-use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
@@ -542,7 +540,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                     if !confirm_install(target)? {
                         return Err(error);
                     }
-                    install_remote(target).await?;
+                    let ssh = install_ssh(target)?;
+                    let name = label.clone();
+                    tokio::task::spawn_blocking(move || super::install::install_bare(ssh, &name))
+                        .await??;
                     probe(target, false).await?
                 }
                 result => result?,
@@ -1002,12 +1003,7 @@ fn update(label: &str) -> anyhow::Result<()> {
         Ok((machine, rental.is_some()))
     })?;
     let name = machine.name();
-    let ssh_args = bounded_ssh_args(&machine.route, false)?;
-    let ssh = || {
-        let mut command = Command::new("ssh");
-        command.args(&ssh_args);
-        command
-    };
+    let ssh = install_ssh(&machine.route)?;
     let remote = RemoteInstall::probe(ssh(), &machine.id, private)
         .with_context(|| format!("inspect {name} before updating it"))?;
     let local = crate::build_info::BUILD_VERSION;
@@ -1058,7 +1054,10 @@ fn local_status(machine: Machine) -> MachineStatus {
 }
 
 fn confirm_install(target: &str) -> anyhow::Result<bool> {
-    eprint!("No lf on {target}. Install it with the published installer? [Y/n]: ");
+    eprint!(
+        "No lf on {target}. Install lf {}? [Y/n]: ",
+        crate::build_info::BUILD_VERSION
+    );
     io::stderr().flush()?;
     let mut answer = String::new();
     if io::stdin().read_line(&mut answer)? == 0 {
@@ -1070,31 +1069,13 @@ fn confirm_install(target: &str) -> anyhow::Result<bool> {
     ))
 }
 
-async fn install_remote(target: &str) -> anyhow::Result<()> {
-    // Recheck on the target: another add may have installed it while we asked.
-    let command = format!(
-        "{}; if ! command -v lf >/dev/null 2>&1; then {INSTALL_COMMAND}; fi",
-        remote_path()
-    );
-    let status = tokio::process::Command::new("ssh")
-        .args(loopflow_execution::machine_route::bounded_ssh_args(
-            target, false,
-        )?)
-        .arg(command)
-        .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true)
-        .status()
-        .await
-        .context("could not run remote installer")?;
-    if !status.success() {
-        return Err(anyhow!(
-            "remote installer failed on {target:?}; retry with `{}`",
-            install_command(target)
-        ));
-    }
-    Ok(())
+fn install_ssh(target: &str) -> anyhow::Result<impl Fn() -> Command + 'static> {
+    let args = bounded_ssh_args(target, false)?;
+    Ok(move || {
+        let mut command = Command::new("ssh");
+        command.args(&args);
+        command
+    })
 }
 
 fn default_label(target: &str) -> String {

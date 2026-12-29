@@ -43,6 +43,8 @@ impl Machines {
 [ -e "$0.offline" ] && exit 255
 for arg in "$@"; do remote_command="$arg"; done
 cd '{remote}' || exit 1
+# Keep the host's Homebrew and local executables out of the simulated remote PATH.
+remote_command=$(printf '%s' "$remote_command" | /usr/bin/sed -E '/^export PATH=/s@:(/opt/homebrew|/usr/local)/s?bin@@g')
 exec env -i HOME='{remote}' PATH='{remote}/bin:/usr/bin:/bin' bash -c "$remote_command"
 "#,
                 remote = remote.display(),
@@ -167,22 +169,11 @@ esac
     }
 
     fn missing_remote(&self) {
-        let bin = self.root.path().join("remote/.local/bin");
-        fs::rename(bin.join("lf"), bin.join("lf-published")).unwrap();
-        // The download side effect is replaced, not the add/install/probe workflow.
+        fs::remove_file(self.root.path().join("remote/.local/bin/lf")).unwrap();
+        // A confirmation can reach the platform probe, never a real promotion.
         executable(
-            &self.root.path().join("remote/bin/curl"),
-            &format!(
-                r#"#!/bin/sh
-cat <<'INSTALLER'
-cp '{}' '{}'
-echo installed > '{}'
-INSTALLER
-"#,
-                bin.join("lf-published").display(),
-                bin.join("lf").display(),
-                self.root.path().join("installed").display()
-            ),
+            &self.root.path().join("remote/bin/uname"),
+            "#!/bin/sh\necho SunOS\n",
         );
     }
 
@@ -928,64 +919,54 @@ fn missing_lf_never_installs_from_status_batch_json_or_nonterminal() {
     let error = status[0]["error"].as_str().unwrap();
     assert!(error.contains("no lf on the remote"), "{error}");
     assert!(error.contains("install.sh"), "{error}");
-    assert!(!fixture.run(&["machine", "add", "mini"]).status.success());
-    assert!(!fixture
-        .terminal(&["-b", "machine", "add", "mini"], "\n")
-        .status
-        .success());
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini", "--json"], "\n")
-        .status
-        .success());
-    assert!(!fixture.root.path().join("installed").exists());
+    for output in [
+        fixture.run(&["machine", "add", "mini"]),
+        fixture.terminal(&["-b", "machine", "add", "mini"], "\n"),
+        fixture.terminal(&["machine", "add", "mini", "--json"], "\n"),
+    ] {
+        assert!(!output.status.success());
+        let screen = String::from_utf8_lossy(&output.stderr);
+        assert!(!screen.contains("[Y/n]"), "{screen}");
+    }
+    assert!(!fixture.root.path().join("remote/.local/bin/lf").exists());
 }
 
 #[test]
-fn interactive_add_offers_install_defaults_yes_and_records_the_new_identity() {
+fn interactive_add_offers_this_build_and_declining_registers_nothing() {
     let fixture = Machines::new();
     fixture.missing_remote();
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini"], "n\n")
-        .status
-        .success());
-    assert!(!fixture.root.path().join("installed").exists());
+    let output = fixture.terminal(&["machine", "add", "mini"], "n\n");
+    assert!(!output.status.success());
+    let screen = String::from_utf8_lossy(&output.stderr);
+    let version = loopflow::build_info::BUILD_VERSION;
+    assert!(
+        screen.contains(&format!("Install lf {version}? [Y/n]")),
+        "{screen}"
+    );
     let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
-    assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
-    assert!(fixture.root.path().join("installed").exists());
-    let machines = fixture.json(&["machine", "ls", "--json"]);
-    assert_eq!(machines[0]["id"], "home_11111111111111111111111111111111");
-    fs::remove_file(fixture.root.path().join("installed")).unwrap();
-    assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
-    assert!(!fixture.root.path().join("installed").exists());
 }
 
 #[test]
-fn broken_existing_lf_and_failed_installer_do_not_register_a_machine() {
+fn broken_existing_lf_and_failed_install_do_not_register_a_machine() {
     let fixture = Machines::new();
-    fixture.missing_remote();
-    let bin = fixture.root.path().join("remote/.local/bin");
-    executable(&bin.join("lf"), "#!/bin/sh\nexit 127\n");
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini"], "\n")
-        .status
-        .success());
-    assert!(!fixture.root.path().join("installed").exists());
-    fs::remove_file(bin.join("lf")).unwrap();
-    let attempted = fixture.root.path().join("installer-attempted");
     executable(
-        &fixture.root.path().join("remote/bin/curl"),
-        &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"touch '{}'\" 'exit 1'\n",
-            attempted.display()
-        ),
+        &fixture.root.path().join("remote/.local/bin/lf"),
+        "#!/bin/sh\nexit 127\n",
     );
-    assert!(!fixture
-        .terminal(&["machine", "add", "mini"], "y\n")
-        .status
-        .success());
-    assert!(attempted.exists());
+    let broken = fixture.terminal(&["machine", "add", "mini"], "\n");
+    assert!(!broken.status.success());
+    assert!(!String::from_utf8_lossy(&broken.stderr).contains("[Y/n]"));
+
+    fixture.missing_remote();
+    let failed = fixture.terminal(&["machine", "add", "mini"], "y\n");
+    assert!(!failed.status.success());
+    let screen = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        screen.contains("remote must run macOS or Linux"),
+        "{screen}"
+    );
     let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");

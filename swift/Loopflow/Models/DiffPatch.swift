@@ -59,7 +59,6 @@ public struct ReviewDiff: Equatable, Sendable {
                 file.lines.append(.line(ReviewLine(kind: .context, text: String(line.dropFirst()), old: old, new: new)))
                 old += 1; new += 1
             }
-            // `\ No newline at end of file` and the final empty split carry no line.
         }
         if let current { files.append(current.build()) }
         return ReviewDiff(files: files)

@@ -79,8 +79,8 @@ actor HeldServer: ServerCarrier {
 
     func inspectCreation(_ id: UUID) { unconfirmed = id }
 
-    private var truncatedPatch: String?
-    func showTruncatedPatch(_ patch: String) { truncatedPatch = patch }
+    private var truncatedHunk: String?
+    func showTruncatedHunk(_ hunk: String) { truncatedHunk = hunk }
 
     static let changedPath = "src/changed.swift"
     private static let changedLines = (4...100).map { "    case step\($0)" }
@@ -611,12 +611,16 @@ actor HeldServer: ServerCarrier {
             answer(id, result: try XCTUnwrap(response["result"]))
         case "request" where kind == "work.diff" && operation?["path"] as? String == Self.changedPath:
             let path = Self.changedPath
-            let patch = ["diff --git a/\(path) b/\(path)", "--- a/\(path)", "+++ b/\(path)", "@@ -3,0 +4,97 @@"]
-                + Self.changedLines.map { "+" + $0 }
+            let hunk = truncatedHunk ?? "@@ -3,0 +4,97 @@\n+" + Self.changedLines.joined(separator: "\n+")
+            let patch = """
+                diff --git a/\(path) b/\(path)
+                --- a/\(path)
+                +++ b/\(path)
+                \(hunk)
+                """
             answer(id, result: [
                 "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
-                "path": path, "patch": truncatedPatch ?? patch.joined(separator: "\n"),
-                "binary": false, "truncated": truncatedPatch != nil,
+                "path": path, "patch": patch, "binary": false, "truncated": truncatedHunk != nil,
             ])
         case "request" where kind == "work.changes":
             answer(id, result: [

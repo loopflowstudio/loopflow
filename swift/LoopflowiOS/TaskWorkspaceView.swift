@@ -855,6 +855,16 @@ struct TaskDiffView: View {
         let target: Int?
         let binary: Bool
         let truncated: Bool
+
+        @concurrent
+        init(_ snapshot: TaskDiffSnapshot, line: Int?) async {
+            let file = snapshot.binary ? nil : ReviewDiff.parse(snapshot.patch).files.first
+            binary = snapshot.binary || file?.status == .binary
+            truncated = snapshot.truncated
+            rows = binary ? [] : file?.rows ?? []
+            maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
+            target = if let line { rows.firstIndex { $0.new == line } } else { nil }
+        }
     }
 
     var body: some View {
@@ -890,14 +900,7 @@ struct TaskDiffView: View {
         do {
             let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
             guard !Task.isCancelled else { return }
-            let patch = await Task.detached { [line] in
-                let file = snapshot.binary ? nil : ReviewDiff.parse(snapshot.patch).files.first
-                let binary = snapshot.binary || file?.status == .binary
-                let rows = binary ? [] : file?.rows ?? []
-                let maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
-                let target = line.flatMap { number in rows.firstIndex { $0.new == number } }
-                return Patch(rows: rows, maximum: maximum, target: target, binary: binary, truncated: snapshot.truncated)
-            }.value
+            let patch = await Patch(snapshot, line: line)
             guard !Task.isCancelled else { return }
             if let line, patch.target == nil {
                 sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))

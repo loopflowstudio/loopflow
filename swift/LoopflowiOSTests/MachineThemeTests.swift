@@ -250,10 +250,7 @@ final class MachineThemeTests: XCTestCase {
     func testTaskDiffViewRendersDiffSurfaceAcrossThemes() async throws {
         let server = try HeldServer(machineID: machineID)
         let path = HeldServer.changedPath
-        await server.showTruncatedPatch("""
-            diff --git a/\(path) b/\(path)
-            --- a/\(path)
-            +++ b/\(path)
+        await server.showTruncatedHunk("""
             @@ -40,5 +40,6 @@
              func reconnect() async throws {
             -    let mode = Mode.offline
@@ -269,7 +266,7 @@ final class MachineThemeTests: XCTestCase {
         let view = MobileSheetContainerView(stack: sheet) { _ in
             TaskDiffView(client: client, task: task, path: path, line: 42, sheet: sheet, machine: client.machineID)
         }
-        for theme in try [ThemeDefinition.light, .dark, builtin("Terracotta")] {
+        for theme in try captureThemes() {
             let image = try await capturePixels(themed(view, theme), name: "task-diff-\(theme.name)") { window in
                 try await Self.until {
                     window.firstView(UIScrollView.self) { $0.contentSize.width > $0.bounds.width } != nil

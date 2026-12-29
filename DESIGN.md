@@ -194,13 +194,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
 - **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI. When focused, it paints `codeWell` and publishes the result through `@Environment(\.ground)`. Otherwise it stays clear and inherits the ground.
 - **`CodeMetrics`, `CodeSurface`, and `RunRail`:** Companion reading surfaces sharing $O(1)$ gutter sizing (`CodeMetrics`), lazy per-line local syntax highlighting mapped to `LoopflowPalette` (`CodeSurface`), and ordered executed Run steps (`RunRail`).
-- **`DiffSurface`** renders unified patch hunks with `CodeMetrics` line-number gutters, `palette.diffLine` line and word highlights, and `.textSelection(.enabled)` across Desktop and Mobile. Pass `select:` on interactive views (such as Desktop **Changes** for cursor movement and Shift-click line notes); omit it on read-only sheets so taps do not recenter the cursor or compete with text selection. Pass row-level `inset:` (such as `Spacing.md` on Mobile) to align gutters and hunk headers with the sheet header while keeping the two-axis `ScrollView` and row fills full-bleed edge-to-edge.
-
-  ```swift
-  DiffSurface(rows: diff.rows, maximum: diff.maximum, cursor: diff.target, inset: Spacing.md)
-  ```
-
-  Precompute `maximum` off the main actor alongside `ReviewDiff.parse` so `DiffSurface` sizes its gutters in $O(1)$. When `cursor` is set, the surface centers that row with `selectionFill`.
+- **`DiffSurface`** renders selectable hunks with `palette.diffLine` line and word highlights. Compute `maximum` alongside the patch off the main actor for $O(1)$ gutter sizing. `cursor` centers and highlights a row. Desktop Changes passes `select:` for navigation and Shift-click notes. Read-only Mobile sheets omit it so taps leave text selection alone, and use `inset: Spacing.md` to align gutters with the header while fills span the screen.
 - **`HighlightedText`** renders an `AttributedString` that may contain `backgroundColor` runs, even on Mobile or with selection disabled. It draws run backgrounds on a non-selectable copy behind the text because TextKit drops them inside a selection. Apply layout modifiers such as `.font` and `.lineSpacing` to `HighlightedText` so both layers wrap together. Strings without backgrounds render once. Foreground-only syntax coloring can use `Text` directly.
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)

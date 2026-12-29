@@ -1,0 +1,205 @@
+<h1>Ship Review: LOO-1265 — Remove Legacy Held Session Exit Receipt Reader</h1>
+
+<p>
+  <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2395">#2395</a>
+  (<code>405e84fb0</code> on <code>jack/loo-1265-remove-the-legacy-held-session-exit-receipt</code>,
+  based on <code>3c76173e3</code>) ·
+  <strong>Scope:</strong> <code>loopflow-execution</code> (<code>transport/{registry,hosted,registry_tests}.rs</code>,
+  <code>harness/{exit,native_session}.rs</code>). No SQLite migration, wire DTO, or UI changes.
+</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li>
+    <strong>Orphaned Desktop shells clean up on restart:</strong> Removing <code>Meta.direct</code>
+    and its adoption bypass means a Desktop shell recorded in SQLite before its holder received the
+    <code>start</code> request is now closed and removed once the holder answers (or exits), instead
+    of remaining stuck as a running terminal row.
+  </li>
+  <li>
+    <strong>Held-terminal exit output drops dead launcher copy:</strong> Removes the unreachable
+    <code>Loopflow recorded diagnostics: &lt;path&gt;</code> line from <code>settle_exit</code>
+    (foreground sessions using <code>terminal_output.rs</code> are unaffected).
+  </li>
+  <li>
+    <strong>Live upgrades from post-LOO-1259 builds stay seamless:</strong> Every
+    <code>exit-record.json</code> written since LOO-1259 (<code>3ba7c6859</code>) already includes
+    <code>"request"</code> and omits <code>"diagnostics"</code>, and serde ignores the retired
+    <code>"direct"</code> key in existing <code>meta.json</code> files. Pre-LOO-1259 receipts
+    without <code>"request"</code> now log a warning and read as absent (the terminal row and
+    directory still clean up, while the legacy <code>agent_process</code> row is not settled).
+  </li>
+</ul>
+
+<p>Exercise normal quit, restart adoption, stale wake-preparation rejection, and orphaned shell cleanup:</p>
+
+<pre><code>ulimit -Sn 4096 &amp;&amp; env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib -- \
+  harness::exit:: \
+  transport::registry::tests::a_normal_quit_settles_the_hosted_provider \
+  transport::registry::tests::an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one \
+  transport::registry::tests::a_clean_exit_from_the_old_child_does_not_complete_a_prepared_wake \
+  transport::registry::tests::a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it \
+  transport::registry::tests::adoption_closes_a_shell_recorded_before_the_holder_received_its_start &lt; /dev/null</code></pre>
+
+<h2>How it works</h2>
+
+<p>
+  Every held terminal directory under <code>&lt;holder-state&gt;/&lt;terminal&gt;/</code> now has a
+  single owner per file and two occupant shapes — a <strong>Desktop shell</strong> (no
+  <code>exit-record.json</code>) or a <strong>direct held Session</strong> (has
+  <code>exit-record.json</code> and <code>native-client.json</code>):
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>File</th>
+      <th>Writer &amp; lifetime</th>
+      <th>Shape at <code>405e84fb0</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>meta.json</code></td>
+      <td>Server (<code>Meta::write</code>); terminal-lifetime</td>
+      <td><code>{ session: Option&lt;LfSessionId&gt;, request: String }</code> (<code>direct</code> removed; unknown keys ignored on read)</td>
+    </tr>
+    <tr>
+      <td><code>exit-record.json</code></td>
+      <td>Server (<code>keep_provider</code>); child-lifetime until <code>Settling</code> commits</td>
+      <td><code>ProviderReceipt { request: String, #[serde(flatten)] exit: ExitSettlement }</code> (<code>request</code> required; <code>capture</code> and <code>diagnostics</code> removed)</td>
+    </tr>
+    <tr>
+      <td><code>native-client.json</code></td>
+      <td>Server (<code>keep_provider</code>); removed when <code>finish_client</code> drains exit text</td>
+      <td><code>NativeStarted { exit: String, detach: String }</code> (unchanged)</td>
+    </tr>
+    <tr>
+      <td><code>exit.json</code></td>
+      <td>Holder (<code>terminal_holder.rs</code>); written when child exits</td>
+      <td><code>terminal_holder::wire::Exit</code> (unchanged)</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>1. Canonical receipt and terminal metadata (<code>transport/registry.rs</code>)</h3>
+
+<lf-diff path="rust/loopflow-execution/src/transport/registry.rs" lines="78-136">
+  <lf-note old-line="84">Removed <code>Meta.direct</code>: pre-LOO-1259 coexistence flag no longer needed now that <code>exit-record.json</code> presence distinguishes Sessions from shells.</lf-note>
+  <lf-note line="108">Required holder start <code>request</code>; pre-LOO-1259 receipts lacking it fail deserialization inside <code>read_kept</code> and log a warning.</lf-note>
+  <lf-note old-line="123">Deleted <code>LegacyExitRecord</code> and the <code>ProviderReceipt::read</code> wrapper; all callers now call <code>hosted::read_kept::&lt;ProviderReceipt&gt;</code> directly.</lf-note>
+</lf-diff>
+
+<h3>2. Adoption, wake-preparation mismatch, and readoption (<code>transport/registry.rs</code> &amp; <code>transport/hosted.rs</code>)</h3>
+
+<lf-diff path="rust/loopflow-execution/src/transport/registry.rs" lines="1050-1180">
+  <lf-note old-line="1093">Dropping the <code>!meta.direct</code> guard lets <code>adopt</code> and <code>retry</code> settle orphaned Desktop shells recorded before their holder received <code>start</code>.</lf-note>
+  <lf-note line="1093">Stale wake-preparation guard stays intact: if the server crashed while replacing a child, the old child's clean exit (<code>held.request</code>) does not match the prepared <code>receipt.request</code> and settles as lost.</lf-note>
+  <lf-note line="1169"><code>readopt</code> recovers provider PID/start-time whenever <code>exit-record.json</code> is present — no <code>meta.direct</code> flag required.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/transport/hosted.rs" lines="177-186">
+  <lf-note line="180">Live hosting reloads <code>ProviderReceipt</code> directly through <code>read_kept</code>.</lf-note>
+</lf-diff>
+
+<h3>3. Dead launcher diagnostics removed from settlement (<code>harness/exit.rs</code>)</h3>
+
+<lf-diff path="rust/loopflow-execution/src/harness/exit.rs" lines="22-96">
+  <lf-note old-line="29">Every callsite constructed <code>diagnostics: None</code> with <code>skip_serializing_if</code>, so no post-LOO-1259 receipt ever carried it.</lf-note>
+  <lf-note old-line="86">Removed the unreachable <code>Loopflow recorded diagnostics:</code> output branch.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Tightening <code>ProviderReceipt.request</code> and deleting <code>ExitSettlement.diagnostics</code></strong>
+    (instead of deleting only <code>LegacyExitRecord</code>): both were pre-LOO-1259 launcher shims
+    left unused since <code>3ba7c6859</code>. Keeping them would have left a dead output branch and
+    an optional field that every live writer populates.
+  </li>
+  <li>
+    <strong>Deleting <code>Meta.direct</code></strong> (instead of retaining it as a shell-vs-Session
+    flag): <code>exit-record.json</code> already owns whether a terminal hosts a direct Session in
+    <code>readopt</code>, and keeping <code>!meta.direct</code> in <code>adopt</code>/<code>retry</code>
+    was actively stranding orphaned Desktop shells.
+  </li>
+  <li>
+    <strong>Inlining <code>ProviderReceipt::read</code> in <code>405e84fb0</code></strong> (and
+    retiring the legacy-JSON fixture test): once legacy fallback was gone, <code>ProviderReceipt::read</code>
+    was a one-line wrapper over <code>read_kept</code>; the stale-wake test still exercises
+    <code>ProviderReceipt.request</code> matching against <code>held.request</code>.
+  </li>
+  <li>
+    <strong>Intentional cutover assumption:</strong> Assumes pre-LOO-1259 launchers have drained.
+    A leftover pre-LOO-1259 terminal mid-establishment would now settle early, and a pre-LOO-1259
+    <code>exit-record.json</code> lacking <code>request</code> would close its <code>held_terminals</code>
+    row without settling its <code>agent_process</code> row.
+  </li>
+  <li>
+    <strong>Security &amp; review scope:</strong> No changes to auth, credentials, telemetry, outbound
+    data, wire protocol, or SQLite schema — <code>lf security-review</code> and
+    <code>lf tech-review</code> are not needed.
+  </li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>
+    Corrected PR #2395 copy via <code>lf publish --body</code> to name <code>exit-record.json</code>
+    (server-written <code>ProviderReceipt</code>) rather than <code>exit.json</code> (the untouched
+    holder-written exit file), and clarified that live-upgrade verification targets older
+    post-LOO-1259 holders.
+  </li>
+  <li>
+    Removed the already-resolved <code>exit_record_file</code> stale doc-comment item from
+    <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> (the comment was already
+    deleted in <code>405e84fb0</code>).
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Retire pre-rev-5 terminal holder wire compatibility" recommendation="File Task">
+  <p>
+    <code>terminal_holder/wire.rs</code> and <code>transport/held.rs</code> still carry compatibility
+    branches for holders older than protocol revision 5 (<code>ChildIdentity.started_at: Option&lt;i64&gt;</code>,
+    <code>Source::supports_end()</code>, and <code>holder_revision &gt;= 3</code> checks). Separate
+    small-to-medium outcome touching <code>terminal_holder/wire.rs</code>,
+    <code>transport/held.rs</code>, <code>terminal_holder/tests.rs</code>, and
+    <code>harness/launch_matrix.rs</code> — ready once pre-rev-5 holders have drained.
+  </p>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Retire pre-rev-5 terminal holder wire compatibility"}'>File Task</button>
+  </p>
+</lf-component>
+
+<div data-choice="q2" data-label="2. Pre-merge live-upgrade check">
+  <p>
+    <strong>2. Live-upgrade smoke check:</strong> PR #2395 notes that a live holder left over from an
+    older post-LOO-1259 build was not exercised directly (unit tests and <code>transport_tests</code>
+    cover restart adoption and <code>ExitSettlement</code> / <code>ProviderReceipt</code>).
+  </p>
+  <button data-value="2a">2a — Merge once CI is green (Recommended)</button>
+  <button data-value="2b">2b — Exercise one live post-LOO-1259 holder exit before merge</button>
+</div>
+
+<h3>Dropped (no Task needed)</h3>
+<ul>
+  <li>
+    <strong>Keep <code>exit-record.json</code> and <code>native-client.json</code> separate:</strong>
+    <code>native-client.json</code> is removed when <code>finish_client</code> drains exit text while
+    <code>exit-record.json</code> remains until <code>Settling</code> commits.
+  </li>
+  <li>
+    <strong>Keep <code>Meta.request</code> separate from <code>ProviderReceipt.request</code>:</strong>
+    <code>Meta.request</code> is terminal-lifetime (start idempotency);
+    <code>ProviderReceipt.request</code> is child-lifetime across wake/switch cycles.
+  </li>
+  <li>
+    <strong>Keep <code>Unsettled::record</code> re-reading <code>exit-record.json</code>:</strong>
+    Avoids carrying settlement payloads in <code>Unsettled</code> across retries.
+  </li>
+</ul>

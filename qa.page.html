@@ -1,0 +1,14 @@
+<h1>QA: unnamed and blank-label peers</h1>
+<p>Debug <code>lf</code> from this branch, private <code>LF_HOME</code>, a fake <code>ssh</code> that exits 255. <code>config.yaml</code> held a peer under the key <code>'   '</code> (connection <code>ghost.invalid</code>) and one named <code>real</code>.</p>
+<h2>Works</h2>
+<ul>
+<li><code>lf machine ls</code>: unnamed peer prints <code>ghost.invalid  home_…</code>, no blank column or leading space; named peer unchanged.</li>
+<li><code>lf machine ls --check</code>: unnamed peer is listed by ID; reason has no <code>''</code> target.</li>
+<li><code>lf ready</code>: "another Machine: unreachable (…)" instead of a raw ID or empty quotes.</li>
+<li><code>lf machine update &lt;home_id&gt;</code>: reaches the SSH step and reports the failure by ID.</li>
+</ul>
+<h2>Still rough (not changed)</h2>
+<ul>
+<li><code>lf machine rm home_…</code> says "not found": <code>rm</code> deletes by config key, so a blank-key peer is removable only by passing the blank key itself. Every other admin command accepts the ID. Left alone because it changes <code>rm</code> semantics.</li>
+</ul>
+<h2>Not reached</h2><p>Protocol-incompatibility path (<code>incompatible_on</code>) needs a skewed remote <code>lf</code>; covered by unit tests only.</p>

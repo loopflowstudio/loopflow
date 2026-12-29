@@ -6,11 +6,11 @@ On a hub Machine, explicit CLI tracker sync (`lf work link sync <WORK>`, aliases
 
 This does **not** make the server the hub's only tracker client: short saves (`sync_after_save`) and `lf work claim` still make their bounded attempt from the CLI process. Docs and the PR say so; see `## Deferred findings`.
 
-**Headless acceptance check (demo):**
+**Headless acceptance check (demo):** Cargo rejected the standalone `machine_credentials` target because `autotests = false`. The same test lives in `tests/integration.rs` and fresh-home tests in `--lib local_planning::fresh_home_sync`.
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test machine_credentials headless_linear_credentials_publish_and_recover_without_keychain < /dev/null
+  cargo test -p loopflow --test integration machine_credentials::headless_linear_credentials_publish_and_recover_without_keychain < /dev/null
 ```
 
 With a `MachineServer` running for the test home (carrying `LF_TEST_MACHINE_LINEAR_URL`) and the CLI process invoked **without** `LF_TEST_MACHINE_LINEAR_URL`, `lf work link sync <id>` publishes both Tasks through the Machine server (proving the CLI never dials the tracker directly), and refuses with `"only the Machine server syncs with the tracker"` when the server is stopped. The error half is proved by the Pass 2 storage, drain and migration tests; a zero-errors-on-`confirmed` assertion here already passes at the base commit and proves nothing.
@@ -78,15 +78,7 @@ With a `MachineServer` running for the test home (carrying `LF_TEST_MACHINE_LINE
 
 ## Passes
 
-### Pass 1 — Wire `tracker.sync`, move sync execution out of `ops/task.rs`, and route CLI syncs through the Machine server
-
-- Add `ServerOperation::TrackerSync { directory, target: TrackerSyncTarget }` (`Work { selector }` | `Claim { work_id }`) in `rust/loopflow-execution/src/machine/wire.rs`; bump `REVISION`/`MIN_REVISION` 54 → 55 in Rust and `swift/Loopflow/Services/ServerProtocol.swift`.
-- Register `tracker.sync` (`Callers::LOCAL`, `Audience::Internal`, `Replay::Body`) in `rust/loopflow/src/server/catalog.rs`, add DTO fixtures (`tracker_sync.json`, `tracker_sync_claim.json` + responses) in `rust/loopflow-execution/tests/fixtures/dto/server/`, update `rust/loopflow/src/server/schema.rs`, and regenerate `tests/fixtures/dto/server_schema.json`.
-- Move `task_sync` (+ `sync_tracked_task`, `synced`) from `rust/loopflow-execution/src/ops/task.rs` into `rust/loopflow-execution/src/ops/tracker.rs` (`sync_work`), delete `sync_admitted`, and add one local-socket client helper `request_sync(directory, target)` using `Connection::open_at(&socket_path()?)`. The server's `Claim` arm calls `task_ownership::sync_claim`.
-- Wire `Operation::Server(ServerOperation::TrackerSync { .. })` in `rust/loopflow/src/server/service.rs` on `spawn_blocking`.
-- Split `rust/loopflow/src/lf/commands/tracker.rs` into CLI dispatch (`sync_task`: fresh-home/corrupt-store check → spoke SSH → no-tracker local check → `request_sync_work` over local socket) and served dispatch (`sync_task_served` for `Write::WorkLinkSync`: spoke SSH → direct `ops::tracker::sync_work` inside the server).
-- Update `rust/loopflow-execution/src/engine/creation.rs::start_conversation` so the job is `tracker half; then default-branch fetch`: under `after_reply` the tracker half is `sync_claim` in the server, and in the CLI `After` closure it is `request_sync(.., Claim)` (a warning when the server is stopped). The fetch follows in the calling process either way.
-- Update `ops/linear/*_tests.rs` calls from `ops::task::task_sync` to `ops::tracker::sync_work`; update `rust/loopflow/tests/machine_credentials.rs::headless_linear_credentials_publish_and_recover_without_keychain` to start a `MachineServer` with `LF_TEST_MACHINE_LINEAR_URL` (keeping the CLI env without that URL to prove tracker I/O runs only in the server), and add a test asserting `lf work link sync` refuses with `"only the Machine server syncs with the tracker"` when the server is stopped and routes `lf work create --run` post-create sync through the server.
+Pass 1 complete in `4195a5c3c` — local tracker.sync, explicit Work and admitted Claim, schema revision 55. Passed headless recovery/stopped-server, admitted publication + assignee, spoke tracker status, 26 catalog/schema/fresh-home tests, architecture and repo rules. Use `--test integration` for machine_credentials and machine_commands. Keep Git origin identity for Linear fixtures and disable HTTPS with Git config. Remaining verification includes focused Linear/Asana tests alongside Pass 2.
 
 ### Pass 2 — Clear `tracker_actions.error` on advance and clean historical confirmed rows
 

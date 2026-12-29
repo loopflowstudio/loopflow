@@ -1,0 +1,104 @@
+<h1>Ship review: install this build on bare SSH hosts</h1>
+<p><strong>Task:</strong> <code>900b91</code> · <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2380">#2380</a> · <strong>Head:</strong> <code>8584efa8f</code></p>
+<p>Interactive <code>lf machine add &lt;target&gt;</code> now installs the driving Machine's exact build through the shared remote promoter instead of piping the latest published <code>install.sh</code> over SSH. First contact starts with matching versions.</p>
+
+<h2>What changes for the person</h2>
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Before (<code>main</code>)</strong></p>
+<pre>$ lf machine add mini
+No lf on mini. Install it with the published installer? [Y/n]: y
+# runs curl …/releases/latest/download/install.sh | sh
+mini  mini
+warning: lf versions differ (remote 0.17.0, local 0.17.0+e7966415a)</pre>
+</div>
+<div slot="after">
+<p><strong>After (PR #2380)</strong></p>
+<pre>$ lf machine add mini
+No lf on mini. Install lf 0.17.0+e7966415a? [Y/n]: y
+Installing lf 0.17.0+e7966415a on mini…
+mini  mini
+
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a</pre>
+</div>
+</lf-component>
+
+<p>Try it against any SSH host without <code>lf</code>:</p>
+<pre>lf machine add &lt;target&gt; &amp;&amp; lf machine ls --check &lt;target&gt;</pre>
+<ul>
+<li><strong>Confirmation &amp; guards:</strong> declining the prompt, or running with <code>-b</code>, <code>--json</code>, or without a terminal, never installs and prints manual install instructions.</li>
+<li><strong>macOS destination check:</strong> fails before downloading if <code>/Applications</code> (or <code>$LF_APPLICATIONS_DIR</code>) is missing or unwritable, naming the directory.</li>
+<li><strong>Scheduling &amp; server:</strong> runs <code>lf install schedule</code> best-effort after promotion (on failure, warns with <code>lf --machine &lt;label&gt; install schedule</code> and still registers the Machine). The server stays off until the first peer connects.</li>
+</ul>
+
+<h2>How it works</h2>
+<p>One type—<code>RemoteTarget { expected, os, arch, cli, app }</code>—now represents the remote destination for both <code>lf machine add</code> and <code>lf machine update</code>. The only difference is <code>expected: Option&lt;MachineId&gt;</code>: <code>update</code> pins the saved Machine identity, while a bare host passes <code>None</code>. No SQLite schema or wire DTOs change.</p>
+
+<table>
+<tr><th>Caller</th><th>Probe</th><th>Expected ID</th><th>Package resolver &amp; promoter</th><th>Post-promote</th></tr>
+<tr><td><code>lf machine add</code> (bare host)</td><td><code>BARE_PROBE</code> (20s)</td><td><code>None</code></td><td><code>RemoteTarget::install</code> → <code>matching_package</code> → <code>PROMOTE</code> (300s)</td><td><code>lf install schedule</code> (20s, warn on error)</td></tr>
+<tr><td><code>lf machine update</code></td><td><code>PROBE</code> (20s)</td><td><code>Some(id)</code></td><td><code>RemoteTarget::install</code> → <code>matching_package</code> → <code>PROMOTE</code> (300s)</td><td>none</td></tr>
+<tr><td>Rental bootstrap</td><td>none (arch known)</td><td><code>None</code></td><td><code>promote_remote</code> → <code>PROMOTE</code> (300s, redacted diagnostics)</td><td>none</td></tr>
+</table>
+
+<p>Shared target type, bare-host probe, and <code>install_bare</code> in <code>remote.rs</code>:</p>
+<lf-diff path="rust/loopflow/src/lf/commands/install/remote.rs" lines="15-150">
+<lf-note line="17">Replaces <code>RemoteInstall</code>: the host's observed version returns separately from <code>probe_update</code>, so a bare host without a Machine ID shares the exact same validated target struct.</lf-note>
+<lf-note line="98">Rechecks <code>command -v lf</code> right before transfer in case another add installed <code>lf</code> while the prompt waited, then validates <code>$LF_APPLICATIONS_DIR</code> / <code>/Applications</code> writability on macOS before downloading a DMG.</lf-note>
+<lf-note line="129"><code>install_bare</code> runs the probe, delegates transfer + verification + atomic promotion to <code>target.install</code>, and schedules updates as a separate SSH call so <code>PROMOTE</code> stays unchanged for update and rentals.</lf-note>
+</lf-diff>
+
+<p>Interactive add dispatch in <code>machine.rs</code> and removal of the old <code>curl … | sh</code> installer:</p>
+<lf-diff path="rust/loopflow/src/lf/commands/machine.rs" lines="530-560">
+<lf-note line="544">Prints progress before the probe and potential multi-minute DMG fetch/transfer.</lf-note>
+<lf-note line="550"><code>spawn_blocking</code> keeps <code>run_ssh</code>'s internal <code>block_on</code> and the release build's blocking HTTP client off the Tokio async worker, and wraps failures with the target host name.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/machine.rs" lines="1060-1090">
+<lf-note line="1062">Names the exact build version in the confirmation prompt.</lf-note>
+<lf-note line="1077"><code>install_ssh</code> replaces the deleted <code>install_remote</code> helper and is shared with <code>update</code>.</lf-note>
+</lf-diff>
+
+<p><strong>Verification note:</strong> real promotion over loopback OpenSSH (<code>ssh_shells::machine_add_bare_host_over_ssh_installs_the_drivers_build</code>) is <code>#[cfg_attr(target_os = "macos", ignore)]</code> per repository rules so tests never touch <code>/Applications/Loopflow.app</code> on a live Mac; it runs on Linux CI. On macOS, unit tests cover <code>BARE_PROBE</code>, <code>RemoteTarget::parse</code>, and bare promotion with a stub candidate, and CLI tests exercise the real confirmation, non-interactive guards, and failed-probe path.</p>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+<li><strong>Remote candidate owns the install layout:</strong> <code>BARE_PROBE</code> proposes <code>$HOME/.local/bin/lf</code> (and <code>Loopflow.app</code> on macOS) instead of duplicating <code>install.sh</code>'s private-Home, <code>LF_INSTALL_DIR</code>, or <code>LF_INSTALL_CLI_ONLY</code> logic in shell. The candidate's <code>lf install promote</code> still enforces private-Home standalone CLI and store-ahead refusals.</li>
+<li><strong>Scheduling stays a separate SSH command:</strong> passed over adding a <code>schedule</code> toggle to the shared <code>PROMOTE</code> script, which would complicate three callers and require parsing stderr warnings out of the promotion receipt.</li>
+<li><strong>Server stays lazy:</strong> matches <code>release/install.sh</code> and <code>docs/server.md</code>. Starting the server during <code>add</code> would fail on Macs awaiting Login Items approval and leak detached daemons on private Homes.</li>
+<li><strong>Security posture:</strong> removes unpinned <code>curl …/releases/latest/download/install.sh | sh</code> from interactive <code>lf machine add</code>. Packages now verify <code>SHA256SUMS</code> (releases) or green <code>Packages (main)</code> artifacts (dev builds), then candidate <code>--version</code>, <code>install preflight --json</code> source revision, and macOS <code>hdiutil verify</code> + <code>codesign --verify --deep --strict</code> + <code>spctl --assess</code>. Probed paths are validated absolute single-line and shell-quoted. Because remote shell probing and promotion changed, run <code>lf security-review</code> before merging if an extra security pass is wanted.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+<li>Printed <code>Installing lf &lt;version&gt; on &lt;target&gt;…</code> to stderr after confirming so multi-minute package downloads and transfers are not silent (<code>machine.rs</code>).</li>
+<li>Wrapped <code>install_bare</code> errors with <code>could not install lf on &lt;target&gt;</code> so failures name the operation and host (<code>machine.rs</code>), and asserted both lines in <code>machine_commands.rs</code>.</li>
+<li>Refreshed <code>.lf/scratch/tour.yaml</code> to <code>8584efa8f</code> and republished PR #2380.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Added Machines drift back to stable on the next scheduled update" recommendation="File Task">
+<p><code>install_bare</code> schedules updates using the host's default stream (<code>stable</code>). When a driver on <code>dev</code> adds a bare host, first contact matches, then the next daily scheduled update moves the remote back to <code>stable</code> until <code>lf machine update</code> runs again. Should an added Machine record or follow its driver's stream?</p>
+<button data-lf='{"kind":"work.create","title":"Decide update stream for Machines added from a non-stable driver"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Non-interactive MissingLf hint still points to curl …/latest/install.sh" recommendation="Drop">
+<p><code>lf machine add -b</code>, <code>--json</code>, and <code>lf machine ls --check</code> still print <code>ssh &lt;target&gt; 'curl …/latest/download/install.sh | sh'</code> when <code>lf</code> is missing. Leaving it keeps a working copy-paste fix when no terminal is attached (and <code>lf machine update</code> repairs any skew); alternatives are hinting interactive <code>lf machine add &lt;target&gt;</code> instead, or adding a batch consent flag like <code>--install</code>.</p>
+<button data-lf='{"kind":"work.create","title":"Align non-interactive MissingLf install hint or add --install flag to lf machine add"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+<li><strong>Fold <code>bootstrap_rental</code> into <code>install_bare</code>:</strong> adds an unnecessary SSH probe round-trip to every rental startup and touches the Daytona diagnostic redaction path for minor deduplication.</li>
+<li><strong><code>BARE_PROBE</code> vs <code>connection::probe</code> PATH difference:</strong> no real host hits a mismatch; if they ever disagree, the second probe fails cleanly and registers nothing.</li>
+<li><strong>Headless Mac awaiting Login Items approval:</strong> server stays lazy by design (matching <code>install.sh</code> and <code>docs/server.md</code>); the first <code>lf --machine &lt;label&gt; …</code> surfaces the approval error.</li>
+<li><strong>Private-Home SSH host on macOS fetching an unused DMG:</strong> no real SSH host lands in a private Home outside test fixtures, and <code>install promote</code> still safely installs the standalone CLI.</li>
+</ul>
+
+<h3>Open questions</h3>
+<ol>
+<li><strong>Stream decay (Finding 1):</strong> (a) File a Task to align an added Machine's update stream with its driver, or (b) leave newly added Machines on <code>stable</code> and rely on <code>lf machine update</code>?</li>
+<li><strong>Non-interactive hint (Finding 2):</strong> (a) Keep the <code>curl …/latest/install.sh</code> hint as-is, (b) change the hint to recommend interactive <code>lf machine add &lt;target&gt;</code>, or (c) file a Task for a batch consent flag (<code>lf machine add --install</code>)?</li>
+</ol>

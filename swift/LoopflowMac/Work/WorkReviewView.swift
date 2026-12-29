@@ -185,7 +185,7 @@ struct WorkReviewView: View {
 
     static func baseURL(machine: String, local: String?, directory: String, path: String) -> URL? {
         guard machine == local, directory.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: directory).appending(path: path)
+        return URL(fileURLWithPath: directory).appending(path: path).standardized
     }
 
     private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,

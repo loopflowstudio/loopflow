@@ -633,7 +633,7 @@ public struct SessionChatView: View {
         }
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
-        .background(palette.surfaceMuted)
+        .ground(\.surfaceMuted)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
     }
 

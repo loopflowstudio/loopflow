@@ -656,7 +656,10 @@ struct WorkCompanionTests {
             #expect(!ReviewPageItem.isCompiledPath(invalid))
         }
         #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
-        #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+        for localPath in [path, ".lf/scratch/./review.html", ".lf/scratch/../scratch/review.html"] {
+            let base = WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: localPath)
+            #expect(base == URL(fileURLWithPath: "/repo/.lf/scratch/review.html"))
+        }
     }
 }
 

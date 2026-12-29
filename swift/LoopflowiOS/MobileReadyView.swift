@@ -77,7 +77,7 @@ struct MobileReadyView: View {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                     .padding(Spacing.md)
-                    .background(palette.surfaceMuted)
+                    .ground(\.surfaceMuted)
                 }
             }
             .refreshable { retry() }

@@ -7,7 +7,7 @@
 use crate::server::catalog::{self, PeerContext, Runs};
 use std::path::{Path, PathBuf};
 
-use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
+use super::memory::{self, Change as MemoryChange, MemorySaved};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -349,11 +349,11 @@ writes! {
     #[serde(rename = "memory.add")]
     MemoryAdd {
         repository: RepositoryId,
-        target: MemoryTarget,
+        work_id: WorkId,
         body: String,
     } => MemorySaved;
-    { target, body, repository } => memory::write_repository(repository, MemoryChange::Add {
-        target,
+    { work_id, body, repository } => memory::write_repository(repository, MemoryChange::Add {
+        owner: work_id,
         text: body,
         source: "server",
     })?,
@@ -367,14 +367,15 @@ writes! {
     } => MemorySaved;
     { id, body, repository } => memory::write_repository(repository, MemoryChange::Edit { id, text: body })?,
 
-    /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.
+    /// `lf memory promote`: move a note to the selected ancestor; null moves it one step up.
     #[serde(rename = "memory.promote")]
     MemoryPromote {
         repository: RepositoryId,
         id: String,
-        target: MemoryTarget,
+        #[serde(deserialize_with = "Option::deserialize")]
+        target: Option<WorkId>,
     } => MemorySaved;
-    { id, target, repository } => memory::write_repository(repository, MemoryChange::Promote { id, target })?,
+    { id, target, repository } => memory::write_repository(repository, MemoryChange::Promote { id, target: target.as_ref() })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.
     #[serde(rename = "memory.retire")]

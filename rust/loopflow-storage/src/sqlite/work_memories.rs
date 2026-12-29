@@ -287,6 +287,30 @@ impl SqliteStore {
         )
     }
 
+    pub fn list_repository_memory(
+        &self,
+        repository: MemoryRepository<'_>,
+        selected: &WorkId,
+        local: bool,
+        retired: bool,
+    ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        repository.check_selected(&snapshot)?;
+        let (resolved, entries) = read_memory_in(
+            &snapshot,
+            repository.path,
+            selected,
+            MemoryFilter {
+                local,
+                retired,
+                text: None,
+            },
+        )?;
+        repository.check_owner(&snapshot, repository.path, Some(&resolved))?;
+        Ok((resolved, entries))
+    }
+
     /// Resolve an ID or unique prefix within one planning channel.
     pub fn find_memory(&self, repo: &str, prefix: &str) -> StoreResult<Option<MemoryId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -435,19 +459,28 @@ impl SqliteStore {
     ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let ancestry = WorkAncestry::new(&snapshot, repo);
-        let mut chain = ancestry.ancestors(selected)?;
-        let Some(resolved) = chain.first().cloned() else {
-            return Err(StoreError::InvalidData(
-                "memory owner is unresolved in this repository".into(),
-            ));
-        };
-        if filter.local {
-            chain.truncate(1);
-        }
-        let entries = scoped_entries(&snapshot, repo, &chain, chain.last(), filter)?;
-        Ok((resolved, entries))
+        read_memory_in(&snapshot, repo, selected, filter)
     }
+}
+
+fn read_memory_in(
+    snapshot: &Connection,
+    repo: &str,
+    selected: &WorkId,
+    filter: MemoryFilter<'_>,
+) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
+    let ancestry = WorkAncestry::new(snapshot, repo);
+    let mut chain = ancestry.ancestors(selected)?;
+    let Some(resolved) = chain.first().cloned() else {
+        return Err(StoreError::InvalidData(
+            "memory owner is unresolved in this repository".into(),
+        ));
+    };
+    if filter.local {
+        chain.truncate(1);
+    }
+    let entries = scoped_entries(snapshot, repo, &chain, chain.last(), filter)?;
+    Ok((resolved, entries))
 }
 
 /// Drops the newlines around a body, such as the one piped input ends with.
@@ -511,6 +544,19 @@ mod tests {
         let walk = store
             .work_context_walk(Some(repo), &[owner.as_str()], None)
             .unwrap();
+        let id = store.repository_id(repo).unwrap().unwrap();
+        let (_, listed) = store
+            .list_repository_memory(
+                MemoryRepository {
+                    path: repo,
+                    id: &id,
+                },
+                &owner,
+                false,
+                false,
+            )
+            .unwrap();
+        assert_eq!(listed, walk.memories);
         let notes = walk.memories;
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].body, "Review this");
@@ -683,6 +729,12 @@ mod tests {
             id: &second,
         };
         let revision = store.planning_revision().unwrap();
+        for (repository, owner) in [(stale, &root), (current, &child)] {
+            assert!(matches!(
+                store.list_repository_memory(repository, owner, false, false),
+                Err(crate::StoreError::InvalidAuthority(_))
+            ));
+        }
         let retained = MemoryLookup::Prefix(current, child_note.as_str());
         for refused in [
             store.edit_memory(MemoryLookup::Prefix(stale, root_note_id.as_str()), "Stale"),

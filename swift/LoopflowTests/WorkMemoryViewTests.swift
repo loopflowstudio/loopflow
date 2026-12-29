@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct WorkMemoryViewTests {
-    @Test func savingAFocusedEditorKeepsTheNoteVerbatim() async throws {
+    @Test func savingAFocusedEditorKeepsTheNoteVerbatimWithoutACheckout() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
         let fixture = try WorkCLIFixture()
@@ -17,11 +17,12 @@ struct WorkMemoryViewTests {
         let task = try #require(created["task"] as? [String: Any])
         let id = try #require(task["id"] as? String)
         let repository = try #require(task["parent_id"] as? String)
-        let server = LocalServerFixture(fixture.lf)
+        try FileManager.default.removeItem(at: fixture.repo)
+        let lf = try BuiltLf(home: fixture.root)
+        let server = LocalServerFixture(lf)
         do {
-            let view = WorkMemoryView(repository: WorkId(repository), directory: fixture.repo.path,
-                                      target: .task(id), name: "Probe",
-                                      query: fixture.lf.query(server))
+            let view = WorkMemoryView(repository: WorkId(repository), work: WorkId(id),
+                                      name: "Probe", query: lf.query(server))
             let size = NSSize(width: 620, height: 560)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                   backing: .buffered, defer: false)

@@ -5,10 +5,11 @@ servers together to protocol revision 57 (`x-revision: 57`,
 `x-min-revision: 57`). Older clients receive `incompatible` at handshake. No
 SQLite migration is required.
 
-Rebuild interactive Review pages with `lf page build`. The browser sends the
-protocol revision stored at build time, and existing Review pages stamping
-`memory.add` or `memory.promote` with the retired `{"kind":…}` target objects
-are rejected.
+Before rebuilding interactive Review pages, replace any `{"kind":…}` target
+objects in `data-lf` with a Work address or ID. Use `work_id` for `memory.add`
+and `target` for `memory.promote`. For an ambient target, omit the field to
+save to the page's Work or promote one level up. Run `lf page build` so the
+browser sends the new protocol revision.
 
 For custom clients:
 

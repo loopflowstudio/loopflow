@@ -954,6 +954,18 @@ fn admit(spec: &OperationSpec, local_authority: bool, origin: &Origin) -> Result
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
 pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
+    if let Read::MemoryList {
+        repository: requested,
+        ..
+    } = &read
+    {
+        if requested != repository {
+            return Err(Error::new(
+                ErrorCode::Invalid,
+                "Memory belongs to another repository",
+            ));
+        }
+    }
     if let Some(work) = read.routing_work() {
         crate::lf::commands::work_route::require_peer_task(repository, work)
             .map_err(unavailable)?;
@@ -6092,7 +6104,7 @@ mod tests {
         }
     }
 
-    async fn request(client: &mut Client, id: &str, operation: Read) -> serde_json::Value {
+    async fn read_request(client: &mut Client, id: &str, operation: Read) -> ServerMessage {
         client
             .send(&ClientMessage::Request {
                 id: id.into(),
@@ -6101,17 +6113,23 @@ mod tests {
             })
             .await;
         loop {
-            match client.receive().await.unwrap() {
-                ServerMessage::Response { id: of, result, .. } if of == id => return result,
-                ServerMessage::Error {
-                    id: Some(of),
-                    message,
-                    ..
-                } if of == id => {
-                    panic!("{id} failed: {message}")
+            let reply = client.receive().await.unwrap();
+            match &reply {
+                ServerMessage::Response { id: of, .. }
+                | ServerMessage::Error { id: Some(of), .. }
+                    if of == id =>
+                {
+                    return reply
                 }
                 _ => {}
             }
+        }
+    }
+
+    async fn request(client: &mut Client, id: &str, operation: Read) -> serde_json::Value {
+        match read_request(client, id, operation).await {
+            ServerMessage::Response { result, .. } => result,
+            other => panic!("{id} failed: {other:?}"),
         }
     }
 
@@ -6160,7 +6178,7 @@ mod tests {
     #[test]
     fn served_memory_requires_a_registered_repository_even_without_a_page_grant() {
         with_empty_home(async {
-            use crate::lf::commands::{memory::Target, write::Write};
+            use crate::lf::commands::write::Write;
             use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
 
             let store = home_store();
@@ -6182,7 +6200,7 @@ mod tests {
                 "unregistered",
                 Write::MemoryAdd {
                     repository: loopflow_model::durable::RepositoryId::new(),
-                    target: Target::Repository,
+                    work_id: loopflow_model::id::WorkId::new(),
                     body: "First note".into(),
                 },
             )
@@ -6222,12 +6240,10 @@ mod tests {
     #[test]
     fn served_memory_follows_the_registered_plan_even_without_a_checkout() {
         with_empty_home(async {
-            use crate::lf::commands::{
-                memory::Target,
-                write::{Write, WriteContext, WriteResult},
-            };
+            use crate::lf::commands::write::{Write, WriteContext, WriteResult};
             use loopflow_execution::engine::steer::SteerDeliveryContext;
             use loopflow_execution::machine::wire::{Selection, Sender};
+            use loopflow_model::id::WorkId;
 
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
@@ -6241,9 +6257,10 @@ mod tests {
             drop(repo);
             assert!(!path.exists());
             let path = path.to_str().unwrap();
+            let work = WorkId::parse(task.id.as_str()).unwrap();
             let add = |repository| Write::MemoryAdd {
                 repository,
-                target: Target::Ambient,
+                work_id: work.clone(),
                 body: "Keep the plan".into(),
             };
             let change = add(task.repository_id.clone());
@@ -6271,13 +6288,68 @@ mod tests {
             })
             .await
             .unwrap();
-            let note = store.show_memory(path, saved.id.as_str()).unwrap();
-            assert_eq!(note.owner.as_str(), task.repository_id.as_str());
+            let query = |work_id| Read::MemoryList {
+                repository: task.repository_id.clone(),
+                work_id,
+                local: false,
+                retired: false,
+            };
+            let mismatch = super::place_peer_read(
+                query(work.clone()),
+                &loopflow_model::durable::RepositoryId::new(),
+            )
+            .unwrap_err();
+            assert_eq!(mismatch.code, ErrorCode::Invalid);
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let list = super::place_peer_read(query(work.clone()), &task.repository_id).unwrap();
+            let result = request(&mut client, "offline", list.clone()).await;
+            assert_eq!(result["selected"], work.as_str());
+            assert_eq!(result["entries"][0]["id"], saved.id.as_str());
+            assert_eq!(result["entries"][0]["body"], "Keep the plan");
+
+            let other = loopflow_test_support::TestRepo::new();
+            let foreign = create_task(&store, &other, "Foreign");
+            let owner = WorkId::parse(foreign.id.as_str()).unwrap();
+            let reply = read_request(&mut client, "foreign", query(owner.clone())).await;
+            assert!(
+                matches!(
+                    reply,
+                    ServerMessage::Error {
+                        code: ErrorCode::Invalid,
+                        ..
+                    }
+                ),
+                "{reply:?}"
+            );
+            let reply = write_request(
+                &mut client,
+                "foreign-add",
+                Write::MemoryAdd {
+                    repository: task.repository_id.clone(),
+                    work_id: owner,
+                    body: "Outside".into(),
+                },
+            )
+            .await;
+            assert!(
+                matches!(
+                    reply,
+                    ServerMessage::Error {
+                        code: ErrorCode::Invalid,
+                        ..
+                    }
+                ),
+                "{reply:?}"
+            );
 
             assert!(store.remove_registration(path).unwrap());
             let revision = store.planning_revision().unwrap();
-            let mut client = Client::connect();
-            client.hello(REVISION, REVISION).await;
+            let reply = read_request(&mut client, "removed-read", list).await;
+            assert!(
+                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
+                "{reply:?}"
+            );
             let reply = write_request(&mut client, "removed", add(task.repository_id)).await;
             assert!(
                 matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, data: Some(data), .. } if data["reason"] == "checkout_missing"),
@@ -6290,20 +6362,17 @@ mod tests {
     #[test]
     fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
         with_empty_home(async {
-            use crate::lf::commands::memory::{ListArgs, Target};
             use crate::lf::commands::write::Write;
 
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
-            let directory = repo.path().canonicalize().unwrap();
             let task = create_task(&store, &repo, "Has memory");
+            let work_id = loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap();
             let query = Read::MemoryList {
-                directory,
-                args: ListArgs {
-                    target: Target::Task(task.id.to_string()),
-                    local: false,
-                    retired: false,
-                },
+                repository: task.repository_id.clone(),
+                work_id: work_id.clone(),
+                local: false,
+                retired: false,
             };
             let mut watch = Client::connect();
             watch.hello(REVISION, REVISION).await;
@@ -6320,7 +6389,7 @@ mod tests {
                 "add",
                 Write::MemoryAdd {
                     repository: task.repository_id.clone(),
-                    target: Target::Task(task.id.to_string()),
+                    work_id,
                     body: "Keep the receipt.".into(),
                 },
             )
@@ -6361,7 +6430,7 @@ mod tests {
                     Write::MemoryPromote {
                         repository: task.repository_id.clone(),
                         id: id.clone(),
-                        target: Target::Ambient,
+                        target: None,
                     },
                 )
                 .await,
@@ -6392,6 +6461,14 @@ mod tests {
             );
             let retired = reading(&mut watch, "notes").await;
             assert_eq!(retired["body"]["entries"], serde_json::json!([]));
+
+            let directory = repo.path().canonicalize().unwrap();
+            assert!(store
+                .remove_registration(directory.to_str().unwrap())
+                .unwrap());
+            let removed = reading(&mut watch, "notes").await;
+            assert!(removed["unavailable"].is_string(), "{removed}");
+            assert!(removed["body"].is_null(), "{removed}");
         });
     }
 

@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 56 addresses memory writes by repository.
-    public static let revision = 56
-    public static let minRevision = 56
+    /// Revision 57 addresses memory by repository and Work ID.
+    public static let revision = 57
+    public static let minRevision = 57
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

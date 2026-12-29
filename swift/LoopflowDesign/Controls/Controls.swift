@@ -341,19 +341,19 @@ public struct InputField: View {
         }
     }
 
-    /// Keep iOS defaults for autocorrection and sentence capitalization.
-    /// macOS keeps automatic correction off for every field.
-    public func prose() -> InputField {
+    private func withRole(_ role: Role) -> Self {
         var field = self
-        field.role = .prose
+        field.role = role
         return field
     }
 
+    /// Keep iOS defaults for autocorrection and sentence capitalization. No effect on macOS.
+    public func prose() -> Self { withRole(.prose) }
+
     public static func search(_ prompt: String, text: Binding<String>,
                               focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
-        var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
-        field.role = .search
-        return field
+        InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
+            .withRole(.search)
             #if os(iOS)
             .submitLabel(.search)
             #endif
@@ -361,9 +361,7 @@ public struct InputField: View {
 
     /// A monospaced editor for structured text such as YAML.
     public static func code(_ label: String, text: Binding<String>) -> some View {
-        var field = InputField(label, text: text, lines: .editor)
-        field.role = .code
-        return field
+        InputField(label, text: text, lines: .editor).withRole(.code)
     }
 
     public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {

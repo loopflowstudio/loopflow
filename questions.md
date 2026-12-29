@@ -31,3 +31,5 @@
 8. **Pass 2's premise:** the `mini-heart` rows came from one batch on 2026-12-04, not from the look/rebase gaps. The migration fixes them; the storage tightening stays because the brief asks for it. The producing statement is not in the tree and was not found.
 
 9. The internal tracker.sync response carries the Work report as a string and null for the best-effort Claim. The stopped-server error uses the existing connection diagnostic and lf server status.
+
+10. Use the existing journal request scope for both served sync paths. after_reply propagates it via spawn_blocking. Skip CLI claim requests where this Machine carries no tracker, retaining the Git fetch.

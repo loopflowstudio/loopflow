@@ -1153,143 +1153,199 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>LOO-1302 concept review: who talks to the tracker on a hub</h1>
 
-<p>Area: tracker sync on a hub Machine — the outbound queue (<code>tracker_actions</code>), the commands that drain it, and the Machine server. Setup it serves: <code>mini-heart</code>, an always-on hub reached mostly over SSH (where the CLI cannot read the Keychain and the server can), plus a laptop spoke. This is a plan review: the branch has no code yet. Clear fixes are already applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: tracker sync on a hub Machine — the outbound queue (<code>tracker_actions</code>), the commands that drain it, and the Machine server. Setup it serves: <code>mini-heart</code>, an always-on hub reached mostly over SSH (where the CLI cannot read the Keychain and the server can), plus a laptop spoke. This is the built review of <code data-no-check>51c67a5da</code>. Verdict: <strong>advance</strong>. The intended outcome holds, nothing found blocks it, and four below-bar findings wait in <code>plan.md</code> for <code>ship-review</code>.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>The hub's Machine server is the one tracker client</td><td>Server passes plus every CLI command that saves or syncs</td><td><strong>Partly.</strong> Explicit sync and post-create sync move. Every short save and <code>lf work claim</code> still drain from the CLI.</td></tr>
-<tr><td>One durable outbound queue</td><td><code>tracker_actions</code></td><td>Matches. Unchanged.</td></tr>
-<tr><td>An action's <code>error</code> says why its last request did not confirm</td><td>Also carries process-local failures stamped on every open row</td><td>Unchanged for open rows; historical <code>confirmed</code> rows cleaned.</td></tr>
-<tr><td>Ask the server to sync now</td><td><code>plan.sync</code> (hub exchange only)</td><td>Adds <code>tracker.sync</code>, local socket only. Two jobs, kept apart. Matches.</td></tr>
+<tr><td>The hub's Machine server is the one tracker client</td><td>Explicit sync and the post-create claim run in the server. Short saves, <code>lf work claim</code> and admission's viewer lookup still run in the CLI.</td><td><strong>Partly</strong>, as scoped. Docs say so.</td></tr>
+<tr><td>Ask the server to exchange with the tracker now</td><td><code>tracker.sync</code>, local socket only, beside <code>plan.sync</code></td><td>Matches.</td></tr>
+<tr><td>Explicit sync is one job wherever it is asked</td><td><code>ops::tracker::sync_work</code>, reached by CLI request, served <code>work.link.sync</code>, and a spoke's SSH forward through one <code>sync_at_hub</code></td><td>Matches.</td></tr>
+<tr><td>A claim's tracker half is one job</td><td><code>task_ownership::sync_claim</code>; <code>sync_admitted</code> is gone and the Git fetch stays with the caller</td><td>Matches.</td></tr>
+<tr><td>An action's <code>error</code> describes its latest attempt</td><td>Attempt, look, rebase and confirm each write or clear it in their one statement</td><td>Matches for an action's own requests. Home-wide failures are still copied per row (finding 2).</td></tr>
+<tr><td>A Machine with no tracker needs no server</td><td>Explicit sync checks first. Post-create claim does not.</td><td><strong>Mismatch</strong>, small (below).</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the plan moves the two rarest callers</h2>
+<h2>Review targets</h2>
 
-<p>The brief's symptom is a CLI that cannot build a tracker writing its own failure onto shared rows. This is the statement that does it, and it runs in whichever process calls <code>drain_repository</code>:</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code>. The plan review's one in-scope finding is met: the spoke forward exists once, and the two entry points differ only in the hub-local step they pass.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker/drain.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker/drain.rs</span><span class="lf-codeblock-range">:89-103</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>    let tracker = match tracker {</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        Ok(tracker) =&gt; tracker,</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        // A pause belongs to the Home, not to each action: their own errors stay.</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        Err(OpsError::Tracker(TrackerError::RateLimited { .. })) =&gt; return Ok(Pass::default()),</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        // Offline or signed out: the queue keeps every action and says why.</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            for action in &amp;actions {</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>                store</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                    .sqlite</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>                    .tracker_action_error(&amp;action.id, &amp;error.to_string())</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                    .map_err(message)?;</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>            return Ok(Pass::default());</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/tracker.rs</span><span class="lf-codeblock-range">:133-164</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>/// Synchronize the spoke&#39;s edits before the hub drains the Task&#39;s tracker queue.</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>pub fn sync_task(directory: &amp;Path, issue: &amp;str) -&gt; Result&lt;String&gt; {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>    if let Some(store) = loopflow_execution::store::read_existing_registry()? {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        if let Some(hub) = remote_hub(&amp;store)? {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            let path = status_repository(directory)?;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            // The first exchange can replace a temporary identifier with the</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            // tracker&#39;s number. Address a Task we hold by its shared ID.</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            let saved = store.sqlite.work_at(&amp;path.to_string_lossy(), issue)?;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            plan_hub::sync(&amp;store.sqlite, &amp;path)?;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            let repo = repository_id(&amp;store, &amp;path)?;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            let args = [&quot;work&quot;, &quot;link&quot;, &quot;sync&quot;, selector].map(str::to_owned);</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            let output = loopflow_execution::runtime::block_on(ssh::request_at(</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                &amp;hub.id,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                &amp;hub.route,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                &amp;args,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                None,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                Duration::from_secs(90),</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                &amp;[(ssh::REPO_ID_ENV, repo.as_str())],</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                false,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            ))?;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            if let Err(error) = plan_hub::sync(&amp;store.sqlite, &amp;path) {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                loopflow_execution::journal::request::diagnostic(format_args!(</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                    &quot;Plan carrier sync is pending. See `lf repo tracker`. {error:#}&quot;</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                ));</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            }</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            return Ok(String::from_utf8(output)?.trim_end_matches(&#39;\n&#39;).to_owned());</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    sync_at_hub(directory, issue, |root, store| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        if tracker::local_tracker(&amp;store.sqlite, root).is_none() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            return Ok(tracker::local_report(Some(store), root, issue)?);</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        tracker::request_sync(</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            root,</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            TrackerSyncTarget::Work {</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                selector: issue.to_owned(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            },</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        )?</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        .ok_or_else(|| anyhow!(&quot;Machine server returned no tracker report&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>pub(super) fn sync_task_served(directory: &amp;Path, issue: &amp;str) -&gt; Result&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    sync_at_hub(directory, issue, |root, _| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        Ok(tracker::sync_work(root, issue)?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>fn sync_at_hub(</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    directory: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    issue: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    sync: impl FnOnce(&amp;Path, &amp;Store) -&gt; Result&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>) -&gt; Result&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    let store = loopflow_execution::store::read_existing_registry()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>    let path = status_repository(directory)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    let Some(store) = store else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        return Ok(tracker::local_report(None, &amp;path, issue)?);</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>    };</td></tr>
 </tbody></table></div></div>
 
-<p>After the plan, <code>lf work link sync</code> and the sync after <code>lf work create --run</code> reach this only inside the server. But <code>sync_after_save</code> — behind <code>lf work update</code>, <code>complete</code>, <code>abandon</code>, <code>reopen</code>, <code>unassign</code>, <code>steer</code> — and <code>lf work claim</code> still reach it from the CLI. Those run far more often. Read-only from this Machine's store today:</p>
+<h2>Biggest mismatch: two callers, one checks whether there is a tracker</h2>
 
-<table>
-<thead><tr><th>phase</th><th>rows</th><th>with error</th><th>most common text</th></tr></thead>
-<tbody>
-<tr><td>confirmed</td><td>6,509</td><td>4,266</td><td>Could not read the credential…</td></tr>
-<tr><td>queued</td><td>3,150</td><td>3,133</td><td>Linear team manabot … (2,039); Could not open the planning store (1,090)</td></tr>
-<tr><td>sent</td><td>214</td><td>214</td><td>Argument Validation Error (201)</td></tr>
-</tbody>
-</table>
-
-<p>The brief scopes this Task to <code>ops/task.rs</code>, so the plan stays in scope. What changed: the plan now says outright that the server is not yet the only client, and the remaining callers are finding 1 below with their cost.</p>
-
-<h2>Applied to the plan</h2>
-
-<h3>1. <code>Admitted</code> was a caller's name for a job that already exists</h3>
+<p>Explicit sync asks "does this Machine carry this repository's tracker?" before it dials. The post-create claim dials regardless. On a spoke or a trackerless single Machine the request can do nothing: <code>sync_claim</code> returns at the same <code>local_tracker</code> check inside the server.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as drafted.</strong> Move <code>sync_admitted</code> to <code>ops/tracker.rs</code>; the server runs it (tracker half and Git fetch) for <code>TrackerSyncTarget::Admitted</code>; the CLI falls back to a Git-only fetch when the server is stopped.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2024-2041</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2024"><td class="lf-ln lf-ln-single">2024</td><td>/// Planning exchange and the assignee check for a Task filed by `admit_task`</td></tr>
-<tr class="lf-code-row" data-line="2025"><td class="lf-ln lf-ln-single">2025</td><td>/// and claimed here. Failures are logged; the Task and its conversation stand.</td></tr>
-<tr class="lf-code-row" data-line="2026"><td class="lf-ln lf-ln-single">2026</td><td>pub(crate) fn sync_admitted(main: &amp;Path, task: &amp;loopflow_model::durable::TaskId) {</td></tr>
-<tr class="lf-code-row" data-line="2027"><td class="lf-ln lf-ln-single">2027</td><td>    let synced = block_on_task(async {</td></tr>
-<tr class="lf-code-row" data-line="2028"><td class="lf-ln lf-ln-single">2028</td><td>        let store = Arc::new(super::planning_sync::planning_store().await?);</td></tr>
-<tr class="lf-code-row" data-line="2029"><td class="lf-ln lf-ln-single">2029</td><td>        super::task_ownership::sync_claim(&amp;store, main, task).await;</td></tr>
-<tr class="lf-code-row" data-line="2030"><td class="lf-ln lf-ln-single">2030</td><td>        // The next Task&#39;s base and ready checkout start from this fetch.</td></tr>
-<tr class="lf-code-row" data-line="2031"><td class="lf-ln lf-ln-single">2031</td><td>        if let Err(error) = crate::git::integration_base(main)</td></tr>
-<tr class="lf-code-row" data-line="2032"><td class="lf-ln lf-ln-single">2032</td><td>            .and_then(|base| crate::git::fetch_tracking_ref(main, &amp;base))</td></tr>
-<tr class="lf-code-row" data-line="2033"><td class="lf-ln lf-ln-single">2033</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="2034"><td class="lf-ln lf-ln-single">2034</td><td>            tracing::warn!(%error, &quot;default branch fetch after creation failed&quot;);</td></tr>
-<tr class="lf-code-row" data-line="2035"><td class="lf-ln lf-ln-single">2035</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2036"><td class="lf-ln lf-ln-single">2036</td><td>        Ok(())</td></tr>
-<tr class="lf-code-row" data-line="2037"><td class="lf-ln lf-ln-single">2037</td><td>    });</td></tr>
-<tr class="lf-code-row" data-line="2038"><td class="lf-ln lf-ln-single">2038</td><td>    if let Err(error) = synced {</td></tr>
-<tr class="lf-code-row" data-line="2039"><td class="lf-ln lf-ln-single">2039</td><td>        tracing::warn!(%task, %error, &quot;planning sync after creation failed&quot;);</td></tr>
-<tr class="lf-code-row" data-line="2040"><td class="lf-ln lf-ln-single">2040</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2041"><td class="lf-ln lf-ln-single">2041</td><td>}</td></tr>
+<p><strong>At HEAD.</strong> <code>lf work create --run</code> with no tracker and the server stopped: the terminal shows nothing different, and <code>logs/lf.log</code> gains <code>planning sync after creation failed: only the Machine server syncs with the tracker…</code> on every create.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/creation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/creation.rs</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -322,10 +322,28 @@ fn start_conversation(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="322" data-line="322"><td class="lf-ln lf-ln-old">322</td><td class="lf-ln lf-ln-new">322</td><td class="lf-sign"> </td><td>    let mut created = answered(store, receipt)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="323" data-line="323"><td class="lf-ln lf-ln-old">323</td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign"> </td><td>    let main = crate::git::worktrees::main_repo_root(&amp;input.directory)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="324" data-line="324"><td class="lf-ln lf-ln-old">324</td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign"> </td><td>    let span = tracing::Span::current();</td></tr>
+<tr class="lf-add lf-code-row" data-line="325"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign">+</td><td>    let store = store.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="326"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign">+</td><td>    let served = crate::journal::request::active();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="325" data-line="327"><td class="lf-ln lf-ln-old">325</td><td class="lf-ln lf-ln-new">327</td><td class="lf-sign"> </td><td>    let sync = move || {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="326" data-line="328"><td class="lf-ln lf-ln-old">326</td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign"> </td><td>        let _creation = span.enter();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="327" data-line="329"><td class="lf-ln lf-ln-old">327</td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign"> </td><td>        step(&quot;sync_planning&quot;, || {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="328"><td class="lf-ln lf-ln-old">328</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            crate::ops::task::sync_admitted(&amp;main, &amp;task.id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>            if served {</td></tr>
+<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>                crate::runtime::block_on(crate::ops::task_ownership::sync_claim(</td></tr>
+<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>                    &amp;store, &amp;main, &amp;task.id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>                ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="334"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign">+</td><td>            } else if let Err(error) = crate::ops::tracker::request_sync(</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">No <code>local_tracker</code> check before the dial, unlike <code>sync_task</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>                &amp;main,</td></tr>
+<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>                crate::machine::wire::TrackerSyncTarget::Claim {</td></tr>
+<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>                    work_id: task.id.clone(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>                },</td></tr>
+<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td>            ) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign">+</td><td>                tracing::warn!(task = %task.id, error = %format!(&quot;{error:#}&quot;), &quot;planning sync after creation failed&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>            if let Err(error) = crate::git::integration_base(&amp;main)</td></tr>
+<tr class="lf-add lf-code-row" data-line="343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign">+</td><td>                .and_then(|base| crate::git::fetch_tracking_ref(&amp;main, &amp;base))</td></tr>
+<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>                tracing::warn!(%error, &quot;default branch fetch after creation failed&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="329" data-line="347"><td class="lf-ln lf-ln-old">329</td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign"> </td><td>        })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="330" data-line="348"><td class="lf-ln lf-ln-old">330</td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="331" data-line="349"><td class="lf-ln lf-ln-old">331</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td>    created.after = crate::journal::request::after_reply(sync).map(|sync| After(Box::new(sync)));</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now.</strong> <code>sync_admitted</code> is deleted with no successor. Its tracker half is this function, which <code>lf work claim</code> also runs; the wire target is <code>Claim { work_id }</code>. The fetch is local Git and always runs in the calling process, after the tracker half.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task_ownership.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task_ownership.rs</span><span class="lf-codeblock-range">:129-139</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>pub(crate) async fn sync_claim(store: &amp;crate::store::Store, repository: &amp;Path, task: &amp;TaskId) {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    let until = super::planning_sync::save_deadline();</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    assert_assignee(&amp;store.sqlite, repository, task, until).await;</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    super::planning_sync::sync_saved(</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        store,</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        &amp;repository.to_string_lossy(),</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        Some(&amp;ActionOwner::Task(task.clone())),</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        until,</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    .await;</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>}</td></tr>
+<p><strong>Recommended.</strong> Request <code>Claim</code> only when <code>tracker::local_tracker(&amp;store.sqlite, &amp;main)</code> is <code>Some</code>. One condition; the log line then appears only when a tracker exchange was actually skipped.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker.rs</span><span class="lf-codeblock-range">:400-409</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>/// The checkout&#39;s tracker, when this Machine carries its plan.</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>pub fn local_tracker(</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    store: &amp;loopflow_storage::sqlite::SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>) -&gt; Option&lt;TrackerKind&gt; {</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>    if !super::plan_hub::carries_tracker(store, &amp;repo.to_string_lossy()).ok()? {</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>        return None;</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>    queued_tracker(repo)</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>}</td></tr>
 </tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>What a person sees is the same: <code>lf work create --run</code> answers, then the Linear assignee and the new issue appear within seconds when the server is up, or within the server's next pass after it starts.</p>
+<p>Below the bar for another pass: nothing a person sees changes, the claim is best-effort either way, and no offline behaviour breaks. It is deferred finding 4.</p>
 
-<h3>2. A look writes its outcome once</h3>
+<h2>What the build got right</h2>
 
-<p>The draft added <code>clear_error: bool</code> to <code>look_tracker_action</code>. The plan now passes the look's <code>error: Option&lt;&amp;str&gt;</code> and writes <code>looked_at</code> and <code>error</code> in the one statement.</p>
+<ul>
+<li><strong>The server is provably the client.</strong> The headless test runs the CLI with <code>HTTPS_PROXY</code> pointed at a dead port and only the server holding the fixture tracker URL, so a CLI that dialed Linear would fail. It also asserts the stopped-server refusal.</li>
+<li><strong>A look writes its outcome once.</strong> <code>look_tracker_action(id, at, error)</code> sets <code>looked_at</code> and <code>error</code> together; <code>Drain::error</code> split into the write and <code>after_failure</code>, so no path records a failure twice.</li>
+<li><strong>A claim made while the server is stopped is not lost.</strong> Admission queues the assignee action in SQLite before the request; the server's next pass sends it.</li>
+<li><strong>The migration is the fix for the 4,266 rows</strong> and touches only <code>confirmed</code> rows; the test leaves <code>queued</code>, <code>sent</code> and <code>retired</code> errors in place.</li>
+</ul>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/tracker_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/tracker_actions.rs</span><span class="lf-codeblock-range">:1484-1492</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1484"><td class="lf-ln lf-ln-single">1484</td><td>    /// Record a look in the tracker for a sent action&#39;s lost reply.</td></tr>
-<tr class="lf-code-row" data-line="1485"><td class="lf-ln lf-ln-single">1485</td><td>    pub fn look_tracker_action(&amp;self, id: &amp;str, at: i64) -&gt; StoreResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1486"><td class="lf-ln lf-ln-single">1486</td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1487"><td class="lf-ln lf-ln-single">1487</td><td>        conn.execute(</td></tr>
-<tr class="lf-code-row" data-line="1488"><td class="lf-ln lf-ln-single">1488</td><td>            &quot;UPDATE tracker_actions SET looked_at=?2 WHERE id=?1 AND phase=&#39;sent&#39;&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1489"><td class="lf-ln lf-ln-single">1489</td><td>            params![id, at],</td></tr>
-<tr class="lf-code-row" data-line="1490"><td class="lf-ln lf-ln-single">1490</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="1491"><td class="lf-ln lf-ln-single">1491</td><td>        Ok(())</td></tr>
-<tr class="lf-code-row" data-line="1492"><td class="lf-ln lf-ln-single">1492</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/tracker_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/tracker_actions.rs</span><span class="lf-codeblock-range">:1475-1492</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1475,18 +1475,18 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1475" data-line="1475"><td class="lf-ln lf-ln-old">1475</td><td class="lf-ln lf-ln-new">1475</td><td class="lf-sign"> </td><td>    pub fn rebase_tracker_action(&amp;self, id: &amp;str, base: &amp;Value) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1476" data-line="1476"><td class="lf-ln lf-ln-old">1476</td><td class="lf-ln lf-ln-new">1476</td><td class="lf-sign"> </td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1477" data-line="1477"><td class="lf-ln lf-ln-old">1477</td><td class="lf-ln lf-ln-new">1477</td><td class="lf-sign"> </td><td>        conn.execute(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1478"><td class="lf-ln lf-ln-old">1478</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;UPDATE tracker_actions SET base_json=?2 WHERE id=?1 AND phase IN (&#39;queued&#39;,&#39;sent&#39;)&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1478</td><td class="lf-sign">+</td><td>            &quot;UPDATE tracker_actions SET base_json=?2,error=NULL WHERE id=?1 AND phase IN (&#39;queued&#39;,&#39;sent&#39;)&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1479" data-line="1479"><td class="lf-ln lf-ln-old">1479</td><td class="lf-ln lf-ln-new">1479</td><td class="lf-sign"> </td><td>            params![id, base.to_string()],</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1480" data-line="1480"><td class="lf-ln lf-ln-old">1480</td><td class="lf-ln lf-ln-new">1480</td><td class="lf-sign"> </td><td>        )?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1481" data-line="1481"><td class="lf-ln lf-ln-old">1481</td><td class="lf-ln lf-ln-new">1481</td><td class="lf-sign"> </td><td>        Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1482" data-line="1482"><td class="lf-ln lf-ln-old">1482</td><td class="lf-ln lf-ln-new">1482</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1483" data-line="1483"><td class="lf-ln lf-ln-old">1483</td><td class="lf-ln lf-ln-new">1483</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1484" data-line="1484"><td class="lf-ln lf-ln-old">1484</td><td class="lf-ln lf-ln-new">1484</td><td class="lf-sign"> </td><td>    /// Record a look in the tracker for a sent action&#39;s lost reply.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1485"><td class="lf-ln lf-ln-old">1485</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    pub fn look_tracker_action(&amp;self, id: &amp;str, at: i64) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1485"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1485</td><td class="lf-sign">+</td><td>    pub fn look_tracker_action(&amp;self, id: &amp;str, at: i64, error: Option&lt;&amp;str&gt;) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1486" data-line="1486"><td class="lf-ln lf-ln-old">1486</td><td class="lf-ln lf-ln-new">1486</td><td class="lf-sign"> </td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1487" data-line="1487"><td class="lf-ln lf-ln-old">1487</td><td class="lf-ln lf-ln-new">1487</td><td class="lf-sign"> </td><td>        conn.execute(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1488"><td class="lf-ln lf-ln-old">1488</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;UPDATE tracker_actions SET looked_at=?2 WHERE id=?1 AND phase=&#39;sent&#39;&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1489"><td class="lf-ln lf-ln-old">1489</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            params![id, at],</td></tr>
+<tr class="lf-add lf-code-row" data-line="1488"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1488</td><td class="lf-sign">+</td><td>            &quot;UPDATE tracker_actions SET looked_at=?2,error=?3 WHERE id=?1 AND phase=&#39;sent&#39;&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1489"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1489</td><td class="lf-sign">+</td><td>            params![id, at, error],</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1490" data-line="1490"><td class="lf-ln lf-ln-old">1490</td><td class="lf-ln lf-ln-new">1490</td><td class="lf-sign"> </td><td>        )?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1491" data-line="1491"><td class="lf-ln lf-ln-old">1491</td><td class="lf-ln lf-ln-new">1491</td><td class="lf-sign"> </td><td>        Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1492" data-line="1492"><td class="lf-ln lf-ln-old">1492</td><td class="lf-ln lf-ln-new">1492</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
-
-<h3>3. Pass 2's premise was wrong; its fix is still right</h3>
-
-<p>The draft attributed the 4,266 rows to looks and rebases that keep old errors. The rows say otherwise: every one is a <code>comment</code>, all share one <code>sent_at</code> (2026-12-04 03:50:44 UTC), <code>looked_at</code> is NULL on all of them (never looked at; comments are never rebased), and none of the 2,243 actions confirmed since carries an error. One batch wrote them. The confirm path has cleared <code>error</code> since the queue was introduced, and no statement or migration at the base commit reproduces the batch.</p>
-
-<p>So the migration is the fix. The look and rebase changes stay because the brief asks that every advance clear the error, and they are two lines. The acceptance check no longer claims to prove the error half: asserting zero errors on <code>confirmed</code> rows already passes at the base commit.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Short saves and `lf work claim` still drain from the CLI</span>
+    <span class="lf-decision-title">1. Short saves, `lf work claim` and admission&#39;s viewer lookup still run in the CLI</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome.</em> After this Task <code>lf work claim</code> is one call site: request <code>Claim</code> instead of calling <code>sync_claim</code> when not served. General saves need a target for "drain this owner first, 5 s" and one decision: with the server stopped, a save either keeps attempting in-process (today) or prints the existing "Saved locally; pending" line and leaves the rows for the server. Only then can <code>planning_refresh_lock</code> lose its cross-process half.</p>
+<p><em>Separate outcome.</em> This is where the brief's symptom is produced today: <code>drain_repository</code> stamps a CLI-local failure on every open row. <code>lf work claim</code> is one call site (request <code>Claim</code> when not served). General saves need a third job, "drain this owner first, 5 s", and one decision: with the server stopped, a save either keeps attempting in-process (today) or prints the existing "Saved locally; pending" line. Only then can <code>planning_refresh_lock</code> lose its cross-process half.</p>
 </div>
-  <div data-choice="f1" data-label="1. Short saves and `lf work claim` still drain from the CLI">
+  <div data-choice="f1" data-label="1. Short saves, `lf work claim` and admission&#39;s viewer lookup still run in the CLI">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1303,7 +1359,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, note.</em> "Could not open the planning store" sits on 1,090 queued rows and stays on each until the queue reaches it. One repository-level fact, as <code>plan_carriers.error</code> is for the hub, would replace the copies. Not needed for this Task's outcome.</p>
+<p><em>Separate outcome, note.</em> One repository-level fact, as <code>plan_carriers.error</code> is for the hub, would replace thousands of per-row copies that each wait for the queue to reach them.</p>
 </div>
   <div data-choice="f2" data-label="2. A Home-wide failure is copied onto every open row">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1319,7 +1375,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> Nothing has recurred in about 5,700 later actions. Revisit only if <code>confirmed</code> rows with errors reappear after the cleanup migration.</p>
+<p><em>Note.</em> One batch on 2026-12-04, comments only, nothing since. Revisit only if <code>confirmed</code> rows with errors reappear after the migration.</p>
 </div>
   <div data-choice="f3" data-label="3. What wrote the 4,266 rows is unidentified">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1331,13 +1387,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. `sync_task` and `sync_task_served` may duplicate the spoke forward</span>
+    <span class="lf-decision-title">4. Post-create claim dials the server where no tracker is carried</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> If the split leaves two copies of the SSH forward to the hub, fold them into one function that takes the hub-local step.</p>
+<p><em>This work, one condition.</em> The mismatch above. Cost: one <code>local_tracker</code> check in <code>engine/creation.rs</code>.</p>
 </div>
-  <div data-choice="f4" data-label="4. `sync_task` and `sync_task_served` may duplicate the spoke forward">
+  <div data-choice="f4" data-label="4. Post-create claim dials the server where no tracker is carried">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1345,15 +1401,61 @@ button.lf-mark-number {
 </div>
 
 
-<h2>Kept as drafted</h2>
-<ul>
-<li><code>tracker.sync</code> separate from <code>plan.sync</code> and from the public <code>work.link.sync</code>: different jobs, different callers.</li>
-<li>Explicit sync refuses when the server is stopped, as <code>lf machine hub sync</code> does; no in-process fallback.</li>
-<li><code>planning_refresh_lock</code> stays; finding 1 is why.</li>
-<li>Nothing here is irreversible: the wire addition is local-socket only and the migration only nulls a display field on history rows.</li>
-</ul>
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. `tracker.sync` answers a report for `Work` and null for `Claim`</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note; decide with finding 1.</em> The shared <code>Option&lt;String&gt;</code> makes the CLI guard a reply the server never sends (<code>"Machine server returned no tracker report"</code>). Two operations would delete the guard and <code>TrackerSyncTarget</code>. Finding 1's third job also answers nothing, so that is the moment to choose. Reversible: local socket only.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/wire.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/wire.rs</span><span class="lf-codeblock-range">:243-252</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -240,6 +240,17 @@ impl JsonSchema for Secrets {</td></tr>
+<tr class="lf-add lf-code-row" data-line="243"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign">+</td><td>#[derive(Debug, Serialize, Deserialize, JsonSchema)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="244"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">244</td><td class="lf-sign">+</td><td>#[serde(tag = &quot;kind&quot;, rename_all = &quot;snake_case&quot;, deny_unknown_fields)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="245"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">245</td><td class="lf-sign">+</td><td>pub enum TrackerSyncTarget {</td></tr>
+<tr class="lf-add lf-code-row" data-line="246"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">246</td><td class="lf-sign">+</td><td>    Work {</td></tr>
+<tr class="lf-add lf-code-row" data-line="247"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">247</td><td class="lf-sign">+</td><td>        selector: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="248"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">248</td><td class="lf-sign">+</td><td>    },</td></tr>
+<tr class="lf-add lf-code-row" data-line="249"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">249</td><td class="lf-sign">+</td><td>    Claim {</td></tr>
+<tr class="lf-add lf-code-row" data-line="250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">250</td><td class="lf-sign">+</td><td>        work_id: loopflow_model::durable::TaskId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="251"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign">+</td><td>    },</td></tr>
+<tr class="lf-add lf-code-row" data-line="252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="243" data-line="254"><td class="lf-ln lf-ln-old">243</td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign"> </td><td>/// Operations the server owns rather than a shared read or write.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="244" data-line="255"><td class="lf-ln lf-ln-old">244</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>#[derive(Debug, Serialize, Deserialize, JsonSchema)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="245" data-line="256"><td class="lf-ln lf-ln-old">245</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td>#[serde(tag = &quot;kind&quot;, deny_unknown_fields)]</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f5" data-label="5. `tracker.sync` answers a report for `Work` and null for `Claim`">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. `local_report` is two answers behind one `Option`</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note, for compress.</em> <code>None</code> is the fresh-home sign-in hint; <code>Some</code> is "nothing unsent" where no tracker is carried. Splitting removes a flag-like parameter and changes nothing a person sees.</p>
+</div>
+  <div data-choice="f6" data-label="6. `local_report` is two answers behind one `Option`">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Not run here</h2>
+<p>No Cargo suites were run in this pass; the implement passes report the focused storage, drain, catalog, schema and integration tests passing. Workspace clippy, the full suites and the Swift build are left to CI. No live upgrade of <code>mini-heart</code> was performed, so the migration's effect on the real 4,266 rows is unobserved.</p>
+
+<h2>Irreversible choices</h2>
+<p>None. The wire addition is local-socket only and the migration nulls a display field on history rows.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1302-route-cli-tracker","work":{"kind":"task","issue":"LOO-1302"},"steer":{"kind":"work","work_id":"task_c86dfbadce49409aa3f3f48d6489a4e5"},"operations":[],"images":[],"base":"91eef542617258718e07af4b7f0e5af668a8fba4","head":"91eef5426","path":".lf/scratch/concept-review.html","build_id":"d6a16d2164dbc434","controls":[{"kind":"choice","id":"f1","label":"1. Short saves and `lf work claim` still drain from the CLI","reference":"`.lf/scratch/concept-review.html` § 1. Short saves and `lf work claim` still drain from the CLI: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A Home-wide failure is copied onto every open row","reference":"`.lf/scratch/concept-review.html` § 2. A Home-wide failure is copied onto every open row: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. What wrote the 4,266 rows is unidentified","reference":"`.lf/scratch/concept-review.html` § 3. What wrote the 4,266 rows is unidentified: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. `sync_task` and `sync_task_served` may duplicate the spoke forward","reference":"`.lf/scratch/concept-review.html` § 4. `sync_task` and `sync_task_served` may duplicate the spoke forward: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":53,"min_revision":53}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1302-route-cli-tracker","work":{"kind":"task","issue":"LOO-1302"},"steer":{"kind":"work","work_id":"task_c86dfbadce49409aa3f3f48d6489a4e5"},"operations":[],"images":[],"base":"b21b817bf809dd8e1504b921868393a33ff4d723","head":"51c67a5da","path":".lf/scratch/concept-review.html","build_id":"50b8afa418283b76","controls":[{"kind":"choice","id":"f1","label":"1. Short saves, `lf work claim` and admission's viewer lookup still run in the CLI","reference":"`.lf/scratch/concept-review.html` § 1. Short saves, `lf work claim` and admission's viewer lookup still run in the CLI: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A Home-wide failure is copied onto every open row","reference":"`.lf/scratch/concept-review.html` § 2. A Home-wide failure is copied onto every open row: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. What wrote the 4,266 rows is unidentified","reference":"`.lf/scratch/concept-review.html` § 3. What wrote the 4,266 rows is unidentified: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Post-create claim dials the server where no tracker is carried","reference":"`.lf/scratch/concept-review.html` § 4. Post-create claim dials the server where no tracker is carried: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. `tracker.sync` answers a report for `Work` and null for `Claim`","reference":"`.lf/scratch/concept-review.html` § 5. `tracker.sync` answers a report for `Work` and null for `Claim`: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. `local_report` is two answers behind one `Option`","reference":"`.lf/scratch/concept-review.html` § 6. `local_report` is two answers behind one `Option`: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":53,"min_revision":53}}</script>
 <script>
 (function () {
   "use strict";

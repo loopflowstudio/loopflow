@@ -149,7 +149,7 @@ pub fn end(
     if let Some(running) = refresh(sqlite, api, rental)? {
         return give_back(sqlite, api, &running, machine, true, force, drain);
     }
-    let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
+    let label = machine.name();
     let settled = sqlite.rental(&rental.id)?;
     if settled.state.is_live() {
         println!("{label} is still {}; nothing was ended", settled.state);
@@ -171,7 +171,7 @@ pub fn give_back(
     force: bool,
     drain: DrainPlan,
 ) -> anyhow::Result<()> {
-    let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
+    let label = machine.name();
     let tasks = held_ids(sqlite, &machine.id)?;
     let placed = sqlite.machine_ever_held(&machine.id)?;
     let finished_at = sqlite.work_finished_at(&machine.id)?;
@@ -204,7 +204,7 @@ pub fn give_back(
             Ok(())
         }
         GiveBack::Refuse { unpushed, unknown } => {
-            let message = refusal_message(label, &unpushed, &unknown);
+            let message = refusal_message(&label, &unpushed, &unknown);
             if explicit {
                 Err(anyhow!(message))
             } else {

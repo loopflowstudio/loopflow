@@ -14,7 +14,7 @@ use loopflow_execution::machine::connection::{
 use loopflow_execution::machine::login;
 use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
-use loopflow_execution::store::Store;
+use loopflow_execution::store::{machines::display_label, Store};
 use loopflow_model::contract::{
     CheckpointParty, FleetState, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
@@ -701,15 +701,16 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             let mut statuses = Vec::new();
             for machine in machines {
                 // This Machine answers for itself; there is nothing to connect to.
-                let status = if machine.route == "local" {
+                let status = if machine.is_local() {
                     local_status(machine)
                 } else {
                     connection_status(&store, machine).await?
                 };
                 if !json {
+                    let label = display_label(&status.machine);
                     println!(
                         "{}  {}  remote lf {} / local lf {}",
-                        label_of(&status.machine),
+                        label.as_deref().unwrap_or(status.machine.id.as_str()),
                         status.error.as_deref().unwrap_or("reachable"),
                         status.remote_version.as_deref().unwrap_or("unknown"),
                         status.local_version
@@ -880,15 +881,6 @@ where
     }
 }
 
-/// The saved name, else this host's own.
-fn label_of(machine: &Machine) -> String {
-    match (&machine.label, machine.route.as_str()) {
-        (Some(label), _) => label.clone(),
-        (None, "local") => loopflow_execution::store::ownership::local_label(),
-        (None, _) => String::new(),
-    }
-}
-
 fn default_description(default: &MachineDefault) -> String {
     let scope = match default.scope {
         DefaultScope::Wave(_) => "Wave",
@@ -905,17 +897,16 @@ fn print_machine(machine: &Machine, json: bool) -> anyhow::Result<()> {
     if json {
         println!("{}", serde_json::to_string(machine)?);
     } else {
-        let here = if machine.route == "local" {
+        let here = if machine.is_local() {
             " (this machine)"
         } else {
             ""
         };
-        println!(
-            "{}{here}  {}  {}",
-            label_of(machine),
-            machine.route,
-            machine.id
-        );
+        match display_label(machine) {
+            Some(label) => println!("{label}{here}  {}  {}", machine.route, machine.id),
+            None if machine.route.is_empty() => println!("{}", machine.id),
+            None => println!("{}{here}  {}", machine.route, machine.id),
+        }
     }
     Ok(())
 }

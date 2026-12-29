@@ -229,7 +229,7 @@ impl Pipe {
             .unwrap_or_default();
         let said = String::from_utf8_lossy(&said);
         let said = said.trim();
-        let name = self.machine.name();
+        let name = self.machine.configured_label();
         let destination = |reason: String| match said {
             "" => reason,
             said => format!("{reason}; the destination said: {said}"),
@@ -252,16 +252,26 @@ impl Pipe {
             Ok(Some(255) | None) => {
                 super::connection::transport_failure(&self.machine.route, said).to_string()
             }
-            Ok(Some(0)) => destination(format!("{name} closed the connection before answering")),
+            Ok(Some(0)) => destination(format!(
+                "{} closed the connection before answering",
+                name.unwrap_or("Machine")
+            )),
             // The destination's `lf` ran and failed, most often starting its server.
-            Ok(Some(code)) => format!(
-                "{}; check `{}`",
-                destination(format!(
-                    "lf --machine {name} exited with status {code} before answering"
-                )),
-                super::connection::status_command(&name)
-            ),
-            Err(error) => destination(format!("ssh to {name} did not exit: {error}")),
+            Ok(Some(code)) => {
+                let reason = format!("exited with status {code} before answering");
+                match name {
+                    Some(name) => format!(
+                        "{}; check `{}`",
+                        destination(format!("lf --machine {name} {reason}")),
+                        super::connection::status_command(name)
+                    ),
+                    None => destination(format!("remote lf {reason}")),
+                }
+            }
+            Err(error) => destination(match name {
+                Some(name) => format!("ssh to {name} did not exit: {error}"),
+                None => format!("ssh did not exit: {error}"),
+            }),
         };
         match code {
             ErrorCode::OutcomeUnknown => Error::outcome_unknown(&anyhow::anyhow!(message)),
@@ -380,6 +390,41 @@ pub fn run_ssh(dest: &str, forward_agent: bool, preamble: &str) -> anyhow::Resul
 #[cfg(test)]
 mod tests {
     use super::{build_preamble, command_result, EXPECTED_MACHINE_ID_ENV, REPO_ID_ENV};
+
+    #[test]
+    fn a_pipe_that_does_not_exit_only_names_configured_peers() {
+        use loopflow_model::durable::{Machine, MachineId};
+        use std::process::{Command, Stdio};
+        use time::OffsetDateTime;
+
+        for (label, prefix) in [
+            (None, "ssh did not exit: "),
+            (Some("   "), "ssh did not exit: "),
+            (Some("mini"), "ssh to mini did not exit: "),
+        ] {
+            let mut pipe = super::Pipe {
+                machine: Machine {
+                    id: MachineId::new(),
+                    route: "mini".into(),
+                    label: label.map(str::to_owned),
+                    created_at: OffsetDateTime::UNIX_EPOCH,
+                    observed_at: OffsetDateTime::UNIX_EPOCH,
+                },
+                // Keep stdin open until Pipe drops the child.
+                child: Command::new("/bin/cat")
+                    .stdin(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+                said: None,
+            };
+            let error = pipe.ended(
+                crate::engine::ErrorCode::Unavailable,
+                Some(std::time::Instant::now()),
+            );
+            assert!(error.to_string().starts_with(prefix), "{error}");
+        }
+    }
+
     #[test]
     fn repository_addressed_transport_preserves_arguments_in_the_home_directory() {
         use std::os::unix::fs::PermissionsExt;

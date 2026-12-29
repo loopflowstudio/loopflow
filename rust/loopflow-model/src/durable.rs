@@ -448,9 +448,16 @@ impl Machine {
         self.route == "local"
     }
 
-    /// Its label, else its id.
+    /// Keep the exact config key for commands that look up a Machine by name.
+    pub fn configured_label(&self) -> Option<&str> {
+        self.label.as_deref().filter(|name| !name.trim().is_empty())
+    }
+
+    /// Administrative commands also accept the Machine id.
     pub fn name(&self) -> String {
-        self.label.clone().unwrap_or_else(|| self.id.to_string())
+        self.configured_label()
+            .unwrap_or(self.id.as_str())
+            .to_owned()
     }
 }
 
@@ -506,7 +513,27 @@ impl std::fmt::Display for WorkStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectId, WaveId, WorkStatus};
+    use super::{Machine, MachineId, ProjectId, WaveId, WorkStatus};
+    use time::OffsetDateTime;
+
+    #[test]
+    fn machine_selectors_keep_exact_keys_and_fall_back_to_ids_for_blank_labels() {
+        let mut machine = Machine {
+            label: None,
+            id: MachineId::new(),
+            route: "mini".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            observed_at: OffsetDateTime::UNIX_EPOCH,
+        };
+        for label in [None, Some(""), Some("   ")] {
+            machine.label = label.map(str::to_owned);
+            assert_eq!(machine.configured_label(), None);
+            assert_eq!(machine.name(), machine.id.as_str());
+        }
+        machine.label = Some(" mini ".into());
+        assert_eq!(machine.configured_label(), Some(" mini "));
+        assert_eq!(machine.name(), " mini ");
+    }
 
     #[test]
     fn a_wave_project_is_made_as_its_wave_uuid_in_either_spelling() {

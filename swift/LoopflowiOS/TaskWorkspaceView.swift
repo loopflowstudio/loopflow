@@ -880,7 +880,7 @@ struct TaskDiffView: View {
             case .value(let diff):
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     if diff.truncated {
-                        InlineCallout("The rest of this diff is too long to show.", tone: .stopped)
+                        InlineCallout.diffTruncation
                             .padding([.horizontal, .top], Spacing.md)
                     }
                     if diff.rows.isEmpty {

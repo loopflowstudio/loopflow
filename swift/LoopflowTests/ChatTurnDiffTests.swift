@@ -1,5 +1,5 @@
 import Foundation
-import LoopflowDesign
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -43,6 +43,25 @@ struct ChatTurnDiffTests {
             .environment(\.openURL, OpenURLAction { Issue.record("Fork escaped Chat: \($0)"); return .handled })
         try view.inspect().find(button: "Forked into LOO-13").tap()
         #expect(links == [.work(URL(string: "loopflow://loopflow/task/LOO-13")!)])
+    }
+
+    @Test func diffTruncationUsesNeutralInk() {
+        #expect(InlineCallout.diffTruncation.tone == .stopped)
+    }
+
+    @Test(arguments: [false, true])
+    func expandedTurnFlagsOnlyTruncatedPatches(_ truncated: Bool) async throws {
+        let interval = try turnDiffInterval(at: 10)
+        let patch = "diff --git a/main b/main\n@@ -0,0 +1 @@\n+new line"
+        let snapshot = try CompanionFixture.diff(path: nil, base: "base", head: "head", patch: patch,
+                                                 truncated: truncated).decode(TaskDiffSnapshot.self)
+        let card = ChatTurnDiffCard(interval: interval, read: { _, _ in snapshot }, fork: nil,
+                                    comments: nil, canNote: false, willToggleDisclosure: { _ in })
+        let (window, host) = CompanionFixture.mount(card)
+        defer { window.contentView = nil }
+        try await host.pressAX(ChatTurnDiffCard.summary(interval))
+        try await host.waitForAX("main")
+        #expect((host.axElement("The rest of this diff is too long to show.") != nil) == truncated)
     }
 
     @Test func patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() async throws {

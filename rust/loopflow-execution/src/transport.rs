@@ -9,6 +9,7 @@ pub mod input;
 mod lifetime;
 mod live_tail;
 mod native;
+pub(crate) use native::return_lines;
 mod output;
 mod relay;
 use relay::{attach_with_terminal, RelayInput, STDOUT_HOLDS_RECORD};
@@ -1215,7 +1216,7 @@ fn relay_with_preview(
     pass_open(&mut command);
     let error = command.exec();
     tracing::warn!(%error, "cannot exec the terminal relay; relaying here");
-    attach_with_terminal(id, session, terminal, &mut RelayInput::new(focused))
+    attach_with_terminal(id, session, terminal, &mut RelayInput::new(focused)).map(drop)
 }
 
 const RELAY_FOCUSED_ENV: &str = "LF_RELAY_FOCUSED";

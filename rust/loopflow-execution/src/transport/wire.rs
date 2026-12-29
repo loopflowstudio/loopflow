@@ -163,6 +163,11 @@ pub enum Request {
     Theme {
         theme: serde_json::Value,
     },
+    /// Local viewers report their host once. Null clears an earlier placement.
+    Placement {
+        #[serde(deserialize_with = "Option::deserialize")]
+        placement: Option<String>,
+    },
     /// The viewer is closing on purpose; keep nothing for it.
     Leave,
     /// Whether some view is attached and the native client is ready for it.
@@ -362,6 +367,14 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::{encode, event, frame, Decoder, Event, Piece, Scanner, Tag, MAX_PAYLOAD};
+
+    #[test]
+    fn clearing_placement_requires_explicit_null() {
+        let clear = r#"{"kind":"placement","placement":null}"#;
+        let request: super::Request = serde_json::from_str(clear).unwrap();
+        assert_eq!(serde_json::to_string(&request).unwrap(), clear);
+        assert!(serde_json::from_str::<super::Request>(r#"{"kind":"placement"}"#).is_err());
+    }
 
     #[test]
     fn mobile_observer_fixture_is_the_actual_owner_stream() {

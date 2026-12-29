@@ -321,7 +321,7 @@ pub fn prepare_held_provider(
         if !remote {
             owner.record_agent(&config)?;
         }
-        let (leave, detach) = return_lines(session);
+        let (leave, detach) = crate::transport::return_lines(session.id.as_str(), &session.title);
         Ok(HeldProvider {
             client,
             exit: crate::harness::exit::ExitSettlement {
@@ -964,19 +964,6 @@ fn record_reported_thread(path: &Path, capture_dir: &Path) -> Result<()> {
 
 /// How often a native client checks that its Session is still attached here.
 const CLIENT_ATTACHMENT_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
-
-fn return_lines(session: &crate::session::LfSession) -> (String, String) {
-    let name = if session.title.is_empty() {
-        "the conversation".to_owned()
-    } else {
-        format!("“{}”", session.title)
-    };
-    let command = format!("lf resume {}", session.id);
-    (
-        format!("Left {name}. Continue with: {command}"),
-        format!("Detached from {name}; it keeps running. Return with: {command}"),
-    )
-}
 
 #[cfg(test)]
 mod tests {

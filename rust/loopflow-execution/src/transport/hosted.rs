@@ -310,6 +310,7 @@ impl Hosted {
                 pending_input,
                 output,
                 client,
+                exit_record,
                 attached,
                 close_notice,
                 draft,
@@ -378,12 +379,22 @@ impl Hosted {
                                     }
                                 }
                             }
+                            Request::Placement { placement } => {
+                                if viewer.attached
+                                    && placement.as_ref().is_none_or(|value| value.len() <= 1024)
+                                {
+                                    if let Some(exit) = exit_record.as_ref() {
+                                        let _ = worker.send(StoreWork::ViewerPlacement {
+                                            session: exit.session.clone(),
+                                            attachment: exit.attachment.clone(),
+                                            placement,
+                                        });
+                                    }
+                                }
+                            }
                             Request::Controlled { ready } => {
-                                if let Some(ready) = ready {
-                                    viewer.ready = viewer.attached
-                                        && client
-                                            .as_ref()
-                                            .is_some_and(|client| client.detach == ready);
+                                if ready.is_some() {
+                                    viewer.ready = viewer.attached && client.is_some();
                                 }
                                 if viewer.attached {
                                     viewer.heartbeat_at = Instant::now();
@@ -467,8 +478,12 @@ impl Hosted {
         let viewed = self.viewers.iter().any(Viewer::live);
         self.title.set_viewed(viewed);
         let changed = self.title.tick();
+        let mut return_changed = false;
         if let Some(update) = changed {
             self.output.title(&update.names.terminal);
+            if let (Some(client), Some(exit)) = (&mut self.client, &self.exit_record) {
+                return_changed = client.rename(&exit.session, &update.session);
+            }
         }
         let title_changed = changed.is_some();
         let mut fresh_owner = false;
@@ -525,15 +540,17 @@ impl Hosted {
                 viewer.event(Event::ProgramStatus {
                     status: self.output.terminal.program_status().clone(),
                 });
+            }
+            if fresh || return_changed {
                 if let Some(client) = &self.client {
                     viewer.event(Event::Return {
                         detach: client.detach.clone(),
                     });
                 }
-                if self.announced {
-                    if let Some((code, _)) = self.exit {
-                        viewer.event(Event::ChildExited { code });
-                    }
+            }
+            if fresh && self.announced {
+                if let Some((code, _)) = self.exit {
+                    viewer.event(Event::ChildExited { code });
                 }
             }
         }

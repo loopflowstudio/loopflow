@@ -51,7 +51,7 @@ All five buckets measure allocated disk bytes via `symlink_metadata()` (`meta.bl
 
 - `rust/loopflow/src/lf/commands/doctor.rs`:
   - `DoctorReport` adds `footprint: Footprint` (no `Default` derive, no `#[serde(default)]`).
-  - `report_with` computes `footprint` and pushes `loopflow_execution::disk::footprint_check(&footprint)` into `checks` right beside `disk`.
+  - `report_with` computes `footprint` and pushes `footprint.check()` (the sentence lives on `Footprint`) into `checks` right beside `disk`.
   - Human output (`print_checks`) automatically renders the `footprint` row using the existing `{mark}  {name:<13} {detail}` table.
   - Sizes print in MiB through the formatter `lf machine doctor --disk` uses (`commands/machine.rs` `size`, moved to `loopflow_execution::disk` and called from both), so `runs` shows the same digits in both reports. The limit prints as `10 GiB`.
   - Detail, ok: `<total> of a 10 GiB limit: store <n>, WAL <n>, migration backups <n>, Session captures <n>, binaries <n>. Checkouts and build output are not counted: lf doctor --disk.` Warn past the limit adds `lf doctor --prune removes expired captures and old backups.`
@@ -91,6 +91,8 @@ All five buckets measure allocated disk bytes via `symlink_metadata()` (`meta.bl
 
 2. **Built ce10e5720** — Revision 53, handshake fixtures, schema and release note. All 72 focused Rust tests passed including full doctor parity. Repository rules and architecture passed. Swift ServerProtocolTests deferred to CI because local Swift 6.1 cannot load the 6.2 manifest.
 
+3. **Built review at ce10e5720** — No review targets raised. Live Home printed 1414.1 MiB, ok, exit 0. Served parity passed four more runs. `--prune` does remove expired captures and old backups, as the warning says.
+
 ## Deferred findings
 
 For `ship-review`. None blocks the build.
@@ -100,4 +102,5 @@ For `ship-review`. None blocks the build.
 - **`install_root` is skipped under a custom `LF_HOME`.** `check_installation` in the same report already reads the account's install root in a custom home, so the footprint's guard is a second policy in one report. Kept because it lets the integration test assert exact totals. Alternative: always count it and assert exact bytes per Home bucket only.
 - **Three size units in disk reporting.** The `disk` line prints decimal GB (`50 GB` limit), `--disk` prints MiB, build cleanup docs say GiB. This plan follows `--disk`. One unit across all three is a separate small cleanup.
 - **`machine.doctor` pays the capture walk on every call.** Measured 0.2 s warm for 36.7k entries; doctor itself takes about 1.0 s. Nothing subscribes to `machine.doctor` and Swift does not decode it, so no cache through `observe::derived` is planned. Revisit if Desktop starts reading it.
-
+- **Served parity compares `wal_bytes` across two reads.** `server_operations_match_their_lf_commands` in `rust/loopflow/tests/served_reads.rs` blanks `ptys` and `disk` because they move between the CLI and served read; the footprint is compared whole. Passed 5 of 5 runs because nothing writes the store between the reads. If it fails on `wal_bytes`, blank that figure the way `disk` is blanked; do not retry.
+- **A missing install root is counted in `unreadable_paths`.** `observe::footprint` adds one when `installation::root()` fails, so the line warns. The warning is right; the count then includes something that is not a scanned path.

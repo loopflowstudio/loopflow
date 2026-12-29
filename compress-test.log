@@ -1,0 +1,10 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.19s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-bad22e7a28c5e3b2)
+
+running 2 tests
+test disk::footprint::tests::warns_only_above_limit_and_on_incomplete_measurements ... ok
+test disk::footprint::tests::counts_allocated_blocks_once_across_buckets_without_following_links ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2022 filtered out; finished in 0.01s
+

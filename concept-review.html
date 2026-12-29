@@ -1153,92 +1153,239 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>LOO-460 concept review: disk footprint in <code>lf machine doctor</code></h1>
 
-<p>Area: how one Machine reports disk, for one laptop with a long-lived <code>~/.lf</code>. That is the <code>disk</code> line of <code>lf machine doctor</code>, the full accounting in <code>lf machine doctor --disk</code>, and the planned line for what Loopflow itself holds. No code exists yet at <code data-no-check>a940377bb</code>, so this reviews the plan. The fixes below are already applied to <code>.lf/scratch/plan.md</code>. The plan has no <code>## Review targets</code>, and nothing here needs a decision before building.</p>
+<p>Area: how one Machine reports disk, for one laptop with a long-lived <code>~/.lf</code>. That is the <code>disk</code> line of <code>lf machine doctor</code>, the full accounting in <code>lf machine doctor --disk</code>, and the new <code>footprint</code> line for what Loopflow's own records hold. This pass reviews the code at <code>ce10e5720</code>. The plan has no <code>## Review targets</code>. Nothing found blocks the outcome; the decision is <strong>advance</strong>, with four notes carried to <code>ship-review</code>.</p>
+
+<section data-region="evidence">
+<h2>What the built command prints</h2>
+<p>Run against the live Home on this Machine with <code>target/debug/lf</code> built from HEAD (exit 0, 2.8 s wall for the whole doctor, cold):</p>
+<pre>ok    disk          265.4 GB free on the volume holding /Users/jack/.lf; disk cleaner last finished Dec 28 16:19.
+ok    footprint     1414.1 MiB of a 10 GiB limit: store 276.8 MiB, WAL 41.5 MiB, migration backups 205.9 MiB, Session captures 397.2 MiB, binaries 492.6 MiB. Checkouts and build output are not counted: lf doctor --disk.</pre>
+<pre>$ lf machine doctor --json | jq .footprint
+{
+  "store_bytes": 290291712,
+  "wal_bytes": 43532288,
+  "migration_backups_bytes": 215867392,
+  "captures_bytes": 416514048,
+  "binaries_bytes": 516579328,
+  "total_bytes": 1482784768,
+  "warning_threshold_bytes": 10737418240,
+  "truncated": false,
+  "unreadable_paths": 0
+}</pre>
+<p>The served parity test <code>server_operations_match_their_lf_commands</code> compares the whole <code>machine.doctor</code> answer with the CLI's, footprint included. It passed four runs in a row in this pass, on top of the build pass's run.</p>
+</section>
 
 <section data-region="concepts">
 <h2>Domain concepts and where the code holds them</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Fit</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Fit</th></tr></thead>
 <tbody>
-<tr><td>Free space on the volume holding Home</td><td><code>disk::notice</code>, <code>disk::doctor_check</code>, <code>DiskNotice</code> on <code>lf machine state</code> and Desktop</td><td>Matches. One sentence, one owner.</td></tr>
-<tr><td>Everything in Home, per entry, and what pruning reclaims</td><td><code>MachineDiskReport.home</code> from <code>lf machine doctor --disk</code></td><td>Matches. Slow because it walks <code>workspaces/</code>.</td></tr>
-<tr><td>What Loopflow's own records hold</td><td>Nothing. This is the Task.</td><td>The plan added it as <code>storage</code> with a new walker. Two mismatches, below.</td></tr>
-<tr><td>Session captures</td><td><code>file_retention</code> <code>captures()</code>: <code>runs/</code> under Home and under each <code>machines/*</code></td><td>The plan's bucket uses the same roots. Matches.</td></tr>
-<tr><td>Allocated bytes of a tree</td><td><code>Scan::sizes</code> in <code>disk/report.rs</code>, and <code>Cleanup::credit</code> in <code>file_retention.rs</code></td><td>Two owners already. The plan added a third.</td></tr>
+<tr><td>Free space on the volume holding Home</td><td><code>disk::notice</code>, <code>disk::doctor_check</code>, <code>DiskNotice</code></td><td>Matches. Untouched.</td></tr>
+<tr><td>Everything in Home, per entry, and what pruning reclaims</td><td><code>MachineDiskReport</code> from <code>lf machine doctor --disk</code></td><td>Matches. Untouched apart from sharing its walker and formatter.</td></tr>
+<tr><td>What Loopflow's own records hold</td><td><code>disk::Footprint</code>, one <code>footprint</code> field and one <code>footprint</code> check on <code>DoctorReport</code></td><td>Matches. One type owns the bytes and the sentence (<code>Footprint::check</code>), so CLI and served reads cannot word it differently.</td></tr>
+<tr><td>Allocated bytes of a tree</td><td><code>Scan::sizes</code> and <code>allocated_bytes</code> in <code>disk/report.rs</code></td><td>Matches. The footprint adds no walker; it adds three small entry points on <code>Scan</code> that skip absent roots.</td></tr>
+<tr><td>How long a scan may run</td><td><code>ScanBudget::with_limits</code>; <code>new()</code> is the old 2,000,000 entries and 120 s</td><td>Matches. One budget type, two callers.</td></tr>
+<tr><td>Session captures</td><td><code>runs/</code> and <code>machines/*/runs</code>, the roots <code>file_retention</code> prunes</td><td>Matches.</td></tr>
+<tr><td>What a warning tells you to do</td><td><code>lf doctor --prune removes expired captures and old backups</code></td><td>True: <code>file_retention::prune</code> removes both (<code>prune_backups</code>).</td></tr>
 </tbody>
 </table>
 </section>
 
 <section data-region="biggest">
-<h2>Biggest mismatch: the line reads as "what Loopflow holds" and covers 3% of it</h2>
-
-<p>The Task is for someone whose disk is filling. Measured on this Machine today:</p>
-
-<table>
-<thead><tr><th>Where</th><th>Allocated</th><th>In the planned line</th></tr></thead>
-<tbody>
-<tr><td><code>~/.lf/workspaces</code> (checkouts and build output)</td><td>49.4 GiB</td><td>no</td></tr>
-<tr><td>Session captures (<code>runs/</code>, 36,708 entries)</td><td>397 MiB</td><td>yes</td></tr>
-<tr><td>Binaries (<code>~/.lf/bin</code>, install <code>artifacts</code> and <code>gates</code>)</td><td>493 MiB</td><td>yes</td></tr>
-<tr><td>Store (<code>loopflow.db</code>, <code>history.db</code>)</td><td>261 MiB</td><td>yes</td></tr>
-<tr><td>Migration backups</td><td>206 MiB</td><td>yes</td></tr>
-<tr><td>WAL and shm</td><td>42 MiB</td><td>yes</td></tr>
-<tr><td><code>scratch</code>, <code>logs</code>, <code>accounts</code>, <code>context-deliveries</code>, <code>screens</code>, <code>review</code></td><td>445 MiB</td><td>no</td></tr>
-</tbody>
-</table>
-
-<p>The plan's line would print about 1.4 GiB, mark it ok against a 10 GiB limit, and say nothing else. The five buckets are what the acceptance asks for, and walking <code>workspaces/</code> is what makes <code>--disk</code> slow, so the buckets stay. The sentence changes so it cannot be read as the whole Home, and a warning names the command that acts on it.</p>
-
+<h2>Biggest mismatch last pass, and how it landed</h2>
+<p>The plan's first draft printed a total that read as all of Loopflow's disk while covering 3% of Home. The built line says what it leaves out and where to look.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Plan before this review (proposed output, not code):</p>
-<pre>ok    store         selected database is compatible with this build
-ok    disk          278.6 GB free on the volume holding /Users/jack/.lf
-ok    storage       1.4 GiB of 10.0 GiB: store 261 MiB, WAL 42 MiB, ...</pre>
+<p>Plan before the first review (proposed output, never built):</p>
+<pre>ok    storage       1.4 GiB of 10.0 GiB: store 261 MiB, WAL 42 MiB, ...</pre>
 <pre>lf doctor --json | jq '.store, .storage'</pre>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Plan now (proposed output, not code):</p>
-<pre>ok    store         selected database is compatible with this build
-ok    disk          278.6 GB free on the volume holding /Users/jack/.lf
-ok    footprint     1399.0 MiB of a 10 GiB limit: store 261.0 MiB, WAL 42.0 MiB,
-                    migration backups 206.0 MiB, Session captures 397.0 MiB,
-                    binaries 493.0 MiB. Checkouts and build output are not
+<p>Built at HEAD:</p>
+<pre>ok    footprint     1414.1 MiB of a 10 GiB limit: store 276.8 MiB, WAL 41.5 MiB,
+                    migration backups 205.9 MiB, Session captures 397.2 MiB,
+                    binaries 492.6 MiB. Checkouts and build output are not
                     counted: lf doctor --disk.</pre>
 <pre>lf doctor --json | jq '.store, .footprint'</pre>
 
   </div>
 </div>
 
-
-<p>The doc already tells readers the default doctor skips this walk, so the pointer has a home:</p>
-<div class="lf-codeblock" data-path="docs/troubleshooting.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/troubleshooting.md</span><span class="lf-codeblock-range">:92-97</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td></td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>Doctor checks installation selection, store compatibility, Loopflow history</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>retention, stray processes, and disk health separately. It reads storage</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>without initializing it or applying migrations, so an incompatible store still</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>reports which Sessions and runs it can read. Default `lf doctor` skips the full</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>`workspaces/` walk to stay fast; run `lf doctor --disk` for per-directory and</td></tr>
+<p>The sentence and its three warning clauses live on the type:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/disk/footprint.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/disk/footprint.rs</span><span class="lf-codeblock-range">:27-51</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>impl Footprint {</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    pub fn check(&amp;self) -&gt; Check {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        let mut detail = format!(</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            &quot;{} of a {} GiB limit: store {}, WAL {}, migration backups {}, Session captures {}, binaries {}. Checkouts and build output are not counted: lf doctor --disk.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            size(self.total_bytes), self.warning_threshold_bytes / GIB,</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            size(self.store_bytes), size(self.wal_bytes), size(self.migration_backups_bytes),</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            size(self.captures_bytes), size(self.binaries_bytes)</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        let over = self.total_bytes &gt; self.warning_threshold_bytes;</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        if self.truncated {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>            detail.push_str(&quot; Partial scan reached the time or entry limit.&quot;);</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        if self.unreadable_paths &gt; 0 {</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>            detail.push_str(&amp;format!(&quot; Unreadable paths: {}.&quot;, self.unreadable_paths));</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        if over {</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>            detail.push_str(&quot; lf doctor --prune removes expired captures and old backups.&quot;);</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        if over || self.truncated || self.unreadable_paths &gt; 0 {</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            Check::warn(&quot;footprint&quot;, detail)</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>            Check::ok(&quot;footprint&quot;, detail)</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>}</td></tr>
+</tbody></table></div></div>
+<p>The walker change is the whole of the reuse: the dedupe rule got a name and the loop checks the clock while listing a directory.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/disk/report.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/disk/report.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -92,15 +92,26 @@ struct Sizes {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="92" data-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>    builds: u64,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="94" data-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>struct Scan {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    budget: ScanBudget,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    truncated: bool,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    warnings: Vec&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>pub(super) struct Scan {</td></tr>
+<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>    pub(super) budget: ScanBudget,</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>    pub(super) truncated: bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>    pub(super) warnings: Vec&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="99"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>    failures: Vec&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="101"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>pub(super) fn allocated_bytes(meta: &amp;fs::Metadata, seen: &amp;mut HashSet&lt;(u64, u64)&gt;) -&gt; Option&lt;u64&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>    if meta.nlink() &gt; 1 &amp;&amp; !seen.insert((meta.dev(), meta.ino())) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>        return None;</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>    Some(meta.blocks().saturating_mul(512))</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="109"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>impl Scan {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="103"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn note&lt;T, E: std::fmt::Display&gt;(&amp;mut self, path: &amp;Path, result: Result&lt;T, E&gt;) -&gt; Option&lt;T&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>    pub(super) fn note&lt;T, E: std::fmt::Display&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>        &amp;mut self,</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>        path: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>        result: Result&lt;T, E&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>    ) -&gt; Option&lt;T&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="115"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>        result</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="116"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign"> </td><td>            .map_err(|error| self.warnings.push(format!(&quot;{}: {error}&quot;, path.display())))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="106" data-line="117"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td>            .ok()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -125,6 +136,10 @@ impl Scan {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="136"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>            .ok()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="137"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="138"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>    pub(super) fn allocated(&amp;mut self, root: &amp;Path, seen: &amp;mut HashSet&lt;(u64, u64)&gt;) -&gt; u64 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>        self.sizes(root, &amp;[], seen).allocated</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="143"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>    fn sizes(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="144"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>        &amp;mut self,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="145"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>        root: &amp;Path,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -141,10 +156,9 @@ impl Scan {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="156"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>            let Some(meta) = self.note(&amp;path, path.symlink_metadata()) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="157"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>                continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="158"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>            };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if meta.nlink() &gt; 1 &amp;&amp; !seen.insert((meta.dev(), meta.ino())) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>            let Some(bytes) = allocated_bytes(&amp;meta, seen) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="160"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>                continue;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let bytes = meta.blocks() * 512;</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="162"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>            sizes.allocated += bytes;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="163"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>            let relative = path.strip_prefix(root).expect(&quot;walk stays under root&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="164"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>            if build_roots.iter().any(|p| relative.starts_with(p)) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -153,7 +167,7 @@ impl Scan {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="167"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>            if meta.is_dir() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="168"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign"> </td><td>                if let Some(entries) = self.note(&amp;path, fs::read_dir(&amp;path)) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="169"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign"> </td><td>                    for entry in entries {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        if pending.len() &gt;= self.budget.remaining {</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>                        if pending.len() &gt;= self.budget.remaining || self.budget.expired() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="171"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td>                            self.truncated = true;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="172"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign"> </td><td>                            break;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="173"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>                        }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -286,9 +300,9 @@ impl Scan {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="286" data-line="300"><td class="lf-ln lf-ln-old">286</td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="287" data-line="301"><td class="lf-ln lf-ln-old">287</td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="288" data-line="302"><td class="lf-ln lf-ln-old">288</td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="289"><td class="lf-ln lf-ln-old">289</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn new() -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign">+</td><td>    pub(super) fn new(budget: ScanBudget) -&gt; Self {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="290" data-line="304"><td class="lf-ln lf-ln-old">290</td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign"> </td><td>        Self {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="291"><td class="lf-ln lf-ln-old">291</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            budget: ScanBudget::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="305"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign">+</td><td>            budget,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="292" data-line="306"><td class="lf-ln lf-ln-old">292</td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign"> </td><td>            truncated: false,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="293" data-line="307"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign"> </td><td>            warnings: vec![],</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="294" data-line="308"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new">308</td><td class="lf-sign"> </td><td>            failures: vec![],</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -337,7 +351,7 @@ impl MachineDiskReport {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="337" data-line="351"><td class="lf-ln lf-ln-old">337</td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="338" data-line="352"><td class="lf-ln lf-ln-old">338</td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign"> </td><td>/// Apply the doctor&#39;s checkout rules without walking trees to measure disk usage.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="339" data-line="353"><td class="lf-ln lf-ln-old">339</td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign"> </td><td>pub fn prune_checkouts(database: &amp;Path) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="340"><td class="lf-ln lf-ln-old">340</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut scan = Scan::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>    let mut scan = Scan::new(ScanBudget::new());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="341" data-line="355"><td class="lf-ln lf-ln-old">341</td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign"> </td><td>    scan.checkouts(database, true, None);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="342" data-line="356"><td class="lf-ln lf-ln-old">342</td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign"> </td><td>    for warning in scan.warnings.into_iter().chain(scan.failures) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="343" data-line="357"><td class="lf-ln lf-ln-old">343</td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign"> </td><td>        tracing::warn!(&quot;{warning}&quot;);</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -364,7 +378,7 @@ fn inspect(apply: bool) -&gt; anyhow::Result&lt;MachineDiskReport&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="364" data-line="378"><td class="lf-ln lf-ln-old">364</td><td class="lf-ln lf-ln-new">378</td><td class="lf-sign"> </td><td>            0</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="365" data-line="379"><td class="lf-ln lf-ln-old">365</td><td class="lf-ln lf-ln-new">379</td><td class="lf-sign"> </td><td>        },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="366" data-line="380"><td class="lf-ln lf-ln-old">366</td><td class="lf-ln lf-ln-new">380</td><td class="lf-sign"> </td><td>    );</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-old">367</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut scan = Scan::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="381"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">381</td><td class="lf-sign">+</td><td>    let mut scan = Scan::new(ScanBudget::new());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="368" data-line="382"><td class="lf-ln lf-ln-old">368</td><td class="lf-ln lf-ln-new">382</td><td class="lf-sign"> </td><td>    if let Some(warning) = policy.warning {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="369" data-line="383"><td class="lf-ln lf-ln-old">369</td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign"> </td><td>        scan.fail(apply, warning);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="370" data-line="384"><td class="lf-ln lf-ln-old">370</td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -392,7 +406,7 @@ fn inspect(apply: bool) -&gt; anyhow::Result&lt;MachineDiskReport&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="392" data-line="406"><td class="lf-ln lf-ln-old">392</td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign"> </td><td>        for entry in entries {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="393" data-line="407"><td class="lf-ln lf-ln-old">393</td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign"> </td><td>            if let Some(entry) = scan.note(home, entry) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="394" data-line="408"><td class="lf-ln lf-ln-old">394</td><td class="lf-ln lf-ln-new">408</td><td class="lf-sign"> </td><td>                let name = entry.file_name().to_string_lossy().into_owned();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="395"><td class="lf-ln lf-ln-old">395</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let allocated_bytes = scan.sizes(&amp;entry.path(), &amp;[], &amp;mut seen).allocated;</td></tr>
+<tr class="lf-add lf-code-row" data-line="409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">409</td><td class="lf-sign">+</td><td>                let allocated_bytes = scan.allocated(&amp;entry.path(), &amp;mut seen);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="396" data-line="410"><td class="lf-ln lf-ln-old">396</td><td class="lf-ln lf-ln-new">410</td><td class="lf-sign"> </td><td>                report.home.push(HomeEntry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="397" data-line="411"><td class="lf-ln lf-ln-old">397</td><td class="lf-ln lf-ln-new">411</td><td class="lf-sign"> </td><td>                    name,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="398" data-line="412"><td class="lf-ln lf-ln-old">398</td><td class="lf-ln lf-ln-new">412</td><td class="lf-sign"> </td><td>                    allocated_bytes,</td></tr>
 </tbody></table></div></div>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another build pass. All four are in <code>## Deferred findings</code> for <code>ship-review</code>.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. The line must say what it leaves out</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. The parity test compares WAL bytes across two reads</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The ok sentence ends with the exclusion and <code>lf doctor --disk</code>. Past the limit it adds that <code>lf doctor --prune</code> removes expired captures and old backups. Cost: two sentences and their test.</p>
+<p><em>Note. Separate outcome only if it flakes.</em> The test already blanks <code>ptys</code> and <code>disk</code> because they move between the CLI read and the served read:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/tests/served_reads.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/served_reads.rs</span><span class="lf-codeblock-range">:3217-3233</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="3217"><td class="lf-ln lf-ln-single">3217</td><td>        if matches!(query, Read::MachineDoctor {}) {</td></tr>
+<tr class="lf-code-row" data-line="3218"><td class="lf-ln lf-ln-single">3218</td><td>            assert_eq!(</td></tr>
+<tr class="lf-code-row" data-line="3219"><td class="lf-ln lf-ln-single">3219</td><td>                served[&quot;file_access&quot;],</td></tr>
+<tr class="lf-code-row" data-line="3220"><td class="lf-ln lf-ln-single">3220</td><td>                server_read(Read::MachineFileAccess {})</td></tr>
+<tr class="lf-code-row" data-line="3221"><td class="lf-ln lf-ln-single">3221</td><td>            );</td></tr>
+<tr class="lf-code-row" data-line="3222"><td class="lf-ln lf-ln-single">3222</td><td>            // PTY usage and free disk space can change between the two reads.</td></tr>
+<tr class="lf-code-row" data-line="3223"><td class="lf-ln lf-ln-single">3223</td><td>            for report in [&amp;mut served, &amp;mut printed] {</td></tr>
+<tr class="lf-code-row" data-line="3224"><td class="lf-ln lf-ln-single">3224</td><td>                let checks = report[&quot;checks&quot;].as_array_mut().unwrap();</td></tr>
+<tr class="lf-code-row" data-line="3225"><td class="lf-ln lf-ln-single">3225</td><td>                for name in [&quot;ptys&quot;, &quot;disk&quot;] {</td></tr>
+<tr class="lf-code-row" data-line="3226"><td class="lf-ln lf-ln-single">3226</td><td>                    let check = checks</td></tr>
+<tr class="lf-code-row" data-line="3227"><td class="lf-ln lf-ln-single">3227</td><td>                        .iter_mut()</td></tr>
+<tr class="lf-code-row" data-line="3228"><td class="lf-ln lf-ln-single">3228</td><td>                        .find(|check| check[&quot;name&quot;] == name)</td></tr>
+<tr class="lf-code-row" data-line="3229"><td class="lf-ln lf-ln-single">3229</td><td>                        .unwrap_or_else(|| panic!(&quot;machine doctor reports {name}&quot;));</td></tr>
+<tr class="lf-code-row" data-line="3230"><td class="lf-ln lf-ln-single">3230</td><td>                    *check = serde_json::json!({&quot;name&quot;: name});</td></tr>
+<tr class="lf-code-row" data-line="3231"><td class="lf-ln lf-ln-single">3231</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="3232"><td class="lf-ln lf-ln-single">3232</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="3233"><td class="lf-ln lf-ln-single">3233</td><td>        }</td></tr>
+</tbody></table></div></div>
+<p><code>footprint.wal_bytes</code> is the same kind of fact, and a store write between the two reads would change it. The same loop asserts each served read leaves the store unchanged, and the test passed five of five runs. If it ever fails on <code>wal_bytes</code>, the fix is to compare the footprint's keys and blank the WAL figure, the way <code>disk</code> is handled. Retrying is not the fix.</p>
 </div>
-  <div data-choice="f1" data-label="1. The line must say what it leaves out">
+  <div data-choice="f1" data-label="1. The parity test compares WAL bytes across two reads">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1248,22 +1395,29 @@ ok    footprint     1399.0 MiB of a 10 GiB limit: store 261.0 MiB, WAL 42.0 MiB,
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. `storage` beside `store` is one name twice</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. A missing install root counts as an unreadable path</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> <code>DoctorReport</code> already has a <code>store</code> field and a <code>store</code> check:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/doctor.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/doctor.rs</span><span class="lf-codeblock-range">:17-22</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>#[derive(Debug, serde::Serialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>pub struct DoctorReport {</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    store: StoreReport,</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    file_access: Option&lt;FileAccess&gt;,</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    checks: Vec&lt;Check&gt;,</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>}</td></tr>
+<p><em>Note.</em> When the account's install root cannot be resolved, the wrapper adds one to <code>unreadable_paths</code> so the line warns instead of quietly undercounting binaries:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs</span><span class="lf-codeblock-range">:1701-1713</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1701"><td class="lf-ln lf-ln-single">1701</td><td>/// Doctor is a one-shot read. Keep its bounded walk out of the long-lived</td></tr>
+<tr class="lf-code-row" data-line="1702"><td class="lf-ln lf-ln-single">1702</td><td>/// fact cache so each report measures current allocation, including WAL growth.</td></tr>
+<tr class="lf-code-row" data-line="1703"><td class="lf-ln lf-ln-single">1703</td><td>pub fn footprint(database: &amp;Path) -&gt; crate::disk::Footprint {</td></tr>
+<tr class="lf-code-row" data-line="1704"><td class="lf-ln lf-ln-single">1704</td><td>    if crate::store::custom_home_selected() {</td></tr>
+<tr class="lf-code-row" data-line="1705"><td class="lf-ln lf-ln-single">1705</td><td>        return crate::disk::footprint(database, None);</td></tr>
+<tr class="lf-code-row" data-line="1706"><td class="lf-ln lf-ln-single">1706</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1707"><td class="lf-ln lf-ln-single">1707</td><td>    let root = crate::installation::root();</td></tr>
+<tr class="lf-code-row" data-line="1708"><td class="lf-ln lf-ln-single">1708</td><td>    let mut report = crate::disk::footprint(database, root.as_deref().ok());</td></tr>
+<tr class="lf-code-row" data-line="1709"><td class="lf-ln lf-ln-single">1709</td><td>    if root.is_err() {</td></tr>
+<tr class="lf-code-row" data-line="1710"><td class="lf-ln lf-ln-single">1710</td><td>        report.unreadable_paths += 1;</td></tr>
+<tr class="lf-code-row" data-line="1711"><td class="lf-ln lf-ln-single">1711</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1712"><td class="lf-ln lf-ln-single">1712</td><td>    report</td></tr>
+<tr class="lf-code-row" data-line="1713"><td class="lf-ln lf-ln-single">1713</td><td>}</td></tr>
 </tbody></table></div></div>
-<p>The new check, field and type are now <code>footprint</code> and <code>Footprint</code>. <code>store_bytes</code> inside it keeps its name because it is the store. The name ships on the wire with protocol revision 53. This Machine protocol makes no cross-version promise, so it stays cheap to change, but it is cheapest now.</p>
+<p>The count then includes something that is not a path under a scanned root. The behaviour (warn on an incomplete measure) is right; only the field's name is stretched. <code>check_installation</code> reports the same failure in its own line, so nobody is left guessing.</p>
 </div>
-  <div data-choice="f2" data-label="2. `storage` beside `store` is one name twice">
+  <div data-choice="f2" data-label="2. A missing install root counts as an unreadable path">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1273,56 +1427,13 @@ ok    footprint     1399.0 MiB of a 10 GiB limit: store 261.0 MiB, WAL 42.0 MiB,
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. A third allocated-bytes walker</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. `install_root` is skipped under a custom LF_HOME</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The plan described a new walk with <code>symlink_metadata</code>, hardlink dedupe on <code>(dev, ino)</code>, <code>blocks * 512</code>, a budget and a <code>truncated</code> flag. That function exists:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/disk/report.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/disk/report.rs</span><span class="lf-codeblock-range">:129-168</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        &amp;mut self,</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>        root: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>        build_roots: &amp;[PathBuf],</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        seen: &amp;mut HashSet&lt;(u64, u64)&gt;,</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    ) -&gt; Sizes {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        let mut sizes = Sizes::default();</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        let mut pending = vec![root.to_owned()];</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        while let Some(path) = pending.pop() {</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            if self.truncated || !self.budget.visit() {</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                self.truncated = true;</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                break;</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            let Some(meta) = self.note(&amp;path, path.symlink_metadata()) else {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            if meta.nlink() &gt; 1 &amp;&amp; !seen.insert((meta.dev(), meta.ino())) {</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>            let bytes = meta.blocks() * 512;</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>            sizes.allocated += bytes;</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>            let relative = path.strip_prefix(root).expect(&quot;walk stays under root&quot;);</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            if build_roots.iter().any(|p| relative.starts_with(p)) {</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>                sizes.builds += bytes;</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            if meta.is_dir() {</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                if let Some(entries) = self.note(&amp;path, fs::read_dir(&amp;path)) {</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>                    for entry in entries {</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>                        if pending.len() &gt;= self.budget.remaining {</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>                            self.truncated = true;</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>                            break;</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                        if let Some(child) = self.note(&amp;path, entry) {</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>                            pending.push(child.path());</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        sizes</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>The footprint now calls <code>Scan::sizes</code> with a tighter budget. <code>captures_bytes</code> and the <code>runs</code> row of <code>--disk</code> then come from one function and cannot drift. One wrinkle for the implementer: <code>Scan::note</code> records a missing root as a warning, so the footprint skips absent roots before walking.</p>
+<p><em>Note, carried from last pass.</em> <code>check_installation</code> reads the account's install root whatever Home is selected; the footprint does not. Kept because it lets the integration test assert exact totals in a disposable Home, and the doc states it.</p>
 </div>
-  <div data-choice="f3" data-label="3. A third allocated-bytes walker">
+  <div data-choice="f3" data-label="3. `install_root` is skipped under a custom LF_HOME">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1332,61 +1443,13 @@ ok    footprint     1399.0 MiB of a 10 GiB limit: store 261.0 MiB, WAL 42.0 MiB,
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Sizes print in the unit `--disk` prints</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> <code>--disk</code> prints MiB through a closure in <code>commands/machine.rs</code>. The plan now moves that formatter into <code>disk</code> and uses it for both, so <code>runs</code> shows the same digits in both reports. The neighbouring <code>disk</code> line stays decimal GB. Bringing all three disk surfaces to one unit is a <em>separate outcome</em>, an hour or so, and changes documented output.</p>
-</div>
-  <div data-choice="f4" data-label="4. Sizes print in the unit `--disk` prints">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. A sixth bucket for the rest of Home</span>
+    <span class="lf-decision-title">4. Sixth bucket, the 10 GiB limit, three size units</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small. Challenges the acceptance's five buckets.</em> Everything in Home except <code>workspaces/</code> and the five buckets is about 445 MiB here, in few entries. Counting it would make the total mean "Home minus checkouts" and catch a runaway <code>logs</code> or <code>scratch</code>. Not needed for the stated outcome. Listed under Deferred findings.</p>
+<p><em>Separate outcomes, each small. Carried from last pass.</em> The rest of Home outside <code>workspaces/</code> (about 445 MiB here) is still uncounted; the limit is seven times today's footprint; the <code>disk</code> line prints decimal GB beside the footprint's MiB. None changes whether this Task's outcome holds.</p>
 </div>
-  <div data-choice="f5" data-label="5. A sixth bucket for the rest of Home">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. `install_root` is skipped under a custom LF_HOME</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> <code>check_installation</code> in the same report reads the account's install root whatever Home is selected, so the footprint's skip is a second policy inside one report. It is kept because it lets the integration test assert exact totals in a disposable Home. The alternative is to always count it and assert exact bytes per Home bucket only.</p>
-</div>
-  <div data-choice="f6" data-label="6. `install_root` is skipped under a custom LF_HOME">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">7. The 10 GiB limit</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> It is seven times this Machine's heavy-use footprint. It catches a runaway and stays quiet while captures double. It is one named constant with no config key. A retention budget from the LOO-390 follow-ups is what would set it properly.</p>
-</div>
-  <div data-choice="f7" data-label="7. The 10 GiB limit">
+  <div data-choice="f4" data-label="4. Sixth bucket, the 10 GiB limit, three size units">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1398,14 +1461,15 @@ ok    footprint     1399.0 MiB of a 10 GiB limit: store 261.0 MiB, WAL 42.0 MiB,
 <section data-region="checked">
 <h2>Checked and left alone</h2>
 <ul>
-<li><strong>Serving cost.</strong> <code>lf machine doctor</code> takes about 1.0 s here today. The capture walk is 36,708 entries and took 0.2 s warm. Nothing subscribes to <code>machine.doctor</code> and Swift only encodes the request, so no cache is planned.</li>
-<li><strong>Folding sizes into the <code>disk</code> line.</strong> That line is the volume's free space and travels to <code>lf machine state</code> and Desktop as <code>DiskNotice</code>. A separate line is right.</li>
-<li><strong><code>lf home doctor</code>.</strong> The Task title uses the old name. The plan targets <code>lf machine doctor</code> and does not revive <code>home</code>.</li>
-<li><strong><code>docs/reviews/storage-footprint.md</code>.</strong> The brief cites it as the source of proposal 6. It is not in the tree at this base, so the review worked from the brief and the measured Home.</li>
+<li><strong>Read-only.</strong> The integration test snapshots both databases, Home's entry names and <code>TMPDIR</code> around <code>lf machine doctor --json</code> and <code>lf doctor</code>, and asserts exact bytes for all five buckets.</li>
+<li><strong>Runs when the store cannot open.</strong> <code>report_with</code> computes the footprint from paths alone, after <code>inspect_store</code> has already turned an open failure into a check.</li>
+<li><strong>Wire.</strong> <code>Footprint</code> has no defaults; the fixture test removes each key in turn and expects a parse failure. Revision is 53 in Rust, Swift, the handshake fixtures and the schema. Swift does not decode <code>DoctorReport</code>.</li>
+<li><strong>Doc example.</strong> The JSON and the sentence in <code>docs/telemetry.md</code> agree with each other (1,490,026,496 bytes is 1421.0 MiB).</li>
+<li><strong>Deferred to CI.</strong> Swift <code>ServerProtocolTests</code>: local Swift is 6.1 and the package needs 6.2.</li>
 </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much","work":{"kind":"task","issue":"LOO-460"},"steer":{"kind":"work","work_id":"task_c0e9902535b741a48854eddf9b451288"},"operations":[],"images":[],"base":"a940377bbfb3045ebfca3e84864e79440bbba860","head":"a940377bb","path":".lf/scratch/concept-review.html","build_id":"0145166dcc85cd95","controls":[{"kind":"choice","id":"f1","label":"1. The line must say what it leaves out","reference":"`.lf/scratch/concept-review.html` § 1. The line must say what it leaves out: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. `storage` beside `store` is one name twice","reference":"`.lf/scratch/concept-review.html` § 2. `storage` beside `store` is one name twice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. A third allocated-bytes walker","reference":"`.lf/scratch/concept-review.html` § 3. A third allocated-bytes walker: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Sizes print in the unit `--disk` prints","reference":"`.lf/scratch/concept-review.html` § 4. Sizes print in the unit `--disk` prints: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. A sixth bucket for the rest of Home","reference":"`.lf/scratch/concept-review.html` § 5. A sixth bucket for the rest of Home: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. `install_root` is skipped under a custom LF_HOME","reference":"`.lf/scratch/concept-review.html` § 6. `install_root` is skipped under a custom LF_HOME: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. The 10 GiB limit","reference":"`.lf/scratch/concept-review.html` § 7. The 10 GiB limit: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-460-show-how-much","work":{"kind":"task","issue":"LOO-460"},"steer":{"kind":"work","work_id":"task_c0e9902535b741a48854eddf9b451288"},"operations":[],"images":[],"base":"d16ede2385844785443a26aacb436db237a761cb","head":"ce10e5720","path":".lf/scratch/concept-review.html","build_id":"036fa19d8812ac4c","controls":[{"kind":"choice","id":"f1","label":"1. The parity test compares WAL bytes across two reads","reference":"`.lf/scratch/concept-review.html` § 1. The parity test compares WAL bytes across two reads: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A missing install root counts as an unreadable path","reference":"`.lf/scratch/concept-review.html` § 2. A missing install root counts as an unreadable path: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. `install_root` is skipped under a custom LF_HOME","reference":"`.lf/scratch/concept-review.html` § 3. `install_root` is skipped under a custom LF_HOME: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Sixth bucket, the 10 GiB limit, three size units","reference":"`.lf/scratch/concept-review.html` § 4. Sixth bucket, the 10 GiB limit, three size units: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

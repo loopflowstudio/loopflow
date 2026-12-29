@@ -10,3 +10,5 @@
 - **One walker (concept review):** the footprint calls `Scan::sizes` from `disk/report.rs` with a tighter budget instead of adding a third allocated-bytes walk beside it and `file_retention`.
 - **MiB in the footprint line (concept review):** follows `lf doctor --disk` so the same directory shows the same digits. The neighbouring `disk` line stays decimal GB; unifying units is listed as deferred.
 - The health check shares one budget across all directory enumeration, including backup discovery and machine listings. Captures come last. The shared walker charges a symlink’s own blocks, never its target. Doctor is a one-shot observation and holds no cached paths between calls.
+
+- Compression keeps hardlink tracking on Scan. Home and checkout breakdowns each count their own files, so the checkout pass clears the set.

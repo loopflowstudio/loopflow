@@ -1043,7 +1043,7 @@ pub(crate) mod fake {
     use std::sync::Mutex;
 
     use loopflow_storage::planning::rules::Observed;
-    use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TrackerAction};
+    use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
 
     use super::Sent;
 

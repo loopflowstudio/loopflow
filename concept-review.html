@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept Review: Review Page data-lf Operations &amp; Host-Owned Repository Resolution</title>
+<title>Concept Review (Built): Host-Portable Review Page data-lf Operations</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,11 +1151,11 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept Review: Review Page <code>data-lf</code> Operations &amp; Host-Owned Repository Resolution</h1>
+<h1>Concept Review (Built): Host-Portable Review Page <code>data-lf</code> Operations</h1>
 
-<p><strong>Area &amp; setup:</strong> Review page <code>data-lf</code> operations, <code>#lf-page</code> capability stamps, and repository-scoped <code>memory.*</code> RPCs serving one laptop running Desktop (local Unix socket + local checkouts), one always-on build Machine hosting remote Task Workspaces at different filesystem paths, one phone running Mobile paired to either Machine over Tailscale WebSocket, and a local browser opening compiled pages through <code>lf page show</code>.</p>
+<p><strong>Area &amp; setup:</strong> Review page <code>data-lf</code> operations, <code>#lf-page</code> capability stamps, browser loopback grants, and repository-scoped <code>memory.*</code> RPCs serving one laptop running Desktop (local Unix socket + local checkouts), one always-on build Machine hosting remote Task Workspaces at different filesystem paths, one phone running Mobile paired to either Machine over Tailscale WebSocket, and a local browser opening compiled pages through <code>lf page show</code>.</p>
 
-<p><em>Review stage:</em> Pre-implementation plan review against <code data-path=".lf/scratch/plan.md">.lf/scratch/plan.md</code> at <code>f855b535fa</code> (no production edits yet; no prior <code>## Review targets</code>). Clear conceptual fixes below have been applied directly to <code>plan.md</code>; the rev-56 scope trade-off on <code>memory.ls</code> and wire <code>MemoryTarget</code> cleanup wait in <code>## Deferred findings</code>.</p>
+<p><em>Review stage:</em> Post-implementation built review at <code>de57091ca2</code> (base <code>3c76173e31</code>, after <code>implement</code> <code>a7ecdca304</code>, <code>compress</code> <code>de57091ca2</code>, and <code>qa</code>). No open <code>## Review targets</code> exist in <code data-path=".lf/scratch/plan.md">.lf/scratch/plan.md</code>; all four pre-code conceptual fixes (F1–F4) landed cleanly and were simplified further during compression. <strong>Decision: <code>advance</code></strong> — the remaining read-path split on <code>memory.ls</code> / <code>WorkMemorySheet</code> and wire <code>MemoryTarget</code> cleanup are deliberate out-of-scope deferrals ready for <code>ship-review</code>.</p>
 
 <hr>
 
@@ -1165,7 +1165,7 @@ button.lf-mark-number {
 <ul>
   <li><strong>Work &amp; Memory</strong> are portable planning records identified by <code>WorkId</code> / <code>RepositoryId</code> (<code data-no-check>repo_…</code>) and replicated across Machines through SQLite plan carriers. They have no filesystem path.</li>
   <li><strong>Checkout</strong> is a Machine-local Git working tree on disk — required for diffs, <code>.lf/scratch/</code> captures, local attachments, and launches, and known only to the Machine holding that disk.</li>
-  <li><strong>Review page</strong> is a portable HTML document built on one Machine and opened on any other (remote Desktop, Mobile, or local loopback). Its <code>#lf-page</code> stamp should carry zero Machine-local paths; a local host serving it over loopback derives its checkout root from the served file's own canonical path on disk.</li>
+  <li><strong>Review page</strong> is a portable HTML document built on one Machine and opened on any other (remote Desktop, Mobile, or local loopback). Its <code>#lf-page</code> stamp carries zero Machine-local paths; a local host serving it over loopback derives its checkout root from the served file's canonical path on disk.</li>
 </ul>
 
 <table>
@@ -1173,242 +1173,202 @@ button.lf-mark-number {
     <tr>
       <th>Surface</th>
       <th>Domain concept</th>
-      <th>Plan before review</th>
-      <th>Mismatch</th>
+      <th>Built code at <code>de57091ca2</code></th>
+      <th>Alignment</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td><code>memory.{add,edit,promote,retire}</code> wire</td>
       <td>Portable <code>RepositoryId</code></td>
-      <td>Swaps <code>directory: PathBuf</code> → <code>repository: RepositoryId</code></td>
-      <td>Aligned</td>
+      <td>All four <code>Write::Memory*</code> variants take <code>repository: RepositoryId</code>; Swift <code>ServedWrite.memory*</code> takes typed <code>WorkId</code>; <code>NOT_YET_BY_ID</code> drops from 20 → 16.</td>
+      <td><strong>Aligned</strong></td>
     </tr>
     <tr>
-      <td>Desktop &amp; Mobile bridges</td>
+      <td>Desktop &amp; Mobile Review bridges</td>
       <td>Send stamped operations verbatim</td>
-      <td>Deletes <code>localDirectoryOverride</code> &amp; <code>local</code> branch in <code>WorkReviewView</code></td>
-      <td>Aligned</td>
+      <td><code>TaskHTMLBridge.localDirectoryOverride</code> and <code>WorkReviewView</code>'s <code>localMachineId</code> branch deleted; Desktop (<code>TaskHTMLView.swift</code>) and Mobile (<code>MobileReviewPage.swift</code>) execute identical verbatim pass-throughs after confirmation.</td>
+      <td><strong>Aligned</strong></td>
     </tr>
     <tr>
       <td>Loopback grant &amp; <code>#lf-page</code> stamp</td>
-      <td>Serving host derives checkout &amp; repository from the file's real path</td>
-      <td>Kept <code>PageActions.directory</code> in <code>#lf-page</code></td>
-      <td><strong>Mismatch (F1):</strong> leaks Machine-local paths into portable pages and preserves a real cross-repository grant bypass in <code>loopback.rs</code></td>
+      <td>Serving host derives checkout &amp; repository from the served file's real path</td>
+      <td><code>PageActions.directory</code> deleted from <code>#lf-page</code>; <code>PageGrant::read</code> derives <code>root</code> via <code>discover_repo_root(path.parent())</code> (canonicalized, verified <code>path.starts_with(&amp;root)</code>) and binds uploads to <code>(root, Semaphore)</code>. Forged <code>directory</code> + foreign <code>memory.add</code> rejected in <code>page_tests.rs</code>.</td>
+      <td><strong>Aligned</strong> (F1 resolved)</td>
     </tr>
     <tr>
       <td><code>memory::write_repository</code> lookup</td>
-      <td>Planning write keyed by registered <code>RepositoryId</code> in SQLite</td>
-      <td>Called <code>work_route::repository_path</code> (opens SQLite twice + checks <code>Path::is_dir()</code>)</td>
-      <td><strong>Mismatch (F2):</strong> conflates "registered plan" with "live checkout directory on disk", diverging from <code>work.update</code> and failing on moved/headless plans</td>
+      <td>Planning write keyed by active registered <code>RepositoryId</code> in SQLite</td>
+      <td>Single <code>open_existing_store()</code> reads <code>work_route::registration</code> (<code>repository_checkout_record</code>), requires active non-removed row without <code>Path::is_dir()</code>, runs in <code>Scope::Repository</code> with no cwd; offline checkout &amp; removed-plan behavior tested in <code>service.rs</code>.</td>
+      <td><strong>Aligned</strong> (F2 resolved)</td>
     </tr>
     <tr>
       <td><code>memory.add</code> ambient target at build</td>
-      <td>Derived from page's <code>(repository, steer)</code></td>
-      <td>Added <code>Checkout.memory_target</code> with unregistered-name fallback</td>
-      <td><strong>Mismatch (F3):</strong> extra noun + ships dead buttons for unregistered Work instead of failing at build</td>
+      <td>Derived from page's <code>(repository, steer)</code>; <code>memory.promote</code> stays relative</td>
+      <td><code>Checkout</code> holds only <code>(root, repository, steer)</code>; post-decode freeze maps Task/Wave → <code>Task(work_id)</code>, Repository/Session → <code>Repository</code>, unregistered → build error; foreign <code>memory.*</code> repository fails at build.</td>
+      <td><strong>Aligned</strong> (F3 resolved)</td>
+    </tr>
+    <tr>
+      <td>Forwarded peer writes (<code>Write::run_here</code>)</td>
+      <td>Peer cannot mutate another repository</td>
+      <td><code>memory_repository().is_some_and(|id| id != &amp;sender.repository)</code> returns <code>ErrorCode::Invalid</code>; <code>directory_of!</code> returns <code>None</code> so no disk path overwrite runs.</td>
+      <td><strong>Aligned</strong></td>
     </tr>
     <tr>
       <td><code>Read::MemoryList</code> / <code>WorkMemoryView</code></td>
       <td>All <code>memory.*</code> RPCs share <code>RepositoryId</code></td>
-      <td>Left <code>memory.ls</code> on <code>directory</code>; added <code>repository</code> beside <code>directory</code> on <code>WorkMemoryView</code></td>
-      <td><strong>Split concept (D1):</strong> keeps <code>WorkMemorySheet</code>'s <code>repositoryPath</code> hop and costs a second rev bump later if deferred</td>
+      <td>Deliberately kept out of scope: <code>memory.ls</code> still takes <code>directory: PathBuf</code>, so <code>WorkMemoryView</code> holds both <code>repository: WorkId</code> and <code>directory: String</code> behind <code>WorkMemorySheet</code>.</td>
+      <td><strong>Remaining split (D1 — deferred)</strong></td>
     </tr>
   </tbody>
 </table>
 
 <hr>
 
-<h2>Biggest Mismatch &amp; Recommendation (F1 — Applied to <code>plan.md</code>)</h2>
+<h2>Committed Fix Highlights &amp; Remaining Split</h2>
 
-<p>The plan's goal is host-portable Review pages with one host-owned repository rule, yet its noun inventory kept <code>PageActions.directory</code> inside <code>#lf-page</code> for browser loopback. Reading <code>loopback.rs</code> and <code>page_grant.rs</code> together shows two problems:</p>
+<h3>1. What aligned in this branch (Desktop bridge &amp; loopback boundary)</h3>
 
-<ol>
-  <li><strong>Untrusted stamp as authority (security bug):</strong> <code>PageActions::from_html(&amp;bytes)</code> reads <code>directory</code> from the untrusted HTML file and confines <code>operations</code> and <code>steer</code> to <code>repository_work(&amp;actions.directory)</code>. Back in <code>PageGrant::read(path)</code>, when <code>!path.starts_with(root)</code>, the function returns <code>Ok(grant)</code> early — skipping images and uploads, <em>while leaving <code>grant.actions</code> populated for the forged foreign repository</em>.</li>
-  <li><strong>Zero other readers:</strong> <code>runtime.js</code> assigned <code>stamp.directory</code> to an unused variable, and Desktop and Mobile never read it. Only <code>PageGrant::read(path)</code> used it — and <code>PageGrant::read</code> already holds the served file's verified canonical <code>path</code> on disk.</li>
-</ol>
+<p>Before this branch, three hosts implemented three different checkout-resolution rules for Review page <code>memory.*</code> buttons: loopback trusted <code>#lf-page</code>'s stamped <code>directory</code>, remote Desktop rewrote <code>fields["directory"]</code> through <code>localDirectoryOverride</code>, and Mobile sent Machine B's path verbatim and failed. Now all three hosts send the exact compiled operation unchanged, and loopback derives authority strictly from the file on disk.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Current code (preserved by prior plan):</strong> <code>#lf-page</code> stamps a Machine-local <code>directory</code>, <code>PageActions::from_html</code> trusts it to confine grants, and <code>loopback.rs:150</code> returns early without clearing <code>grant.actions</code> when <code>path</code> lies outside that claimed directory.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/server/loopback.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/loopback.rs</span><span class="lf-codeblock-range">:141-162</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        let mut grant = Self {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            files: HashMap::from([(path.to_owned(), document)]),</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            actions: None,</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            uploads: None,</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        if !content_type.starts_with(&quot;text/html&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>            return Ok(grant);</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        grant.actions = PageActions::from_html(&amp;bytes);</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        let Some(page) = &amp;mut grant.actions else {</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            return Ok(grant);</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td></td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        // An authored stamp can only grant file access in the document&#39;s checkout.</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        let images = std::mem::take(&amp;mut page.images);</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>        let root = &amp;page.directory;</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>        if !path.starts_with(root) || root.canonicalize().ok().as_ref() != Some(root) {</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>            return Ok(grant);</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        if page.steer.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            grant.uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        }</td></tr>
+    <p><strong>Before (base <code>3c76173e31</code>):</strong> <code>WorkReviewView</code> branched on <code>files.machine == store.localMachineId</code> to feed <code>localDirectoryOverride</code> into <code>TaskHTMLView</code>, rewriting <code>fields["directory"]</code> on remote pages — while Mobile had no rewrite and loopback trusted <code>stamp.directory</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:183-204 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="183"><td class="lf-ln lf-ln-single">183</td><td>        return owner</td></tr>
+<tr class="lf-code-row" data-old-line="184"><td class="lf-ln lf-ln-single">184</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="185"><td class="lf-ln lf-ln-single">185</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-single">186</td><td>    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,</td></tr>
+<tr class="lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-single">187</td><td>                        fragment: String?, owner: WorkId, title: String?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>        let query = window.deck.query</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>        let comments = window.deck.transcripts.reviewQueues[owner]</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td>        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>                          away: pageAway(files.machine)) { path, html in</td></tr>
+<tr class="lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-single">192</td><td>            let local = files.machine == store.localMachineId</td></tr>
+<tr class="lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-single">193</td><td>            let bridge = html.contains(ReviewPageBridge.stamp)</td></tr>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>                ? TaskHTMLBridge(comments: comments, readImage: {</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)</td></tr>
+<tr class="lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-single">196</td><td>                }, localDirectoryOverride: {</td></tr>
+<tr class="lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-single">197</td><td>                    if local { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-single">198</td><td>                    guard let workspace else { throw RegistryQueryError(&quot;Workspace unavailable&quot;) }</td></tr>
+<tr class="lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-single">199</td><td>                    return try await query.repositoryPath(workspace.repository.rawValue)</td></tr>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>                }) : nil</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>            TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>                         fragmentChanged: { [canvas = window.canvas] live in</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>                let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>                                                   path: path, fragment: live)</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/server/page_grant.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/page_grant.rs</span><span class="lf-codeblock-range">:56-82</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        let mut actions: Self = serde_json::from_str(&amp;stamp.text().collect::&lt;String&gt;()).ok()?;</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        if !actions.directory.is_absolute() {</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            return None;</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        actions.operations = std::mem::take(&amp;mut actions.operations)</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>            .into_iter()</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            .filter_map(|value| {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>                let operation = serde_json::from_value(value).ok()?;</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                declared(&amp;actions.directory, actions.steer.as_ref(), &amp;operation)</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            })</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            .collect();</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        actions.confine();</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        Some(actions)</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td></td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    /// The stamp is the page&#39;s own claim: a grant keeps only what addresses the</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    /// repository of the directory it names.</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    fn confine(&amp;mut self) {</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        let repository = repository_work(&amp;self.directory);</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        let repository = repository.as_ref();</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        self.operations</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>            .retain(|operation| in_repository(repository, operation));</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        self.steer = self</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            .steer</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            .take()</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>            .filter(|target| steers_in(repository, target));</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/server/loopback.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/loopback.rs</span><span class="lf-codeblock-range">:141-162 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-single">141</td><td>        let mut grant = Self {</td></tr>
+<tr class="lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-single">142</td><td>            files: HashMap::from([(path.to_owned(), document)]),</td></tr>
+<tr class="lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-single">143</td><td>            actions: None,</td></tr>
+<tr class="lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-single">144</td><td>            uploads: None,</td></tr>
+<tr class="lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-single">145</td><td>        };</td></tr>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>        if !content_type.starts_with(&quot;text/html&quot;) {</td></tr>
+<tr class="lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-single">147</td><td>            return Ok(grant);</td></tr>
+<tr class="lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-single">148</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-single">149</td><td>        grant.actions = PageActions::from_html(&amp;bytes);</td></tr>
+<tr class="lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-single">150</td><td>        let Some(page) = &amp;mut grant.actions else {</td></tr>
+<tr class="lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-single">151</td><td>            return Ok(grant);</td></tr>
+<tr class="lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-single">152</td><td>        };</td></tr>
+<tr class="lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-single">153</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-single">154</td><td>        // An authored stamp can only grant file access in the document&#39;s checkout.</td></tr>
+<tr class="lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-single">155</td><td>        let images = std::mem::take(&amp;mut page.images);</td></tr>
+<tr class="lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-single">156</td><td>        let root = &amp;page.directory;</td></tr>
+<tr class="lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-single">157</td><td>        if !path.starts_with(root) || root.canonicalize().ok().as_ref() != Some(root) {</td></tr>
+<tr class="lf-code-row" data-old-line="158"><td class="lf-ln lf-ln-single">158</td><td>            return Ok(grant);</td></tr>
+<tr class="lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-single">159</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-single">160</td><td>        if page.steer.is_some() {</td></tr>
+<tr class="lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-single">161</td><td>            grant.uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));</td></tr>
+<tr class="lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-single">162</td><td>        }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed (applied to <code>plan.md</code>):</strong> Delete <code>PageActions.directory</code> from <code>#lf-page</code>. <code>PageGrant::read(path)</code> derives <code>root</code> from the served file's canonical <code>path</code> via <code>working_directory_in(path.parent())</code> (verified <code>path.starts_with(&amp;root)</code>), confines <code>PageActions::from_html(&amp;bytes, repository_work(&amp;root).as_ref())</code> to that real repository, and stores <code>checkout: Option&lt;PathBuf&gt;</code> on <code>PageGrant</code> only.</p>
-    <pre><code>// Proposed loopback.rs (PageGrant::read)
-let Some(root) = path
-    .parent()
-    .and_then(|dir| working_directory_in(dir).ok())
-    .and_then(|root| root.canonicalize().ok())
-    .filter(|root| path.starts_with(root))
-else {
-    return Ok(grant); // no checkout → no actions, no uploads, no scratch images
-};
-let repository = repository_work(&amp;root);
-grant.actions = PageActions::from_html(&amp;bytes, repository.as_ref());
-let Some(page) = &amp;mut grant.actions else {
-    return Ok(grant);
-};
-grant.checkout = Some(root.clone());</code></pre>
-    <p>Result: zero Machine-local paths in <code>#lf-page</code>, single host-owned derivation across all three carriers (Desktop, Mobile, loopback), and a forged <code>#lf-page</code> in repo A can never claim repo B's actions.</p>
+    <p><strong>After (HEAD <code>de57091ca2</code>):</strong> Desktop's <code>localDirectoryOverride</code> and <code>localMachineId</code> branch are deleted, matching Mobile's verbatim pass-through. Loopback derives <code>root</code> via <code>discover_repo_root</code> from the served file's canonical path and confines actions via <code>PageActions::from_html(&amp;bytes, &amp;root)</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:180-200</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -183,20 +183,15 @@ struct WorkReviewView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="183" data-line="183"><td class="lf-ln lf-ln-old">183</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>        return owner</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="184" data-line="184"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="185"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign">+</td><td>    private func reader(_ files: WorkspaceAddress, path: String,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="187" data-line="187"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign"> </td><td>                        fragment: String?, owner: WorkId, title: String?) -&gt; some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="188" data-line="188"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>        let query = window.deck.query</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="189"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>        let comments = window.deck.transcripts.reviewQueues[owner]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="190" data-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="191"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>                          away: pageAway(files.machine)) { path, html in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let local = files.machine == store.localMachineId</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="192"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign"> </td><td>            let bridge = html.contains(ReviewPageBridge.stamp)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="193"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>                ? TaskHTMLBridge(comments: comments, readImage: {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="194"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }, localDirectoryOverride: {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if local { return nil }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-old">198</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    guard let workspace else { throw RegistryQueryError(&quot;Workspace unavailable&quot;) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-old">199</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    return try await query.repositoryPath(workspace.repository.rawValue)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="200" data-line="195"><td class="lf-ln lf-ln-old">200</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>                }) : nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="201" data-line="196"><td class="lf-ln lf-ln-old">201</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>            TaskHTMLView(path: path, html: html, fragment: fragment, bridge: bridge,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="202" data-line="197"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>                         fragmentChanged: { [canvas = window.canvas] live in</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/server/loopback.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/loopback.rs</span><span class="lf-codeblock-range">:147-184</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>            return Ok(grant);</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        // The canonical document path determines the checkout, never the stamp.</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        let Some(root) = path</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            .parent()</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            .and_then(|parent| {</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                loopflow_execution::repo::discover_repo_root(parent)</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                    .ok()</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>                    .flatten()</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>            })</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>            .and_then(|root| root.canonicalize().ok())</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>            .filter(|root| path.starts_with(root))</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        else {</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>            return Ok(grant);</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        grant.actions = PageActions::from_html(&amp;bytes, &amp;root);</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        let Some(page) = &amp;mut grant.actions else {</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>            return Ok(grant);</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        for image in page.images.drain(..) {</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>            let absolute = root.join(&amp;image.path);</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>            if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&amp;absolute) {</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>            let Some(content_type) = image.verified_mime(&amp;root) else {</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>            grant.files.insert(</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>                absolute,</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>                GrantedFile {</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>                    sha256: image.sha256,</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>                    content_type,</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>                    limit: MAX_BINARY_DATA_BYTES,</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>                },</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>            );</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>        if page.steer.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>            grant.uploads = Some((root, Arc::new(Semaphore::new(MAX_ATTACHMENTS))));</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<hr>
+<h3>2. Biggest remaining mismatch in the broader area (D1 — deferred to follow-up)</h3>
 
-<h2>Findings &amp; Open Questions</h2>
+<p>Within <code>memory.*</code> as a whole, writes now take portable <code>RepositoryId</code> while reads (<code>memory.ls</code>, <code>memory.budget</code>) still take <code>directory: PathBuf</code>. On Desktop, that split forces <code>WorkMemoryView</code> to accept both <code>repository: WorkId</code> (for writes) and <code>directory: String</code> (for <code>watchMemory</code>), keeping the 30-line <code>WorkMemorySheet</code> wrapper whose only job is resolving <code>query.repositoryPath(repository.rawValue)</code>.</p>
 
-<h3>1. Applied to <code>plan.md</code> (<em>this work</em>)</h3>
-
-<ul>
-  <li><strong>F1 — Delete <code>PageActions.directory</code>; derive loopback checkout &amp; repository from served <code>path</code></strong> (<em>this work</em>, ~30 LOC deleted/changed across <code>page_grant.rs</code>, <code>loopback.rs</code>, <code>build.rs</code>, <code>page_tests.rs</code>, <code>docs/orchestration.md</code>). Closes the cross-repository loopback bypass above and removes the last Machine-local path from compiled Review pages. Add a regression case in <code>page_tests.rs</code> where <code>edited.html</code> forges both <code>directory</code> and a foreign <code>memory.add</code>.</li>
-
-  <li><strong>F2 — Resolve <code>memory::write_repository</code> from SQLite registration, not <code>work_route::repository_path</code></strong> (<em>this work</em>, simpler than prior plan). Memory writes never touch files on disk: <code>MemoryRepository.path</code> is strictly the SQLite channel key (<code>work_memories.repo</code>), and <code>work.update</code> already reads it directly from <code>repository_plans</code> without <code>Path::is_dir()</code>. Calling <code>work_route::repository_path</code> opens SQLite twice, rejects writes when a registered plan's checkout moved or lives on a headless replica, and conversely lets writes through when <code>removed_at IS NOT NULL</code> if the folder still sits on disk. Inside <code>write_repository</code>'s single <code>open_existing_store()</code> call, read <code>store.sqlite.repository_checkout_record(repository)?</code>, require <code>record.path</code> with <code>!record.removed</code>, and otherwise return <code>checkout_refusal(store, repository, &amp;record)</code> (same structured <code>NotFound</code> / <code>checkout_missing</code> error).
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:225-244</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>pub fn repository_path(id: &amp;RepositoryId) -&gt; Result&lt;std::path::PathBuf&gt; {</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    Ok(registered_directory(read_registry()?.as_ref(), id)?.into())</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td></td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>fn registered_directory(store: Option&lt;&amp;SqliteStore&gt;, id: &amp;RepositoryId) -&gt; Result&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    let record = match store {</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>        Some(store) =&gt; store.repository_checkout_record(id)?,</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        None =&gt; loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord {</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>            path: None,</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>            removed: false,</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>            remote_url: None,</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        },</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>    // Addressed reads may still enter a removed folder. Launches check standing separately.</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>    if let Some(path) = &amp;record.path {</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        if Path::new(path).is_dir() {</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>            return Ok(path.clone());</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>    Err(loopflow_execution::repository::location::checkout_refusal(store, id, &amp;record).into())</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/memory.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/memory.rs</span><span class="lf-codeblock-range">:253-280</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>            Some(id) =&gt; id,</td></tr>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>            None =&gt; sqlite</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>                .find_memory(PERSONAL_CHANNEL, prefix)?</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>                .with_context(|| format!(&quot;No memory entry {prefix} in this repository&quot;))?,</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>        Ok(MemoryLookup::Id(id))</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>    let resolve = async |target: &amp;Target| {</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        let (path, id) = match (scope, &amp;change) {</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>            (Scope::Repository(repo), _) =&gt; (repo.path, repo.id.clone()),</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>            (Scope::Cli(path), Change::Add { .. }) =&gt; (path, ensure_repository(sqlite, path)?),</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>            (Scope::Cli(path), _) =&gt; (</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>                path,</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>                sqlite</td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>                    .repository_id(path)?</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>                    .context(&quot;No Work is registered in this checkout&quot;)?,</td></tr>
-<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>            ),</td></tr>
-<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>        target.resolve(store, directory, path, id).await</td></tr>
-<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>    let id = match change {</td></tr>
-<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>        Change::Add {</td></tr>
-<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>            target,</td></tr>
-<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>            text,</td></tr>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>            source,</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        } =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>            let owner = resolve(target).await?;</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>            match scope {</td></tr>
-</tbody></table></div></div>
-  </li>
-
-  <li><strong>F3 — Collapse <code>Checkout.memory_target</code> into <code>(checkout.repository, checkout.steer)</code></strong> (<em>this work</em>, deletes proposed noun). <code>Checkout</code> already holds <code>repository</code> and <code>steer</code>:
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page/operations.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page/operations.rs</span><span class="lf-codeblock-range">:19-28</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td></td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>/// What the build checkout supplies to an authored operation.</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>pub(super) struct Checkout&lt;&#39;a&gt; {</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    pub(super) root: &amp;&#39;a Path,</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    /// The repository&#39;s Work: the parent of top-level Work and the scope of</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    /// Work operations. `None` before this Machine plans the repository.</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub(super) repository: Option&lt;WorkId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    pub(super) steer: Option&lt;&amp;&#39;a SteerTarget&gt;,</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td></td></tr>
-</tbody></table></div></div>
-    A 6-line helper derives <code>memory.add</code>'s ambient target directly: <code>SteerTarget::Work { work_id }</code> matching <code>repository</code> → <code>Target::Repository</code>; other <code>SteerTarget::Work { work_id }</code> → <code>Target::Task(work_id)</code>; <code>SteerTarget::Session</code> with <code>repository.is_some()</code> → <code>Target::Repository</code>; <code>None</code> (unregistered Task/Wave) → fails at build with <code>requires `target`</code> instead of silently stamping an unregistered fallback that breaks on click.
-  </li>
-
-  <li><strong>F4 — Fix <code>served_reads.rs</code> <code>spelled()</code> plan note</strong> (<em>this work</em>, prevents a dead-end in Pass 1). <code>plan.md</code> proposed emitting <code>["--repository", repository.as_str(), "memory", ...]</code> in <code>spelled()</code>, but <code>Cli.repository</code> is <code>#[arg(skip)]</code> (<code>rust/loopflow/src/lf/mod.rs:97</code>) — there is no <code>--repository</code> CLI flag. <code>Write::Memory*</code> is already tested via <code>a_memory_watch_follows_served_edits_promotions_and_retirement</code> and not invoked by <code>spelled()</code>; match <code>Write::WorkCreate</code> / <code>Write::WorkUpdate</code> with <code>unreachable!("names no checkout; covered by memory watch test")</code>.</li>
-</ul>
-
-<h3>2. Decisions &amp; Deferred Findings (<em>separate outcome</em> unless pulled into rev 56)</h3>
-
-<div class="lf-decision" data-decision-id="d1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Move Read::MemoryList to repository: RepositoryId in rev 56 now, or leave as follow-up?</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Context:</strong> Wire protocol is already taking a breaking exact-match bump (<code>55 → 56</code>). Leaving <code>Read::MemoryList</code> on <code>directory: PathBuf</code> forces <code>WorkMemoryView</code> to take <em>both</em> <code>directory</code> (reads) and <code>repository</code> (writes) and keeps the 30-line <code>WorkMemorySheet</code> wrapper whose sole job is calling <code>query.repositoryPath(repository.rawValue)</code>:</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/WorkMemoryView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/WorkMemoryView.swift</span><span class="lf-codeblock-range">:31-59</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td></td></tr>
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+    <p><strong>Current HEAD (writes-only scope):</strong> <code>WorkMemorySheet</code> resolves a local path solely for <code>watchMemory(directory:)</code>, while <code>WorkMemoryView</code> also carries <code>repository: WorkId</code> for <code>memory.{add,edit,promote,retire}</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/WorkMemoryView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/WorkMemoryView.swift</span><span class="lf-codeblock-range">:34-65</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>/// Memory is read in a checkout, so the sheet finds the repository&#39;s first.</td></tr>
 <tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>private struct WorkMemorySheet: View {</td></tr>
 <tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    let work: Work</td></tr>
@@ -1421,27 +1381,77 @@ grant.checkout = Some(root.clone());</code></pre>
 <tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td></td></tr>
 <tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    var body: some View {</td></tr>
 <tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        if let directory {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            WorkMemoryView(directory: directory, target: work.isRepository ? .repository : .task(work.id.rawValue),</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>                           name: work.title, query: query)</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            VStack(spacing: Spacing.md) {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                if let failure {</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                    InlineCallout(&quot;Memory did not load.&quot;, machine: failure) { Button(&quot;Done&quot;) { dismiss() } }</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>                    MemoryLoading()</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            .padding(Spacing.xl)</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            .frame(width: 550, height: 460)</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            .task {</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>                do { directory = try await query.repositoryPath(repository.rawValue) } catch {</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            WorkMemoryView(repository: repository, directory: directory,</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>                           target: work.isRepository ? .repository : .task(work.id.rawValue),</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>                           name: work.title, query: query)</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>            VStack(spacing: Spacing.md) {</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                if let failure {</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                    InlineCallout(&quot;Memory did not load.&quot;, machine: failure) { Button(&quot;Done&quot;) { dismiss() } }</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>                    MemoryLoading()</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            .padding(Spacing.xl)</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            .frame(width: 550, height: 460)</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            .task {</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>                do { directory = try await query.repositoryPath(repository.rawValue) } catch {</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                    failure = error.localizedDescription</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <ul>
-    <li><strong>1a — File Task (kept in <code>plan.md</code>):</strong> Keep 91c11c strictly on Review page <code>data-lf</code> operations (writes only). Avoids touching <code>read.rs</code>, <code>memory::read_list</code>/<code>subscribe_list</code>, <code>served_reads_match_cli</code>, and <code>WorkMemorySheet</code>'s SwiftUI sheet structure in this PR. <em>Cost:</em> temporary dual <code>(directory, repository)</code> on <code>WorkMemoryView</code> and a future <code>56 → 57</code> protocol bump when <code>memory.ls</code> moves.</li>
-    <li><strong>1b — Fix here:</strong> Move <code>Read::MemoryList</code> to <code>repository: RepositoryId</code> in rev 56 now (~60 LOC across <code>read.rs</code>, <code>memory.rs</code>, <code>schema.rs</code>, <code>RegistryQuery.swift</code>, <code>WorkMemoryView.swift</code>, <code>served_reads.rs</code>), delete <code>WorkMemorySheet</code> and <code>WorkMemoryView.directory</code>, and clear all five <code>memory.{add,edit,promote,retire,ls}</code> rows from <code>NOT_YET_BY_ID</code> (20 → 15) in one protocol bump.</li>
-  </ul>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p><strong>Follow-up target (D1):</strong> Move <code>Read::MemoryList</code> to <code>repository: RepositoryId</code> in SQLite, mirroring <code>memory::write_repository</code>. <code>WorkMemorySheet</code> disappears, <code>WorkMemoryView</code> drops <code>directory</code>, and <code>memory.ls</code> drops from <code>NOT_YET_BY_ID</code> (16 → 15). Kept out of 91c11c per recorded scope in <code data-path=".lf/scratch/questions.md">.lf/scratch/questions.md</code>.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/memory.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/memory.rs</span><span class="lf-codeblock-range">:305-322</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>/// Memory belongs to the registered plan even when its checkout is offline.</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>pub(crate) fn write_repository(id: &amp;RepositoryId, change: Change&lt;&#39;_&gt;) -&gt; Result&lt;MemorySaved&gt; {</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>    loopflow_execution::runtime::block_on(async {</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>        let store = loopflow_execution::store::open_existing_store()</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            .await?</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>            .map(Arc::new);</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>        let sqlite = store.as_ref().map(|store| &amp;store.sqlite);</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>        let record = super::work_route::registration(sqlite, id)?;</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>        let (Some(store), Some(path)) = (</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>            store.as_ref(),</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>            record.path.as_deref().filter(|_| !record.removed),</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>        ) else {</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>            return Err(checkout_refusal(sqlite, id, &amp;record).into());</td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>        let scope = Scope::Repository(MemoryRepository { path, id });</td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        save(store, scope, change).await</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>}</td></tr>
+</tbody></table></div></div>
+  
+  </div>
 </div>
-  <div data-choice="d1" data-label="1. Move Read::MemoryList to repository: RepositoryId in rev 56 now, or leave as follow-up?">
+
+
+<hr>
+
+<h2>Findings &amp; Open Questions</h2>
+
+<h3>1. Blocking findings (<em>this work</em>)</h3>
+
+<p><strong>None.</strong> Every pre-code finding (F1–F4) is implemented and covered by tests, and compression (<code>de57091ca2</code>) further eliminated <code>PageGrant.checkout</code> (folded into <code>uploads: Option&lt;(PathBuf, Arc&lt;Semaphore&gt;)&gt;</code>), unified build and grant checks behind <code>granted</code> + <code>checkout_repository</code>, rejected explicitly foreign <code>memory.*</code> repositories at build time, and typed Swift's <code>ServedWrite.memory*</code> repository parameter as <code>WorkId</code>.</p>
+
+<h3>2. Deferred findings for <code>ship-review</code> (<em>separate outcomes</em>)</h3>
+
+<div class="lf-decision" data-decision-id="d1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">1. Move Read::MemoryList (memory.ls) to repository: RepositoryId</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><strong>Scope &amp; cost:</strong> <em>Separate outcome</em> (~60 LOC across <code>read.rs</code>, <code>memory.rs</code>, <code>schema.rs</code>, <code>RegistryQuery.swift</code>, <code>WorkMemoryView.swift</code>, <code>served_reads.rs</code>). Deletes <code>WorkMemorySheet</code> and <code>WorkMemoryView.directory</code> and removes <code>memory.ls</code> from <code>NOT_YET_BY_ID</code>. Note: because protocol revisions require an exact match, deferring means a future <code>56 → 57</code> bump when <code>memory.ls</code> moves; pulling it into rev 56 before merge would avoid the extra bump at the cost of widening 91c11c into served reads and <code>WorkMemorySheet</code>.</p>
+</div>
+  <div data-choice="d1" data-label="1. Move Read::MemoryList (memory.ls) to repository: RepositoryId">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1451,13 +1461,13 @@ grant.checkout = Some(root.clone());</code></pre>
 
 <div class="lf-decision" data-decision-id="d2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Collapse wire MemoryTarget into typed WorkId / Option&lt;WorkId&gt; later?</span>
+    <span class="lf-decision-title">2. Collapse wire MemoryTarget into typed WorkId / Option&lt;WorkId&gt;</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Context:</strong> On the wire, <code>MemoryTarget::Wave(String)</code> and <code>MemoryTarget::Task(String)</code> run the exact same <code>store.sqlite.work_at(repo, address)</code> query, while <code>MemoryTarget::Ambient</code> means three different things (CLI cwd selection, served <code>memory.add</code> = repository, <code>memory.promote</code> = one step up). Keeping <code>MemoryTarget</code> in 91c11c preserves existing <code>data-lf</code> authoring JSON (<code>target: {"kind":"repository"}</code>) and <code>WorkMemoryView</code>. A separate follow-up can replace wire <code>target</code> with typed <code>work_id: WorkId</code> on <code>memory.add</code> and <code>target: Option&lt;WorkId&gt;</code> on <code>memory.promote</code> while letting <code>page/operations.rs</code> expand shorthand authoring syntax.</p>
+  <p><strong>Scope &amp; cost:</strong> <em>Separate outcome</em> (wire + Swift + CLI adapter). On the wire, <code>MemoryTarget::Wave(String)</code> and <code>MemoryTarget::Task(String)</code> run the identical <code>work_at</code> query (and pages already freeze Wave pages to <code>Task(wave_id)</code>), while <code>MemoryTarget::Ambient</code> carries three distinct meanings across CLI, direct served <code>memory.add</code>, and <code>memory.promote</code>. A follow-up can tighten wire <code>memory.add</code> to <code>work_id: WorkId</code> and <code>memory.promote</code> to <code>target: Option&lt;WorkId&gt;</code> while letting <code>page/operations.rs</code> expand shorthand authoring JSON.</p>
 </div>
-  <div data-choice="d2" data-label="2. Collapse wire MemoryTarget into typed WorkId / Option&lt;WorkId&gt; later?">
+  <div data-choice="d2" data-label="2. Collapse wire MemoryTarget into typed WorkId / Option&lt;WorkId&gt;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1465,80 +1475,80 @@ grant.checkout = Some(root.clone());</code></pre>
 </div>
 
 
-<h3>3. Notes (speculative / non-blocking)</h3>
+<h3>3. Notes (non-blocking)</h3>
 <ul>
-  <li><strong>Retained non-selected locators:</strong> If a peer or stale page passes a retained non-selected <code>RepositoryId</code> (<code>repository_plans.selected = 0</code>), <code>MemoryRepository::check_selected(&amp;tx)</code> refuses with <code>InvalidAuthority("Repository selection changed")</code>. That isolation is deliberate so re-bound plans never cross-contaminate memory.</li>
-  <li><strong>Desktop remote page execution host:</strong> Desktop continues executing remote Review page <code>memory.*</code> operations against the local server (which syncs via plan carriers) rather than routing to the page's Machine. Keeps Desktop's bridge identical to Mobile's with zero routing logic; reversible if memory sync ever stops being symmetric.</li>
+  <li><strong>Retained non-selected locators:</strong> Passing a retained non-selected <code>RepositoryId</code> (<code>repository_plans.selected = 0</code>) to <code>memory.*</code> fails with <code>InvalidAuthority("Repository selection changed")</code> from <code>MemoryRepository::check_selected</code>. Intentional isolation across re-bound plans.</li>
+  <li><strong>Desktop remote page execution host:</strong> Desktop runs remote Review page <code>memory.*</code> writes against the local server (which syncs via plan carriers) rather than routing to the page's Machine. Keeps Desktop and Mobile bridges uniform; reversible if memory sync ever stops being symmetric.</li>
+  <li><strong>Physical cross-Machine demo:</strong> Two-Machine + Mobile device click-through remains for review (not executable in a single-host headless checkout); unit, integration, and Swift tests cover the protocol, offline-checkout plan write, forged-stamp rejection, and verbatim bridge behavior.</li>
 </ul>
 
 <hr>
 
-<h2>Noun Inventory Verdict</h2>
-
-<p>Tested every surviving and newly proposed noun in <code>plan.md</code>. Two nouns collapsed cleanly during review:</p>
+<h2>Noun Inventory Verdict (HEAD <code>de57091ca2</code>)</h2>
 
 <table>
   <thead>
     <tr>
       <th>Noun</th>
-      <th>Prior plan</th>
-      <th>Review verdict</th>
-      <th>Justification</th>
+      <th>Verdict</th>
+      <th>Distinct behavior / justification</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td><code>PageActions.directory</code></td>
-      <td>survives</td>
-      <td><strong>deleted (F1)</strong></td>
-      <td>Replaced by server-side <code>PageGrant.checkout</code> derived from the served file's canonical <code>path</code>; closes cross-repo loopback bypass and removes the last local path from <code>#lf-page</code>.</td>
-    </tr>
-    <tr>
-      <td><code>Checkout.memory_target</code></td>
-      <td>new field</td>
-      <td><strong>deleted (F3)</strong></td>
-      <td>Derived directly from existing <code>(checkout.repository, checkout.steer)</code>; avoids dead unregistered fallback stamps.</td>
-    </tr>
-    <tr>
       <td><code>Write::Memory*.directory</code></td>
-      <td>deleted</td>
       <td><strong>deleted</strong></td>
       <td>Replaced by portable <code>repository: RepositoryId</code>.</td>
     </tr>
     <tr>
       <td><code>Write::Memory*.repository</code></td>
-      <td>survives</td>
       <td><strong>survives</strong></td>
-      <td>Distinct behavior: scopes <code>mem_</code> prefix lookup and repository containment across all four writes without Machine-local paths.</td>
+      <td>Scopes <code>mem_</code> prefix lookup, SQLite plan channel resolution, and repository containment across all four writes without Machine-local paths.</td>
     </tr>
     <tr>
-      <td><code>localDirectoryOverride</code> &amp; <code>WorkReviewView</code> <code>local</code> check</td>
-      <td>deleted</td>
+      <td><code>PageActions.directory</code></td>
       <td><strong>deleted</strong></td>
-      <td>Desktop-only path-rewriting workaround; replaced by host-owned resolution.</td>
+      <td>Removed from <code>#lf-page</code>; loopback derives checkout and repository from the served file's canonical path via <code>discover_repo_root</code>.</td>
     </tr>
     <tr>
-      <td><code>in_repository</code> (<code>page_grant.rs</code>)</td>
-      <td>survives</td>
+      <td><code>PageGrant.checkout</code></td>
+      <td><strong>collapsed into <code>PageGrant.uploads</code></strong></td>
+      <td>Upload checkout path exists only inside <code>uploads: Option&lt;(PathBuf, Arc&lt;Semaphore&gt;)&gt;</code> when a steer grant and verified Git checkout both hold.</td>
+    </tr>
+    <tr>
+      <td><code>Checkout.memory_target</code></td>
+      <td><strong>deleted</strong></td>
+      <td>Derived directly from existing <code>(checkout.repository, checkout.steer)</code> after strict decode in <code>operations.rs</code>.</td>
+    </tr>
+    <tr>
+      <td><code>granted</code> &amp; <code>checkout_repository</code> (<code>page_grant.rs</code>)</td>
       <td><strong>survives</strong></td>
-      <td>Single containment gate shared by <code>operations::expand</code> and <code>PageActions::from_html</code>.</td>
+      <td>Single containment gate and checkout→repository lookup shared by <code>page/build.rs</code>, <code>page/operations.rs</code>, and <code>PageActions::from_html</code>.</td>
     </tr>
     <tr>
-      <td><code>Scope::Repository</code> without cwd</td>
-      <td>collapsed</td>
+      <td><code>localDirectoryOverride</code> &amp; <code>WorkReviewView</code> <code>local</code> branch</td>
+      <td><strong>deleted</strong></td>
+      <td>Desktop-only path rewriting removed; Desktop and Mobile send compiled operations verbatim.</td>
+    </tr>
+    <tr>
+      <td><code>Scope::Repository</code> without cwd (<code>memory.rs</code>)</td>
       <td><strong>collapsed</strong></td>
       <td>Makes served ambient-cwd drift unrepresentable while keeping CLI cwd selection in <code>Scope::Cli</code>.</td>
     </tr>
     <tr>
-      <td><code>WorkMemoryView.repository</code> &amp; <code>Read::MemoryList.directory</code></td>
-      <td>survives</td>
+      <td><code>ServedWrite.memory*(repository: WorkId)</code> (Swift)</td>
+      <td><strong>survives</strong></td>
+      <td>Typed repository ID matching Rust wire; replaces <code>directory: String</code>.</td>
+    </tr>
+    <tr>
+      <td><code>WorkMemoryView.directory</code> &amp; <code>Read::MemoryList.directory</code></td>
       <td><strong>deferred (D1)</strong></td>
-      <td>Survives only while <code>Read::MemoryList</code> stays out of scope; both collapse to <code>repository</code> alone if 1b is chosen or in the follow-up.</td>
+      <td>Survives only while read path stays out of scope; collapses to <code>repository</code> alone in follow-up D1.</td>
     </tr>
   </tbody>
 </table>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution","work":{"kind":"task","issue":"91c11c"},"steer":{"kind":"work","work_id":"91c11cba-9ffa-81ed-84fa-c04f6c667700"},"operations":[],"images":[],"base":"f855b535fa1863698849c49226002b74dc92c5a4","head":"f855b535fa","path":".lf/scratch/concept-review.html","build_id":"c544bff6e9698216","controls":[{"kind":"choice","id":"d1","label":"1. Move Read::MemoryList to repository: RepositoryId in rev 56 now, or leave as follow-up?","reference":"`.lf/scratch/concept-review.html` § 1. Move Read::MemoryList to repository: RepositoryId in rev 56 now, or leave as follow-up?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"2. Collapse wire MemoryTarget into typed WorkId / Option\u003cWorkId> later?","reference":"`.lf/scratch/concept-review.html` § 2. Collapse wire MemoryTarget into typed WorkId / Option\u003cWorkId> later?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":55,"min_revision":55}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/91c11c-unify-directory-resolution","work":{"kind":"task","issue":"91c11c"},"steer":{"kind":"work","work_id":"91c11cba-9ffa-81ed-84fa-c04f6c667700"},"operations":[],"images":[],"base":"3c76173e3192cbbf3c46fbc53fd3910767366b49","head":"de57091ca2","path":".lf/scratch/concept-review.html","build_id":"5698f81a4f0a7029","controls":[{"kind":"choice","id":"d1","label":"1. Move Read::MemoryList (memory.ls) to repository: RepositoryId","reference":"`.lf/scratch/concept-review.html` § 1. Move Read::MemoryList (memory.ls) to repository: RepositoryId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"2. Collapse wire MemoryTarget into typed WorkId / Option\u003cWorkId>","reference":"`.lf/scratch/concept-review.html` § 2. Collapse wire MemoryTarget into typed WorkId / Option\u003cWorkId>: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":55,"min_revision":55}}</script>
 <script>
 (function () {
   "use strict";

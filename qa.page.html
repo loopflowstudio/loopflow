@@ -1,0 +1,14 @@
+<h1>QA: portable Review page memory operations (91c11c)</h1>
+<h2>Walked</h2>
+<ul>
+<li>Acceptance suites: <code>page::operations</code> (3), <code>server::page_grant</code> (2), <code>served_memory_requires_a_registered_repository</code> (1), <code>--test integration page_tests::</code> (13): all pass.</li>
+<li>Debug <code>lf page build</code> in a disposable Git repo with an empty <code>LF_HOME</code>: a <code>memory.add</code> button naming a retired <code>directory</code> field fails with <code>has no field `directory`</code>; a valid button in an unregistered repository fails with <code>requires `repository`</code>. No dead buttons are produced.</li>
+<li>Swift/Desktop captures from the earlier pass (<code>.lf/scratch/portable-review/</code>, Dark, Light, Terracotta) show no visual change, as intended.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Physical cross-Machine phone demo (Mobile paired to Machine A, page from Machine B). Needs two paired Machines and a device.</li>
+<li>Live browser loopback click-through with a registered repository; forged-stamp rejection is covered by the integration test, not re-driven in a browser.</li>
+</ul>
+<h2>Broken</h2>
+<p>Nothing found. No fixes made.</p>

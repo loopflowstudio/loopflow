@@ -882,9 +882,30 @@ final class SessionChatTests: XCTestCase {
         let command = #"lf worktree create "auth probe" --stack"#
         editor.insertText(command)
         XCTAssertEqual(draft, command)
-        XCTAssertEqual(editor.smartQuotesType, .no)
-        XCTAssertEqual(editor.smartDashesType, .no)
-        XCTAssertEqual(editor.smartInsertDeleteType, .no)
+        assertTyping(editor, .prose)
+    }
+
+    func testPageCardQuestionFieldUsesProseTyping() async throws {
+        let path = ".lf/scratch/review.html"
+        let html = ReviewPageBridge.stamp + """
+        {"path":"\(path)","build_id":"b1","controls":[
+          {"kind":"question","id":"q1","label":"Answer","reference":"`\(path)` § Answer: ","options":[]}
+        ]}
+        """ + "</script>"
+        let card = ChatPageCard(
+            path: path, comments: ReviewComments(),
+            read: { filePath, _ in
+                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: filePath,
+                                 content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
+                                 sizeBytes: UInt64(html.utf8.count))
+            },
+            open: { _ in }
+        )
+        try await capture(card, name: "page-card-question") { window in
+            try await Self.until { window.firstView(UITextField.self) != nil }
+            let field = try XCTUnwrap(window.firstView(UITextField.self))
+            assertTyping(field, .prose)
+        }
     }
 
     func testNativeComposerContinuesMarkdownAndPastesPlainText() throws {

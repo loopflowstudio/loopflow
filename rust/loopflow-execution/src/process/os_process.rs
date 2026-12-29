@@ -396,7 +396,7 @@ pub struct RecordedProcess {
 
 impl RecordedProcess {
     /// Ended is dead; a pid with its OS start is one OS lookup; a pid without
-    /// it cannot be told from a reused one; no pid is dead only across a boot.
+    /// it proves exit only if absent. No pid is dead only across a boot.
     pub fn evidence(&self) -> ProcessIdentityEvidence {
         self.evidence_by(process_identity_evidence)
     }
@@ -410,7 +410,10 @@ impl RecordedProcess {
         }
         match (self.pid, self.os_started_at) {
             (Some(pid), Some(started_at)) => observe(pid, started_at),
-            (Some(_), None) => ProcessIdentityEvidence::Unknown,
+            (Some(pid), None) => match OsProcess::read(pid) {
+                Ok(None) => ProcessIdentityEvidence::Dead,
+                Ok(Some(_)) | Err(_) => ProcessIdentityEvidence::Unknown,
+            },
             (None, _) if self.started_at.is_some_and(began_before_boot) => {
                 ProcessIdentityEvidence::Dead
             }

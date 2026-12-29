@@ -33,7 +33,7 @@ pub fn task_work(
     task: &TaskId,
     merges: fn(&[String]) -> bool,
 ) -> StoreResult<TaskWork> {
-    let records = store.task_work_records(task)?;
+    let records = store.task_work_records(task, crate::process::os_process::observed_result)?;
     Ok(TaskWork {
         sessions: records.sessions,
         graph_processes: records.graph_processes,
@@ -46,7 +46,8 @@ pub fn task_overview(
     task: &TaskId,
     merges: fn(&[String]) -> bool,
 ) -> StoreResult<(TaskOverview, Vec<crate::durable::GraphProcessDetail>)> {
-    let (records, details) = store.task_overview_records(task)?;
+    let (records, details) =
+        store.task_overview_records(task, crate::process::os_process::observed_result)?;
     Ok((
         TaskOverview {
             sessions: records.sessions,

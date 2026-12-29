@@ -169,7 +169,7 @@ impl Store {
         let selector = selector.to_string();
         run_sqlite(&self.sqlite, move |store| {
             Ok(store
-                .graph_process(&selector)?
+                .graph_process(&selector, crate::process::os_process::observed_result)?
                 .map(|(graph, entry)| graph.detail(entry)))
         })
         .await

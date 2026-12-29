@@ -12,7 +12,7 @@ use crate::StoreResult;
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::{LfProcessId, LfSessionId};
 
-use crate::graph_process::{Execution, ExecutionStart};
+use crate::graph_process::{Execution, ExecutionResult, ExecutionStart, GraphExecution};
 
 use super::{sessions::DORMANT_SESSION, SqliteStore};
 
@@ -593,53 +593,23 @@ fn open_work_in(
     Ok(work)
 }
 
-/// One of a Task's Graph processes with its inventory entry.
-type MemberGraph = (
-    crate::graph_process::GraphExecution,
-    crate::execution::GraphProcessInventoryEntry,
-);
-
-/// A Task's Sessions and its Graphs. The entries name the Task being read and
-/// its Wave, read once for all of them.
-fn members(
-    tx: &rusqlite::Connection,
-    task: &TaskId,
-) -> StoreResult<(Vec<TaskSession>, Vec<MemberGraph>)> {
-    let sessions = tx
-        .prepare(&format!(
-            "SELECT s.id,s.title,s.interactive,{},s.completed_at
+fn sessions_of_task(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec<TaskSession>> {
+    tx.prepare(&format!(
+        "SELECT s.id,s.title,s.interactive,{},s.completed_at
             FROM agent_sessions s WHERE {} ORDER BY s.created_at,s.id",
-            super::sessions::SESSION_GRAPH,
-            session_in_task("s", "?1")
-        ))?
-        .query_and_then([task.as_str()], |row| {
-            Ok(TaskSession {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                interactive: row.get(2)?,
-                graph_lf_process_id: row.get(3)?,
-                completed_at: row.get(4)?,
-            })
-        })?
-        .collect::<StoreResult<Vec<_>>>()?;
-    Ok((sessions, member_graphs(tx, task)?))
-}
-
-/// A Task's Graphs with their inventory entries.
-fn member_graphs(tx: &rusqlite::Connection, task: &TaskId) -> StoreResult<Vec<MemberGraph>> {
-    let graphs = graphs_of_task(tx, task)?;
-    let wave = if graphs.is_empty() {
-        None
-    } else {
-        super::durable::task_wave_in(tx, task)?
-    };
-    Ok(graphs
-        .into_iter()
-        .map(|graph| {
-            let entry = super::graph_inventory::entry_of(&graph, wave.clone());
-            (graph, entry)
+        super::sessions::SESSION_GRAPH,
+        session_in_task("s", "?1")
+    ))?
+    .query_and_then([task.as_str()], |row| {
+        Ok(TaskSession {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            interactive: row.get(2)?,
+            graph_lf_process_id: row.get(3)?,
+            completed_at: row.get(4)?,
         })
-        .collect())
+    })?
+    .collect()
 }
 
 pub(super) fn place_moved_graph_in(
@@ -787,25 +757,15 @@ impl SqliteStore {
     pub fn task_overview_records(
         &self,
         task: &TaskId,
+        observe: impl Fn(&Execution) -> ExecutionResult,
     ) -> StoreResult<(TaskWorkRecords, Vec<crate::execution::GraphProcessDetail>)> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.savepoint()?;
-        let (sessions, graphs) = members(&tx, task)?;
-        let graph = task_graph_row(&tx, task)?;
-        tx.commit()?;
-        drop(conn);
+        let (records, graphs) = self.task_records(task, observe)?;
         let details = graphs
             .iter()
+            .zip(&records.graph_processes)
             .map(|(graph, entry)| graph.detail(entry.clone()))
             .collect();
-        Ok((
-            TaskWorkRecords {
-                sessions,
-                graph_processes: graphs.into_iter().map(|(_, entry)| entry).collect(),
-                graph,
-            },
-            details,
-        ))
+        Ok((records, details))
     }
 
     /// The Task's Graph position and executions in one snapshot for Task updates.
@@ -826,19 +786,43 @@ impl SqliteStore {
 
     /// Read the Task's Sessions, Graph runs and Graph in one SQLite snapshot,
     /// including closed history.
-    pub fn task_work_records(&self, task: &TaskId) -> StoreResult<TaskWorkRecords> {
+    pub fn task_work_records(
+        &self,
+        task: &TaskId,
+        observe: impl Fn(&Execution) -> ExecutionResult,
+    ) -> StoreResult<TaskWorkRecords> {
+        Ok(self.task_records(task, observe)?.0)
+    }
+
+    fn task_records(
+        &self,
+        task: &TaskId,
+        observe: impl Fn(&Execution) -> ExecutionResult,
+    ) -> StoreResult<(TaskWorkRecords, Vec<GraphExecution>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let (sessions, graphs) = members(&tx, task)?;
-        let graphs = graphs.into_iter().map(|(_, entry)| entry).collect();
+        let sessions = sessions_of_task(&tx, task)?;
+        let graphs = graphs_of_task(&tx, task)?;
+        let wave = if graphs.is_empty() {
+            None
+        } else {
+            super::durable::task_wave_in(&tx, task)?
+        };
         let graph = task_graph_row(&tx, task)?;
         tx.commit()?;
         drop(conn);
-        Ok(TaskWorkRecords {
-            sessions,
-            graph_processes: graphs,
-            graph,
-        })
+        let graph_processes = graphs
+            .iter()
+            .map(|graph| super::graph_inventory::entry_of(graph, wave.clone(), &observe))
+            .collect();
+        Ok((
+            TaskWorkRecords {
+                sessions,
+                graph_processes,
+                graph,
+            },
+            graphs,
+        ))
     }
 
     /// What runs in the Task's work, for execution gates; no history.
@@ -1269,7 +1253,9 @@ mod tests {
         // The checkout holding a run outranks the Session that started it.
         let second_run = run(root, Some(&first_conversation));
         let work = |task: &TaskId| {
-            let records = store.task_work_records(task).unwrap();
+            let records = store
+                .task_work_records(task, crate::graph_process::Execution::result)
+                .unwrap();
             let sessions: Vec<_> = records.sessions.into_iter().map(|s| s.id).collect();
             let runs: Vec<_> = store
                 .task_graphs(task)
@@ -1395,7 +1381,7 @@ mod tests {
                 )
                 .unwrap();
             store
-                .graph_process(id.as_str())
+                .graph_process(id.as_str(), crate::graph_process::Execution::result)
                 .unwrap()
                 .unwrap()
                 .1

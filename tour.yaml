@@ -1,0 +1,19 @@
+at: 9acf6fcc3aca16e421b8576d63aaf20b5f782338
+first:
+  - path: docs/work.md
+    why: User-facing behavior of tracker sync routing
+  - path: rust/loopflow/src/lf/commands/tracker.rs
+    why: CLI now calls the Machine server
+  - path: rust/loopflow/src/server/service.rs
+    why: Server side of tracker sync
+  - path: rust/loopflow-execution/src/ops/tracker.rs
+    why: Shared sync and claim logic
+  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
+    why: Error clearing on advance
+  - path: rust/loopflow/tests/machine_credentials.rs
+    why: Proves CLI needs no credentials
+hide:
+  - path: rust/loopflow/tests/fixtures/dto/
+    why: Pinned wire fixtures
+  - path: tests/fixtures/dto/
+    why: Pinned wire fixtures

@@ -41,12 +41,13 @@ pub(super) fn start(hosted: Arc<super::HostedSessions>, stop: CancellationToken)
 }
 
 async fn watch(hosted: Arc<super::HostedSessions>, stop: CancellationToken) -> Result<()> {
-    let (mut revisions, mut passes) = request::spawn_blocking(|| {
+    let (mut revisions, mut passes) = request::spawn_blocking(move || {
         let path = loopflow_execution::store::default_db_path();
         let revisions = loopflow_execution::read_stream::watch_revisions(&path);
         (
             revisions,
             Passes {
+                hosted,
                 path,
                 recovery: Watcher::default(),
                 idle: super::idle_shutdown::Watcher::default(),
@@ -58,11 +59,10 @@ async fn watch(hosted: Arc<super::HostedSessions>, stop: CancellationToken) -> R
     while !stop.is_cancelled() {
         // A commit during the pass must schedule another pass.
         let seen = revisions.borrow_and_update().map(StoreRevisions::state);
-        let sessions = hosted.clone();
         let wait;
         (passes, wait) = request::spawn_blocking(move || {
             request::isolate(|| {
-                let wait = passes.read(&sessions);
+                let wait = passes.read();
                 (passes, wait)
             })
         })
@@ -89,6 +89,7 @@ async fn wait_for_pass(
 }
 
 struct Passes {
+    hosted: Arc<super::HostedSessions>,
     path: std::path::PathBuf,
     recovery: Watcher,
     idle: super::idle_shutdown::Watcher,
@@ -96,29 +97,31 @@ struct Passes {
 }
 
 impl Passes {
-    fn read(&mut self, hosted: &super::HostedSessions) -> Option<Duration> {
-        let terminals = hosted.terminals();
-        if self.path.exists() {
-            let pass = (|| -> Result<()> {
-                let store = loopflow_execution::store::open_sqlite(&self.path)?;
-                if let Some(terminals) = terminals {
-                    self.recovery.read_with(&store, terminals)?;
-                }
-                self.wake.read(&store, terminals)?;
-                if let Some(terminals) = terminals {
-                    self.idle.read(&store, terminals);
-                }
-                Ok(())
-            })();
-            if let Err(error) = pass {
-                if hosted.stop_if_stale(&error) {
-                    return None;
-                }
-                tracing::warn!(%error, "recovery/wake pass failed");
+    fn read_pass(&mut self) -> Result<()> {
+        if !self.path.exists() {
+            return Ok(());
+        }
+        let store = loopflow_execution::store::open_sqlite(&self.path)?;
+        let terminals = self.hosted.terminals();
+        if let Some(terminals) = terminals {
+            self.recovery.read_with(&store, terminals)?;
+        }
+        self.wake.read(&store, terminals)?;
+        if let Some(terminals) = terminals {
+            self.idle.read(&store, terminals);
+        }
+        Ok(())
+    }
+
+    fn read(&mut self) -> Option<Duration> {
+        if let Err(error) = self.read_pass() {
+            if self.hosted.stop_if_stale(&error) {
+                return None;
             }
+            tracing::warn!(%error, "recovery/wake pass failed");
         }
         let mut wait = super::wake::UNSIGNALLED;
-        if terminals.is_some() {
+        if self.hosted.terminals().is_some() {
             let now = SystemTime::now();
             wait = wait.min(self.recovery.wait(now)).min(self.idle.wait(now));
         }

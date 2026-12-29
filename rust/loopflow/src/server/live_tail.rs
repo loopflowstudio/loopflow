@@ -10,6 +10,7 @@ use loopflow_execution::observe::{Cache, FactWatcher};
 use loopflow_execution::transport::registry::{ObservedScreen, Registry, ScreenWatch};
 use loopflow_model::contract::{SessionLiveTail, TranscriptItemContent, TranscriptTurn};
 use loopflow_model::id::{LfSessionId, TerminalId};
+use loopflow_model::revisions::StoreRevisions;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use tokio::sync::{watch, Notify};
@@ -121,10 +122,10 @@ async fn observe(
         None => None,
     };
     let mut preview = Preview::default();
+    let turn_revision = |r: StoreRevisions| (r.sessions, r.history);
     loop {
-        let seen = revisions
-            .borrow_and_update()
-            .map(|r| (r.sessions, r.history));
+        let seen = revisions.borrow_and_update().map(turn_revision);
+        let turn_changed = |next: &Option<StoreRevisions>| next.map(turn_revision) != seen;
         let id = session.clone();
         let cache = cache.clone();
         let watcher = Arc::downgrade(&watcher);
@@ -146,12 +147,7 @@ async fn observe(
             }
         }
         loop {
-            if dependencies.changed()
-                || revisions
-                    .borrow_and_update()
-                    .map(|r| (r.sessions, r.history))
-                    != seen
-            {
+            if dependencies.changed() || turn_changed(&revisions.borrow()) {
                 break;
             }
             let lines = preview.lines(screen.as_mut().and_then(ScreenWatch::snapshot));
@@ -169,7 +165,7 @@ async fn observe(
             });
             tokio::select! {
                 biased;
-                changed = revisions.changed() => changed?,
+                changed = revisions.wait_for(turn_changed) => { changed?; break; }
                 _ = wake.notified() => break,
                 changed = async {
                     match &mut screen {

@@ -6,9 +6,8 @@ use anyhow::Result;
 use loopflow_execution::config::{self, SessionConfig};
 use loopflow_execution::ops::session;
 use loopflow_execution::transport::registry::Registry;
-use loopflow_model::revisions::StoreRevisions;
 use loopflow_storage::sqlite::session_idle::ResidentSession;
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::sqlite::{SqliteStore, StoreRevisions};
 
 const UNSIGNALLED: Duration = Duration::from_secs(60);
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
@@ -41,20 +40,21 @@ impl Watcher {
         // Viewer holds live on held_terminals, which advances processes.
         let revisions = (revisions.planning, revisions.sessions, revisions.processes);
         let at = unix(now);
-        if self.seen.is_some_and(|(seen, read)| {
-            now.duration_since(read).is_ok_and(|elapsed| {
-                elapsed < MIN_INTERVAL
-                    || (elapsed < UNSIGNALLED
-                        && seen == revisions
-                        && self.next_at.is_none_or(|next| at < next))
-            })
-        }) {
-            // A commit within the rate limit must get another pass even if
-            // nothing else writes after it.
-            if self.seen.is_some_and(|(seen, _)| seen != revisions) {
-                self.next_at = Some(at);
+        if let Some((seen, read)) = self.seen {
+            let elapsed = now.duration_since(read).unwrap_or(UNSIGNALLED);
+            if elapsed < MIN_INTERVAL {
+                // Preserve a rate-limited change even if nothing else writes.
+                if seen != revisions {
+                    self.next_at = Some(at);
+                }
+                return false;
             }
-            return false;
+            if seen == revisions
+                && elapsed < UNSIGNALLED
+                && self.next_at.is_none_or(|next| at < next)
+            {
+                return false;
+            }
         }
         self.seen = Some((revisions, now));
         self.next_at = None;

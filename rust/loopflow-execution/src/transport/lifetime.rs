@@ -21,9 +21,9 @@ use loopflow_storage::sqlite::{SqliteStore, ViewerHold};
 
 /// Retry failed viewer writes and native attachment reads.
 #[cfg(not(test))]
-const POLL: Duration = Duration::from_secs(2);
+const RETRY: Duration = Duration::from_secs(2);
 #[cfg(test)]
-const POLL: Duration = Duration::from_millis(100);
+const RETRY: Duration = Duration::from_millis(100);
 
 /// The exec'd native client whose attachment the watcher checks. Store reads
 /// never run in the terminal's descriptor loop.
@@ -40,8 +40,12 @@ struct ClientState {
 }
 
 impl Client {
+    fn state(&self) -> std::sync::MutexGuard<'_, ClientState> {
+        self.0.lock().expect("client attachment lock poisoned")
+    }
+
     pub fn set(&self, record: Option<&ExitSettlement>) {
-        let mut state = self.0.lock().expect("client attachment lock poisoned");
+        let mut state = self.state();
         let attached = record
             .filter(|record| record.client)
             .map(|record| (record.session.clone(), record.attachment.clone()));
@@ -56,28 +60,15 @@ impl Client {
     }
 
     pub fn take_departure(&self) -> Option<String> {
-        self.0
-            .lock()
-            .expect("client attachment lock poisoned")
-            .departure
-            .take()
+        self.state().departure.take()
     }
 
     fn attached(&self) -> bool {
-        self.0
-            .lock()
-            .expect("client attachment lock poisoned")
-            .attached
-            .is_some()
+        self.state().attached.is_some()
     }
 
     fn check(&self, store: &SqliteStore) -> Result<bool> {
-        let attached = self
-            .0
-            .lock()
-            .expect("client attachment lock poisoned")
-            .attached
-            .clone();
+        let attached = self.state().attached.clone();
         let Some((session, expected)) = &attached else {
             return Ok(false);
         };
@@ -90,7 +81,7 @@ impl Client {
                 crate::harness::native_session::departure_notice(store, session, departure)
             })
             .transpose()?;
-        let mut state = self.0.lock().expect("client attachment lock poisoned");
+        let mut state = self.state();
         if state.attached != attached {
             return Ok(false);
         }
@@ -162,11 +153,7 @@ impl Watcher {
     /// `client` itself, after `waker` wakes its wait.
     pub fn watch(&self, terminal: TerminalId, waker: UnixStream, client: Arc<Client>) -> Viewing {
         let key = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        client
-            .0
-            .lock()
-            .expect("client attachment lock poisoned")
-            .wake = Some((key, self.messages.clone()));
+        client.state().wake = Some((key, self.messages.clone()));
         let watch = Watch {
             terminal,
             waker,
@@ -204,7 +191,12 @@ impl Watch {
     }
 
     /// Record what changed.
-    fn record(&mut self, store: &loopflow_storage::sqlite::SqliteStore) {
+    fn record(
+        &mut self,
+        store: &SqliteStore,
+        path: &std::path::Path,
+        follow: &mut Option<RevisionFollow>,
+    ) {
         if self.recorded != Some(self.hold)
             && report_result(
                 &mut self.hold_failure,
@@ -218,9 +210,23 @@ impl Watch {
         if !self.client_check {
             return;
         }
+        // Subscribe before the first read so a concurrent departure wakes us.
+        follow.get_or_insert_with(|| {
+            let (_, wake) = self
+                .client
+                .state()
+                .wake
+                .clone()
+                .expect("registered client has a wake sender");
+            follow_revisions(path, move |previous, next| {
+                if previous.map(|r| r.sessions) != next.map(|r| r.sessions) {
+                    let _ = wake.send(Message::Sessions);
+                }
+            })
+        });
         let result = self.client.check(store);
         #[cfg(test)]
-        if let Some(checked) = &self.client.0.lock().unwrap().checked {
+        if let Some(checked) = &self.client.state().checked {
             let _ = checked.send(result.is_ok());
         }
         if let Some(departed) =
@@ -234,32 +240,6 @@ impl Watch {
     }
 }
 
-fn sync_follow(
-    follow: &mut Option<RevisionFollow>,
-    watches: &HashMap<u64, Watch>,
-    path: &std::path::Path,
-) {
-    let Some(watch) = watches.values().find(|w| w.client.attached()) else {
-        *follow = None;
-        return;
-    };
-    follow.get_or_insert_with(|| {
-        let (_, wake) = watch
-            .client
-            .0
-            .lock()
-            .expect("client attachment lock poisoned")
-            .wake
-            .clone()
-            .expect("registered client has a wake sender");
-        follow_revisions(path, move |previous, next| {
-            if previous.map(|r| r.sessions) != next.map(|r| r.sessions) {
-                let _ = wake.send(Message::Sessions);
-            }
-        })
-    });
-}
-
 fn record(received: &mpsc::Receiver<Message>) {
     let mut watches: HashMap<u64, Watch> = HashMap::new();
     let mut store = None;
@@ -267,7 +247,7 @@ fn record(received: &mpsc::Receiver<Message>) {
     let mut store_failure = RecordingGap::default();
     loop {
         let message = if watches.values().any(Watch::needs_retry) {
-            received.recv_timeout(POLL)
+            received.recv_timeout(RETRY)
         } else {
             received
                 .recv()
@@ -285,12 +265,7 @@ fn record(received: &mpsc::Receiver<Message>) {
             }
             Message::Gone(key) => {
                 if let Some(watch) = watches.remove(&key) {
-                    watch
-                        .client
-                        .0
-                        .lock()
-                        .expect("client attachment lock poisoned")
-                        .wake = None;
+                    watch.client.state().wake = None;
                 }
             }
             Message::Client(key) => {
@@ -323,12 +298,12 @@ fn record(received: &mpsc::Receiver<Message>) {
         let Some((path, store)) = store.as_ref() else {
             continue;
         };
-        // Subscribe before checking so a departure during the read is observed.
-        sync_follow(&mut follow, &watches, path);
         for watch in watches.values_mut() {
-            watch.record(store);
+            watch.record(store, path, &mut follow);
         }
-        sync_follow(&mut follow, &watches, path);
+        if follow.is_some() && !watches.values().any(|watch| watch.client.attached()) {
+            follow = None;
+        }
     }
 }
 
@@ -365,18 +340,11 @@ mod tests {
             BEGIN SELECT RAISE(FAIL, 'temporary viewer write failure'); END;",
         )
         .unwrap();
-        let (messages, received) = std::sync::mpsc::channel();
-        let watcher = super::Watcher {
-            messages,
-            next: std::sync::atomic::AtomicU64::new(0),
-        };
-        let recorder = std::thread::spawn(move || {
-            crate::journal::with_test_ledger(db, || super::record(&received))
-        });
+        let watcher = super::Watcher::spawn();
         let (_wake, waker) = std::os::unix::net::UnixStream::pair().unwrap();
         let viewing = watcher.watch(terminal.clone(), waker, std::sync::Arc::default());
         viewing.send(Some(ViewerHold::Viewed(123)));
-        std::thread::sleep(super::POLL * 2);
+        std::thread::sleep(super::RETRY * 2);
         let read = || {
             conn.query_row(
                 "SELECT viewer_hold_at FROM held_terminals WHERE id=?1",
@@ -388,7 +356,7 @@ mod tests {
         assert_eq!(read(), None);
         conn.execute_batch("DROP TRIGGER reject_viewer_change")
             .unwrap();
-        // Retries come every POLL; the deadline only bounds a broken retry.
+        // Retries come every RETRY; the deadline only bounds a broken retry.
         let deadline = Instant::now() + Duration::from_secs(5);
         while read().is_none() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
@@ -400,9 +368,6 @@ mod tests {
         while read() != Some(124) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        drop(viewing);
-        drop(watcher);
-        recorder.join().unwrap();
         assert_eq!(read(), Some(124));
     }
 
@@ -420,9 +385,7 @@ mod tests {
         .unwrap();
         let client = Client(std::sync::Mutex::new(ClientState {
             attached: Some((session.id.to_string(), attachment.clone())),
-            departure: None,
-            checked: None,
-            wake: None,
+            ..ClientState::default()
         }));
         (client, session.id.to_string(), attachment)
     }
@@ -467,7 +430,7 @@ mod tests {
         let (client, session, attachment) = attached_client(&store);
         let client = Arc::new(client);
         let (checked, checks) = mpsc::channel();
-        client.0.lock().unwrap().checked = Some(checked);
+        client.state().checked = Some(checked);
         let terminal = TerminalId::new();
         store.create_terminal(&terminal, "build").unwrap();
         let (mut wake, waker) = super::UnixStream::pair().unwrap();
@@ -498,7 +461,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            checks.recv_timeout(super::POLL * 4),
+            checks.recv_timeout(super::RETRY * 4),
             Err(mpsc::RecvTimeoutError::Timeout)
         );
         attachment::finish_session_attachment(
@@ -523,7 +486,7 @@ mod tests {
         drop(viewing);
         drop(watcher);
         assert_eq!(wake.read(&mut [0]).unwrap(), 0);
-        assert!(client.0.lock().unwrap().wake.is_none());
+        assert!(client.state().wake.is_none());
     }
 
     #[test]
@@ -533,7 +496,7 @@ mod tests {
         let store = crate::journal::process_ledger().unwrap();
         let (client, session, attachment) = attached_client(&store);
         let (checked, checks) = mpsc::channel();
-        client.0.lock().unwrap().checked = Some(checked);
+        client.state().checked = Some(checked);
         let terminal = TerminalId::new();
         store.create_terminal(&terminal, "build").unwrap();
         let (_wake, waker) = super::UnixStream::pair().unwrap();
@@ -566,7 +529,7 @@ mod tests {
         {}
         assert_eq!(revision, store.revisions().unwrap().sessions);
         assert_eq!(
-            checks.recv_timeout(super::POLL * 4),
+            checks.recv_timeout(super::RETRY * 4),
             Err(mpsc::RecvTimeoutError::Timeout)
         );
     }

@@ -29,7 +29,7 @@ struct MobileReviewView: View {
         let tree = feed.tree
         let machines = feed.machines
         let link = feed.currentReadingLink
-        let reach = machines.mapValues { $0.stateReach.isLive }
+        let reach = machines.mapValues(\.stateReach.isLive)
         let selected = review.hasAnswer ? review.selection(target, wide: false) : nil
         let readingPage = switch selected {
         case .page, .retainedPage: true
@@ -88,16 +88,17 @@ struct MobileReviewView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        let awaitingLink = feed.currentReadingLink == nil
+        let awaitingReports = feed.currentReadingLink == nil
+        let stillLoading = awaitingReports ? !feed.failed : loading
         if review.hasAnswer, review.unavailable.isEmpty {
             StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
         } else if feed.pendingChanges.link != .connected {
             StateView("Review unavailable", sentence: "Review opens when the Machine reconnects.") {
                 Button("Retry", action: retry)
             }
-        } else if awaitingLink ? !feed.failed : loading {
+        } else if stillLoading {
             StateView("Loading Review…")
-        } else if awaitingLink || review.unavailable.isEmpty {
+        } else if awaitingReports || review.unavailable.isEmpty {
             StateView("No Machine reports yet") { Button("Retry", action: retry) }
         }
     }
@@ -124,8 +125,9 @@ struct MobileReviewView: View {
 
     private func pageAway(_ machine: String) -> PageAway? {
         if feed.currentReadingLink == nil { return .link }
-        if feed.liveMachines.contains(machine) { return nil }
-        return .machine(feed.machines[machine]?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
+        let report = feed.machines[machine]
+        if report?.stateReach.isLive == true { return nil }
+        return .machine(report?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
     }
 
     @ViewBuilder func detail(_ selected: ViewAddress.Target) -> some View {

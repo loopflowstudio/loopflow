@@ -39,10 +39,6 @@ final class TaskFeed {
     var machines: [String: MachineReport] { tree?.machines ?? [:] }
     var machineLabels: [String: String] { tree?.machineLabels ?? [:] }
 
-    var liveMachines: Set<String> {
-        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
-    }
-
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(
         client: client, changes: pendingChanges, notices: notices
     ) { [weak self] in

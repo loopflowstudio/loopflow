@@ -388,16 +388,7 @@ final class SessionChatTests: XCTestCase {
                     XCTAssertTrue(scroll.window === window)
                     try await self.capture(window, name: "review-disconnected-\(name)-\(theme.name)")
 
-                    let empty = fixture.review(.constant(.review))
-                    if target == .review {
-                        let view = empty.background(theme.palette.stage).scene(theme)
-                        try await self.capture(view, name: "review-offline-empty-\(theme.name)", width: 375)
-                    }
-                    _ = try empty.inspect().find(text: "Review unavailable")
-                    _ = try empty.inspect().find(text: "Review opens when the Machine reconnects.")
-                    _ = try empty.inspect().find(button: "Retry")
                     feed.pendingChanges.linkReturned()
-                    _ = try empty.inspect().find(text: "Loading Review…")
                     XCTAssertGreaterThan(scroll.bounds.height, withBanner)
                     let offlineReads = await fixture.server.reviewReads.count
                     XCTAssertEqual(offlineReads, reads)
@@ -405,6 +396,7 @@ final class SessionChatTests: XCTestCase {
                     try await Self.until { await fixture.server.reviewReads.count > reads && scroll.bounds.height == withBanner }
                 }
             }
+
             let root = fixture.root
             root.deck.select(MobileTask(try XCTUnwrap(feed.row(WorkId(HeldServer.repository)))))
             root.deck.mode = .review
@@ -416,6 +408,15 @@ final class SessionChatTests: XCTestCase {
                 feed.pendingChanges.linkLost()
                 _ = try root.inspect().find(ViewType.SafeAreaInset.self).find(text: "Reconnecting")
             }
+
+            let empty = fixture.review(.constant(.review))
+            let offline = try empty.inspect()
+            _ = try offline.find(text: "Review unavailable")
+            _ = try offline.find(text: "Review opens when the Machine reconnects.")
+            _ = try offline.find(button: "Retry")
+            try await capture(empty.background(theme.palette.stage).scene(theme), name: "review-offline-empty-\(theme.name)", width: 375)
+            feed.pendingChanges.linkReturned()
+            _ = try empty.inspect().find(text: "Loading Review…")
         }
     }
 

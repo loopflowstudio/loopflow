@@ -97,14 +97,13 @@ struct TerminalHyperlinkTests {
         #expect(TerminalHyperlink(url: url).refusal != nil)
     }
 
-    @MainActor @Test(arguments: ["about:blank", "file:///co/page.html"])
-    func reviewLoadsOnlyTheSuppliedDocument(_ base: String) throws {
-        let document = try #require(URL(string: base))
-        let links = ReviewPageLinks(path: "page.html", baseURL: document) { link in
+    @MainActor @Test func reviewLoadsOnlyTheSuppliedDocument() throws {
+        let document = URL.reviewDocument
+        let links = ReviewPageLinks(path: "page.html") { link in
             Issue.record("Unexpected handoff: \(link)")
         }
         let inline = try #require(URL(string: "about:srcdoc"))
-        let anchor = try #require(URL(string: base + "#end"))
+        let anchor = try #require(URL(string: "about:blank#end"))
         for type in [WKNavigationType.reload, .formSubmitted, .formResubmitted, .backForward] {
             #expect(links.decide(type, document, mainFrame: true) == .cancel)
             #expect(links.decide(type, anchor, mainFrame: true) == .cancel)
@@ -116,32 +115,24 @@ struct TerminalHyperlinkTests {
         #expect(links.decide(.other, nil, mainFrame: true) == .cancel)
         #expect(links.decide(.other, inline, mainFrame: true) == .cancel)
         #expect(links.decide(.other, inline, mainFrame: false) == .allow)
-        #expect(links.decide(.other, URL(string: "about:blank"), mainFrame: false) == .allow)
+        #expect(links.decide(.other, document, mainFrame: false) == .allow)
         for address in ["file:///co/other.html", "file:///co/page.html?query#end", "about:srcdoc#end",
                         "https://example.com/", "loopflow://open/task/LOO-1", "data:text/plain,hello"] {
             let url = try #require(URL(string: address))
             #expect(links.decide(.other, url, mainFrame: true) == .cancel)
             #expect(links.decide(.other, url, mainFrame: false) == .cancel)
         }
-        links.depart(baseURL: document)
+        links.depart()
         #expect(links.decide(.other, document, mainFrame: true) == .allow)
     }
 
-    @MainActor @Test(arguments: [
-        ("about:blank", "about:blank%23end"),
-        ("about:blank", "about:blank%23"),
-        ("about:blank", "about:blank#end"),
-        ("about:blank", "about:blank#"),
-        ("file:///co/page.html", "file:///co/page.html#end"),
-        ("file:///co/page.html", "file:///co/page.html#"),
-    ])
-    func reviewAnchorsStayInTheMainFrame(_ base: String, _ target: String) throws {
-        let document = try #require(URL(string: base))
+    @MainActor @Test(arguments: ["about:blank%23end", "about:blank%23", "about:blank#end", "about:blank#"])
+    func reviewAnchorsStayInTheMainFrame(_ target: String) throws {
         let anchor = try #require(URL(string: target))
-        let links = ReviewPageLinks(path: "page.html", baseURL: document) { link in
+        let links = ReviewPageLinks(path: "page.html") { link in
             Issue.record("Unexpected handoff: \(link)")
         }
-        #expect(links.decide(.other, document, mainFrame: true) == .allow)
+        #expect(links.decide(.other, .reviewDocument, mainFrame: true) == .allow)
         for type in [WKNavigationType.other, .linkActivated] {
             #expect(links.decide(type, anchor, mainFrame: true) == .allow)
             #expect(links.decide(type, anchor, mainFrame: false) == .cancel)
@@ -149,39 +140,31 @@ struct TerminalHyperlinkTests {
         }
     }
 
-    @MainActor @Test(arguments: ["about:blank", "file:///co/page.html"], [true, false, nil] as [Bool?])
-    func reviewHandsOffWebLinksForEveryTarget(_ base: String, _ mainFrame: Bool?) throws {
-        let document = try #require(URL(string: base))
+    @MainActor @Test(arguments: [true, false, nil] as [Bool?])
+    func reviewHandsOffWebLinksForEveryTarget(_ mainFrame: Bool?) throws {
         let web = try #require(URL(string: "https://example.com/"))
         var opened: [TerminalHyperlink] = []
-        let links = ReviewPageLinks(path: "page.html", baseURL: document) { opened.append($0) }
+        let links = ReviewPageLinks(path: "page.html") { opened.append($0) }
         #expect(links.decide(.linkActivated, web, mainFrame: mainFrame) == .cancel)
         #expect(opened == [.web(web)])
     }
 
     @Test(arguments: [
-        ("about:blank", "about:blank%23topic:7&node:work", "topic:7&node:work"),
-        ("about:blank", "about:blank%23", ""),
-        ("file:///p.html", "file:///p.html#a%20b", "a%20b"),
-        ("file:///p.html", "file:///p.html#", ""),
-        ("file:///p.html", "file:///p.html%23end", nil),
-        ("file:///p.html", "file:///p.html.other#end", nil),
-        ("file:///p.html", "file:///p.html", nil),
-    ])
-    func reviewAnchorOnlyAcceptsTheDisplayedDocument(_ base: String, _ url: String, _ anchor: String?) throws {
-        let document = try #require(URL(string: base))
-        #expect(try #require(URL(string: url)).reviewAnchor(in: document) == anchor)
+        ("about:blank%23topic:7&node:work", "topic:7&node:work"),
+        ("about:blank%23", ""),
+        ("about:blank#a%20b", "a%20b"),
+        ("about:blank#", ""),
+        ("about:blanket#end", nil),
+        ("about:blank", nil),
+    ] as [(String, String?)])
+    func reviewAnchorOnlyAcceptsTheDisplayedDocument(_ url: String, _ anchor: String?) throws {
+        #expect(try #require(URL(string: url)).reviewAnchor == anchor)
     }
 
-    @Test(arguments: [
-        ("file:///co/.lf/scratch/tech-map.html", "file:///co/.lf/scratch/tech-topics.html#topic:7"),
-        ("about:blank", "tech-topics.html#topic:7"),
-        ("about:blank", "about:/tech-topics.html#topic:7"),
-    ])
-    func siblingPagesResolveBesideThePageOnEveryHost(_ base: String, _ target: String) throws {
-        let document = try #require(URL(string: base))
+    @Test(arguments: ["tech-topics.html#topic:7", "about:/tech-topics.html#topic:7"])
+    func siblingPagesResolveBesideThePageAfterAnchorJumps(_ target: String) throws {
         let url = try #require(URL(string: target))
-        let link = TerminalHyperlink(pageLink: url, from: ".lf/scratch/tech-map.html", in: document)
+        let link = TerminalHyperlink(pageLink: url, from: ".lf/scratch/tech-map.html")
         #expect(link == .page(path: ".lf/scratch/tech-topics.html", fragment: "topic:7"))
     }
 
@@ -193,37 +176,34 @@ struct TerminalHyperlinkTests {
         ("sub/other.html", "sub/other.html", nil),
     ] as [(String, String, String?)])
     func pageFragmentsBelongToTheRenderedDocument(_ href: String, _ path: String, _ fragment: String?) throws {
-        let document = try #require(URL(string: "about:blank"))
         let url = try #require(URL(string: href))
-        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html", in: document)
+        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html")
         #expect(link == .page(path: "dir/" + path, fragment: fragment))
     }
 
     @Test(arguments: ["notes.txt#topic:7", "map.page.html#x", "map.page.html#L12"])
     func sourceLinksKeepOnlyLineNumbers(_ href: String) throws {
-        let document = try #require(URL(string: "about:blank"))
         let url = try #require(URL(string: href))
-        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html", in: document)
+        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html")
         #expect(link == .file(.init(path: "dir/" + url.path, host: nil, line: url.fragment == "L12" ? 12 : nil)))
     }
 
     @Test(arguments: ["sub/a%20b.rs#L3", "about:/sub/a%20b.rs#L3"])
     func pageFilesKeepTheirLineAcrossAnchorJumps(_ target: String) throws {
         let url = try #require(URL(string: target))
-        let document = try #require(URL(string: "about:blank"))
-        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html", in: document)
+        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html")
         #expect(link == .file(.init(path: "dir/sub/a b.rs", host: nil, line: 3)))
     }
 
     @Test(arguments: [
         "https://user@example.com", "https://example.com/#end", "mailto:team@example.com",
         "loopflow://open/task/LOO-1", "slack://x", "data:text/plain,hello", "file:///co/other.rs#L3",
+        "file:///co/page.html#topic:7", "file:///co/notes.md#summary", "file:///co/page.html",
         "../outside.rs", "sub/%2e%2e/file.rs", "notes.txt#L0", "about:blanket%23end",
     ])
     func pageLinksKeepTheSharedChecks(_ target: String) throws {
         let url = try #require(URL(string: target))
-        let document = try #require(URL(string: "about:blank"))
-        #expect(TerminalHyperlink(pageLink: url, from: "dir/page.html", in: document) == TerminalHyperlink(url: url))
+        #expect(TerminalHyperlink(pageLink: url, from: "dir/page.html") == TerminalHyperlink(url: url))
     }
 
     @Test(arguments: [
@@ -233,8 +213,7 @@ struct TerminalHyperlinkTests {
     ])
     func pageResolutionCannotTurnInvalidPathsIntoLinks(_ target: String) throws {
         let url = try #require(URL(string: target))
-        let document = try #require(URL(string: "about:blank"))
-        let link = TerminalHyperlink(pageLink: url, from: "dir/page.html", in: document)
+        let link = TerminalHyperlink(pageLink: url, from: "dir/page.html")
         #expect(link?.refusal != nil)
     }
 

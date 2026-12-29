@@ -649,16 +649,10 @@ struct WorkCompanionTests {
         #expect(!ReviewComment.message(comments.items).contains("lines since changed"))
     }
 
-    @Test func compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() {
-        let path = ".lf/scratch/review.html"
-        #expect(ReviewPageItem.isCompiledPath(path))
+    @Test func compiledPageLinksStayRelative() {
+        #expect(ReviewPageItem.isCompiledPath(".lf/scratch/review.html"))
         for invalid in ["plan.md", "raw.page.html", "../outside.html", "/absolute.html"] {
             #expect(!ReviewPageItem.isCompiledPath(invalid))
-        }
-        #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
-        for localPath in [path, ".lf/scratch/./review.html", ".lf/scratch/../scratch/review.html"] {
-            let base = WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: localPath)
-            #expect(base == URL(fileURLWithPath: "/repo/.lf/scratch/review.html"))
         }
     }
 }

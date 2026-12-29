@@ -101,7 +101,6 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
 struct TaskHTMLView: View {
     let path: String
     let html: String
-    let baseURL: URL?
     var fragment: String? = nil
     var bridge: TaskHTMLBridge? = nil
     var fragmentChanged: @MainActor (String?) -> Void = { _ in }
@@ -148,7 +147,7 @@ struct TaskHTMLView: View {
     }
 
     private func show(_ html: String) async {
-        let links = links ?? ReviewPageLinks(path: path, baseURL: baseURL, fragment: fragment, openLink: openLink)
+        let links = links ?? ReviewPageLinks(path: path, fragment: fragment, openLink: openLink)
         self.links = links
         links.openLink = openLink
         // A rewritten document gets its own handler and image manifest.
@@ -171,13 +170,13 @@ struct TaskHTMLView: View {
         let offset = try? await page?.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
         guard !Task.isCancelled else { return }
         let page = WebPage(configuration: configuration, navigationDecider: links)
-        links.depart(baseURL: baseURL)
+        links.depart()
         self.page = page
         document = handler?.document
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.
-            for try await event in page.load(html: html, baseURL: links.document) {
+            for try await event in page.load(html: html, baseURL: .reviewDocument) {
                 if event == .committed { break }
             }
             try Task.checkCancellation()

@@ -175,7 +175,7 @@ struct WorkShellDockView: View {
                     }
                 }
                 if case .failed(let error) = close {
-                    InlineCallout("Could not confirm shell closure", detail: error) {
+                    InlineCallout("Could not confirm shell closure", detail: error, tone: .failure) {
                         Button("Retry") { Task { await dock.close(id) } }
                     }
                 }

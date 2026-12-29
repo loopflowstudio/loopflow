@@ -47,7 +47,7 @@ struct RepositoryCheckout: View {
                     .disabled(disabled)
             }
             if let failure {
-                InlineCallout("Couldn’t update checkout", machine: failure) {
+                InlineCallout("Couldn’t update checkout", machine: failure, tone: .failure) {
                     Button("Dismiss") { self.failure = nil }
                 }
             }

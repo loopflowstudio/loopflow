@@ -470,7 +470,7 @@ private struct WorkSessionPane: View {
                     }
                 }
                 ForEach(sessionNotices, id: \.self) { sentence in
-                    InlineCallout(sentence, tone: .available)
+                    InlineCallout(sentence, tone: .neutral)
                         .padding(.horizontal, Spacing.paneInset)
                 }
                 if let message {
@@ -612,7 +612,7 @@ private struct WorkSessionPane: View {
                 }.padding(Spacing.sm)
             }
             if let failure = transcript.pagingFailure {
-                InlineCallout("Could not load more transcript.", machine: failure).padding(Spacing.sm)
+                InlineCallout("Could not load more transcript.", machine: failure, tone: .failure).padding(Spacing.sm)
             }
             SessionChatView(model: transcript.model, actions: chatActions(for: transcript),
                 waitingInTerminal: deck.waitingInTerminal(for: address), referencePrefixes: prefixes,

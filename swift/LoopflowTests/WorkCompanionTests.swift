@@ -817,6 +817,7 @@ enum CompanionFixture {
     }
 
     static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
+                      recovery: String? = nil,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
@@ -864,9 +865,12 @@ enum CompanionFixture {
                     "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workspaceFileRead(_, _, path, _, _):
+                let recoveries: [[String: Any]] = recovery.map {
+                    [["directory": ".git/loopflow-file-recovery/ab12/34cd", "changed": true, "message": $0]]
+                } ?? []
                 let file: [String: Any] = [
                     "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
-                    "content": source, "state": "text", "recoveries": [], "size_bytes": source.utf8.count
+                    "content": source, "state": "text", "recoveries": recoveries, "size_bytes": source.utf8.count
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workChanges where stage == .kickoff:

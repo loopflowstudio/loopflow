@@ -1,0 +1,10 @@
+at: 863819c0d9c380254cbbf979c3b4d06398fedf27
+first:
+  - path: docs/ops.md
+    why: User-facing behavior of machine add on bare hosts
+  - path: rust/loopflow/src/lf/commands/install/remote.rs
+    why: install_bare, shared remote install target
+  - path: rust/loopflow/src/lf/commands/machine.rs
+    why: Add dispatch and confirmed-install flow
+  - path: rust/loopflow/tests/machine_commands.rs
+  - path: rust/loopflow/tests/transport/ssh_shells.rs

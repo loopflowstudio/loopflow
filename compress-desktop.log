@@ -1,0 +1,104 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 38.52s
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/11] Emitting module LoopflowDesign
+[6/11] Compiling LoopflowDesign VerbatimTyping.swift
+[7/11] Compiling LoopflowDesign Controls.swift
+[8/14] Compiling LoopflowMac TerminalSearchBar.swift
+[9/14] Emitting module LoopflowMac
+[10/18] Compiling LoopflowMac WorkActions.swift
+[11/18] Compiling LoopflowMac WorkPalette.swift
+[12/18] Compiling LoopflowMac GhosttyManager.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[13/18] Compiling LoopflowMac GhosttyTerminalView.swift
+[13/18] Write Objects.LinkFileList
+[14/18] Linking LoopflowMac
+[15/18] Applying LoopflowMac
+[17/23] Compiling LoopflowTests TerminalFeedbackTests.swift
+[18/23] Compiling LoopflowTests VerbatimTypingTests.swift
+[19/23] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1253:24: warning: no calls to throwing functions occur within 'try' expression
+1251 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1252 |             }
+1253 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1254 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1255 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/48c6bd-unify-verbatim-typing/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[20/23] Compiling LoopflowTests TerminalPolishTests.swift
+[21/23] Compiling LoopflowTests GhosttyTerminalInputTests.swift
+[21/23] Write Objects.LinkFileList
+[22/23] Linking LoopflowSwiftPackageTests
+Build complete! (31.68s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 19:21:44.978.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 19:21:44.979.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 19:21:44.979.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 19:21:44.979.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Verbatim typing" started.
+◇ Test fieldsKeepTypedTextVerbatimWhenFocused(lines:) started.
+◇ Test case passing 1 argument lines → .one to fieldsKeepTypedTextVerbatimWhenFocused(lines:) started.
+◇ Test case passing 1 argument lines → .growing(ClosedRange(1...6)) to fieldsKeepTypedTextVerbatimWhenFocused(lines:) started.
+✔ Test fieldsKeepTypedTextVerbatimWhenFocused(lines:) with 2 test cases passed after 0.214 seconds.
+◇ Test editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() started.
+✔ Test editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() passed after 0.025 seconds.
+◇ Test composerKeepsTypedTextVerbatim() started.
+✔ Test composerKeepsTypedTextVerbatim() passed after 0.015 seconds.
+◇ Test terminalFindBarKeepsTypedTextVerbatim() started.
+✔ Test terminalFindBarKeepsTypedTextVerbatim() passed after 0.036 seconds.
+✔ Suite "Verbatim typing" passed after 0.292 seconds.
+✔ Test run with 4 tests in 1 suite passed after 0.292 seconds.

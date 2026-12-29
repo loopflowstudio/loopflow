@@ -1,0 +1,6 @@
+# Assumptions & passed-over options (headless kickoff)
+
+1. **Schedule on bare-host `lf machine add`:** Run `lf install schedule` best-effort (non-fatal warning on failure, no-op on private Home) during `install_bare`, matching `release/install.sh`. Passed over: skipping scheduling (would leave the 1-minute `lf machine cleanup` job unscheduled on newly added persistent hosts until a manual `lf install`).
+2. **Server startup on bare-host `lf machine add`:** Keep server startup lazy (first `lf server connect` calls `installation::server::ensure()`), matching `release/install.sh`, `lf install promote`, and `docs/server.md` ("An inactive server stays off until needed"). Passed over: calling `lf install server` eagerly during bare-host install (can fail on macOS hosts awaiting Login Items approval and leaves detached daemons running on private Homes).
+3. **Non-interactive `MissingLf` guidance:** Keep `connection::INSTALL_COMMAND` / `install_command(target)` unchanged for non-interactive `lf machine add` and `lf machine ls --check` diagnostics while updating `confirm_install` to offer `lf <BUILD_VERSION>`.
+4. **Private-Home bare-host store:** Keep `install_private_cli` leaving `$LF_HOME` untouched (`one_machine_tests.rs`). Real bare hosts use the account main Home, where `lf install promote` initializes `~/.lf/loopflow.db` and its `MachineId`.

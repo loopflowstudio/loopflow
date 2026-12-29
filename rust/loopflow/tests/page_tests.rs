@@ -1603,14 +1603,20 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     let caller = agent_caller("session_review", step.clone());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let graph = LfProcessId::new();
+    // Keep the fixture open across the server's recovery passes.
+    let pid = std::process::id();
+    let os_started_at = loopflow_execution::process::os_process::process_started_at(pid).unwrap();
+    let started_at = loopflow_storage::rows::now_unix();
     db.execute(
-        "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd) VALUES(?1,'proof','{}',1,?2)",
-        params![graph, repo.path().to_str().unwrap()],
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd,pid,os_started_at)
+         VALUES(?1,'proof','{}',?3,?2,?4,?5)",
+        params![graph, repo.path().to_str().unwrap(), started_at, pid, os_started_at],
     )
     .unwrap();
     db.execute(
-        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
-         SELECT run_id,?1,?2,0,'[]',1 FROM run_attempts WHERE lf_process_id=?1",
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,pid,os_started_at)
+         SELECT run_id,?1,?2,0,'[]',started_at,pid,os_started_at
+         FROM run_attempts WHERE lf_process_id=?1",
         params![graph, step],
     )
     .unwrap();
@@ -1652,7 +1658,7 @@ fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
     show("notes.txt", Some(&caller));
     show("escape.html", Some(&caller));
     db.execute(
-        "UPDATE run_steps SET ended_at=2 WHERE lf_process_id=?1",
+        "UPDATE run_steps SET ended_at=started_at WHERE lf_process_id=?1",
         [&step],
     )
     .unwrap();

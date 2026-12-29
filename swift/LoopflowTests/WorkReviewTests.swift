@@ -111,6 +111,63 @@ struct WorkReviewTests {
         }
     }
 
+    @Test func reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() async throws {
+        let sample = try WorkFixtureTransport.reviewWindow()
+        let empty = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+        var studio = MachineReport(label: "Studio", state: nil)
+        var mini = MachineReport(label: "Mini", state: nil)
+        studio.stateReach = .live
+        mini.stateReach = .live
+        let both = ["studio": studio, "mini": mini]
+
+        func load(_ machines: [String: MachineReport], reply: WorkReview? = nil) async -> ReviewContents {
+            await ReviewContents.load(machines: machines, local: "studio", checkpoints: [], parentName: { _ in nil }) { id in
+                if id == "studio" { return sample }
+                guard let reply else { throw RegistryQueryError("Offline") }
+                return reply
+            }
+        }
+
+        var review = await load(both, reply: sample)
+        let pages = review.pages.map(\.id)
+        #expect(review.pages.map(\.address.machine) == ["mini", "studio"])
+        #expect(review.landed.first?.proofMachine == "studio")
+
+        review.apply(await load(["studio": studio, "mini": mini.cached], reply: empty), appending: false)
+        #expect(review.pages.map(\.id) == pages)
+        #expect(review.selection(.review, wide: true) == pages.first)
+        let banner = ReviewUnavailableCallout(review.unavailable) {}
+        #expect(banner.sentence == "Review unavailable on Mini")
+        #expect(banner.tone == .stopped)
+
+        review.apply(await load(both), appending: true)
+        #expect(review.pages.map(\.id) == pages)
+        #expect(ReviewUnavailableCallout(review.unavailable) {}.tone == .failure)
+
+        for remaining in [studio, studio.cached] {
+            var withoutMini = review
+            withoutMini.apply(await load(["studio": remaining]), appending: false)
+            #expect(withoutMini.pages.map(\.address.machine) == ["studio"])
+            #expect(withoutMini.hasAnswer)
+            #expect(withoutMini.landed.map(\.row) == sample.landed)
+            #expect(withoutMini.next?.workId == sample.landedNext)
+        }
+
+        review.apply(await load(both, reply: empty), appending: false)
+        #expect(review.pages.map(\.address.machine) == ["studio"])
+        #expect(review.unavailable.isEmpty)
+    }
+
+    @Test func reviewDoesNotShowTheServerFallbackIDForAnUnnamedMachine() async {
+        let id = "home_123456789abcdef"
+        let review = await ReviewContents.load(machines: [id: MachineReport(label: id, state: nil)],
+                                               local: nil, checkpoints: [], parentName: { _ in nil }) { _ in
+            throw RegistryQueryError("Offline")
+        }
+        let banner = ReviewUnavailableCallout(review.unavailable) {}
+        #expect(banner.sentence == "Review unavailable on another Machine")
+    }
+
     @Test func failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
@@ -126,7 +183,7 @@ struct WorkReviewTests {
             }
             let checkpoints = store.projection.reviewCheckpoints(in: repository).pages
             var partial = await store.review(repository, after: nil, checkpoints: checkpoints)
-            #expect(partial.unavailableMachines == [peer])
+            #expect(partial.unavailable.map(\.machine) == [peer])
             #expect(partial.pages.map(\.address.machine) == [local])
             #expect(partial.landed.map(\.row) == first.landed)
             #expect(partial.landed.first?.proofMachine == local)
@@ -135,7 +192,10 @@ struct WorkReviewTests {
             let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(!failure.hasAnswer)
             partial.apply(failure, appending: false)
-            #expect(Set(partial.unavailableMachines) == [peer, local])
+            let banner = ReviewUnavailableCallout(partial.unavailable) {}
+            let names = [peer, local].sorted().map(store.machineName).formatted()
+            #expect(banner.sentence == "Review unavailable on \(names)")
+            #expect(banner.tone == .failure)
             #expect(partial.landed.map(\.row) == first.landed)
         }
     }

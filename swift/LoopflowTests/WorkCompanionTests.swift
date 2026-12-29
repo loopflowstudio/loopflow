@@ -341,6 +341,22 @@ struct WorkCompanionTests {
         #expect(host.axElement("Page unavailable") == nil)
     }
 
+    @Test func wideReviewKeepsTheAutomaticallyShownPageWhenItsMachineGoesAway() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let peer = try await PeerReview(fixture)
+            peer.window.navigate(to: .init(place: peer.window.canvas, target: .review))
+            let view = WorkDetailView(window: peer.window, selection: peer.window.canvas, zoomed: true)
+            let (window, host) = Fixture.mount(view, width: 960)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage()
+            try await peer.disconnect()
+            try await host.waitForAX("Review unavailable on \(peer.name)")
+            try await host.waitForAX(peer.notice)
+            #expect(host.axElement("Review everywhere") != nil)
+            #expect(try await host.waitForReviewPage() === web)
+        }
+    }
+
     @Test(arguments: [false, true])
     func reviewKeepsThePageWhenItsMachineGoesAway(retained: Bool) async throws {
         try await WorkWindowSnapshotFixture.use { fixture in

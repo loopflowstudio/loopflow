@@ -68,7 +68,7 @@ final class MachineThemeTests: XCTestCase {
         let form = FollowUpForm(item: landing, kind: .followUp, file: { _ in }, close: {})
             .padding().ground(\.stage)
         for theme in try captureThemes() {
-            let image = try await capture(themed(form, theme), name: "selection-follow-up-\(theme.name)") { window in
+            let image = try await capturePixels(themed(form, theme), name: "selection-follow-up-\(theme.name)") { window in
                 let field = try XCTUnwrap(window.firstView(UITextField.self))
                 XCTAssertTrue(field.becomeFirstResponder())
                 field.insertText("Check offline recovery")
@@ -78,11 +78,37 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
+    func testEditorsKeepStraightPunctuationAndProseAutocorrection() async throws {
+        var instructions = "Work"
+        let fields = VStack {
+            TextEditor(text: .constant("Raw"))
+            InputField("Work instructions", text: Binding(get: { instructions }, set: { instructions = $0 }),
+                       lines: .editor, style: .bare)
+            InputField.code("Agents", text: .constant("Code"))
+        }
+        try await capture(fields, name: "editor-punctuation") { window in
+            let raw = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == "Raw" })
+            let prose = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == instructions })
+            let code = try XCTUnwrap(window.firstView(UITextView.self) { $0.text == "Code" })
+            for editor in [raw, code, prose] {
+                XCTAssertTrue(editor.becomeFirstResponder())
+                XCTAssertEqual(editor.smartQuotesType, editor === raw ? .default : .no)
+                XCTAssertEqual(editor.smartDashesType, editor === raw ? .default : .no)
+                XCTAssertEqual(editor.autocorrectionType == .no, editor === code)
+            }
+            XCTAssertEqual(code.autocapitalizationType, .none)
+            let command = #"lf worktree create "auth probe" --stack"#
+            prose.selectAll(nil)
+            prose.insertText(command)
+            XCTAssertEqual(instructions, command)
+        }
+    }
+
     func testInputFieldSelectionFollowsItsGround() async throws {
         let text = Binding.constant("Review the changes before merging")
         for theme in try captureThemes() {
             func check(_ field: some View, _ name: String, bare: Bool = false) async throws {
-                let image = try await capture(themed(field.tint(theme.palette.text), theme),
+                let image = try await capturePixels(themed(field.tint(theme.palette.text), theme),
                                               name: "selection-\(name)-\(theme.name)", interact: selectAll)
                 try checkSelection(image, theme: theme, bare: bare)
             }
@@ -116,7 +142,7 @@ final class MachineThemeTests: XCTestCase {
                 .padding().background(theme.palette.stage), theme)
         }
         let theme = try builtin("Terracotta")
-        let image = try await capture(field(.dark), name: "selection-default-\(theme.name)") { window in
+        let image = try await capturePixels(field(.dark), name: "selection-default-\(theme.name)") { window in
             try await self.selectAll(in: window)
             try await self.switchTheme(field(theme), in: window)
         }
@@ -129,7 +155,7 @@ final class MachineThemeTests: XCTestCase {
             .modifier(MobileListSearch(prompt: "Repository name or path", text: .constant("Loopflow")))
             .ground(\.background)
         var strip = CGRect.zero
-        let image = try await capture(themed(list, theme), name: "selection-repository-\(theme.name)") { window in
+        let image = try await capturePixels(themed(list, theme), name: "selection-repository-\(theme.name)") { window in
             let search = try XCTUnwrap(window.firstView(UITextField.self))
             XCTAssertTrue(search.becomeFirstResponder())
             search.selectAll(nil)
@@ -154,7 +180,7 @@ final class MachineThemeTests: XCTestCase {
         }
         for theme in try captureThemes() {
             feed.search = ""
-            let image = try await capture(themed(work, theme), name: "selection-search-\(theme.name)") { window in
+            let image = try await capturePixels(themed(work, theme), name: "selection-search-\(theme.name)") { window in
                 let search = try XCTUnwrap(window.firstView(UITextField.self))
                 let prompt = try XCTUnwrap(search.attributedPlaceholder)
                 XCTAssertEqual(prompt.string, "Search Work")
@@ -186,7 +212,7 @@ final class MachineThemeTests: XCTestCase {
         let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
             .padding().codeWell().padding().ground(\.stage)
         for theme in try captureThemes() {
-            let image = try await capture(themed(diff, theme), name: "selection-note-\(theme.name)",
+            let image = try await capturePixels(themed(diff, theme), name: "selection-note-\(theme.name)",
                                           interact: selectAll)
             try checkSelection(image, theme: theme)
         }
@@ -204,7 +230,7 @@ final class MachineThemeTests: XCTestCase {
         let range = NSRange(location: 7, length: 11)
         for theme in try captureThemes() {
             let initial: ThemeDefinition = theme.isDark ? .dark : .light
-            let image = try await capture(chat(initial), name: "selection-chat-\(theme.name)") { window in
+            let image = try await capturePixels(chat(initial), name: "selection-chat-\(theme.name)") { window in
                 let editor = try XCTUnwrap(window.firstView(ChatComposerInputIOS.Editor.self))
                 XCTAssertTrue(editor.becomeFirstResponder())
                 editor.selectedRange = range

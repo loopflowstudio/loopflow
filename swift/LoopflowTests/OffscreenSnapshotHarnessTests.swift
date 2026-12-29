@@ -574,6 +574,9 @@ struct OffscreenSnapshotHarnessTests {
     private func reviewSnapshot(_ scene: Scene, peer: PeerReview, size: NSSize,
                                 theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
         let wide = size.width >= 720
+        if wide, scene == .reviewHeld {
+            peer.window.navigate(to: .init(place: peer.window.canvas, target: .review))
+        }
         let view = WorkDetailView(window: peer.window, selection: peer.window.canvas, zoomed: wide)
         if scene == .reviewUnread {
             return try await renderMounted(view, press: nil, visible: PageAway.machine(peer.name).empty,

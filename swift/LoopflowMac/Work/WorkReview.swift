@@ -3,7 +3,7 @@ import Loopflow
 extension WorkStore {
     func review(_ work: WorkId, after: WorkId?, checkpoints: [ReviewPageItem]) async -> ReviewContents {
         await ReviewContents.load(
-            machines: machines.keys, isLive: isLive, local: localMachineId,
+            machines: machines, local: localMachineId,
             checkpoints: checkpoints, parentName: { projection.work($0)?.displayName }
         ) { [transport] machine in
             try await transport.workReview(work, after: after, on: machine)

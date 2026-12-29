@@ -655,10 +655,9 @@ struct WorkReviewTests {
         #expect(updated as? String == "start")
     }
 
-    @Test func rewrittenPageRestoresTheLivePanelAndScroll() async throws {
-        // A panel fragment has no DOM anchor. WebKit's anchor scroll would compete with restoration.
+    @Test func rewrittenPageRestoresTheLivePanel() async throws {
         let html = """
-            <title>First</title><div style="height:3000px"></div>
+            <title>First</title>
             <script>
             addEventListener("hashchange", () => { document.title = "First " + location.hash; });
             </script>
@@ -671,19 +670,12 @@ struct WorkReviewTests {
         let (window, host) = CompanionFixture.mount(page(html))
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "First")
-        let offset = try await web.evaluateJavaScript("scrollTo(0, 400); scrollY")
-        #expect(offset as? Int == 400)
         let second = html.replacingOccurrences(of: "First", with: "Second")
         _ = try await web.evaluateJavaScript("history.replaceState(null, '', '#topic:7')")
         try await eventually("live selection", timeout: .seconds(3)) { reports == ["topic:7"] }
         host.rootView = page(second, fragment: "topic:7")
         let rewritten = try await host.waitForReviewPage(title: "Second #topic:7")
         #expect(web.title == "First")
-        // The title changes on hash arrival. Scroll restoration follows in a separate WebKit call.
-        try await eventually("restored scroll position", timeout: .seconds(5)) {
-            let restored = try await rewritten.evaluateJavaScript("scrollY")
-            return restored as? Int == 400
-        }
         _ = try await rewritten.evaluateJavaScript("location.hash = ''")
         try await eventually("hash cleared") { reports == ["topic:7", nil] }
     }

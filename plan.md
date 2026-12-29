@@ -62,12 +62,7 @@ No migration-only pieces.
 
 ## Passes
 
-**Pass 1 (complete, indivisible):**
-1. Delete `LoopflowPalette.commandBarBase` in `BrandColors.swift`.
-2. Update `Composer.swift` to publish `focused ? well.over(ground) : ground` and paint `focused ? well.color : .clear`.
-3. Update `ChatComposerView.swift:379` to `.codeWell(in: RoundedRectangle(cornerRadius: CornerRadius.control))`.
-4. Rename `commandBar` → `composer` in `ChatComposerView.swift` (property and two comments). Update `WorkPaletteTests.swift` (remove `commandBarBase`, add `Composer` ground probe), and update `design_ratchet_baseline.json` (`Loopflow.paletteReference`: `134` → `133`). (`DESIGN.md` updated in `write-docs`.)
-5. Run `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests|ThemeTests'`, inspect rendered screenshots (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`), and run `uv run python scripts/test.py` for affected suites (`swift`, `ios`).
+Pass 1 complete in `1e2f0b6025` (docs in `69e9283c9a`). No retired names remain. All 67 focused tests passed. The probe uses `OffscreenSnapshot.render` because sizing alone skipped the child. Inspected catalog and Chat renders across all three reference themes in `.lf/scratch/screenshots/`. Full Swift and iOS suites remain with CI.
 
 ## Visual Intent
 

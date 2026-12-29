@@ -10,3 +10,7 @@
 ## Left out of scope
 
 - `DesignDisciplineTests.surfacesPublishTheirGround` does not inspect ternaries (`ChatComposerView.swift:74` `stageFocused ? palette.stage : Color.clear` and `RepositoryCard.swift:45`). Tightening that regex is a separate change.
+
+## Implementation
+
+- Use a bundled theme with distinct background and stage colors for the Composer probe. Loopflow Light sets both to white, which would mask a fallback to stage.

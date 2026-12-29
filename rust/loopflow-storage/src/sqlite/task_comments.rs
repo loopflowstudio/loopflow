@@ -18,7 +18,7 @@ pub(super) fn ingest_task_comment(
     task: &TaskId,
     comment: &crate::planning::TrackerComment,
     machine_names: &std::collections::HashMap<loopflow_model::durable::MachineId, String>,
-) -> StoreResult<bool> {
+) -> StoreResult<Option<TaskCommentAuthor>> {
     // A historical filing keeps its original local UUID. Only its Linear
     // representation changes version bits; the local comment proves the link.
     let mut comment = comment.clone();
@@ -65,7 +65,7 @@ pub(super) fn ingest_task_comment(
                 .as_deref()
                 .is_none_or(|incoming| incoming <= revision)
         }) {
-            return Ok(false);
+            return Ok(None);
         }
     }
     let unconfirmed: Option<(String, String)> = conn
@@ -92,17 +92,13 @@ pub(super) fn ingest_task_comment(
         };
         super::tracker_actions::resolve_in(conn, &action, &resolution)?;
     }
-    write_comment(
-        conn,
-        task,
-        &TaskComment::from(comment),
-        planning_write::WriteOrigin::Tracker,
-    )?;
+    let incoming = TaskComment::from(comment);
+    write_comment(conn, task, &incoming, planning_write::WriteOrigin::Tracker)?;
     conn.execute(
         "UPDATE task_comments SET provider_revision=?2 WHERE id=?1",
         params![comment.id, comment.revision],
     )?;
-    Ok(true)
+    Ok(Some(incoming.author))
 }
 
 pub(super) fn read_comment(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskComment> {
@@ -354,6 +350,7 @@ pub(super) fn comment_steer_in(
     } else {
         crate::steer::SteerDeliveryMode::Immediate
     };
+    let sender = comment.author.sender_session();
     let steer = crate::steer::SteerOwner::Task(task.clone()).save(
         tx,
         &format!("comment:{}", comment.id),
@@ -362,8 +359,10 @@ pub(super) fn comment_steer_in(
             .as_ref()
             .map(|name| loopflow_model::durable::Author::Named(name.clone()))
             .unwrap_or(loopflow_model::durable::Author::User),
-        &text,
-        delivery,
+        crate::steer::SteerMessage {
+            sender_session: sender.as_ref(),
+            ..crate::steer::SteerMessage::unkeyed(&text, delivery)
+        },
     )?;
     Ok(Some(steer.id))
 }
@@ -459,7 +458,7 @@ mod tests {
         }
         let comment = TaskComment {
             id: uuid::Uuid::new_v4().to_string(),
-            body: "Restart after a crash\n\n<!-- loopflow-session:session-a -->".into(),
+            body: "Restart after a crash\n\n<!-- loopflow-steer:1 -->\n<!-- loopflow-session:session-a -->".into(),
             author: TaskCommentAuthor::Session {
                 session_id: "session-a".into(),
                 requester: Some("Jack Heart".into()),
@@ -485,6 +484,18 @@ mod tests {
         );
         // Appending it again is the same comment, not another one.
         store.append_task_comment(&task, &comment).unwrap();
+
+        // Quoting the marker in a local steer cannot exclude another Session.
+        let quoted = TaskComment {
+            id: uuid::Uuid::new_v4().to_string(),
+            author: TaskCommentAuthor::Person { name: None },
+            ..comment
+        };
+        store.append_task_comment(&task, &quoted).unwrap();
+        let pending = store.pending_task_steers(&task).unwrap();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[0].sender_session_id.as_deref(), Some("session-a"));
+        assert_eq!(pending[1].sender_session_id, None);
     }
 
     #[test]

@@ -48,6 +48,13 @@ impl std::fmt::Display for TaskCommentAuthor {
 }
 
 impl TaskCommentAuthor {
+    pub fn sender_session(&self) -> Option<crate::id::LfSessionId> {
+        match self {
+            Self::Session { session_id, .. } => Some(session_id.as_str().into()),
+            _ => None,
+        }
+    }
+
     /// The author as the store and peer edits keep it. Released readers know
     /// no Session author, so a Session's comment keeps its requester as the
     /// person, and its body's Session marker names the Session.

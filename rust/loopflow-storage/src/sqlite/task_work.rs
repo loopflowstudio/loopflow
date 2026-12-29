@@ -457,8 +457,7 @@ fn arrive_in(
             &format!("breakpoint:{task}"),
             carrier.as_str(),
             &loopflow_model::durable::Author::Named("Loopflow".into()),
-            review,
-            crate::steer::SteerDeliveryMode::Immediate,
+            crate::steer::SteerMessage::unkeyed(review, crate::steer::SteerDeliveryMode::Immediate),
         )?;
     }
     let ended = arrived && step == END;

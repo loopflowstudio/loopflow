@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 53 requires footprint on machine.doctor reports.
-pub const REVISION: u32 = 53;
-pub const MIN_REVISION: u32 = 53;
+/// Revision 54 requires sender_session_id on steer.send.
+pub const REVISION: u32 = 54;
+pub const MIN_REVISION: u32 = 54;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

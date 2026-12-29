@@ -642,7 +642,7 @@ struct SessionTranscriptStreamTests {
         let firstWrite = try #require(await first.steerWrites.first)
         #expect(firstWrite["idempotency_key"] == .string(stored.id))
         #expect(firstWrite["operation"] == .object([
-            "kind": .string("steer.send"), "work_id": .string(taskID), "machine": .null,
+            "kind": .string("steer.send"), "sender_session_id": .null, "work_id": .string(taskID), "machine": .null,
             "target": .object(["kind": .string("session"), "session_id": .string(sessionID)]),
             "body": .string("please keep it wide"), "delivery": .string("after_turn"),
         ]))
@@ -713,7 +713,7 @@ struct SessionTranscriptStreamTests {
         let resend = try #require(await peer.steerWrites.first)
         #expect(resend["idempotency_key"] == .string("legacy"))
         #expect(resend["operation"] == .object([
-            "kind": .string("steer.send"), "work_id": .null, "machine": .null,
+            "kind": .string("steer.send"), "sender_session_id": .null, "work_id": .null, "machine": .null,
             "target": .object(["kind": .string("session"), "session_id": .string(sessionID)]),
             "body": .string("Old local steer"), "delivery": .string("immediate"),
         ]))

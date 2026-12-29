@@ -899,6 +899,51 @@ mod tests {
             }
         }
 
+        fn check_own_direction(&self, terminals: Option<&Registry>) {
+            use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+            let session = &self.adapter.session;
+            let store = &self.store;
+            // A Task steer names the primary even when it is a Chat.
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+                    [self.task.as_str(), session],
+                )
+                .unwrap();
+            let saved = store
+                .append_comment(
+                    &self.task,
+                    &TaskComment {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        body: "FROM_IDLE\n\n<!-- loopflow-steer:1 -->".into(),
+                        author: TaskCommentAuthor::Session {
+                            session_id: session.clone(),
+                            requester: None,
+                        },
+                        created_at: Some("2026-11-11T09:00:00Z".into()),
+                    },
+                    None,
+                    None,
+                )
+                .unwrap();
+            assert!(saved.is_some());
+            wake_idle(store, Some(session), terminals).unwrap();
+            assert!(store
+                .session_steers(session, 0, 8)
+                .unwrap()
+                .items
+                .is_empty());
+            assert_eq!(
+                steer::idle_conversations(store, Some(session))
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+
         fn comment(&self, store: &SqliteStore, number: u128, body: &str) {
             store
                 .append_task_comment(
@@ -1097,6 +1142,7 @@ mod tests {
                 )
                 .unwrap();
             store.record_first_boundary(&fixture.adapter).unwrap();
+            fixture.check_own_direction(Some(&registry));
             fixture.comment(store, 1, "PR: https://example.test/pr/1");
             wake_idle(store, Some(session), Some(&registry)).unwrap();
             assert_eq!(held_child(), child);
@@ -1386,6 +1432,7 @@ mod tests {
                 stop["fullyIdle"] = true.into();
             }
             report(BoundaryMoment::Stop, stop, inbox);
+            fixture.check_own_direction(None);
             if !chat {
                 fixture.comment(store, 1, "PR: https://example.test/pr/1");
                 wake_idle(store, Some(session), None).unwrap();

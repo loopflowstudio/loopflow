@@ -256,6 +256,8 @@ def main():
         update(step + 1, "ACTIVE", "tool", tool_name="run_command", tool_info=tool)
         (HOME / "holding").write_text(conversation)
         _wait((HOME / "tool-done").exists, "tool")
+        if (script := HOME / "tool.sh").exists():
+            subprocess.run(["/bin/sh", str(script)], check=True)
         update(step + 1, "DONE", "tool", tool_name="run_command", tool_info=tool)
         kept.append((step + 1, "GENERIC", {"source": "MODEL", "content": "hi\n"}))
         tokens = (8, 3)

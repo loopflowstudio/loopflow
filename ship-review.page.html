@@ -1,0 +1,172 @@
+<h1>LOO-1302 Ship Review: Route CLI tracker sync through the Machine server</h1>
+
+<p>Explicit CLI tracker syncs (<code>lf work link sync</code> and aliases <code>lf work sync</code> / <code>lf task sync</code>) and post-create claim syncs (<code>lf work create --run</code>) on a hub now run tracker I/O inside the local Machine server rather than opening a second tracker client inside the CLI process. Advancing a <code>tracker_actions</code> row clears its prior <code>error</code>, and an upgrade migration clears historical errors left on <code>confirmed</code> rows. Published as <a href="https://github.com/loopflowstudio/loopflow/pull/2388">PR #2388</a>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>On a hub Machine with Linear or Asana configured, the CLI no longer needs tracker credentials or Keychain access for explicit syncs or post-create claims — it delegates over the local Unix socket to the Machine server. Repositories without a local tracker, fresh homes without <code>loopflow.db</code>, and offline single-Machine setups keep working without a running server.</p>
+
+<pre><code># Try on a hub with a configured tracker:
+lf work link sync LOO-1302
+# Server running (synced):
+LOO-1302: nothing open
+
+# Server stopped (no silent CLI fallback):
+Error: only the Machine server syncs with the tracker
+
+Caused by:
+    0: Loopflow server unavailable; check `lf server status` and the selected installation
+    1: No such file or directory (os error 2)</code></pre>
+
+<h3>Server dependency and startup behavior</h3>
+
+<table>
+<thead>
+<tr><th>Invocation</th><th>Machine server stopped</th><th>Machine server running</th><th>Where time is spent</th></tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>lf work link sync &lt;WORK&gt;</code> (hub with tracker)</td>
+  <td>Fails with <code>only the Machine server syncs with the tracker</code> / <code>Loopflow server unavailable</code></td>
+  <td>Sends local <code>tracker.sync</code> (<code>Work</code>); drains project &amp; Task queue inside server</td>
+  <td>15 s per-request HTTP timeout, up to 20 attempts in server</td>
+</tr>
+<tr>
+  <td><code>lf work link sync &lt;WORK&gt;</code> (no local tracker or fresh home)</td>
+  <td>Resolves locally (<code>nothing unsent</code>, sign-in hint, or <code>not found</code>); never creates <code>loopflow.db</code></td>
+  <td>Same — does not dial the server</td>
+  <td>Local SQLite / config check only</td>
+</tr>
+<tr>
+  <td><code>lf work link sync &lt;WORK&gt;</code> (spoke)</td>
+  <td>Fails at local <code>plan.sync</code> before SSH</td>
+  <td>Local <code>plan.sync</code> → SSH to hub (hub dials its server) → local <code>plan.sync</code></td>
+  <td>Hub SSH round trip (90 s budget) + carrier sync</td>
+</tr>
+<tr>
+  <td><code>lf work create --run</code> (CLI, hub with tracker)</td>
+  <td>Commits Task and starts Session; logs warning; queued actions drain on next server pass</td>
+  <td>Sends best-effort <code>tracker.sync</code> (<code>Claim</code>) after creation, then fetches default Git branch</td>
+  <td>Post-creation <code>sync_claim</code> (5 s budget) + local Git fetch; does not block Task admission</td>
+</tr>
+<tr>
+  <td><code>lf work create --run</code> (spoke or no local tracker)</td>
+  <td>Skips <code>tracker.sync</code> cleanly; fetches default Git branch</td>
+  <td>Same — no unnecessary socket dial</td>
+  <td>Local Git fetch only</td>
+</tr>
+<tr>
+  <td>Served <code>work.create</code> / <code>work.link.sync</code> (Desktop / Mobile)</td>
+  <td>Server required to serve RPC</td>
+  <td>Runs <code>sync_claim</code> (in <code>after_reply</code>) or <code>sync_work</code> directly via <code>journal::request::active()</code></td>
+  <td><code>work.create</code> answers before deferred <code>sync_claim</code> runs</td>
+</tr>
+</tbody>
+</table>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="area">
+  <lf-node key="cli" title="CLI callers" kicker="commands/tracker · creation" diff="changed">Explicit sync and post-create claim</lf-node>
+  <lf-node key="served" title="Served writes" kicker="work.link.sync · work.create" diff="changed">Already inside server; never self-dial</lf-node>
+  <lf-node key="wire" title="tracker.sync" kicker="rev 55 · local only" diff="added">Local Unix socket RPC (Work | Claim)</lf-node>
+  <lf-node key="ops" title="ops::tracker" kicker="sync_work · sync_claim" diff="changed">Moved out of ops/task.rs</lf-node>
+  <lf-node key="storage" title="tracker_actions" kicker="error clearing + migration" diff="changed">Clear stale error on every advance</lf-node>
+  <lf-tier label="Callers">cli served</lf-tier>
+  <lf-tier label="Local RPC">wire</lf-tier>
+  <lf-tier label="Hub Engine">ops</lf-tier>
+  <lf-tier label="Storage">storage</lf-tier>
+  <lf-edge from="cli" to="wire" diff="added"/>
+  <lf-edge from="wire" to="ops" diff="added"/>
+  <lf-edge from="served" to="ops" diff="changed"/>
+  <lf-edge from="ops" to="storage" diff="changed"/>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="area:cli">
+<h3>CLI callers: explicit sync and post-create claim</h3>
+<p><code>sync_task</code> checks fresh-home state, spoke forwarding, active server request context, and whether this Machine carries a local tracker before dialing the local socket. <code>ops/task.rs::task_sync</code> and <code>sync_admitted</code> are deleted.</p>
+<lf-diff path="rust/loopflow/src/lf/commands/tracker.rs" lines="132-177">
+  <lf-note line="137">Fresh home (no <code>loopflow.db</code>) reports missing credentials or not-found without creating a store or dialing the server.</lf-note>
+  <lf-note line="163">Inside a served <code>work.link.sync</code> request, call <code>tracker::sync_work</code> directly instead of self-dialing the socket.</lf-note>
+  <lf-note line="166">Trackerless hubs resolve locally even when the server is stopped.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow-execution/src/engine/creation.rs" lines="325-349">
+  <lf-note line="333">Only request <code>Claim</code> when this Machine actually carries the repository's tracker.</lf-note>
+  <lf-note line="341">Local Git default-branch fetch stays in the calling process on both served and CLI paths.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="area:served">
+<h3>Served writes share the same code path without self-dialing</h3>
+<p>Both <code>Write::WorkLinkSync</code> and <code>Write::WorkCreate</code> execute under <code>journal::request::run</code> (which sets <code>journal::request::active()</code> and propagates it through <code>answer_first</code> / <code>spawn_blocking</code>). Neither opens a client connection back to the server socket.</p>
+<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="503-509" changes="inline"></lf-file>
+<lf-file path="rust/loopflow/src/server/service.rs" lines="2835-2846" changes="inline"></lf-file>
+</section>
+
+<section data-panel="area:wire">
+<h3>Wire contract: <code>tracker.sync</code> and revision 55</h3>
+<p><code>ServerOperation::TrackerSync</code> is registered as <code>Callers::LOCAL</code> and <code>Audience::Internal</code> beside <code>plan.sync</code>. Protocol revision and minimum revision bump together from 54 to 55 in both Rust (<code>wire.rs</code>) and Swift (<code>ServerProtocol.swift</code>).</p>
+<lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="242-254">
+  <lf-note line="245">Two jobs named for what they do: unbounded explicit <code>Work</code> sync (returns report string) and 5 s best-effort <code>Claim</code> (returns null).</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="474-482"></lf-diff>
+<lf-diff path="swift/Loopflow/Services/ServerProtocol.swift" lines="4-12"></lf-diff>
+</section>
+
+<section data-panel="area:ops">
+<h3>Shared hub tracker execution in <code>ops::tracker</code></h3>
+<p><code>sync_work</code>, <code>sync_target</code>, <code>request_sync</code>, <code>fresh_home_error</code>, and <code>local_report</code> live together in <code>ops/tracker.rs</code>. <code>ops/task.rs</code> no longer constructs a tracker client for sync or post-create claims.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/tracker.rs" lines="258-305">
+  <lf-note line="260">Wraps <code>Connection::open_at</code> with <code>"only the Machine server syncs with the tracker"</code> while keeping the underlying <code>Loopflow server unavailable</code> guidance.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="area:storage">
+<h3><code>tracker_actions.error</code> clearing and upgrade cleanup</h3>
+<p><code>attempt_tracker_action</code> and <code>resolve_in(Confirmed)</code> already cleared <code>error</code>, and <code>tracker_action_error</code> already restricted writes to open phases. This change closes the two remaining advance paths — successful lost-reply looks and multi-request rebases — and adds a data-only migration to clear historical errors on <code>confirmed</code> rows (like the 4,266 legacy rows on <code>mini-heart</code>).</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="1474-1494">
+  <lf-note line="1478">Rebasing an order action onto newer tracker state clears its previous failure text.</lf-note>
+  <lf-note line="1488">One atomic write records <code>looked_at</code> and the look's outcome (<code>None</code> clears prior error on a successful look).</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow-execution/src/ops/tracker/drain.rs" lines="450-467"></lf-diff>
+<lf-file path="rust/loopflow-storage/src/migrations/clear_confirmed_tracker_action_errors.sql" lines="1-1"></lf-file>
+</section>
+</div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No in-process CLI fallback when the hub server is stopped:</strong> Explicit <code>lf work link sync</code> on a tracker-bound hub fails rather than silently opening a second tracker client in the CLI. This is an intentional behavior change (documented in <code>docs/work.md</code> and <code>docs/dev/planning.md</code>) matching <code>plan.sync</code>.</li>
+  <li><strong><code>planning_refresh_lock</code> stays:</strong> Probing all OAuth token callers showed that concurrent server tasks (<code>watch_trackers</code>, <code>watch_owned_work</code>, <code>boundary::turn_end</code>, <code>after_reply</code>, <code>tracker.sync</code>) and remaining CLI callers (<code>sync_after_save</code>, <code>lf work claim</code>, <code>lf repo tracker connect</code>) still rotate single-use refresh tokens against the same store.</li>
+  <li><strong>Protocol revision bump (54 → 55):</strong> Per repository policy (no cross-version negotiation), CLI, Desktop, and Machine server update together.</li>
+  <li><strong>Scope boundary on CLI callers:</strong> Short saves (<code>sync_after_save</code>), <code>lf work claim</code>, and admission's viewer lookup stay in the CLI for this PR and are called out explicitly in docs and in Outside Finding 1 below.</li>
+  <li><strong>Security surface:</strong> <code>tracker.sync</code> is restricted to <code>Callers::LOCAL</code> (same-user Unix socket) and <code>Audience::Internal</code>; Tailscale, loopback, and SSH peers are rejected with <code>invalid</code> by the catalog gate (documented in <code>docs/security.md</code>). No credential forwarding, secret storage, or remote auth changes — a separate <code>lf security-review</code> is not needed. A <code>lf tech-review</code> is optional until Decision 1 widens local tracker RPCs to cover the remaining CLI saves.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><strong>CI e2e failure in <code>tests/e2e/planning_reconnect.py</code> (<code>b71be7893</code>):</strong> Both Linux reconnect e2e tests failed because <code>lf work sync</code> now requires a running Machine server on tracker-bound hubs. Added a scoped <code>_machine_server</code> context manager around the baseline and refresh sync calls so explicit syncs run through the fixture server while idle-agent and read-only subscription assertions still execute without background polling.</li>
+  <li><strong>Earlier compress pass (<code>9acf6fcc3</code>):</strong> Resolved concept-review deferred findings 4 and 6 — skipping <code>Claim</code> when no local tracker is carried, splitting <code>local_report</code> / <code>fresh_home_error</code>, and folding <code>sync_task_served</code> into <code>sync_task</code> via <code>journal::request::active()</code>. Cleaned those resolved items from <code>plan.md</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Route remaining CLI tracker callers through the Machine server (and split tracker.sync / tracker.claim)" recommendation="File Task">
+  <p>Short saves (<code>sync_after_save</code> on <code>work create</code> without <code>--run</code>, <code>update</code>, <code>complete</code>, <code>abandon</code>, <code>reopen</code>, <code>unassign</code>, <code>steer</code>), <code>lf work claim</code> (<code>task_ownership::change</code> → <code>sync_claim</code>), and admission's viewer lookup (<code>assert_assignee</code> → <code>ensure_linear_viewer</code>) still open a tracker client in the CLI process. On <code>mini-heart</code> (2026-12-28), 3,133 open <code>queued</code> rows still carried CLI-originated credential/store errors from these commands. Routing them through the server also settles whether to split <code>tracker.sync</code> (returns <code>String</code>) from a null-answering <code>tracker.claim</code> / save-drain op (deleting <code>TrackerSyncTarget</code> and the CLI's unreachable <code>None</code> guard), and is the prerequisite for dropping the cross-process half of <code>planning_refresh_lock</code>.</p>
+  <p><strong>Open question 1:</strong> When routing short saves through the Machine server, what should a CLI save do if the server is stopped? <strong>(1a)</strong> Leave the row queued for the server's next pass and print the existing <code>Saved locally; pending</code> line (consistent with single-client hub), or <strong>(1b)</strong> keep attempting in-process as a fallback?</p>
+  <button data-lf='{"kind":"work.create","title":"Route remaining CLI tracker saves, work claim, and admission viewer lookup through the Machine server"}'>File follow-up Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Move Home-wide tracker failures from per-row tracker_actions.error to one repository-level error" recommendation="File Task">
+  <p><code>drain_repository</code> stamps a Home-wide credential or connectivity failure onto every open action row in the repository, and each row keeps that text until the queue reaches it. Deriving a single repository-level tracker error (as <code>plan_carriers.error</code> does for the hub) would stop thousands of open rows from holding stale copies of a resolved outage.</p>
+  <p><strong>Open question 2:</strong> Should repository-wide tracker reachability move to one repository-level error (<strong>2a</strong>, File Task), or keep per-row errors since advancing actions now clear them (<strong>2b</strong>, Drop)?</p>
+  <button data-lf='{"kind":"work.create","title":"Record repository-wide tracker failures once per repository instead of stamping every open tracker_actions row"}'>File follow-up Task</button>
+</lf-component>
+
+<p><strong>Dropped:</strong> Root cause of the historical 2026-12-04 03:50:44 UTC batch of 4,266 confirmed comment rows on <code>mini-heart</code> — nothing at base reproduces it and none of the ~5,700 actions since carries it; revisit only if <code>confirmed</code> rows with errors reappear after the cleanup migration.</p>

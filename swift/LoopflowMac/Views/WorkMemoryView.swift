@@ -87,7 +87,7 @@ struct WorkMemoryView: View {
                     .keyboardShortcut(.cancelAction)
             }
             if let failure = reading.failure {
-                InlineCallout("Memory did not load.", machine: failure) {
+                InlineCallout("Memory did not load.", machine: failure, tone: .failure) {
                     Button("Retry") { observation = UUID() }
                 }
             }
@@ -144,7 +144,7 @@ struct WorkMemoryView: View {
     private func deliveryStatus(_ value: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if let error = value.planError {
-                InlineCallout("Memory delivery status did not load.", machine: error)
+                InlineCallout("Memory delivery status did not load.", machine: error, tone: .failure)
             }
             if let hub = value.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
                 Text(hub.line)

@@ -149,7 +149,7 @@ struct WorkDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.xl) {
                 ForEach(sessionNotices, id: \.self) { sentence in
-                    InlineCallout(sentence, tone: .available)
+                    InlineCallout(sentence, tone: .neutral)
                 }
                 if let work {
                     workFacets(work)
@@ -214,7 +214,7 @@ struct WorkDetailView: View {
             MetaLine([.init(reference)])
         }
         if let detailError {
-            InlineCallout("Work details unavailable", machine: detailError)
+            InlineCallout("Work details unavailable", machine: detailError, tone: .failure)
         }
         if let detail, !detail.brief.isEmpty {
             WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }

@@ -107,6 +107,7 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
+        case fileRecovery = "LoopflowMac.WorkSourceView · Incomplete save"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
         case kickoff = "LoopflowMac.WorkWindowView · Kickoff"
@@ -225,6 +226,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.changes, WorkflowStage.review.rawValue),
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
+            Surface(group: "desktop", name: "file-recovery", scene: .fileRecovery, viewports: [("narrow", 560, 520)]),
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.overview, "work-overview"),
             desktop(.unboundSession, "work-unbound-session"),
@@ -422,6 +424,14 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
                                                          density: density, alsoVisible: "Dismiss")
+                    } else if surface.scene == .fileRecovery {
+                        let message = "Incomplete save. Inspect retained files before continuing."
+                        let files = WorkspaceAddress(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine)
+                        let view = WorkSourceView(files: files, query: CompanionFixture.query(recovery: message),
+                                                  path: CompanionFixture.path, line: nil, revision: nil)
+                        bitmap = try await renderMounted(view.padding(Spacing.md), press: nil, visible: message,
+                                                         size: size, theme: theme, density: density,
+                                                         alsoVisible: "import Foundation")
                     } else if let checkout = surface.checkout {
                         let view = RepositoriesWindowView(store: try #require(fixture.repositories),
                                                           settings: .constant(.init()))

@@ -3,7 +3,7 @@ import SwiftUI
 
 public extension InlineCallout where Actions == EmptyView {
     static var diffTruncation: Self {
-        Self("The rest of this diff is too long to show.", tone: .stopped)
+        Self("The rest of this diff is too long to show.", tone: .neutral)
     }
 }
 

@@ -24,7 +24,6 @@ public struct MachineReport: Codable, Equatable, Sendable {
             stateReach = .live
         case .cached(_, let value):
             self.state = value
-            stateReach = .cached
         case .unreachable(let lastSeenAt, let reason):
             self.state = state
             stateReach = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
@@ -36,7 +35,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.state = state
     }
 
-    /// When the held state was read. Nil while live or when no timestamp is available.
+    /// Dates the held state even if the Machine was last seen later.
     public var cachedAt: UnixSeconds? {
         stateReach.isLive ? nil : state?.observedAt
     }
@@ -57,10 +56,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
     }
 
     public var cached: Self {
-        guard stateReach.isLive else { return self }
-        var report = self
-        report.stateReach = .cached
-        return report
+        stateReach.isLive ? Self(label: label, state: state) : self
     }
 
     public func registration(_ repository: WorkId) -> RepositoryRegistration? {

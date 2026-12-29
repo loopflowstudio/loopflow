@@ -486,8 +486,7 @@ struct WorkStoreTests {
         #expect(report.freshness == "awaiting report")
         #expect(report.staleness == "awaiting report")
 
-        let date = UnixSeconds(rawValue: 42)
-        report.stateReach = .unreachable(lastSeenAt: date, reason: "offline")
+        report.stateReach = .unreachable(lastSeenAt: UnixSeconds(rawValue: 42), reason: "offline")
         #expect(report.cachedAt == nil)
         report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
         #expect(report.freshness == "unreachable: offline")

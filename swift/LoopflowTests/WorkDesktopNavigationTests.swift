@@ -112,8 +112,8 @@ struct WorkDesktopNavigationTests {
         #expect(live.activity(in: nil).working == 1)
         #expect(live.waiting.isEmpty)
 
-        machine.stateReach = .cached
-        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).activity(in: nil).working == 0)
+        let cached = WorkTreeProjection(works: works, machines: [laptop: machine.cached])
+        #expect(cached.activity(in: nil).working == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {

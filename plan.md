@@ -8,12 +8,14 @@ Unnamed (`label: None`) or blank-label (`label: Some("")` / `Some("   ")`) peer 
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test \
-  -p loopflow-model --lib durable::tests && \
+  -p loopflow-model --lib durable::tests < /dev/null && \
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test \
-  -p loopflow-execution --lib machine:: store::machines:: && \
+  -p loopflow-execution --lib -- machine:: store::machines:: < /dev/null && \
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test \
-  -p loopflow --lib lf::commands::machine:: server::peers:: server::machines:: < /dev/null
+  -p loopflow --lib -- lf::commands::machine:: server::peers:: server::machines:: < /dev/null
 ```
+
+Cargo accepts one positional filter. Pass multiple filters to libtest after `--`. The CLI fixtures live under `-p loopflow --test integration -- machine_commands::…`.
 
 This proves all unit tests pass across:
 - `Machine::configured_label()` and `Machine::name()` on named, padded, blank, and unnamed Machines (`loopflow-model`).
@@ -86,23 +88,7 @@ No migration-only pieces, wire schema changes, or protocol revision bumps.
 
 ## Passes
 
-### Pass 1: Guard hydration, `Machine` naming helpers, `incompatible_on`, `Pipe::ended`, and display-label callers with tests
-
-1. **`rust/loopflow-model/src/durable.rs`:** Add `Machine::configured_label(&self) -> Option<&str>` and update `Machine::name(&self)` to use it. Add unit tests for named, padded, empty, whitespace-only, and `None` labels.
-2. **`rust/loopflow-execution/src/store/machines.rs`:**
-   - Update `present` to ignore blank `config.machines` keys when resolving `label` while checking `declared` separately so blank-only entries remain present as unnamed peers and blank keys cannot shadow valid aliases.
-   - Update `registered_machine` to check `machine.configured_label().is_some()`.
-   - Add `pub fn display_label(machine: &Machine) -> Option<String>` (trimmed `configured_label()`, else trimmed `local_label()` when `machine.is_local()`, else `None`).
-   - Add unit tests for `present` (blank key alone, blank key shadowing a valid alias) and `display_label` (named, padded, blank, unnamed local, unnamed remote).
-3. **`rust/loopflow-execution/src/machine/connection.rs`:** Update `repair_commands` to take `name: Option<&str>`, omitting `lf machine update` and keeping the capitalized local install/update line when `None`. Update `report_version` to pass `Some(name)`. Add unit tests covering `Some` and `None` across pinned/unpinned and `local_first` flags.
-4. **`rust/loopflow-execution/src/machine/client.rs`:** Delete `check_target`; update `incompatible_on`, `unavailable_on`, `unanswered`, and `verify_welcome` to use `machine.configured_label()` (including dropping the duplicate `home_...` prefix in `verify_welcome` when unnamed). Add unit tests for `incompatible_on`, `unavailable_on`, `unanswered`, and `verify_welcome` with named, unnamed, and blank-label peers (both with and without probed version).
-5. **`rust/loopflow-execution/src/machine/ssh.rs`:** Update `Pipe::ended` to use `self.machine.configured_label()`. Add unit tests exercising exit 0, exit 2, non-zero exit (with/without stderr), and timeout on named, unnamed, and blank-label peers.
-6. **`rust/loopflow-execution/src/machine/login.rs` & `rust/loopflow-execution/src/rental/recovery.rs`:** Update `login::name` to call `store::machines::display_label(machine).unwrap_or_else(|| machine.route.clone())` and replace open-coded `machine.label.as_deref().unwrap_or(machine.id.as_str())` in `rental/recovery.rs` with `machine.name()`.
-7. **`rust/loopflow/src/lf/commands/machine.rs` & `rust/loopflow/src/server/machines.rs` & `rust/loopflow/src/server/peers.rs`:**
-   - Delete `label_of` in `machine.rs`; update `print_machine` and `lf machine ls --check` to use `store::machines::display_label` (omitting the blank prefix in `print_machine` and falling back to `status.machine.id` in `ls --check`). Add unit tests for formatted lines on named, unnamed/blank local, and unnamed/blank remote Machines.
-   - Update `server/machines.rs::named` to call `store::machines::display_label(machine)`.
-   - Add an end-to-end fleet test in `server/peers.rs` or `server/machines.rs` verifying `Unreachable.reason` for unnamed and blank-label peers on non-zero exit and protocol refusal contains no `home_...` ID and no empty quotes.
-8. Run the focused test suites in the demo command plus existing `machine_commands` incompatibility/exit tests (`an_lf_without_the_entry_names_its_version_and_update`, `a_peer_protocol_refusal_names_both_exact_build_repairs`, `an_lf_that_dies_before_answering_says_so_and_what_it_printed`).
+Pass 1 complete in `93e3271446`. All 48 focused tests passed, including the CLI check by ID when a hand-edited blank alias is the only declaration. No implementation passes remain.
 
 ## Deferred findings
 

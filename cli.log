@@ -1,0 +1,17 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.22s
+     Running tests/integration.rs (target/debug/deps/integration-555c5f4343e3ce1e)
+
+running 4 tests
+test machine_commands::a_blank_alias_still_allows_checking_the_peer_by_id ... ok
+test machine_commands::a_peer_protocol_refusal_names_both_exact_build_repairs ... ok
+test machine_commands::an_lf_that_dies_before_answering_says_so_and_what_it_printed ... ok
+test machine_commands::an_lf_without_the_entry_names_its_version_and_update ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 684 filtered out; finished in 9.31s
+

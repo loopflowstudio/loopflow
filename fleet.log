@@ -1,0 +1,47 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 01s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-b97da7cf81a9585a)
+
+running 16 tests
+test lf::commands::machine::tests::labels_follow_ssh_hosts_without_restricting_destinations ... ok
+test server::machines::tests::peer_readings_only_publish_nonblank_labels ... ok
+test lf::commands::machine::tests::listings_show_the_route_and_checks_use_the_id_for_unnamed_peers ... ok
+test server::peers::tests::a_stalled_attach_names_its_machine_before_the_client_deadline ... ok
+test server::machines::tests::unnamed_peer_failures_keep_the_diagnosis_without_a_machine_target ... ok
+test server::machines::tests::cold_watch_wakes_on_failure_and_rejects_a_different_machine has been running for over 60 seconds
+test server::machines::tests::protocol_p1_idle_peer_answers_a_mark_but_unconfirmed_readings_stay_cached has been running for over 60 seconds
+test server::peers::tests::a_connection_with_a_write_sender_forwards_only_the_repository_on_reads has been running for over 60 seconds
+test server::peers::tests::a_lost_fresh_write_answer_is_never_retried has been running for over 60 seconds
+test server::peers::tests::a_lost_pooled_reply_only_repeats_a_durable_write_once has been running for over 60 seconds
+test server::peers::tests::a_shell_close_whose_reply_is_lost_reports_an_unknown_outcome has been running for over 60 seconds
+test server::peers::tests::a_stalled_routed_read_names_its_machine_before_the_client_deadline has been running for over 60 seconds
+test server::peers::tests::a_stalled_watch_open_names_its_machine_before_the_client_deadline has been running for over 60 seconds
+test server::peers::tests::a_watch_whose_peer_never_welcomes_names_the_machine_and_handshake has been running for over 60 seconds
+test server::peers::tests::controls_bypass_the_idle_pipe_while_attendance_reuses_it has been running for over 60 seconds
+test server::peers::tests::protocol_p1_rejects_wrong_identity_on_direct_pooled_and_subscription_peers has been running for over 60 seconds
+test server::peers::tests::a_stalled_routed_read_names_its_machine_before_the_client_deadline ... ok
+test server::machines::tests::protocol_p1_idle_peer_answers_a_mark_but_unconfirmed_readings_stay_cached ... ok
+test server::peers::tests::a_stalled_watch_open_names_its_machine_before_the_client_deadline ... ok
+test server::peers::tests::a_watch_whose_peer_never_welcomes_names_the_machine_and_handshake ... ok
+test server::peers::tests::controls_bypass_the_idle_pipe_while_attendance_reuses_it ... ok
+test server::machines::tests::cold_watch_wakes_on_failure_and_rejects_a_different_machine ... ok
+test server::peers::tests::a_lost_pooled_reply_only_repeats_a_durable_write_once ... ok
+test server::peers::tests::a_lost_fresh_write_answer_is_never_retried ... ok
+test server::peers::tests::a_connection_with_a_write_sender_forwards_only_the_repository_on_reads ... ok
+test server::peers::tests::a_shell_close_whose_reply_is_lost_reports_an_unknown_outcome ... ok
+test server::peers::tests::protocol_p1_rejects_wrong_identity_on_direct_pooled_and_subscription_peers ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 751 filtered out; finished in 139.40s
+

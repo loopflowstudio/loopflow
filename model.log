@@ -1,0 +1,11 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-model)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.41s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-7ee92d905dcc2912)
+
+running 3 tests
+test durable::tests::work_status_fixture_round_trips_every_current_variant ... ok
+test durable::tests::machine_selectors_keep_exact_keys_and_fall_back_to_ids_for_blank_labels ... ok
+test durable::tests::a_wave_project_is_made_as_its_wave_uuid_in_either_spelling ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.00s
+

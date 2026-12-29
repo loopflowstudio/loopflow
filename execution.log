@@ -1,0 +1,39 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-test-support)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/90dfdd-guard-peer-ssh/rust/loopflow-terminal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 55.48s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-b084fd145282b7f5)
+
+running 25 tests
+test machine::forward::tests::a_forwarded_environment_is_read_and_removed_before_the_launch ... ok
+test machine::forward::tests::names_and_paths_are_checked_before_anything_moves ... ok
+test machine::connection::tests::repairs_require_a_name_to_offer_a_remote_update ... ok
+test machine::connection::tests::repair_installs_the_exact_release_or_revision_when_known ... ok
+test machine::connection::tests::repair_uses_the_machine_name_or_supplies_a_path_to_raw_ssh ... ok
+test machine::client::tests::ask_with_no_server_fails_at_once ... ok
+test machine::ssh::tests::command_result_preserves_remote_exit_codes_and_reports_transport_failure ... ok
+test machine::ssh::tests::a_pipe_that_does_not_exit_only_names_configured_peers ... ok
+test machine::ssh::tests::ssh_args_opt_in_agent_forwarding ... ok
+test machine::ssh::tests::ssh_args_bound_the_connection ... ok
+test machine::ssh::tests::pipe_command_finds_lf_without_invoking_npm ... ok
+test machine::client::tests::an_earlier_server_cannot_negotiate_the_current_wire_cut ... ok
+test machine::client::tests::a_welcomed_session_reads_without_a_bound ... ok
+test machine::wire::tests::checkout_missing_matches_the_shared_refusal ... ok
+test machine::client::tests::peer_errors_keep_identity_in_data_and_only_offer_checks_for_real_keys ... ok
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+test store::machines::tests::blank_keys_declare_a_machine_without_hiding_its_alias ... ok
+test machine::forward::tests::a_missing_claude_token_is_left_out_while_other_missing_names_stop_the_launch ... ok
+test machine::client::tests::a_pipe_that_stays_silent_past_its_bound_times_out_and_keeps_what_arrived ... ok
+test store::machines::tests::only_local_machines_fall_back_to_the_hostname ... ok
+test store::machines::tests::aliases_of_one_machine_keep_the_same_saved_observation ... ok
+test machine::client::tests::ask_gives_up_on_a_slow_server_within_its_one_deadline ... ok
+test machine::ssh::tests::repository_addressed_transport_preserves_arguments_in_the_home_directory ... ok
+test machine::client::tests::open_gives_up_on_a_server_that_never_welcomes ... ok
+test machine::client::tests::attach_gives_up_on_a_server_that_never_issues_a_ticket ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 2012 filtered out; finished in 10.02s
+

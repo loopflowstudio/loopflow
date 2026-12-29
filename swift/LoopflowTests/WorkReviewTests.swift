@@ -112,57 +112,49 @@ struct WorkReviewTests {
     }
 
     @Test func reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() async throws {
-        let local = try WorkFixtureTransport.reviewWindow()
-        let newer = try WorkFixtureTransport.reviewWindow { fields in
-            var page = try #require((fields["pages"] as? [Fields])?.first)
-            page["modified_at"] = 1800000000
-            fields["pages"] = [page]
-        }
+        let sample = try WorkFixtureTransport.reviewWindow()
         let empty = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
-        var machines = ["local": MachineReport(label: "Studio", state: nil),
-                        "peer": MachineReport(label: "Mini", state: nil)]
-        machines["local"]?.stateReach = .live
-        machines["peer"]?.stateReach = .live
-        func load(peer: WorkReview?) async -> ReviewContents {
-            await ReviewContents.load(machines: machines, local: "local", checkpoints: [], parentName: { _ in nil }) { id in
-                if id == "local" { return local }
-                guard let peer else { throw RegistryQueryError("Offline") }
-                return peer
+        var studio = MachineReport(label: "Studio", state: nil)
+        var mini = MachineReport(label: "Mini", state: nil)
+        studio.stateReach = .live
+        mini.stateReach = .live
+        let both = ["studio": studio, "mini": mini]
+
+        func load(_ machines: [String: MachineReport], reply: WorkReview? = nil) async -> ReviewContents {
+            await ReviewContents.load(machines: machines, local: "studio", checkpoints: [], parentName: { _ in nil }) { id in
+                if id == "studio" { return sample }
+                guard let reply else { throw RegistryQueryError("Offline") }
+                return reply
             }
         }
 
-        var review = await load(peer: newer)
-        let first = try #require(review.pages.first)
-        #expect(first.address.machine == "peer")
-        machines["peer"]?.stateReach = .cached(at: nil)
-        review.apply(await load(peer: empty), appending: false)
-        #expect(review.pages.map(\.address.machine) == ["peer", "local"])
-        #expect(review.selection(.review, wide: true) == first.id)
-        #expect(review.unavailable == [.init(machine: "peer", name: "Mini", failed: false)])
-        var disconnected = review
-        machines["peer"] = nil
-        machines["local"]?.stateReach = .cached(at: nil)
+        var review = await load(both, reply: sample)
+        let pages = review.pages.map(\.id)
+        #expect(review.pages.map(\.address.machine) == ["mini", "studio"])
+        #expect(review.landed.first?.proofMachine == "studio")
+
+        review.apply(await load(["studio": studio, "mini": mini.cached], reply: empty), appending: false)
+        #expect(review.pages.map(\.id) == pages)
+        #expect(review.selection(.review, wide: true) == pages.first)
         let banner = ReviewUnavailableCallout(review.unavailable) {}
         #expect(banner.sentence == "Review unavailable on Mini")
         #expect(banner.tone == .stopped)
-        disconnected.apply(await load(peer: nil), appending: false)
-        #expect(disconnected.pages.map(\.address.machine) == ["local"])
-        #expect(disconnected.hasAnswer)
-        #expect(disconnected.landed.map(\.row) == local.landed)
-        #expect(disconnected.next?.workId == local.landedNext)
 
-        machines["local"]?.stateReach = .live
-        review.apply(await load(peer: nil), appending: false)
-        #expect(review.pages.map(\.address.machine) == ["local"])
-        machines["peer"] = MachineReport(label: "Mini", state: nil)
-        machines["peer"]?.stateReach = .live
-        review.apply(await load(peer: newer), appending: false)
-        review.apply(await load(peer: nil), appending: true)
-        #expect(review.pages.map(\.address.machine) == ["peer", "local"])
-        #expect(review.unavailable == [.init(machine: "peer", name: "Mini", failed: true)])
+        review.apply(await load(both), appending: true)
+        #expect(review.pages.map(\.id) == pages)
         #expect(ReviewUnavailableCallout(review.unavailable) {}.tone == .failure)
-        review.apply(await load(peer: empty), appending: false)
-        #expect(review.pages.map(\.address.machine) == ["local"])
+
+        for remaining in [studio, studio.cached] {
+            var withoutMini = review
+            withoutMini.apply(await load(["studio": remaining]), appending: false)
+            #expect(withoutMini.pages.map(\.address.machine) == ["studio"])
+            #expect(withoutMini.hasAnswer)
+            #expect(withoutMini.landed.map(\.row) == sample.landed)
+            #expect(withoutMini.next?.workId == sample.landedNext)
+        }
+
+        review.apply(await load(both, reply: empty), appending: false)
+        #expect(review.pages.map(\.address.machine) == ["studio"])
         #expect(review.unavailable.isEmpty)
     }
 

@@ -42,12 +42,11 @@ public struct ReviewContents: Sendable {
 
     public mutating func apply(_ window: Self, appending: Bool) {
         // Only an answer or departure replaces a Machine's last page list.
-        let silent = Set(window.unavailable.map(\.machine))
-        let kept = silent.isEmpty ? [] : pages.filter { silent.contains($0.address.machine) }
         unavailable = window.unavailable
-        pages = window.pages
-        if !kept.isEmpty {
-            pages += kept
+        let silent = Set(unavailable.map(\.machine))
+        let kept = silent.isEmpty ? [] : pages.filter { silent.contains($0.address.machine) }
+        pages = window.pages + kept
+        if !kept.isEmpty && !window.pages.isEmpty {
             pages.sort { $0.comesBefore($1) }
         }
 
@@ -66,9 +65,8 @@ public struct ReviewContents: Sendable {
     public static func load(machines: [String: MachineReport], local: String?,
                             checkpoints: [ReviewPageItem], parentName: (WorkId) -> String?,
                             read: @escaping @Sendable (String) async throws -> WorkReview) async -> Self {
-        let fleet = machines.sorted { $0.key < $1.key }
         let replies = await withTaskGroup(of: (String, WorkReview?).self) { group in
-            for (id, report) in fleet where report.stateReach.isLive {
+            for (id, report) in machines where report.stateReach.isLive {
                 group.addTask {
                     (id, try? await read(id))
                 }
@@ -79,16 +77,15 @@ public struct ReviewContents: Sendable {
         }
 
         var result = ReviewContents()
-        result.unavailable = fleet.compactMap { id, report in
-            guard replies[id] == nil else { return nil }
-            // machines.state uses the ID as the label for an unnamed peer.
-            let name = report.label == id ? "another Machine" : report.label
-            return Unavailable(machine: id, name: name, failed: report.stateReach.isLive)
-        }
-        let ids = fleet.map(\.key)
-        let order = ids.filter { $0 == local } + ids.filter { $0 != local }
-        let reports = order.compactMap { id in
-            replies[id].map { (machine: id, review: $0) }
+        var reports: [(machine: String, review: WorkReview)] = []
+        for (id, report) in machines.sorted(by: { $0.key < $1.key }) {
+            if let reply = replies[id] {
+                reports.insert((id, reply), at: id == local ? 0 : reports.count)
+            } else {
+                // machines.state uses the ID as the label for an unnamed peer.
+                let name = report.label == id ? "another Machine" : report.label
+                result.unavailable.append(Unavailable(machine: id, name: name, failed: report.stateReach.isLive))
+            }
         }
         guard let (machine, primary) = reports.first else { return result }
         result.hasAnswer = true

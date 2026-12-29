@@ -35,3 +35,4 @@
 10. Use the existing journal request scope for both served sync paths. after_reply propagates it via spawn_blocking. Skip CLI claim requests where this Machine carries no tracker, retaining the Git fetch.
 
 - CI repair scopes the admitted creation fixture to the authenticated issue creation. The remote assignee projection is asserted by the storage ownership coverage.
+- Remove the flaky UIKit back-navigation capture. MobilePanelDeckTests already checks Agents folding across a scope round trip, and CI will rebuild the iOS test target.

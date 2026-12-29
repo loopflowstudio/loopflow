@@ -81,11 +81,30 @@ to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Loopflow checks the blended color on the desk, both stages, `loopflow-surface`
 (bordered rows and pickers) and `loopflow-background` (sheets and the Choose
 Theme preview). Primary and secondary text need 4.5:1 contrast and status
-icons need 3:1. Ghostty imports fit text to these colors by default.
+icons need 3:1.
 
-In Loopflow Dark, raising opacity to 18% keeps the desk and stage readable
-but drops secondary text on bordered rows to 4.32:1. Desktop disables
-**Apply** and reports each failing blend once.
+For sparse Ghostty files that omit app roles, Loopflow derives the omitted app
+grounds, primary and secondary text, status inks, and `loopflow-accent-ink`
+against any explicit `loopflow-selection-opacity`, `loopflow-selection-fill`,
+and `loopflow-text` in the file.
+
+```text
+background = #1e1e2e
+foreground = #8c8fa1
+loopflow-selection-opacity = 0.30
+```
+
+This file keeps its 30% row highlight and passes every selected-row check on
+Desktop and Mobile. With the default tint, contrast stays reachable up to
+`0.45` in dark themes and `0.49` in light themes; a muted
+`loopflow-selection-fill` leaves more room before the app ground shifts toward
+black or white. Above what contrast allows (such as `0.46` dark or `0.50` light
+with the default tint), Loopflow keeps the stated opacity instead of clamping
+it, disables **Apply**, and reports each failing blend.
+
+Explicit `loopflow-` colors stay fixed. In Loopflow Dark, raising opacity to
+18% keeps the desk and stage readable but drops secondary text on bordered rows
+to 4.32:1. Desktop disables **Apply** and reports each failing blend once.
 
 ```text
 App selected row secondary text requires 4.5:1 contrast (#C9C6C1 on #555657).

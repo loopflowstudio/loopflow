@@ -5,3 +5,5 @@
 - **`InputField.code` keeps `-> some View`.** Returning `some View` (like `InputField.search`) prevents callers from chaining `.prose()` onto `.code` or `.search`.
 - **`ChatComposerInputIOS` and `UITextView.keepTypedText()` stay punctuation-only.** Native `UITextView` (not `InputField`), prose-primary message composer and sole iOS caller of `keepTypedText()`. Avoid adding an unused `prose: Bool = false` branch; update `DESIGN.md` line 220 so it describes `UITextView.keepTypedText()` accurately rather than claiming it matches the new literal-by-default `InputField` rule.
 - **Work instructions coverage.** Check the editable text view before submission in `testAgentChoiceAcrossThemesAndLargeText`. It already mounts the same sheet for both text sizes in each theme. This keeps the screenshot-only creation loop skippable when screenshots are off.
+
+- **CI repair.** Retire the duplicate Mobile Review navigation test. Its five-second WebKit load poll failed on the CI Simulator. The shared navigation decisions are already covered in `TerminalHyperlinkTests`, and `WorkReviewTests` exercises the rendered inline frame and same-document anchor on Desktop.

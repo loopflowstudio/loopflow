@@ -220,6 +220,29 @@ struct MobileWorkTreeTests {
         #expect(review.waiting.isEmpty == execution.waitingStops(on: "desk").isEmpty)
     }
 
+    @Test(arguments: [true, false])
+    func reviewTargetsOnlyTheLiveWorkspaceHostingTheCheckpoint(hostEnded: Bool) throws {
+        let machine = try machineState { execution in
+            execution.setExecutionStatus(.waiting)
+            var checkpoint = try #require((execution["checkpoints"] as? [[String: Any]])?.first)
+            checkpoint["addressee"] = ["kind": "person"]
+            execution["checkpoints"] = [checkpoint]
+            var host = try #require((execution["workspaces"] as? [[String: Any]])?.first)
+            var sibling = host
+            sibling["id"] = "ws_sibling"
+            sibling["primary_run_id"] = "run_other"
+            if hostEnded { host["ended_at"] = 42 }
+            execution["workspaces"] = [sibling, host]
+        }
+        let execution = try #require(machine.works.first)
+        let host = try #require(execution.workspaces.last)
+        let target = ViewAddress.Target.page(machineId: "desk", workspace: host.id, path: ".lf/scratch/review.html")
+        var review = ReviewCheckpoints()
+        review.add(from: execution, machine: "desk", title: nil)
+        #expect(review.pages.map(\.id) == (hostEnded ? [] : [target]))
+        #expect(review.waiting == (hostEnded ? [] : [target]))
+    }
+
     @Test func reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works

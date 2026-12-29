@@ -1946,3 +1946,63 @@ fn machines_ready() -> Read {
 fn machines_state() -> Read {
     Read::MachinesState { status: None }
 }
+
+#[test]
+fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let page = ".lf/scratch/review.html";
+    repo.create_file(page, "<!doctype html><h1>Review</h1>");
+    repo.stage_all();
+    repo.commit("Review page");
+    repo.push();
+    let created = json_cli(path, &home, &["work", "create", "Review page", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap();
+    let _server = Server::start(path, &home);
+    let flow = format!("- cmd: page show {page} --print\n- checkpoint: review\n");
+    let admitted: RunAdmitResult = serde_json::from_value(json_cli(
+        path,
+        &home,
+        &["run", work, "--flow", &flow, "--json"],
+    ))
+    .unwrap();
+    let run = admitted.run_id.as_str();
+    assert!(Path::new(&admitted.workspace.path).join(page).is_file());
+    let detail = wait_for(|| {
+        let detail: Run =
+            serde_json::from_value(json_cli(path, &home, &["run", "show", run, "--json"])).unwrap();
+        assert_ne!(detail.status.state, RunState::Failed, "{detail:?}");
+        (detail.status.state == RunState::Waiting).then_some(detail)
+    });
+    assert_eq!(detail.workspace_id.as_ref(), Some(&admitted.workspace.id));
+    let Some(Stop::Checkpoint(stop)) = &detail.steps.last().unwrap().stop else {
+        panic!("expected a review checkpoint");
+    };
+    assert_eq!(stop.page_path.as_deref(), Some(page));
+
+    let state: MachineState = serde_json::from_value(
+        json_cli(path, &home, &["machine", "state", "--json"])["machines"][0]["reading"]["value"]
+            .take(),
+    )
+    .unwrap();
+    let execution = state
+        .works
+        .iter()
+        .find(|e| e.work_id == admitted.work_id)
+        .unwrap();
+    let checkpoint = &execution.checkpoints[0];
+    assert_eq!(checkpoint.run_id, admitted.run_id);
+    assert_eq!(checkpoint.page_path.as_deref(), Some(page));
+    let hosts: Vec<_> = execution
+        .workspaces
+        .iter()
+        .filter(|ws| ws.primary_run_id.as_ref() == Some(&checkpoint.run_id))
+        .map(|ws| &ws.id)
+        .collect();
+    assert_eq!(hosts, [&admitted.workspace.id]);
+}

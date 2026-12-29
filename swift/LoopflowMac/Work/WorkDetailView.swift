@@ -279,11 +279,10 @@ struct WorkDetailView: View {
             }
             ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in
                 let stop = WaitingStop(machine: report.machine, work: report.value.workId, checkpoint: checkpoint)
-                if let path = checkpoint.pagePath, checkpoint.answer == nil {
+                if let (workspace, path) = report.value.reviewPage(for: checkpoint) {
                     Button("Open full page") {
-                        let active = report.value.workspaces.filter { $0.endedAt == nil }
                         window.navigate(to: .init(place: selection, target: .page(machineId: report.machine,
-                            workspace: active.count == 1 ? active.first?.id : nil, path: path)))
+                            workspace: workspace.id, path: path)))
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
                 if let answer = checkpoint.answer {

@@ -354,8 +354,10 @@ the same checkpoint, one gets `accepted` and advances the Run. The other gets
 
 `lf run show <run-id>` prints each checkpoint's step ID, generation, and
 recorded answer. In `run.show`, a `RunStep.stop` is a `checkpoint` or an
-`external_wait`. In Run detail and `machine.state`, a `Checkpoint` carries
-`run_id`, `work_id`, and a nullable `answer`.
+`external_wait`. In `lf run show <run-id> --json` and `lf machine state --json`,
+a `Checkpoint` carries `run_id`, `work_id`, a nullable `answer`, and `page_path`.
+The path is relative to the Run’s checkout, or `null` if the preceding step
+showed no [review page](surfaces.md#review-pages).
 
 Older stores keep existing step IDs, generations, and receipts. If a generation
 matches multiple checkpoints in the named Run or Work, `lf run` stops and

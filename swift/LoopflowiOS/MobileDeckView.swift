@@ -284,7 +284,7 @@ struct MobileDeckView: View {
         }
         .padding(.horizontal, Spacing.lg)
         .padding(.vertical, Spacing.xs)
-        .background(theme.palette.surfaceMuted)
+        .ground(\.surfaceMuted)
     }
 
     private func requestDeepLink(_ url: URL) {

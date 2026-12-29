@@ -817,7 +817,7 @@ struct TaskFileView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if !parts.before.isEmpty { Text(verbatim: parts.before) }
                         Text(verbatim: parts.line.isEmpty ? " " : parts.line)
-                            .background(theme.palette.surfaceMuted)
+                            .ground(\.surfaceMuted)
                             .id(line)
                         if !parts.after.isEmpty { Text(verbatim: parts.after) }
                     }

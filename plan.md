@@ -88,10 +88,13 @@ No migration-only pieces, wire schema changes, or protocol revision bumps.
 
 ## Passes
 
-Pass 1 complete in `93e3271446`. All 48 focused tests passed, including the CLI check by ID when a hand-edited blank alias is the only declaration. No implementation passes remain.
+Pass 1 complete in `93e3271446`. All focused tests passed, including the CLI check by ID when a hand-edited blank alias is the only declaration.
+
+Concept review pass 1 (`advance`): audited the full Machine naming, store hydration, peer SSH error builder, and admin CLI area in `.lf/scratch/concept-review.page.html`. Every Task outcome requirement holds at `93e3271446`; all noun dispositions hold; no findings meet the `## Review targets` bar.
 
 ## Deferred findings
 
+- **Multi-alias deduplication in `store::machines::machines()` (`separate outcome`, small):** `machines()` iterates `config.machines.values()` and re-calls `present()` by ID, so a `MachineId` with both a blank key and a real alias (or two real aliases) prints twice in `lf machine ls` (and secondary aliases cannot be matched by `find_machine`). `server::machines::roster()` already deduplicates by ID; changing `machines()` requires revisiting `aliases_of_one_machine_keep_the_same_saved_observation`.
 - **Ownership & history label maps (`separate outcome`, small):** `store::machines::origin_labels`, `store::ownership::machine_names`, `MachineRef::name()`, and `Display for TaskOwner` still pass through whitespace-only labels if present in `config.yaml` or stored ownership entries. Kept out of this Task (outside peer SSH and Machine admin naming scope).
 - **`Pipe::ended` named non-zero exit wording (`separate outcome`, small):** `lf --machine {name} exited with status {code} before answering` uses pre-CLI-v2 `--machine` syntax and does not quote labels containing spaces (e.g., `"Fixture Mini"`). Existing test `an_lf_that_dies_before_answering_says_so_and_what_it_printed` pins the named wording; leave unchanged here.
 - **Strict YAML rejection of blank `config.machines` keys (`separate outcome`, medium, irreversible UX choice):** Rejecting blank keys during `config.yaml` parsing would break startup for hand-edited files instead of degrading gracefully to an unnamed Machine; soft normalization in `present` + `configured_label()` is safer.

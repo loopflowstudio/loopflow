@@ -6,3 +6,5 @@
 4. **`repair_commands(None, ...)` prints only the capitalized local install/update command.** For an unnamed or blank-label peer there is no valid `lf machine update <name>` target, so the suggestion drops the remote command and keeps `Install its build here: <pin>` (or `Update this Machine: lf install`), paralleling how `unavailable_on` and `unanswered` drop `lf machine ls --check`.
 5. **`MachineRef::name()`, `Display for TaskOwner`, `origin_labels`, and `machine_names` left untouched.** Task ownership and copied-session history display records are outside peer SSH and Machine admin naming scope.
 6. **Missing SSH route and label.** A declaration may also lack a connection entry. When both columns are empty, `lf machine ls` shows the ID alone.
+
+7. **Compression.** Exercise listing and status formatting through the isolated CLI fixture. Keep the raw label cases at the model and store boundaries, and sample them across SSH failures instead of launching a subprocess for each combination.

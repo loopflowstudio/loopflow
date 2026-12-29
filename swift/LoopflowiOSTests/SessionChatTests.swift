@@ -368,13 +368,53 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    @Observable fileprivate final class ReviewReaderState {
+        var connected = true
+        var reads: [Bool] = []
+        var displayed: String?
+        var mounts = 0
+    }
+
+    private struct ReviewReaderFixture: View {
+        let state: ReviewReaderState
+
+        var body: some View {
+            let connected = state.connected
+            PageReader(path: "sibling.html", attempt: .constant(0), away: connected ? nil : .link, load: {
+                state.reads.append(connected)
+                guard connected else { throw RegistryQueryError(ServerLink.disconnected) }
+                return state.reads.count == 1 ? "First reading" : "Fresh reading"
+            }) { _, html in
+                Text(verbatim: html)
+                    .onAppear { state.mounts += 1 }
+                    .onChange(of: html, initial: true) { _, html in state.displayed = html }
+            }
+        }
+    }
+
+    func testReviewReaderKeepsItsPageAcrossReconnect() async throws {
+        let state = ReviewReaderState()
+        ViewHosting.host(view: ReviewReaderFixture(state: state))
+        defer { ViewHosting.expel() }
+
+        try await Self.until { state.displayed == "First reading" }
+        state.connected = false
+        try await Self.until { state.reads == [true, false] }
+        XCTAssertEqual(state.displayed, "First reading")
+
+        state.connected = true
+        try await Self.until { state.displayed == "Fresh reading" }
+        XCTAssertEqual(state.reads, [true, false, true])
+        XCTAssertEqual(state.mounts, 1, "The page stayed mounted through the failed read")
+    }
+
     private static func scrollReview(_ page: WKWebView) async throws -> CGFloat {
         _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
         try await until { page.scrollView.contentOffset.y > 300 }
         return page.scrollView.contentOffset.y
     }
 
-    func testLinkedReviewKeepsItsPlaceAcrossReconnect() async throws {
+    private func captureLinkedReviewAcrossReconnect() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let route = ControlRoute()
@@ -567,6 +607,7 @@ final class SessionChatTests: XCTestCase {
         let reads = await fixture.server.reviewReads
         XCTAssertTrue(reads.allSatisfy { $0["machine"] == .string(machine) })
         XCTAssertEqual(reads.filter { $0["kind"] == .string("work.review.page") }.count, 3)
+        try await captureLinkedReviewAcrossReconnect()
     }
 
     func testCheckoutSnapshotsUseTheConversationRoute() async throws {

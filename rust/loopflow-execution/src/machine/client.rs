@@ -980,7 +980,7 @@ pub async fn incompatible_on(
     if refusal.code != ErrorCode::Incompatible {
         return refusal;
     }
-    let name = machine.name();
+    let name = machine.configured_label();
     let within = until.map_or(HANDSHAKE, |until| {
         until
             .saturating_duration_since(Instant::now())
@@ -1000,12 +1000,13 @@ pub async fn incompatible_on(
         .as_ref()
         .and_then(|data| data["update"].as_str())
         == Some("client");
-    let builds = version.as_ref().map_or_else(
-        || name.clone(),
-        |version| format!("{name} runs lf {version}"),
-    );
-    let commands = repair_commands(&name, version.as_deref(), local_first);
-    refusal.message = format!("{builds}: {}\n{commands}", refusal.message);
+    let prefix = match (name, version.as_deref()) {
+        (_, Some(version)) => format!("{} runs lf {version}: ", name.unwrap_or("Machine")),
+        (Some(name), None) => format!("{name}: "),
+        (None, None) => String::new(),
+    };
+    let commands = repair_commands(name, version.as_deref(), local_first);
+    refusal.message = format!("{prefix}{}\n{commands}", refusal.message);
     refusal
 }
 
@@ -1019,22 +1020,22 @@ pub fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorCode::Unavailable,
-        format!(
-            "{} is unavailable: the peer welcome did not identify Machine {}",
-            machine.name(),
+    let message = match machine.configured_label() {
+        Some(name) => format!(
+            "{name} is unavailable: the peer welcome did not identify Machine {}",
             machine.id
         ),
-    )
-    .with(serde_json::json!({
-        "resource": "machine",
-        "machine_id": machine.id,
-        "machine_label": machine.label,
-        "machine_name": machine.name(),
-        "identity_mismatch": true,
-    }))
-    .into())
+        None => format!("The peer welcome did not identify Machine {}", machine.id),
+    };
+    Err(Error::new(ErrorCode::Unavailable, message)
+        .with(serde_json::json!({
+            "resource": "machine",
+            "machine_id": machine.id,
+            "machine_label": machine.configured_label(),
+            "machine_name": machine.name(),
+            "identity_mismatch": true,
+        }))
+        .into())
 }
 
 pub fn wrong_machine(error: &anyhow::Error) -> bool {
@@ -1044,14 +1045,6 @@ pub fn wrong_machine(error: &anyhow::Error) -> bool {
         .is_some_and(|data| data["identity_mismatch"] == true)
 }
 
-// Keep the exact configured key for the suggested command.
-fn check_target(machine: &Machine) -> Option<&str> {
-    machine
-        .label
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-}
-
 /// Name the unreachable Machine while retaining a peer's typed refusal.
 pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error {
     let refusal = Error::refused(&error, ErrorCode::Unavailable);
@@ -1059,7 +1052,7 @@ pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error 
         return error;
     }
     let mut message = refusal.message;
-    if let Some(name) = check_target(machine) {
+    if let Some(name) = machine.configured_label() {
         let check = status_command(name);
         // SSH failures, timeouts and an exited `lf` already include a check.
         if !message.contains("`ssh ") && !message.contains(&check) {
@@ -1070,7 +1063,7 @@ pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error 
         .with(serde_json::json!({
             "resource": "machine",
             "machine_id": machine.id,
-            "machine_label": machine.label,
+            "machine_label": machine.configured_label(),
             "machine_name": machine.name(),
         }))
         .into()
@@ -1086,7 +1079,7 @@ fn unanswered(
         return error;
     }
     let seconds = within.as_secs_f64().ceil();
-    let message = match check_target(machine) {
+    let message = match machine.configured_label() {
         Some(name) => anyhow::anyhow!(
             "{name} did not answer within {seconds}s; check `{}`",
             status_command(name)
@@ -1352,6 +1345,72 @@ mod tests {
         Limits, ServerMessage, Welcome, MAX_CONNECTIONS, MAX_MESSAGE, MIN_REVISION, REVISION,
     };
     use loopflow_model::id::LfSessionId;
+
+    #[test]
+    fn peer_errors_keep_identity_in_data_and_only_offer_checks_for_real_keys() {
+        use crate::engine::{Error, ErrorCode};
+        use loopflow_model::durable::{Machine, MachineId};
+        use time::OffsetDateTime;
+
+        let ServerMessage::Welcome(welcome) =
+            serde_json::from_str(include_str!("../../tests/fixtures/dto/server/welcome.json"))
+                .unwrap()
+        else {
+            panic!("expected welcome");
+        };
+        let mut peer = Machine {
+            id: MachineId::new(),
+            label: None,
+            route: "mini".into(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            observed_at: OffsetDateTime::UNIX_EPOCH,
+        };
+        for label in [None, Some(""), Some("  "), Some(" Mini ")] {
+            peer.label = label.map(str::to_owned);
+            let timeout = super::unanswered(
+                std::io::Error::from(std::io::ErrorKind::TimedOut).into(),
+                &peer,
+                Duration::from_secs(3),
+                ErrorCode::Unavailable,
+            );
+            let unavailable = super::unavailable_on(&peer, timeout);
+            let mismatch = super::verify_welcome(&peer, &welcome).unwrap_err();
+            assert!(super::wrong_machine(&mismatch));
+            let refusal = crate::runtime::block_on(super::incompatible_on(
+                &peer,
+                Error::new(ErrorCode::Incompatible, "too old"),
+                Some(Instant::now()),
+            ));
+            let named = label == Some(" Mini ");
+            if named {
+                assert_eq!(
+                    unavailable.to_string(),
+                    " Mini  did not answer within 3s; check `lf machine ls --check ' Mini '`"
+                );
+                assert!(mismatch.to_string().starts_with(" Mini  is unavailable:"));
+                assert!(refusal.message.contains("lf machine update ' Mini '"));
+            } else {
+                assert_eq!(unavailable.to_string(), "Machine did not answer within 3s");
+                assert_eq!(
+                    mismatch.to_string(),
+                    format!("The peer welcome did not identify Machine {}", peer.id)
+                );
+                assert_eq!(
+                    refusal.message,
+                    "too old\n  Update this Machine: lf install"
+                );
+            }
+            for error in [unavailable, mismatch] {
+                let data = error.downcast::<Error>().unwrap().data.unwrap();
+                assert_eq!(data["machine_id"], peer.id.as_str());
+                assert_eq!(data["machine_label"].as_str(), named.then_some(" Mini "));
+                assert_eq!(
+                    data["machine_name"],
+                    if named { " Mini " } else { peer.id.as_str() }
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_pipe_that_stays_silent_past_its_bound_times_out_and_keeps_what_arrived() {

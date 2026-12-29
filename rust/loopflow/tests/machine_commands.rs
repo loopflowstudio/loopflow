@@ -711,6 +711,33 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
 }
 
 #[test]
+fn a_blank_alias_still_allows_checking_the_peer_by_id() {
+    let fixture = Machines::new();
+    let id = "home_11111111111111111111111111111111";
+    let config = fixture.root.path().join("local/config.yaml");
+    let declaration = format!("machines:\n  '   ': {{id: {id}}}\n");
+    fs::write(&config, &declaration).unwrap();
+    let listed = fixture.run(&["machine", "ls", id]);
+    assert_success(&listed);
+    assert_eq!(String::from_utf8(listed.stdout).unwrap().trim_end(), id);
+
+    fs::write(
+        &config,
+        format!("{declaration}connections:\n  {id}: mini\n"),
+    )
+    .unwrap();
+    let listed = fixture.run(&["machine", "ls", id]);
+    assert_success(&listed);
+    let text = String::from_utf8(listed.stdout).unwrap();
+    assert_eq!(text.trim_end(), format!("mini  {id}"));
+
+    let checked = fixture.run(&["machine", "ls", "--check", id]);
+    assert_success(&checked);
+    let text = String::from_utf8(checked.stdout).unwrap();
+    assert!(text.starts_with(&format!("{id}  reachable  ")), "{text}");
+}
+
+#[test]
 fn add_alias_rename_connect_and_remove_preserve_identity() {
     let fixture = Machines::new();
     let added = fixture.json(&["machine", "add", "mini", "--json"]);

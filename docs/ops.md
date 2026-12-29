@@ -640,9 +640,10 @@ On first install, Loopflow schedules updates and leaves the server off until
 the first peer connection. If scheduling fails, the host still registers.
 Retry with `lf --machine <name> install schedule`.
 
-Run `lf machine ls --check <name>` at any time to compare builds. If they
-differ or protocol negotiation fails, Loopflow suggests a command for each
-direction.
+Run `lf machine ls --check <name>` to compare builds. If they differ or
+protocol negotiation fails, Loopflow suggests how to update each Machine.
+For a peer without a name, a protocol error shows only the local repair.
+Use the ID from `lf machine ls` with `lf machine update <id>` to update the peer.
 
 ```text
 $ lf machine ls --check mini

@@ -14,7 +14,7 @@ use loopflow_execution::machine::connection::{
 use loopflow_execution::machine::login;
 use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
-use loopflow_execution::store::Store;
+use loopflow_execution::store::{machines::display_label, Store};
 use loopflow_model::contract::{
     CheckpointParty, FleetState, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
@@ -707,13 +707,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                     connection_status(&store, machine).await?
                 };
                 if !json {
-                    println!(
-                        "{}  {}  remote lf {} / local lf {}",
-                        label_of(&status.machine),
-                        status.error.as_deref().unwrap_or("reachable"),
-                        status.remote_version.as_deref().unwrap_or("unknown"),
-                        status.local_version
-                    );
+                    println!("{status}");
                     if let (ConnectionState::Reachable, Some(version)) =
                         (&status.state, &status.remote_version)
                     {
@@ -880,15 +874,6 @@ where
     }
 }
 
-/// The saved name, else this host's own.
-fn label_of(machine: &Machine) -> String {
-    match (&machine.label, machine.route.as_str()) {
-        (Some(label), _) => label.clone(),
-        (None, "local") => loopflow_execution::store::ownership::local_label(),
-        (None, _) => String::new(),
-    }
-}
-
 fn default_description(default: &MachineDefault) -> String {
     let scope = match default.scope {
         DefaultScope::Wave(_) => "Wave",
@@ -905,19 +890,22 @@ fn print_machine(machine: &Machine, json: bool) -> anyhow::Result<()> {
     if json {
         println!("{}", serde_json::to_string(machine)?);
     } else {
-        let here = if machine.route == "local" {
-            " (this machine)"
-        } else {
-            ""
-        };
-        println!(
-            "{}{here}  {}  {}",
-            label_of(machine),
-            machine.route,
-            machine.id
-        );
+        println!("{}", machine_line(machine));
     }
     Ok(())
+}
+
+fn machine_line(machine: &Machine) -> String {
+    let here = if machine.is_local() {
+        " (this machine)"
+    } else {
+        ""
+    };
+    match display_label(machine) {
+        Some(label) => format!("{label}{here}  {}  {}", machine.route, machine.id),
+        None if machine.route.is_empty() => machine.id.to_string(),
+        None => format!("{}{here}  {}", machine.route, machine.id),
+    }
 }
 
 /// A Machine with your Wave and repository defaults that name it.
@@ -1055,6 +1043,19 @@ pub(super) struct MachineStatus {
     update_command: String,
 }
 
+impl std::fmt::Display for MachineStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = display_label(&self.machine).unwrap_or_else(|| self.machine.id.to_string());
+        write!(
+            f,
+            "{name}  {}  remote lf {} / local lf {}",
+            self.error.as_deref().unwrap_or("reachable"),
+            self.remote_version.as_deref().unwrap_or("unknown"),
+            self.local_version
+        )
+    }
+}
+
 fn local_status(machine: Machine) -> MachineStatus {
     let version = crate::build_info::BUILD_VERSION.to_owned();
     MachineStatus {
@@ -1135,7 +1136,50 @@ pub fn validate_expected_machine_process() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::default_label;
+    use super::{default_label, local_status, machine_line, Machine};
+    use loopflow_model::durable::MachineId;
+    use time::OffsetDateTime;
+
+    #[test]
+    fn listings_show_the_route_and_checks_use_the_id_for_unnamed_peers() {
+        let id = MachineId::new();
+        let host = loopflow_execution::store::ownership::local_label();
+        for (label, route, listing, check) in [
+            (
+                Some(" Mini "),
+                "ssh-mini",
+                "Mini  ssh-mini".to_owned(),
+                "Mini",
+            ),
+            (None, "ssh-mini", "ssh-mini".to_owned(), id.as_str()),
+            (Some("   "), "ssh-mini", "ssh-mini".to_owned(), id.as_str()),
+            (
+                None,
+                "local",
+                format!("{host} (this machine)  local"),
+                host.as_str(),
+            ),
+            (
+                Some("   "),
+                "local",
+                format!("{host} (this machine)  local"),
+                host.as_str(),
+            ),
+        ] {
+            let machine = Machine {
+                id: id.clone(),
+                route: route.into(),
+                label: label.map(str::to_owned),
+                created_at: OffsetDateTime::UNIX_EPOCH,
+                observed_at: OffsetDateTime::UNIX_EPOCH,
+            };
+            assert_eq!(machine_line(&machine), format!("{listing}  {id}"));
+            let status = local_status(machine);
+            assert!(status
+                .to_string()
+                .starts_with(&format!("{check}  reachable  ")));
+        }
+    }
 
     #[test]
     fn labels_follow_ssh_hosts_without_restricting_destinations() {

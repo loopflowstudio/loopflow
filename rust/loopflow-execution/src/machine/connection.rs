@@ -213,21 +213,31 @@ pub fn report_version(name: &str, remote: &str) {
     }
     eprintln!(
         "lf versions differ: remote {remote}, local {local}.\n{}",
-        repair_commands(name, Some(remote), false)
+        repair_commands(Some(name), Some(remote), false)
     );
 }
 
-pub(crate) fn repair_commands(name: &str, version: Option<&str>, local_first: bool) -> String {
-    let remote = update_command(name);
-    let (install, update) = if local_first {
+pub(crate) fn repair_commands(
+    name: Option<&str>,
+    version: Option<&str>,
+    local_first: bool,
+) -> String {
+    let (install, update) = if local_first || name.is_none() {
         ("Install", "Update")
     } else {
         ("install", "update")
     };
     let local = match version.and_then(pinned_install_command) {
-        Some(command) => format!("{install} {name}'s build here: {command}"),
+        Some(command) => {
+            let whose = name.map_or_else(|| "its".to_owned(), |name| format!("{name}'s"));
+            format!("{install} {whose} build here: {command}")
+        }
         None => format!("{update} this Machine: lf install"),
     };
+    let Some(name) = name else {
+        return format!("  {local}");
+    };
+    let remote = update_command(name);
     if local_first {
         format!("  {local}\n  Or update {name}: {remote}")
     } else {
@@ -322,6 +332,26 @@ pub async fn local_machine() -> anyhow::Result<Machine> {
 #[cfg(test)]
 mod tests {
     use super::{pinned_install_command, ssh_update_command, update_command};
+
+    #[test]
+    fn repairs_require_a_name_to_offer_a_remote_update() {
+        for local_first in [true, false] {
+            assert_eq!(
+                super::repair_commands(None, Some("0.17.0"), local_first),
+                "  Install its build here: lf install --version 0.17.0"
+            );
+            assert_eq!(
+                super::repair_commands(None, None, local_first),
+                "  Update this Machine: lf install"
+            );
+        }
+        assert_eq!(
+            super::repair_commands(Some("mini"), None, true),
+            "  Update this Machine: lf install\n  Or update mini: lf machine update mini"
+        );
+        assert_eq!(super::repair_commands(Some("mini"), Some("0.17.0"), false),
+            "  Update mini: lf machine update mini\n  Or install mini's build here: lf install --version 0.17.0");
+    }
 
     #[test]
     fn repair_installs_the_exact_release_or_revision_when_known() {

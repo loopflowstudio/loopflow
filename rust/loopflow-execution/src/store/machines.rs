@@ -13,17 +13,34 @@ fn config(store: &SqliteStore) -> StoreResult<crate::config::Config> {
     crate::config::placement::global_settings_at(&store.home_dir()?).map_err(invalid)
 }
 
+pub fn display_label(machine: &Machine) -> Option<String> {
+    if let Some(name) = machine.configured_label() {
+        return Some(name.trim().to_owned());
+    }
+    machine
+        .is_local()
+        .then(super::ownership::local_label)
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
 pub fn present(
     saved: Option<SavedMachine>,
     id: &MachineId,
     config: &crate::config::Config,
 ) -> StoreResult<Option<Machine>> {
-    let label = config
-        .machines
-        .iter()
-        .find(|(_, declaration)| declaration.id == *id)
-        .map(|(name, _)| name.clone());
-    if saved.is_none() && label.is_none() {
+    let mut declared = false;
+    let mut label = None;
+    for (name, declaration) in &config.machines {
+        if declaration.id == *id {
+            declared = true;
+            if !name.trim().is_empty() {
+                label = Some(name.clone());
+                break;
+            }
+        }
+    }
+    if saved.is_none() && !declared {
         return Ok(None);
     }
     let (local, created, observed) = saved
@@ -55,7 +72,7 @@ pub fn registered_machine(
     let Some(id) = &machine.id else {
         return Ok(None);
     };
-    Ok(machine_by_id(store, id)?.filter(|machine| machine.label.is_some()))
+    Ok(machine_by_id(store, id)?.filter(|machine| machine.configured_label().is_some()))
 }
 
 pub fn local_machine(store: &SqliteStore) -> StoreResult<Machine> {
@@ -203,9 +220,48 @@ pub fn copied_history(
 
 #[cfg(test)]
 mod tests {
-    use super::{add_machine, machines};
+    use super::{add_machine, display_label, machines, present};
+    use crate::config::{placement::MachineDeclaration, Config};
 
     use loopflow_model::durable::MachineId;
+
+    #[test]
+    fn blank_keys_declare_a_machine_without_hiding_its_alias() {
+        let id = MachineId::new();
+        let mut config = Config::default();
+        assert!(present(None, &id, &config).unwrap().is_none());
+        for key in ["", "   "] {
+            config
+                .machines
+                .insert(key.into(), MachineDeclaration { id: id.clone() });
+            let peer = present(None, &id, &config).unwrap().unwrap();
+            assert_eq!(peer.label, None);
+            assert_eq!(display_label(&peer), None);
+        }
+        config
+            .machines
+            .insert(" Mini ".into(), MachineDeclaration { id: id.clone() });
+        let peer = present(None, &id, &config).unwrap().unwrap();
+        assert_eq!(peer.label.as_deref(), Some(" Mini "));
+        assert_eq!(display_label(&peer).as_deref(), Some("Mini"));
+    }
+
+    #[test]
+    fn only_local_machines_fall_back_to_the_hostname() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
+        let mut machine = super::local_machine(&store).unwrap();
+        let host = crate::store::ownership::local_label();
+        for label in [None, Some("  ")] {
+            machine.label = label.map(str::to_owned);
+            assert_eq!(display_label(&machine).as_deref(), Some(host.trim()));
+        }
+        machine.label = Some("desktop".into());
+        assert_eq!(display_label(&machine).as_deref(), Some("desktop"));
+        machine.route = "remote".into();
+        machine.label = Some("  ".into());
+        assert_eq!(display_label(&machine), None);
+    }
 
     #[test]
     fn aliases_of_one_machine_keep_the_same_saved_observation() {

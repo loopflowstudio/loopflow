@@ -147,20 +147,9 @@ fn cached_reading(value: MachineState) -> MachineReadingValue<MachineState> {
 }
 
 pub(super) fn named<T>(machine: &Machine, reading: MachineReadingValue<T>) -> MachineReading<T> {
-    let trimmed = |name: &str| {
-        let name = name.trim();
-        (!name.is_empty()).then(|| name.to_owned())
-    };
-    let label = machine.label.as_deref().and_then(trimmed).or_else(|| {
-        machine
-            .is_local()
-            .then(store::ownership::local_label)
-            .as_deref()
-            .and_then(trimmed)
-    });
     MachineReading {
         machine: machine.id.clone(),
-        label,
+        label: store::machines::display_label(machine),
         reading,
     }
 }
@@ -412,7 +401,7 @@ async fn decode_reading(
 #[cfg(test)]
 mod tests {
     use super::{PeerWatch, FRESHNESS};
-    use crate::server::peers::tests::{machine, peer_script};
+    use crate::server::peers::tests::{machine, peer_script, ssh_script};
     use loopflow_execution::config::environment::EnvVarGuard;
     use loopflow_execution::machine_records::{copies_home, peer_reading, save_peer_reading};
     use loopflow_model::contract::MachineReadingValue;
@@ -431,6 +420,44 @@ mod tests {
             peer.label = label.map(str::to_owned);
             let row = super::named(&peer, MachineReadingValue::Live { value: () });
             assert_eq!(row.label.as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn unnamed_peer_failures_keep_the_diagnosis_without_a_machine_target() {
+        use loopflow_execution::engine::{Error, ErrorCode};
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let mut peer = machine();
+        let refusal = super::ServerMessage::error(
+            None,
+            Error::new(ErrorCode::Incompatible, "protocol mismatch"),
+        );
+        let reply = format!("echo '{}'", serde_json::to_string(&refusal).unwrap());
+        for (action, expected) in [
+            ("exit 0", "Machine closed the connection before answering"),
+            ("exit 1", "remote lf exited with status 1 before answering"),
+            ("echo failed >&2; exit 101", "remote lf exited with status 101 before answering; the destination said: failed"),
+            ("exit 2", "Machine runs lf 0.17.0: lf does not support `server connect`\n  Install its build here: lf install --version 0.17.0"),
+            (reply.as_str(), "Machine runs lf 0.17.0: protocol mismatch\n  Install its build here: lf install --version 0.17.0"),
+        ] {
+            let _path = ssh_script(home.path(), format!(r#"#!/bin/sh
+case "$*" in
+  *--version*) echo 'lf 0.17.0'; echo '{}'; exit 0 ;;
+esac
+IFS= read -r hello
+{action}
+"#, peer.id));
+            for label in [None, Some(""), Some("   ")] {
+                peer.label = label.map(str::to_owned);
+                let row = super::read_peer(&super::PeerPool::default(), &peer);
+                let MachineReadingValue::Unreachable { reason, .. } = row.reading else {
+                    panic!("expected unreachable peer");
+                };
+                assert_eq!(row.label, None);
+                assert_eq!(reason, expected);
+            }
         }
     }
 

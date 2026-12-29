@@ -29,7 +29,7 @@ struct SessionChatContainerView: View {
                     message(warning, ink: palette.warning)
                     Button("Retry", action: stream.retryStorage).buttonStyle(LoopflowButtonStyle())
                 }
-                .ground(\.surfaceMuted)
+                .ground(.surfaceMuted)
             }
             if stream.sessionMissing {
                 StateView("Session not found", sentence: "The Work’s Machine couldn’t find this conversation.") {
@@ -41,7 +41,7 @@ struct SessionChatContainerView: View {
             } else {
                 if let notice = stream.notice {
                     message(notice, ink: palette.textSecondary)
-                        .ground(\.surfaceMuted)
+                        .ground(.surfaceMuted)
                 }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
                                 showsComposer: stream.showsComposer, composerHeader: receiptHeader)

@@ -24,7 +24,7 @@ struct MobileRepositoryPicker: View {
         List {
             if let error = model.error {
                 Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
-                    .listRowGround(\.surface)
+                    .listRowGround(.surface)
             }
             ForEach(matches) { repository in
                 Group {
@@ -67,7 +67,7 @@ struct MobileRepositoryPicker: View {
             }
         }
         .modifier(MobileListSearch(prompt: "Repository name or path", text: $search))
-        .ground(\.background)
+        .ground(.background)
         .refreshable { await model.refreshDestinations() }
         .navigationTitle("Repository")
         .navigationBarTitleDisplayMode(.inline)

@@ -106,7 +106,7 @@ struct WorkMemoryView: View {
         }
         .padding(Spacing.xl)
         .frame(minWidth: 550, idealWidth: 620, minHeight: 460, idealHeight: 560)
-        .ground(\.background)
+        .ground(.background)
         .foregroundStyle(palette.text)
         .overlay(alignment: .bottom) { NoticeView(center: notices) }
         .task(id: observation) { await observe() }

@@ -96,7 +96,7 @@ public struct DeckTabBar<Tab: Hashable>: View {
                     .onChange(of: selection, initial: true) { _, tab in reader.scrollTo(tab, anchor: .center) }
             }
         }
-        .ground(\.stage)
+        .ground(.stage)
     }
 
     private var bar: some View {

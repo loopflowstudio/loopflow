@@ -168,7 +168,7 @@ struct ChatComposerControls: View {
                     .lineLimit(1)
                     .padding(.horizontal, Spacing.sm)
                     .frame(minHeight: HitTarget.control)
-                    .ground(index == selectedCandidate ? \.surfaceMuted : \.surface,
+                    .ground(index == selectedCandidate ? .surfaceMuted : .surface,
                             in: RoundedRectangle(cornerRadius: CornerRadius.row))
                     .contentShape(Rectangle())
                 }
@@ -184,7 +184,7 @@ struct ChatComposerControls: View {
         }
         .padding(Spacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 

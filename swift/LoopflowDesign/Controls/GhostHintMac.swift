@@ -120,7 +120,7 @@ private struct GhostHintSurface: ViewModifier {
                             .lineLimit(1)
                             .padding(.horizontal, Spacing.sm)
                             .padding(.vertical, Spacing.xs)
-                            .ground(\.surface, in: shape)
+                            .ground(.surface, in: shape)
                             .overlay { shape.strokeBorder(palette.borderStrong, lineWidth: Mark.hairline) }
                         }
                     }

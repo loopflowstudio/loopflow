@@ -31,7 +31,7 @@ private struct ChatSelectionCiteMac: ViewModifier {
                             .foregroundStyle(palette.actionInk)
                             .padding(.horizontal, Spacing.md)
                             .frame(minHeight: HitTarget.control)
-                            .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                            .ground(.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                             .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.borderStrong) }
                             .contentShape(RoundedRectangle(cornerRadius: CornerRadius.control))
                     }

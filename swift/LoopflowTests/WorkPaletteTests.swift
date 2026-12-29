@@ -34,18 +34,17 @@ struct WorkPaletteTests {
         for selected in colors.selectedTextBackgrounds {
             #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(selected.css)")
         }
-        let stage = rgb(colors.stage.color, environment)
-        let unfocused = rgb(colors.stageUnfocused.color, environment)
-        let sheets = [rgb(colors.desk.color, environment), stage, unfocused]
-        let surfaces = [colors.background, colors.surface, colors.surfaceMuted, colors.surfaceElement]
-            .map { rgb($0.color, environment) }
-        for base in sheets + surfaces {
-            #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
+        let selectionEdge = rgb(palette.selectionEdge, environment)
+        for ground in Ground.allCases {
+            let base = rgb(colors[ground].color, environment)
+            #expect(ratio(selectionEdge, base) >= 3)
             for ink in text {
-                #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(base)")
+                #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(ground) (\(base))")
             }
         }
-        for base in sheets {
+        let stage = rgb(colors.stage.color, environment)
+        let unfocused = rgb(colors.stageUnfocused.color, environment)
+        for base in [rgb(colors.desk.color, environment), stage, unfocused] {
             let selected = composite(rgb(palette.selectionFill, environment), over: base)
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
             for ink in [palette.text, palette.textSecondary] {
@@ -93,6 +92,13 @@ struct WorkPaletteTests {
         }
     }
 
+    @Test("Unreadable text on the pressed surface invalidates a theme")
+    func pressedSurfaceContrast() {
+        var colors = LoopflowPalette.dark.definition
+        colors.surfaceElement = colors.text
+        #expect(!colors.readabilityErrors.isEmpty)
+    }
+
     @Test("Composer publishes the well over its inherited ground only when focused", arguments: [false, true])
     @MainActor
     func composerGround(focused: Bool) throws {
@@ -104,7 +110,7 @@ struct WorkPaletteTests {
         let view = Composer(focused: focused) {
             GroundProbe { color, _ in observed = color }
         }
-        .ground(\.background)
+        .ground(.background)
         OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)
             .layoutSubtreeIfNeeded()
         #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))
@@ -118,9 +124,9 @@ struct WorkPaletteTests {
         var overridden: ThemeRGB?
         let view = VStack {
             GroundProbe { color, _ in inherited = color }.listRowGround()
-            GroundProbe { color, _ in overridden = color }.listRowGround(\.surface)
+            GroundProbe { color, _ in overridden = color }.listRowGround(.surface)
         }
-        .ground(\.desk)
+        .ground(.desk)
         OffscreenSnapshot.host(view, size: NSSize(width: 320, height: 100), theme: theme, density: .compact)
             .layoutSubtreeIfNeeded()
         #expect(inherited == theme.palette.definition.desk)
@@ -136,7 +142,7 @@ struct WorkPaletteTests {
             RowChrome(raised: raised, select: {}) {
                 GroundProbe { observed = ($0, $1) }
             }
-            .ground(\.surfaceMuted)
+            .ground(.surfaceMuted)
             .environment(\.palette, palette)
         }
         let host = NSHostingView(rootView: row(raised: false))

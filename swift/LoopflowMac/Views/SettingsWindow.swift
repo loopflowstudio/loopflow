@@ -85,7 +85,7 @@ struct SettingsWindow: View {
             .id("settings-detail")
         }
         .padding(Spacing.xs)
-        .ground(\.desk)
+        .ground(.desk)
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .buttonStyle(LoopflowButtonStyle())

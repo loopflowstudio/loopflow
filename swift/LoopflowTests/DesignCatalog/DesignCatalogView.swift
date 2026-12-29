@@ -67,7 +67,7 @@ struct DesignCatalogView: View {
         .foregroundStyle(palette.text)
         .padding(Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .ground(\.desk)
+        .ground(.desk)
     }
 
     private struct SampleRepository: Identifiable {
@@ -121,12 +121,12 @@ struct DesignCatalogView: View {
     private var foundations: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack(spacing: Spacing.sm) {
-                swatch("Desk", \.desk)
-                swatch("Stage", \.stage, border: palette.paneFocusedBorder)
-                swatch("Unfocused", \.stageUnfocused)
-                swatch("Surface", \.surface)
-                swatch("Muted", \.surfaceMuted)
-                swatch("Element", \.surfaceElement)
+                swatch("Desk", .desk)
+                swatch("Stage", .stage, border: palette.paneFocusedBorder)
+                swatch("Unfocused", .stageUnfocused)
+                swatch("Surface", .surface)
+                swatch("Muted", .surfaceMuted)
+                swatch("Element", .surfaceElement)
             }
 
             Text("Review the release brief")
@@ -175,9 +175,9 @@ struct DesignCatalogView: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
             HStack(spacing: Spacing.sm) {
-                swatch("Neutral · Rest", \.surface)
-                swatch("Hover", \.surfaceMuted)
-                swatch("Pressed", \.surfaceElement)
+                swatch("Neutral · Rest", .surface)
+                swatch("Hover", .surfaceMuted)
+                swatch("Pressed", .surfaceElement)
             }
             HStack(spacing: Spacing.sm) {
                 Button("Cancel") {}.buttonStyle(LoopflowButtonStyle(.neutral))
@@ -367,19 +367,19 @@ struct DesignCatalogView: View {
                 }
                 .padding(Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-                .ground(\.stage, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
+                .ground(.stage, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
                 .overlay {
                     RoundedRectangle(cornerRadius: CornerRadius.pane)
                         .strokeBorder(colors.paneFocusedBorder, lineWidth: Mark.hairline)
                 }
                 .padding(Spacing.gutter)
-                .ground(\.desk)
+                .ground(.desk)
                 .environment(\.palette, colors)
             }
         }
     }
 
-    private func swatch(_ label: String, _ token: KeyPath<PaletteDefinition, ThemeRGB>, border: Color? = nil) -> some View {
+    private func swatch(_ label: String, _ token: Ground, border: Color? = nil) -> some View {
         Text(label)
             .font(Typography.meta)
             .frame(maxWidth: .infinity, minHeight: 38)

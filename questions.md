@@ -14,3 +14,7 @@
 ## Implementation
 
 - Use a bundled theme with distinct background and stage colors for the Composer probe. Loopflow Light sets both to white, which would mask a fallback to stage.
+
+## Compress
+
+- Keep the headless render for the Composer probe. Sizing alone skipped the child. Reuse the stage-composited well for metadata contrast and leave the footer layout explanation in DESIGN.md.

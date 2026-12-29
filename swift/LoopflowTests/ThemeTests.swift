@@ -832,6 +832,19 @@ struct ThemeTests {
         #expect(darkFill.textSelectionInk.contrast(darkFill.textSelectionFill) >= 4.5)
     }
 
+    @Test("Muted dark Ghostty imports keep selected rows readable", arguments: [
+        ("000000", "808080"), ("1e1e2e", "8c8fa1"), ("282a36", "6272a4"),
+    ])
+    func mutedDarkImports(background: String, foreground: String) throws {
+        let theme = try imported("""
+        background=\(background)
+        foreground=\(foreground)
+        palette=1=400000
+        palette=2=003000
+        """).theme
+        #expect(theme.readabilityErrors.isEmpty, "\(theme.readabilityErrors)")
+    }
+
     @Test func midtoneAndSaturatedThemesStayReadable() throws {
         let colors = ["707070", "777777", "808080", "FF0000", "00FF00", "0000FF"]
         for background in colors {

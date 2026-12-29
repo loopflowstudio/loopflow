@@ -4,6 +4,8 @@ import SwiftUI
 /// color so that code wells can blend over it.
 public enum Ground: Hashable, CaseIterable, Sendable {
     case desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement
+
+    static let selectedRow: [Ground] = [.desk, .stage, .stageUnfocused, .surface, .background]
 }
 
 public extension PaletteDefinition {

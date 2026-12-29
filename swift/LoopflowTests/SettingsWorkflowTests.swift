@@ -76,13 +76,11 @@ struct SettingsWorkflowTests {
         defer { baseline.contentView = nil }
         rawHost.layoutSubtreeIfNeeded()
         let raw = try #require(rawHost.firstDescendant(ofType: NSTextField.self))
-        try #require(baseline.makeFirstResponder(raw))
-        let shared = try #require(raw.currentEditor() as? NSTextView)
+        // Another window may already have disabled replacement on the shared editor.
+        let shared = try #require(raw.cell?.fieldEditor(for: raw) as? NSTextView)
         let replacement = shared.isAutomaticTextReplacementEnabled
         defer { shared.isAutomaticTextReplacementEnabled = replacement }
 
-        // A previous InputField may have cleared replacement in another window.
-        try #require(baseline.makeFirstResponder(nil))
         shared.isAutomaticTextReplacementEnabled = true
         try #require(baseline.makeFirstResponder(raw))
         try #require(shared.isAutomaticTextReplacementEnabled)

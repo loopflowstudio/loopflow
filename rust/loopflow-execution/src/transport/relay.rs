@@ -859,7 +859,11 @@ fn wait_for_view(socket: &stream::Stream, read_keys: bool) -> io::Result<[libc::
 }
 
 fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Option<UnixStream>> {
-    let mut stdin_open = true;
+    let mut fd = libc::pollfd {
+        fd: 0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     let mut wait = Duration::from_millis(100);
     loop {
         match registry::connect(terminal) {
@@ -877,22 +881,14 @@ fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Optio
         }
         let until = Instant::now() + wait;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
-            if !stdin_open {
-                std::thread::sleep(left);
-                break;
-            }
-            let mut fd = libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            };
+            fd.revents = 0;
             wait_for_activity(std::slice::from_mut(&mut fd), Some(left));
             if fd.revents == 0 {
                 continue;
             }
             let mut bytes = [0; 8192];
             match io::stdin().read(&mut bytes) {
-                Ok(0) => stdin_open = false,
+                Ok(0) => fd.fd = -1, // poll ignores closed input while the retry timer runs.
                 Ok(n) => {
                     if io::stdin().is_terminal() && input.paste.detaches(&bytes[..n]) {
                         return Ok(None);

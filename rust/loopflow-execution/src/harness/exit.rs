@@ -32,28 +32,21 @@ pub struct Settled {
     /// This attachment yielded to another place or provider.
     pub moved: bool,
     /// What a viewer reads after the provider's own exit text.
-    pub lines: Vec<String>,
+    pub line: Option<String>,
 }
 
 impl Settled {
-    pub(crate) fn provider(provider: &str, status: ExitStatus) -> Self {
-        let code = crate::transport::provider_exit_code(status);
+    pub(crate) fn new(provider: &str, status: ExitStatus, departure: Option<String>) -> Self {
+        let moved = departure.is_some();
+        let code = if moved {
+            0
+        } else {
+            crate::transport::provider_exit_code(status)
+        };
         Self {
             code,
-            moved: false,
-            lines: if code == 0 {
-                Vec::new()
-            } else {
-                vec![exit_line(provider, code)]
-            },
-        }
-    }
-
-    pub(crate) fn departure(notice: String) -> Self {
-        Self {
-            code: 0,
-            moved: true,
-            lines: vec![notice],
+            moved,
+            line: departure.or_else(|| (code != 0).then(|| exit_line(provider, code))),
         }
     }
 }
@@ -86,10 +79,7 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
     if let Some(key) = &exit.capture_key {
         finish_capture(key, outcome);
     }
-    let settled = match command.moved {
-        Some(notice) => Settled::departure(notice),
-        None => Settled::provider(&exit.provider, status),
-    };
+    let settled = Settled::new(&exit.provider, status, command.moved);
     if let Some(Recording {
         store, attachment, ..
     }) = &owner
@@ -99,8 +89,8 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
         // and, as a Graph's step, on its step.
         // A plain interrupt is no error: it reads as interrupted.
         let error = settled
-            .lines
-            .first()
+            .line
+            .as_deref()
             .filter(|_| !matches!(settled.code, 0 | 130));
         let recorded = (|| {
             // A departure succeeded for the launcher. Its zero does not mean
@@ -116,7 +106,7 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
                 &attachment.launcher_lf_process_id,
                 time::OffsetDateTime::now_utc().unix_timestamp(),
                 Some(i32::from(settled.code)),
-                error.map(String::as_str),
+                error,
             )
         })();
         if let Err(error) = recorded {
@@ -370,7 +360,7 @@ mod tests {
                 .unwrap();
             let settled = settle_exit(&exit, ExitStatus::from_raw(0));
             assert_eq!(settled.code, 0);
-            assert!(settled.lines.is_empty(), "{:?}", settled.lines);
+            assert!(settled.line.is_none(), "{settled:?}");
             let terminal: serde_json::Value = serde_json::from_slice(
                 &std::fs::read(capture.artifact_dir().join("terminal.json")).unwrap(),
             )
@@ -447,7 +437,7 @@ mod tests {
                 let settled = settle_exit(&exit, ExitStatus::from_raw(status));
                 assert_eq!(store.agent_process(&exit.attachment.agent_process_id).unwrap().unwrap().exit_code, Some(i32::from(code)));
                 assert_eq!(settled.code, code, "{status}");
-                assert_eq!(settled.lines, [format!("{provider} exited with {code}.")]);
+                assert_eq!(settled.line, Some(format!("{provider} exited with {code}.")));
                 assert_eq!(
                     step_end(&store, &launcher),
                     (Some(i32::from(code)), Some(outcome)),
@@ -536,9 +526,8 @@ mod tests {
             assert_eq!(settled.code, 0);
             assert!(settled.moved);
             assert!(settled
-                .lines
-                .iter()
-                .any(|line| line.contains("moved to tmux %9")));
+                .line
+                .is_some_and(|line| line.contains("moved to tmux %9")));
             assert_eq!(
                 store.session_attachment(&session.id).unwrap(),
                 Some(next.clone())

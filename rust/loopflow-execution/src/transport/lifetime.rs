@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::harness::exit::{ExitSettlement, Settled};
+use crate::harness::exit::ExitSettlement;
 use crate::process::SessionAttachment;
 use crate::store::RecordingGap;
 use loopflow_model::id::TerminalId;
@@ -33,7 +33,7 @@ pub struct Client(Mutex<ClientState>);
 #[derive(Debug, Default)]
 struct ClientState {
     attached: Option<(String, SessionAttachment)>,
-    departure: Option<Settled>,
+    departure: Option<String>,
     /// Wakes the watcher's wait, which blocks while nothing is attached.
     wake: Option<mpsc::Sender<Message>>,
 }
@@ -50,7 +50,7 @@ impl Client {
         }
     }
 
-    pub fn take_departure(&self) -> Option<Settled> {
+    pub fn take_departure(&self) -> Option<String> {
         self.0
             .lock()
             .expect("client attachment lock poisoned")
@@ -90,12 +90,8 @@ impl Client {
             return Ok(false);
         }
         state.attached = None;
-        let Some(notice) = notice else {
-            return Ok(false);
-        };
-        // Keep the known move even if recording the exit later takes too long.
-        state.departure = Some(Settled::departure(notice));
-        Ok(true)
+        state.departure = notice;
+        Ok(state.departure.is_some())
     }
 }
 
@@ -413,9 +409,7 @@ mod tests {
         .unwrap();
         assert!(client.check(&store).unwrap());
         let moved = client.take_departure().unwrap();
-        assert_eq!(moved.code, 0);
-        assert!(moved.moved);
-        assert!(moved.lines[0].contains("moved to tmux %9"));
+        assert!(moved.contains("moved to tmux %9"));
         assert!(!client.check(&store).unwrap());
         assert!(client.take_departure().is_none());
     }

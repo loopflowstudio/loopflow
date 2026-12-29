@@ -87,7 +87,7 @@ impl Settling {
         record: ExitSettlement,
         status: std::process::ExitStatus,
         waker: UnixStream,
-        departure: Option<Settled>,
+        departure: Option<String>,
     ) -> Self {
         let process = format!(
             "lf/{}",
@@ -97,7 +97,7 @@ impl Settling {
                 .as_str()
                 .replace('-', "")
         );
-        let fallback = departure.unwrap_or_else(|| Settled::provider(&record.provider, status));
+        let fallback = Settled::new(&record.provider, status, departure);
         let (sender, settled) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(crate::harness::exit::settle_exit(&record, status));
@@ -1555,25 +1555,21 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let status = std::process::ExitStatus::from_raw(24 << 8);
         let notice = "This conversation moved to tmux %9";
-        for (fallback, code, line) in [
-            (Settled::departure(notice.into()), 0, notice),
-            (
-                Settled::provider("codex", status),
-                24,
-                "codex exited with 24.",
-            ),
+        for (departure, code, line) in [
+            (Some(notice.into()), 0, notice),
+            (None, 24, "codex exited with 24."),
         ] {
             let (_sender, settled) = std::sync::mpsc::channel();
             let mut settling = super::Settling {
                 settled,
                 since: std::time::Instant::now() - super::SETTLE_WAIT,
-                fallback: Some(fallback),
+                fallback: Some(Settled::new("codex", status, departure)),
                 process: "test".into(),
             };
             let outcome = settling.poll().unwrap();
             assert_eq!(outcome.code, code);
             assert_eq!(outcome.moved, code == 0);
-            assert_eq!(outcome.lines, [line]);
+            assert_eq!(outcome.line.as_deref(), Some(line));
             assert!(settling.poll().is_none());
         }
     }

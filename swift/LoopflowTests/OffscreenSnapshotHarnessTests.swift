@@ -325,6 +325,8 @@ struct OffscreenSnapshotHarnessTests {
         #expect(snapshots.allSatisfy { $0.density == InterfaceDensity.compact.rawValue })
         let expected = surface.viewports.flatMap { viewport in themes.map { (viewport, $0.name) } }
         #expect(snapshots.map(\.theme) == expected.map(\.1))
+        // Review's pane header uses the app palette. The embedded page has its own color scheme.
+        let backgroundY = Surface.reviewPages.contains { $0.scene == surface.scene } ? 20 : 1000
         var backgrounds: [String: Set<NSColor>] = [:]
         for (snapshot, (viewport, _)) in zip(snapshots, expected) {
             let png = try Data(contentsOf: directory.appendingPathComponent(snapshot.file))
@@ -332,7 +334,7 @@ struct OffscreenSnapshotHarnessTests {
             let bitmap = try #require(NSBitmapImageRep(data: png))
             #expect(bitmap.pixelsWide == viewport.width * 2 && bitmap.pixelsHigh == viewport.height * 2)
             #expect(snapshot.width == bitmap.pixelsWide && snapshot.height == bitmap.pixelsHigh)
-            backgrounds[viewport.name, default: []].insert(try #require(bitmap.colorAt(x: 20, y: 1000)))
+            backgrounds[viewport.name, default: []].insert(try #require(bitmap.colorAt(x: 20, y: backgroundY)))
             let colors = Set(stride(from: 0, to: bitmap.pixelsHigh, by: 11).flatMap { y in
                 stride(from: 0, to: bitmap.pixelsWide, by: 11).compactMap { bitmap.colorAt(x: $0, y: y) }
             })

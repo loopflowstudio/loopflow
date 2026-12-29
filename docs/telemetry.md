@@ -418,7 +418,7 @@ lf session replay <run-id>
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs (`--work W`, `--current`, `--limit N`)
 lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error
-lf machine doctor             # installation, store, Loopflow history policy, lock contention, PTYs, and stray processes
+lf machine doctor             # installation, store, Loopflow history policy, disk footprint, lock contention, PTYs, and stray processes
 lf machine doctor --plan      # read-only check of repository planning
 lf machine doctor --retention # what providers (Claude, Codex, OpenCode, Pi) still keep in their native transcripts
 lf machine doctor --disk      # read-only Loopflow disk accounting and prune preview
@@ -427,8 +427,43 @@ lf machine doctor --prune     # reclaim expired Loopflow history, captures, stal
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
 `--json`) and lists any stray agent processes left behind after a crash so you
-can inspect and stop them by PID. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
-for the files and worktrees covered by `--prune`.
+can inspect and stop them by PID.
+
+The `footprint` check reports Loopflow's allocated on-disk size across five
+buckets — store (`loopflow.db` and `history.db`), WAL sidecars, migration
+backups, Session captures, and installed binaries — without opening or copying
+SQLite. Checkouts and build output under `workspaces/` are excluded to keep
+`lf doctor` fast; use `lf machine doctor --disk` for the full Home and worktree
+breakdown, and `lf machine doctor --prune` to reclaim expired captures and old
+backups.
+
+```text
+$ lf machine doctor --json | jq '{footprint, check: (.checks[] | select(.name == "footprint"))}'
+{
+  "footprint": {
+    "store_bytes": 290455552,
+    "wal_bytes": 44040192,
+    "migration_backups_bytes": 221249536,
+    "captures_bytes": 416284672,
+    "binaries_bytes": 517996544,
+    "total_bytes": 1490026496,
+    "warning_threshold_bytes": 10737418240,
+    "truncated": false,
+    "unreadable_paths": 0
+  },
+  "check": {
+    "name": "footprint",
+    "status": "ok",
+    "detail": "1421.0 MiB of a 10 GiB limit: store 277.0 MiB, WAL 42.0 MiB, migration backups 211.0 MiB, Session captures 397.0 MiB, binaries 494.0 MiB. Checkouts and build output are not counted: lf doctor --disk."
+  }
+}
+```
+
+`footprint` warns (exits `0`) when total allocated bytes exceed `10 GiB`, when
+the capture walk hits its scan budget (`200,000` entries or `2 s`), or when any
+path cannot be read. On APFS, cloned files report their full allocated blocks.
+See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+for bucket paths, `--disk` accounting, and what `--prune` removes.
 
 ## Reference
 

@@ -19,7 +19,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, history policy, provider retention, lock contention, PTYs, stray processes, disk, macOS file access
+lf doctor                                    # installation, store, history policy, provider retention, lock contention, PTYs, stray processes, disk, footprint, macOS file access
 lf doctor --disk                             # read-only Loopflow disk accounting and prune preview
 lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
@@ -91,15 +91,18 @@ lf doctor --json
 ```
 
 Doctor checks installation selection, store compatibility, Loopflow history
-retention, stray processes, and disk health separately. It reads storage
-without initializing it or applying migrations, so an incompatible store still
-reports which Sessions and runs it can read. Default `lf doctor` skips the full
-`workspaces/` walk to stay fast; run `lf doctor --disk` for per-directory and
-per-worktree byte accounting, or `lf doctor --retention` for provider transcript
-retention. The `history` check reports the active `history.retention_days`
-policy (default `90`, `0` keeps forever) and warns if `~/.lf/config.yaml` is
-unreadable or expired history has not been pruned. The `disk` check still runs
-when the store cannot open and warns without failing the command.
+retention, Loopflow's own disk footprint, stray processes, and disk health
+separately. It reads storage without initializing it or applying migrations,
+so an incompatible store still reports which Sessions and runs it can read.
+The `footprint` check sums allocated bytes across Loopflow's stores, WAL files,
+migration backups, Session captures, and installed binaries using filesystem
+metadata only — it never opens or copies SQLite — and skips `workspaces/` to
+stay fast; run `lf doctor --disk` for per-directory and per-worktree byte
+accounting, or `lf doctor --retention` for provider transcript retention. The
+`history` check reports the active `history.retention_days` policy (default
+`90`, `0` keeps forever) and warns if `~/.lf/config.yaml` is unreadable or
+expired history has not been pruned. The `disk` and `footprint` checks still
+run when the store cannot open and warn without failing the command.
 
 If `lf doctor` reports that the store requires a newer reader, keep
 `loopflow.db` and run `lf install` to get a compatible build. The `store`
@@ -404,6 +407,7 @@ reports the missing checkout.
 $ lf machine doctor
 ...
 warn  disk          Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+ok    footprint     1421.0 MiB of a 10 GiB limit: store 277.0 MiB, WAL 42.0 MiB, migration backups 211.0 MiB, Session captures 397.0 MiB, binaries 494.0 MiB. Checkouts and build output are not counted: lf doctor --disk.
 
 $ lf machine state
 mini
@@ -422,6 +426,30 @@ Where the cleaner is not installed, only free space is checked; Docker being off
 is never a warning. A missing, unreadable, older-format, or fresh `--dry-run`
 receipt surfaces as an `unknown` notice rather than healthy or an error
 (`lf doctor` warns and exits `0`).
+
+Beside `disk`, `lf machine doctor` reports a `footprint` check measuring
+Loopflow's allocated on-disk bytes across five buckets:
+
+- **store** (`store_bytes`): `loopflow.db` and `history.db`
+- **WAL** (`wal_bytes`): `-wal` and `-shm` sidecars for both stores
+- **migration backups** (`migration_backups_bytes`): `loopflow.db.backup-*` files beside the store (including sidecars and interrupted `.tmp-*` snapshots)
+- **Session captures** (`captures_bytes`): `<lf_home>/runs` and `<lf_home>/machines/*/runs`
+- **binaries** (`binaries_bytes`): `<lf_home>/bin`, plus `~/.lf-machine/install/{artifacts,gates}` for the default Home (absent `artifacts` on Linux reads as `0`; a custom `LF_HOME` omits `~/.lf-machine/install`)
+
+The measurement reads only filesystem metadata (`lstat` and `read_dir`) and
+never opens or copies SQLite, so it works on locked, corrupt, or uninitialized
+Homes without creating files. It counts allocated 512-byte blocks, skips
+symlinks, and counts each hardlink once across all five buckets; on APFS,
+cloned files report their full allocated blocks (the same caveat as `du` and
+`--disk`). Checkouts and build output under `workspaces/` (and other Home
+subdirectories such as `scratch` or `logs`) are excluded so `lf doctor` stays
+fast — run `lf doctor --disk` to see them.
+
+`footprint` warns (and exits `0`) when total allocated bytes exceed `10 GiB`
+(`10,737,418,240` bytes, pointing to `lf doctor --prune`), when scanning
+Session captures hits its `200,000`-entry or `2 s` budget (`truncated: true`,
+keeping the four smaller buckets exact), or when any path cannot be read
+(`unreadable_paths > 0`). Read exact byte totals from `lf machine doctor --json | jq .footprint`.
 
 ```bash
 lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims

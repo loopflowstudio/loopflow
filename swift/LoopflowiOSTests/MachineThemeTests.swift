@@ -247,6 +247,55 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
+    func testTaskFileViewRendersCodeSurfaceAcrossThemes() async throws {
+        let server = try HeldServer(machineID: machineID)
+        let client = server.client()
+        let task = try await client.task(id: HeldServer.task(1))
+        let steps = (1...12).map { index in
+            """
+            func step\(index)() async throws {
+                // Restore the previous session
+                let attempt = \(index)
+                try await reconnect(attempt)
+                log("Connection restored after retrying the previous request")
+            }
+
+            """
+        }
+        await server.showFile("Reconnect.swift", content: steps.joined(separator: "\n"))
+        await server.showFile("Version.swift", content: "let version = 2\n")
+        await server.showFile("Empty.swift", content: "")
+
+        func file(_ path: String, line: Int? = nil) -> some View {
+            let sheet = MobileSheetStack()
+            sheet.present(.file(path: path, line: line))
+            return MobileSheetContainerView(stack: sheet) { _ in
+                TaskFileView(client: client, task: task, path: path, line: line)
+            }
+        }
+        for theme in try captureThemes() {
+            let long = file("Reconnect.swift", line: 39)
+            var viewport = CGRect.zero
+            let image = try await capturePixels(themed(long, theme), name: "task-file-\(theme.name)") { window in
+                try await Self.until {
+                    guard let scroll = window.firstView(UIScrollView.self, matching: {
+                        $0.contentOffset.y > 0 && $0.contentSize.width > $0.bounds.width
+                    }) else { return false }
+                    viewport = scroll.convert(scroll.bounds, to: window)
+                    return true
+                }
+            }
+            let palette = theme.palette.definition
+            // Sample both edges at the vertical center, clear of the gutter and the cited text.
+            for x in [viewport.minX, viewport.maxX - Spacing.md] {
+                let edge = CGRect(x: x, y: viewport.midY - Spacing.sm, width: Spacing.md, height: 2 * Spacing.sm)
+                try checkColor(crop(image, to: edge), fill: palette.selectionFill.over(palette.stage), theme: theme)
+            }
+            try await capture(themed(file("Version.swift"), theme), name: "task-file-short-\(theme.name)")
+            try await capture(themed(file("Empty.swift"), theme), name: "task-file-empty-\(theme.name)")
+        }
+    }
+
     func testTaskDiffViewRendersDiffSurfaceAcrossThemes() async throws {
         let server = try HeldServer(machineID: machineID)
         let path = HeldServer.changedPath

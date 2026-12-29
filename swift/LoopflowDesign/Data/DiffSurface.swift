@@ -36,15 +36,6 @@ public struct DiffSurface: View {
     let inset: CGFloat
     let select: ((Int) -> Void)?
     @Environment(\.palette) private var palette
-    @State private var contentWidth: CGFloat = 0
-
-    // LazyVStack takes its width from the first row, usually a short hunk header.
-    private struct LineWidth: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-            value = max(value, nextValue())
-        }
-    }
 
     public init(rows: [Row], maximum: Int, cursor: Int? = nil, selected: Set<Int> = [],
                 inset: CGFloat = 0, select: ((Int) -> Void)? = nil) {
@@ -58,27 +49,12 @@ public struct DiffSurface: View {
 
     public var body: some View {
         let metrics = CodeMetrics(maximum: maximum)
-        GeometryReader { viewport in
-            let width = max(viewport.size.width, contentWidth)
-            ScrollViewReader { proxy in
-                ScrollView([.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(rows.indices, id: \.self) { index in
-                            let row = line(at: index, metrics: metrics, width: width)
-                            if let select {
-                                row.contentShape(Rectangle()).onTapGesture { select(index) }
-                            } else {
-                                row
-                            }
-                        }
-                    }
-                    .font(Typography.mono)
-                    .onPreferenceChange(LineWidth.self) { contentWidth = $0 }
-                }
-                .defaultScrollAnchor(.topLeading, for: .alignment)
-                .onChange(of: cursor, initial: true) { _, index in
-                    if let index, rows.indices.contains(index) { proxy.scrollTo(index, anchor: UnitPoint(x: 0, y: 0.5)) }
-                }
+        CodeLineScroll(indices: rows.indices, cursor: cursor) { index, width in
+            let row = line(at: index, metrics: metrics, width: width)
+            if let select {
+                row.contentShape(Rectangle()).onTapGesture { select(index) }
+            } else {
+                row
             }
         }
     }
@@ -97,17 +73,7 @@ public struct DiffSurface: View {
                 .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
         }
         .foregroundStyle(paint.gutter)
-        .fixedSize()
-        .padding(.horizontal, inset)
-        .overlay {
-            GeometryReader { proxy in
-                Color.clear.preference(key: LineWidth.self, value: proxy.size.width)
-            }
-            .allowsHitTesting(false)
-        }
-        .frame(minWidth: width, alignment: .leading)
-        .padding(.vertical, Spacing.xxs)
-        .background(paint.fill)
+        .codeLine(width: width, inset: inset, fill: paint.fill)
     }
 }
 

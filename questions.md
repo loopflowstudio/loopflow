@@ -9,3 +9,5 @@ Nothing here is irreversible; each can change before or after shipping.
 5. **Real promotion is tested on Linux CI only**, per `AGENTS.md`. On a Mac the confirmed-install path is covered by unit tests with a stub candidate plus a failed-probe CLI test. Passed over: running the real `CARGO_BIN_EXE_lf install promote` under a temporary `HOME` in `machine_commands.rs`.
 
 6. The Mac has an executable /opt/homebrew/bin/lf. Isolate simulated SSH by stripping host-wide tool paths in the fixture. Run the bare probe shell body with a controlled PATH in unit tests. Keep the rental's unprobed HOME expansion in promotion_script.
+
+7. Keep the verified Machine ID with the install destination. Return the observed version separately for the update decision. Rentals still expand HOME remotely without an extra probe.

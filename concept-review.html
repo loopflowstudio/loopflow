@@ -1153,194 +1153,314 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: bare-host install in <code>lf machine add</code></h1>
 <p><strong>Area:</strong> putting <code>lf</code> on another Machine from this one — <code>lf machine add</code>, <code>lf machine update</code>, rental bootstrap. <strong>Setup it serves:</strong> one laptop driving one always-on Mac mini or Linux box over SSH.</p>
-<p><strong>State:</strong> plan review. No code exists on this branch yet. The fixes below are already applied to <code>.lf/scratch/plan.md</code>; nothing needs a decision before <code>implement</code>.</p>
+<p><strong>State:</strong> built review of <code>58d807920</code>. The code matches the plan's model. Nothing blocks; decision is <strong>advance</strong>. Real promotion over loopback OpenSSH is proven only on Linux CI and has not run here.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<tr><th>Domain</th><th>Code today</th><th>Verdict</th></tr>
-<tr><td>Put this Machine's build on that host</td><td><code>install/remote.rs</code> for <code>machine update</code> and rentals; a separate <code>curl … | sh</code> in <code>machine.rs</code> for a bare host</td><td><strong>Mismatch</strong> — the Task. Two installers, and the bare-host one picks a different build.</td></tr>
-<tr><td>Where a package lands (OS, arch, CLI path, app)</td><td>Fields on <code>RemoteInstall</code>, tied to a known identity</td><td>Plan's <code>RemoteTarget</code> is right: one value for hosts with and without <code>lf</code>.</td></tr>
-<tr><td>A Mac Machine is <code>Loopflow.app</code>; a Linux Machine is <code>lf</code></td><td><code>register_bundled</code> uses <code>SMAppService</code>, which needs the bundle</td><td>Matches. So a bare Mac must get the app, and "CLI-only Mac" is not a Machine that can serve.</td></tr>
-<tr><td>The host decides how it is installed</td><td><code>lf install promote</code> on the candidate: private vs main Home, store compatibility, the switch</td><td>Matches — and the original plan broke it by re-deriving the private-Home rule in the driver's probe.</td></tr>
-<tr><td>Keeping a host current</td><td>Per-Machine stream + <code>lf install schedule</code></td><td>Matches, with a decay noted below.</td></tr>
+<tr><th>Domain</th><th>Code at HEAD</th><th>Verdict</th></tr>
+<tr><td>Put this Machine's build on that host</td><td>One path: <code>RemoteTarget::install</code> → <code>promote_remote</code> → <code>PROMOTE</code>, reached by <code>machine add</code>, <code>machine update</code>; rentals enter at <code>promote_remote</code></td><td><strong>Matches.</strong> The <code>curl … | sh</code> installer is gone from <code>machine.rs</code>.</td></tr>
+<tr><td>Where a package lands</td><td><code>RemoteTarget { os, arch, cli, app }</code>, validated once in <code>RemoteTarget::parse</code></td><td><strong>Matches.</strong> One type for hosts with and without <code>lf</code>.</td></tr>
+<tr><td>A host that already has an identity</td><td><code>RemoteInstall { id, version, target }</code></td><td><strong>Matches.</strong> Identity is the only thing that varies, and it is the only thing <code>update</code> adds (<code>Some(&amp;self.id)</code>).</td></tr>
+<tr><td>The host decides how it is installed</td><td><code>BARE_PROBE</code> proposes platform, <code>$HOME/.local/bin/lf</code>, and a writable app directory; the candidate's <code>install promote</code> decides the rest</td><td><strong>Matches.</strong> No copy of the private-Home rule in the driver.</td></tr>
+<tr><td>Keeping a host current</td><td><code>install_bare</code> runs <code>lf install schedule</code> as its own SSH command and warns on failure</td><td><strong>Matches</strong>, with the stream decay below.</td></tr>
+<tr><td>Telling someone how to fix a host with no <code>lf</code></td><td><code>INSTALL_COMMAND</code> still names <code>curl …/latest/…/install.sh | sh</code> for <code>-b</code>, <code>--json</code>, <code>ls --check</code></td><td><strong>Mismatch, deliberate.</strong> Recorded assumption; deferred.</td></tr>
 </table>
 
-<h2>Biggest mismatch and what changed in the plan</h2>
-<p>The original plan made the bare-host probe a second <code>install.sh</code>: private-Home detection, <code>LF_INSTALL_DIR</code>, <code>LF_INSTALL_CLI_ONLY</code>, and a <code>schedule</code> switch threaded through the shared promotion script. Each of those is a rule that already has an owner on the host.</p>
+<h2>Biggest mismatch, now closed</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Original plan</strong></p>
+<p><strong>On <code>main</code></strong></p>
 <ul>
-<li><code>BARE_PROBE</code> mirrors <code>select_private_bin()</code> in shell — a third copy after <code>install.sh</code> and <code>install.rs</code>.</li>
-<li>Probe honors <code>LF_INSTALL_DIR</code> and <code>LF_INSTALL_CLI_ONLY</code>, which nobody can pass through <code>lf machine add</code>.</li>
-<li><code>PROMOTE</code> gains a <code>schedule</code> flag; <code>run_ssh</code> learns to forward <code>warning:</code> lines from stderr.</li>
-<li><code>machine_commands.rs</code> transfers the real <code>lf</code> and runs its real <code>install promote</code> under a temp <code>HOME</code> — on a developer's Mac too.</li>
+<li><code>lf machine add mini</code> asks <em>"Install it with the published installer?"</em> and runs <code>curl …/releases/latest/download/install.sh | sh</code> on the host.</li>
+<li>The host gets whatever <code>stable</code> is that day; a driver on a dev build sees <code>lf versions differ</code> on first contact.</li>
+<li>Install fields live on <code>RemoteInstall</code>, so nothing without a Machine ID can be a destination.</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now</strong></p>
+<p><strong>At HEAD</strong></p>
 <ul>
-<li>Probe answers four things: is <code>lf</code> there now, platform, <code>$HOME/.local/bin/lf</code>, and on a Mac a writable app directory.</li>
-<li>The candidate's <code>install promote</code> keeps deciding private vs main Home.</li>
-<li><code>PROMOTE</code> is untouched. <code>install_bare</code> runs <code>lf install schedule</code> as one more SSH command and warns if it fails.</li>
-<li>Real promotion is tested only where the existing update test runs it (Linux CI, real sshd). Mac-safe tests cover the prompt, decline, and a failed probe through the real CLI.</li>
+<li><code>lf machine add mini</code> asks <em>"No lf on mini. Install lf 0.17.0+e7966415a? [Y/n]"</em> and names the build it will put there.</li>
+<li>The same checked package and the same <code>PROMOTE</code> script as <code>lf machine update</code>; <code>lf machine ls --check mini</code> reports equal builds.</li>
+<li><code>RemoteTarget</code> is the destination; <code>RemoteInstall</code> wraps it with the identity it must keep.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p>The shared script the plan wanted to add a flag to, as it stands. Three callers reach it; it stays as is:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/remote.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/remote.rs</span><span class="lf-codeblock-range">:208-223</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        None =&gt; (r#&quot;&quot;$HOME/.local/bin/lf&quot;&quot;#.into(), &quot;&quot;, &quot;&quot;),</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>    format!(</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>        &quot;cli_target={cli}\napp_target={}\nexpected_machine={}\nversion={}\nrevision={}\n{PROMOTE}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        sh_quote(app),</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        sh_quote(id),</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        sh_quote(version),</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>        sh_quote(revision),</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td></td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>const PROMOTE: &amp;str = r#&quot;set -e</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>check_machine() {</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>    [ -n &quot;$expected_machine&quot; ] || return 0</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>    actual=$(&quot;$cli_target&quot; machine id) || return 1</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>    if [ &quot;$actual&quot; != &quot;$expected_machine&quot; ]; then</td></tr>
+<p>The whole new operation. Probe, install with no expected identity, schedule:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/remote.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/remote.rs</span><span class="lf-codeblock-range">:112-168</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td></td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>// Another add may have installed lf while the confirmation prompt was open.</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>const BARE_PROBE: &amp;str = r#&quot;set -e</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>if command -v lf &gt;/dev/null 2&gt;&amp;1; then</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    printf &#39;present\000&#39;</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    exit 0</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>fi</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>os=$(uname -s)</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>arch=$(uname -m)</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>app=</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>if [ &quot;$os&quot; = Darwin ]; then</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    apps=${LF_APPLICATIONS_DIR:-/Applications}</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    if [ ! -d &quot;$apps&quot; ] || [ ! -w &quot;$apps&quot; ]; then</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>        echo &quot;Cannot install Loopflow.app in $apps&quot; &gt;&amp;2</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>        exit 1</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    fi</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    app=&quot;$apps/Loopflow.app&quot;</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>fi</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>printf &#39;%s\000&#39; &quot;$os&quot; &quot;$arch&quot; &quot;$HOME/.local/bin/lf&quot; &quot;$app&quot;</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>&quot;#;</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td></td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>fn bare_target(output: &amp;[u8]) -&gt; Result&lt;Option&lt;RemoteTarget&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    let fields: Vec&lt;_&gt; = std::str::from_utf8(output)?</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        .split_terminator(&#39;\0&#39;)</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        .collect();</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    match fields[..] {</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        [&quot;present&quot;] =&gt; Ok(None),</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        [os, arch, cli, app] =&gt; RemoteTarget::parse(os, arch, cli, app).map(Some),</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        _ =&gt; bail!(&quot;remote did not return its installation target&quot;),</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td></td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>pub(in crate::lf::commands) fn install_bare(ssh: impl Fn() -&gt; Command, label: &amp;str) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    let script = format!(&quot;{}\n{BARE_PROBE}&quot;, lf_remote_path());</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    let output = run_ssh(</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        ssh(),</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        &amp;script,</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        Stdio::null(),</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        false,</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>        Duration::from_secs(20),</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    )?;</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    let Some(target) = bare_target(&amp;output)? else {</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    target.install(ssh(), None, false)?;</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    let schedule = format!(&quot;{} install schedule&quot;, sh_quote(&amp;target.cli));</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    if let Err(error) = run_ssh(</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        ssh(),</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        &amp;schedule,</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        Stdio::null(),</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        false,</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        Duration::from_secs(20),</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>    ) {</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        eprintln!(&quot;warning: could not schedule updates ({error}). Retry with `lf --machine {label} install schedule`&quot;);</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    Ok(())</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>}</td></tr>
 </tbody></table></div></div>
-<p>The path being deleted:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range">:1073-1098</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1073"><td class="lf-ln lf-ln-single">1073</td><td>async fn install_remote(target: &amp;str) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1074"><td class="lf-ln lf-ln-single">1074</td><td>    // Recheck on the target: another add may have installed it while we asked.</td></tr>
-<tr class="lf-code-row" data-line="1075"><td class="lf-ln lf-ln-single">1075</td><td>    let command = format!(</td></tr>
-<tr class="lf-code-row" data-line="1076"><td class="lf-ln lf-ln-single">1076</td><td>        &quot;{}; if ! command -v lf &gt;/dev/null 2&gt;&amp;1; then {INSTALL_COMMAND}; fi&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1077"><td class="lf-ln lf-ln-single">1077</td><td>        remote_path()</td></tr>
-<tr class="lf-code-row" data-line="1078"><td class="lf-ln lf-ln-single">1078</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="1079"><td class="lf-ln lf-ln-single">1079</td><td>    let status = tokio::process::Command::new(&quot;ssh&quot;)</td></tr>
-<tr class="lf-code-row" data-line="1080"><td class="lf-ln lf-ln-single">1080</td><td>        .args(loopflow_execution::machine_route::bounded_ssh_args(</td></tr>
-<tr class="lf-code-row" data-line="1081"><td class="lf-ln lf-ln-single">1081</td><td>            target, false,</td></tr>
-<tr class="lf-code-row" data-line="1082"><td class="lf-ln lf-ln-single">1082</td><td>        )?)</td></tr>
-<tr class="lf-code-row" data-line="1083"><td class="lf-ln lf-ln-single">1083</td><td>        .arg(command)</td></tr>
-<tr class="lf-code-row" data-line="1084"><td class="lf-ln lf-ln-single">1084</td><td>        .stdin(Stdio::null())</td></tr>
-<tr class="lf-code-row" data-line="1085"><td class="lf-ln lf-ln-single">1085</td><td>        .stdout(Stdio::inherit())</td></tr>
-<tr class="lf-code-row" data-line="1086"><td class="lf-ln lf-ln-single">1086</td><td>        .stderr(Stdio::inherit())</td></tr>
-<tr class="lf-code-row" data-line="1087"><td class="lf-ln lf-ln-single">1087</td><td>        .kill_on_drop(true)</td></tr>
-<tr class="lf-code-row" data-line="1088"><td class="lf-ln lf-ln-single">1088</td><td>        .status()</td></tr>
-<tr class="lf-code-row" data-line="1089"><td class="lf-ln lf-ln-single">1089</td><td>        .await</td></tr>
-<tr class="lf-code-row" data-line="1090"><td class="lf-ln lf-ln-single">1090</td><td>        .context(&quot;could not run remote installer&quot;)?;</td></tr>
-<tr class="lf-code-row" data-line="1091"><td class="lf-ln lf-ln-single">1091</td><td>    if !status.success() {</td></tr>
-<tr class="lf-code-row" data-line="1092"><td class="lf-ln lf-ln-single">1092</td><td>        return Err(anyhow!(</td></tr>
-<tr class="lf-code-row" data-line="1093"><td class="lf-ln lf-ln-single">1093</td><td>            &quot;remote installer failed on {target:?}; retry with `{}`&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1094"><td class="lf-ln lf-ln-single">1094</td><td>            install_command(target)</td></tr>
-<tr class="lf-code-row" data-line="1095"><td class="lf-ln lf-ln-single">1095</td><td>        ));</td></tr>
-<tr class="lf-code-row" data-line="1096"><td class="lf-ln lf-ln-single">1096</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1097"><td class="lf-ln lf-ln-single">1097</td><td>    Ok(())</td></tr>
-<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>}</td></tr>
+<p>The caller. <code>spawn_blocking</code> keeps <code>run_ssh</code>'s <code>block_on</code> and the release build's blocking HTTP client off the async worker; the failed-probe CLI test drives this line for real:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range">:531-550</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>                Err(error)</td></tr>
+<tr class="lf-code-row" data-line="532"><td class="lf-ln lf-ln-single">532</td><td>                    if error</td></tr>
+<tr class="lf-code-row" data-line="533"><td class="lf-ln lf-ln-single">533</td><td>                        .downcast_ref::&lt;ConnectionFailure&gt;()</td></tr>
+<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>                        .is_some_and(|failure| failure.kind == FailureKind::MissingLf)</td></tr>
+<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>                        &amp;&amp; !batch</td></tr>
+<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>                        &amp;&amp; !json</td></tr>
+<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>                        &amp;&amp; io::stdin().is_terminal()</td></tr>
+<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>                        &amp;&amp; io::stderr().is_terminal() =&gt;</td></tr>
+<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>                {</td></tr>
+<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>                    if !confirm_install(target)? {</td></tr>
+<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>                        return Err(error);</td></tr>
+<tr class="lf-code-row" data-line="542"><td class="lf-ln lf-ln-single">542</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>                    let ssh = install_ssh(target)?;</td></tr>
+<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>                    let name = label.clone();</td></tr>
+<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>                    tokio::task::spawn_blocking(move || super::install::install_bare(ssh, &amp;name))</td></tr>
+<tr class="lf-code-row" data-line="546"><td class="lf-ln lf-ln-single">546</td><td>                        .await??;</td></tr>
+<tr class="lf-code-row" data-line="547"><td class="lf-ln lf-ln-single">547</td><td>                    probe(target, false).await?</td></tr>
+<tr class="lf-code-row" data-line="548"><td class="lf-ln lf-ln-single">548</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="549"><td class="lf-ln lf-ln-single">549</td><td>                result =&gt; result?,</td></tr>
+<tr class="lf-code-row" data-line="550"><td class="lf-ln lf-ln-single">550</td><td>            };</td></tr>
 </tbody></table></div></div>
-<p>Why the test change is not optional — the one existing test that really promotes:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/tests/transport/ssh_shells.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/transport/ssh_shells.rs</span><span class="lf-codeblock-range">:403-408</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>#[test]</td></tr>
-<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>#[cfg_attr(</td></tr>
-<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>    target_os = &quot;macos&quot;,</td></tr>
-<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>    ignore = &quot;promotion needs a disposable Machine and sshd cannot nest inside test_network.py&quot;</td></tr>
-<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>)]</td></tr>
-<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -3,17 +3,15 @@</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td>use anyhow::{anyhow, bail, Context};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>use serde::{Deserialize, Serialize};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>use std::io::{self, IsTerminal, Write};</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>use std::process::{Command, Stdio};</td></tr>
+<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>use std::process::Command;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>use crate::lf::{MachineAuthCommand, MachineCommand, OndemandCommand};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>use loopflow_execution::machine::client::{service_is_stopped, Connection};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>use loopflow_execution::machine::connection::{</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    find_machine, install_command, local_machine, pinned_install_command, probe, probe_machine,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    report_version, update_command, verify_identity, ConnectionFailure, FailureKind,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    INSTALL_COMMAND,</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>    find_machine, local_machine, pinned_install_command, probe, probe_machine, report_version,</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>    update_command, verify_identity, ConnectionFailure, FailureKind,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="13"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="14"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>use loopflow_execution::machine::login;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>use loopflow_execution::machine::ssh::remote_path;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="15"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>use loopflow_execution::machine_route::bounded_ssh_args;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="16"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign"> </td><td>use loopflow_execution::ops::plan_hub;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="17"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>use loopflow_execution::store::Store;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -542,7 +540,10 @@ async fn run_async(cmd: &amp;MachineCommand, batch: bool, json: bool) -&gt; anyhow::Res</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="542" data-line="540"><td class="lf-ln lf-ln-old">542</td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign"> </td><td>                    if !confirm_install(target)? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="543" data-line="541"><td class="lf-ln lf-ln-old">543</td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign"> </td><td>                        return Err(error);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="544" data-line="542"><td class="lf-ln lf-ln-old">544</td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="545"><td class="lf-ln lf-ln-old">545</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    install_remote(target).await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="543"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign">+</td><td>                    let ssh = install_ssh(target)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="544"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign">+</td><td>                    let name = label.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="545"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign">+</td><td>                    tokio::task::spawn_blocking(move || super::install::install_bare(ssh, &amp;name))</td></tr>
+<tr class="lf-add lf-code-row" data-line="546"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">546</td><td class="lf-sign">+</td><td>                        .await??;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="546" data-line="547"><td class="lf-ln lf-ln-old">546</td><td class="lf-ln lf-ln-new">547</td><td class="lf-sign"> </td><td>                    probe(target, false).await?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="547" data-line="548"><td class="lf-ln lf-ln-old">547</td><td class="lf-ln lf-ln-new">548</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="548" data-line="549"><td class="lf-ln lf-ln-old">548</td><td class="lf-ln lf-ln-new">549</td><td class="lf-sign"> </td><td>                result =&gt; result?,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1002,12 +1003,7 @@ fn update(label: &amp;str) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1002" data-line="1003"><td class="lf-ln lf-ln-old">1002</td><td class="lf-ln lf-ln-new">1003</td><td class="lf-sign"> </td><td>        Ok((machine, rental.is_some()))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1003" data-line="1004"><td class="lf-ln lf-ln-old">1003</td><td class="lf-ln lf-ln-new">1004</td><td class="lf-sign"> </td><td>    })?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1004" data-line="1005"><td class="lf-ln lf-ln-old">1004</td><td class="lf-ln lf-ln-new">1005</td><td class="lf-sign"> </td><td>    let name = machine.name();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1005"><td class="lf-ln lf-ln-old">1005</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let ssh_args = bounded_ssh_args(&amp;machine.route, false)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1006"><td class="lf-ln lf-ln-old">1006</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let ssh = || {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1007"><td class="lf-ln lf-ln-old">1007</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut command = Command::new(&quot;ssh&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1008"><td class="lf-ln lf-ln-old">1008</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        command.args(&amp;ssh_args);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1009"><td class="lf-ln lf-ln-old">1009</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        command</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1010"><td class="lf-ln lf-ln-old">1010</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1006"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1006</td><td class="lf-sign">+</td><td>    let ssh = install_ssh(&amp;machine.route)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1011" data-line="1007"><td class="lf-ln lf-ln-old">1011</td><td class="lf-ln lf-ln-new">1007</td><td class="lf-sign"> </td><td>    let remote = RemoteInstall::probe(ssh(), &amp;machine.id, private)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1012" data-line="1008"><td class="lf-ln lf-ln-old">1012</td><td class="lf-ln lf-ln-new">1008</td><td class="lf-sign"> </td><td>        .with_context(|| format!(&quot;inspect {name} before updating it&quot;))?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1013" data-line="1009"><td class="lf-ln lf-ln-old">1013</td><td class="lf-ln lf-ln-new">1009</td><td class="lf-sign"> </td><td>    let local = crate::build_info::BUILD_VERSION;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1058,7 +1054,10 @@ fn local_status(machine: Machine) -&gt; MachineStatus {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1058" data-line="1054"><td class="lf-ln lf-ln-old">1058</td><td class="lf-ln lf-ln-new">1054</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1059" data-line="1055"><td class="lf-ln lf-ln-old">1059</td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1060" data-line="1056"><td class="lf-ln lf-ln-old">1060</td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign"> </td><td>fn confirm_install(target: &amp;str) -&gt; anyhow::Result&lt;bool&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1061"><td class="lf-ln lf-ln-old">1061</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    eprint!(&quot;No lf on {target}. Install it with the published installer? [Y/n]: &quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1057"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign">+</td><td>    eprint!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>        &quot;No lf on {target}. Install lf {}? [Y/n]: &quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>        crate::build_info::BUILD_VERSION</td></tr>
+<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>    );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1062" data-line="1061"><td class="lf-ln lf-ln-old">1062</td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign"> </td><td>    io::stderr().flush()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1063" data-line="1062"><td class="lf-ln lf-ln-old">1063</td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign"> </td><td>    let mut answer = String::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1064" data-line="1063"><td class="lf-ln lf-ln-old">1064</td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign"> </td><td>    if io::stdin().read_line(&amp;mut answer)? == 0 {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1070,31 +1069,13 @@ fn confirm_install(target: &amp;str) -&gt; anyhow::Result&lt;bool&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1070" data-line="1069"><td class="lf-ln lf-ln-old">1070</td><td class="lf-ln lf-ln-new">1069</td><td class="lf-sign"> </td><td>    ))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1071" data-line="1070"><td class="lf-ln lf-ln-old">1071</td><td class="lf-ln lf-ln-new">1070</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1072" data-line="1071"><td class="lf-ln lf-ln-old">1072</td><td class="lf-ln lf-ln-new">1071</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1073"><td class="lf-ln lf-ln-old">1073</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>async fn install_remote(target: &amp;str) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1074"><td class="lf-ln lf-ln-old">1074</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // Recheck on the target: another add may have installed it while we asked.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1075"><td class="lf-ln lf-ln-old">1075</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let command = format!(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1076"><td class="lf-ln lf-ln-old">1076</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        &quot;{}; if ! command -v lf &gt;/dev/null 2&gt;&amp;1; then {INSTALL_COMMAND}; fi&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1077"><td class="lf-ln lf-ln-old">1077</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        remote_path()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1078"><td class="lf-ln lf-ln-old">1078</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    );</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1079"><td class="lf-ln lf-ln-old">1079</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let status = tokio::process::Command::new(&quot;ssh&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1080"><td class="lf-ln lf-ln-old">1080</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .args(loopflow_execution::machine_route::bounded_ssh_args(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1081"><td class="lf-ln lf-ln-old">1081</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            target, false,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1082"><td class="lf-ln lf-ln-old">1082</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        )?)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1083"><td class="lf-ln lf-ln-old">1083</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .arg(command)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1084"><td class="lf-ln lf-ln-old">1084</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .stdin(Stdio::null())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1085"><td class="lf-ln lf-ln-old">1085</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .stdout(Stdio::inherit())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1086"><td class="lf-ln lf-ln-old">1086</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .stderr(Stdio::inherit())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1087"><td class="lf-ln lf-ln-old">1087</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .kill_on_drop(true)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1088"><td class="lf-ln lf-ln-old">1088</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .status()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1089"><td class="lf-ln lf-ln-old">1089</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .await</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1090"><td class="lf-ln lf-ln-old">1090</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .context(&quot;could not run remote installer&quot;)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1091"><td class="lf-ln lf-ln-old">1091</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if !status.success() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1092"><td class="lf-ln lf-ln-old">1092</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Err(anyhow!(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1093"><td class="lf-ln lf-ln-old">1093</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;remote installer failed on {target:?}; retry with `{}`&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1094"><td class="lf-ln lf-ln-old">1094</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            install_command(target)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1095"><td class="lf-ln lf-ln-old">1095</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1096"><td class="lf-ln lf-ln-old">1096</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1097"><td class="lf-ln lf-ln-old">1097</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1072"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1072</td><td class="lf-sign">+</td><td>fn install_ssh(target: &amp;str) -&gt; anyhow::Result&lt;impl Fn() -&gt; Command + &#39;static&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1073"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign">+</td><td>    let args = bounded_ssh_args(target, false)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1074"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign">+</td><td>    Ok(move || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1075"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign">+</td><td>        let mut command = Command::new(&quot;ssh&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1076"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1076</td><td class="lf-sign">+</td><td>        command.args(&amp;args);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1077"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1077</td><td class="lf-sign">+</td><td>        command</td></tr>
+<tr class="lf-add lf-code-row" data-line="1078"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1078</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1098" data-line="1079"><td class="lf-ln lf-ln-old">1098</td><td class="lf-ln lf-ln-new">1079</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1099" data-line="1080"><td class="lf-ln lf-ln-old">1099</td><td class="lf-ln lf-ln-new">1080</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1100" data-line="1081"><td class="lf-ln lf-ln-old">1100</td><td class="lf-ln lf-ln-new">1081</td><td class="lf-sign"> </td><td>fn default_label(target: &amp;str) -&gt; String {</td></tr>
 </tbody></table></div></div>
 
 <h2>Review targets</h2>
-<p>None were recorded; this is the first pass and it precedes code. The plan's acceptance commands were rewritten to match the new test names and to stop suggesting <code>--ignored</code> on macOS.</p>
+<p>None were recorded in <code>plan.md</code>. Checked against the plan's outcome instead:</p>
+<table>
+<tr><th>Behavior</th><th>Evidence</th><th></th></tr>
+<tr><td>Bare host gets the driver's build through <code>remote.rs</code></td><td><code>install_remote</code>, <code>INSTALL_COMMAND</code> and <code>remote_path</code> imports removed from <code>machine.rs</code>; <code>install_bare</code> is the only yes-path</td><td>met</td></tr>
+<tr><td>Probe picks the destination and rechecks for <code>lf</code></td><td><code>bare_probe_selects_the_destination_and_rechecks_for_lf</code> passes here</td><td>met</td></tr>
+<tr><td>Promotion without an expected identity</td><td><code>remote_promotion_checks_the_candidate_before_replacing_the_cli</code> (bare leg) passes here</td><td>met</td></tr>
+<tr><td>No nested-runtime panic</td><td><code>broken_existing_lf_and_failed_install_do_not_register_a_machine</code> reaches <code>run_ssh</code> through the real CLI</td><td>met (see run note in <code>plan.md</code>)</td></tr>
+<tr><td>Decline, <code>-b</code>, <code>--json</code>, no terminal never install</td><td><code>missing_lf_never_installs…</code>, <code>interactive_add_offers_this_build…</code></td><td>met</td></tr>
+<tr><td>Confirmed install ends with matching builds</td><td><code>ssh_shells::machine_add_bare_host_over_ssh_installs_the_drivers_build</code></td><td><strong>deferred to Linux CI</strong> — ignored on macOS by rule</td></tr>
+<tr><td>No real schedule written by tests</td><td>The SSH fixture forces <code>LF_HOME</code> = temp Home, so <code>install schedule</code> takes its private no-op branch</td><td>met by reading</td></tr>
+</table>
 
 <h2>Findings</h2>
-<div class="lf-decision" data-decision-id="f1">
+<p>All below the bar for another pass. They sit in <code>plan.md</code> → Deferred findings for <code>ship-review</code>.</p>
+<div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Tests would run real promotion on a live Mac</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Silence after answering yes</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> <code>AGENTS.md</code> forbids <code>lf install promote</code> on the live Machine. The yes-path now lives in <code>ssh_shells</code> under the same macOS <code>ignore</code>; <code>machine_commands.rs</code> keeps decline, non-terminal, and a failed-probe leg (fake <code>uname</code> → <code>SunOS</code>) that still drives the real <code>install_bare</code> and so catches the nested-runtime panic.</p>
+<p><em>This work if wanted (one line).</em> After <code>y</code> the terminal shows nothing until the Machine row prints — up to minutes for a DMG fetch and transfer. The deleted installer streamed its output. <code>lf machine update</code> prints <code>mini: 0.16.0 → 0.17.0</code> before the same wait; add could print <code>Installing lf &lt;version&gt; on mini…</code>.</p>
 </div>
-  <div data-choice="f1" data-label="Tests would run real promotion on a live Mac">
+  <div data-choice="b1" data-label="Silence after answering yes">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Driver re-deriving the host&#39;s install rules</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A failed install does not say what failed</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> Private-Home detection and the <code>install.sh</code> env knobs are cut from the probe. Cost accepted: a host that lands in a private Home (no real case found) gets a CLI-only install after an unneeded DMG fetch on macOS.</p>
+<p><em>This work if wanted (one <code>with_context</code>).</em> Errors surface bare: <code>remote command failed (exit status: 1): …</code> or <code>remote must run macOS or Linux</code>. <code>update</code> wraps the same errors with <code>could not update mini; …</code>. The old path said <code>remote installer failed on "mini"</code>.</p>
 </div>
-  <div data-choice="f2" data-label="Driver re-deriving the host&#39;s install rules">
+  <div data-choice="b2" data-label="A failed install does not say what failed">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Schedule as a flag in the shared promotion script</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> One extra SSH command from <code>install_bare</code> replaces a script flag plus stderr parsing. Rentals and <code>machine update</code> are untouched by construction.</p>
-</div>
-  <div data-choice="f3" data-label="Schedule as a flag in the shared promotion script">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="b3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Non-interactive hint still installs the latest release</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Open, this work if wanted (about ten lines and one test row).</em> <code>lf machine add -b</code>, <code>--json</code>, and <code>lf machine ls --check</code> still tell people to run <code>curl …/latest/download/install.sh | sh</code> over SSH — the skew this Task removes, one path over. The tension is real: that command is the only fix that works without a terminal, and agents run <code>-b</code>. Pointing the hint at interactive <code>lf machine add</code> strands them; a consent flag (<code>--install</code>) is new behavior. Plan keeps the hint as is.</p>
+<p><em>Carried from the plan review; recorded assumption is to leave it.</em> <code>lf machine add -b</code>, <code>--json</code> and <code>lf machine ls --check</code> still print the <code>curl …/latest/…</code> command. It is the only fix that works without a terminal; <code>lf machine update</code> repairs the skew.</p>
 </div>
-  <div data-choice="f4" data-label="Non-interactive hint still installs the latest release">
+  <div data-choice="b3" data-label="Non-interactive hint still installs the latest release">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="b4">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Matching builds decay after the first scheduled update</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, product question.</em> The new host follows <code>stable</code>; a driver on <code>dev</code> moves daily. A day later <code>lf machine ls --check mini</code> says the versions differ again and <code>lf machine update mini</code> repairs it. Should an added Machine follow its driver rather than its own stream?</p>
+<p><em>Separate outcome, product question.</em> The new host follows <code>stable</code>; a driver on <code>dev</code> moves daily. Should an added Machine follow its driver rather than its own stream?</p>
 </div>
-  <div data-choice="f5" data-label="Matching builds decay after the first scheduled update">
+  <div data-choice="b4" data-label="Matching builds decay after the first scheduled update">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="b5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Rental bootstrap is a bare-host install with the arch known</span>
+    <span class="lf-decision-title">Rental bootstrap is a bare install with the arch known</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> Folding <code>bootstrap_rental</code> into <code>install_bare</code> costs one probe round trip per rental and touches the Daytona redaction path.</p>
+<p><em>Separate outcome, small.</em> <code>promote_remote</code>'s <code>Option&lt;&amp;RemoteTarget&gt;</code> is <code>None</code> only for rentals, which keep an unprobed <code>"$HOME/.local/bin/lf"</code>. Folding costs one probe round trip per rental and touches the Daytona redaction path.</p>
 </div>
-  <div data-choice="f6" data-label="Rental bootstrap is a bare-host install with the arch known">
+  <div data-choice="b5" data-label="Rental bootstrap is a bare install with the arch known">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1350,12 +1470,13 @@ button.lf-mark-number {
 
 <h3>Notes</h3>
 <ul>
-<li>A headless Mac may refuse the server until someone approves Loopflow in Login Items. Add succeeds; the first <code>lf --machine mini …</code> reports it. Same as <code>install.sh</code> today.</li>
-<li>Runtime split: the plan now allows either moving <code>Add</code> out of <code>block_on</code> or <code>spawn_blocking</code> around <code>install_bare</code>, whichever is the smaller diff.</li>
-<li>No irreversible choices: no schema, no wire DTO, no change to <code>release/install.sh</code>.</li>
+<li><code>BARE_PROBE</code> searches <code>lf_remote_path()</code>; the connection probe that reported <code>MissingLf</code> may search a wider path. If they ever disagree, add ends with the second probe's error and registers nothing. No real case.</li>
+<li>A headless Mac may refuse the server until Loopflow is approved in Login Items. Add succeeds; the first <code>lf --machine mini …</code> reports it.</li>
+<li>No irreversible choices: no schema, no wire DTO, no change to <code>release/install.sh</code> or <code>PROMOTE</code>'s body.</li>
+<li>The plan asks for <code>lf security-review</code> before shipping; remote shell paths changed.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/900b91-install-the-driver","work":{"kind":"task","issue":"900b91"},"steer":{"kind":"work","work_id":"900b9135-17c1-83c0-95db-5d506c667700"},"operations":[],"images":[],"base":"123bd0fe12d66c98825dd2759133fafebf38071d","head":"123bd0fe1","path":".lf/scratch/concept-review.html","build_id":"de26a0556d100723","controls":[{"kind":"choice","id":"f1","label":"Tests would run real promotion on a live Mac","reference":"`.lf/scratch/concept-review.html` § Tests would run real promotion on a live Mac: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Driver re-deriving the host's install rules","reference":"`.lf/scratch/concept-review.html` § Driver re-deriving the host's install rules: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Schedule as a flag in the shared promotion script","reference":"`.lf/scratch/concept-review.html` § Schedule as a flag in the shared promotion script: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Non-interactive hint still installs the latest release","reference":"`.lf/scratch/concept-review.html` § Non-interactive hint still installs the latest release: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Matching builds decay after the first scheduled update","reference":"`.lf/scratch/concept-review.html` § Matching builds decay after the first scheduled update: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Rental bootstrap is a bare-host install with the arch known","reference":"`.lf/scratch/concept-review.html` § Rental bootstrap is a bare-host install with the arch known: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/900b91-install-the-driver","work":{"kind":"task","issue":"900b91"},"steer":{"kind":"work","work_id":"900b9135-17c1-83c0-95db-5d506c667700"},"operations":[],"images":[],"base":"123bd0fe12d66c98825dd2759133fafebf38071d","head":"58d807920","path":".lf/scratch/concept-review.html","build_id":"cec7a8cdaa7bf8ab","controls":[{"kind":"choice","id":"b1","label":"Silence after answering yes","reference":"`.lf/scratch/concept-review.html` § Silence after answering yes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"A failed install does not say what failed","reference":"`.lf/scratch/concept-review.html` § A failed install does not say what failed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"Non-interactive hint still installs the latest release","reference":"`.lf/scratch/concept-review.html` § Non-interactive hint still installs the latest release: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"Matching builds decay after the first scheduled update","reference":"`.lf/scratch/concept-review.html` § Matching builds decay after the first scheduled update: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"Rental bootstrap is a bare install with the arch known","reference":"`.lf/scratch/concept-review.html` § Rental bootstrap is a bare install with the arch known: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

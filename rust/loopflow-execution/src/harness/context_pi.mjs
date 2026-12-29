@@ -90,14 +90,16 @@ export default function (pi) {
     await pi.sendMessage({ customType: "loopflow-steer", content: text, display: true },
       { triggerTurn: true });
   }, log, async (thread, steps) => {
-    // The server sends the Task's whole current run each time; an entry is
+    // The server replays runs visible to this session. Each entry is
     // kept once, never sent to the model, and starts no turn.
     if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
     const held = new Set(sessionManager.getEntries()
       .filter((entry) => entry.type === "custom" && entry.customType === "loopflow-step")
       .map((entry) => entry.data?.key));
     for (const step of steps) {
-      if (!held.has(step.key)) pi.appendEntry("loopflow-step", step);
+      if (held.has(step.key)) continue;
+      pi.appendEntry("loopflow-step", step);
+      held.add(step.key);
     }
   }) : null;
   modelSocket(wake, async (thread, provider, id) => {

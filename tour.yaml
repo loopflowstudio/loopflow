@@ -1,0 +1,19 @@
+at: de57091ca21c3e04ba43efd688a3f84a1cbfdc61
+first:
+  - path: release/unreleased/page-operations-repository.md
+    why: what changes for users and upgrade
+  - path: docs/server.md
+    why: the repository rule for page operations
+  - path: rust/loopflow/src/lf/commands/page/operations.rs
+    why: frozen operations name a RepositoryId
+  - path: rust/loopflow/src/server/page_grant.rs
+    why: grants scoped to repository
+  - path: rust/loopflow/src/server/service.rs
+    why: serving Machine resolves its own plan
+  - path: rust/loopflow/src/server/loopback.rs
+    why: loopback derives checkout from file path
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: regenerated wire fixtures

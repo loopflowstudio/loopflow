@@ -12,7 +12,7 @@ use super::provider_launch::LaunchContext;
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
 use crate::agent::AgentConfig;
-use crate::harness::exit::{attachment_lost, finish_attachment, finish_capture, observe_exit};
+use crate::harness::exit::{departure, finish_attachment, finish_capture, observe_exit};
 use crate::harness::Recording;
 use crate::os_process::ProviderLaunch;
 use crate::process::LfProcessRuntime;
@@ -400,10 +400,10 @@ pub struct NativeOutcome {
 
 impl NativeOutcome {
     pub fn capture_outcome(&self) -> &'static str {
-        if self.status.success() || self.interrupted {
-            "completed"
-        } else {
+        if self.failed() {
             "failed"
+        } else {
+            "completed"
         }
     }
 
@@ -711,7 +711,7 @@ fn run_client(
     let mut owner = launch.recording.clone();
     let mut config = launch.config.clone();
     while let Ok(status) = &result {
-        if status.interrupted || crate::agent::interrupted() {
+        if status.interrupted || status.moved.is_some() || crate::agent::interrupted() {
             break;
         }
         let (thread, steers) = match wake.target() {
@@ -914,7 +914,7 @@ fn run_provider(
             return;
         };
         checked = std::time::Instant::now();
-        if attachment_lost(attachment).unwrap_or(false) {
+        if departure(attachment).is_some() {
             // SAFETY: kill reads no memory; `pid` is this process's unreaped child.
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
         }

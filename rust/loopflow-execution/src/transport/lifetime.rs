@@ -90,12 +90,11 @@ impl Client {
             return Ok(false);
         }
         state.attached = None;
+        let Some(notice) = notice else {
+            return Ok(false);
+        };
         // Keep the known move even if recording the exit later takes too long.
-        state.departure = Some(Settled {
-            code: 0,
-            moved: notice.is_some(),
-            lines: notice.into_iter().collect(),
-        });
+        state.departure = Some(Settled::departure(notice));
         Ok(true)
     }
 }
@@ -342,14 +341,13 @@ mod tests {
         assert_eq!(read(), Some(124));
     }
 
-    #[test]
-    fn client_retirement_waits_for_a_readable_store_and_keeps_its_move_notice() {
+    fn attached_client(
+        store: &super::SqliteStore,
+    ) -> (super::Client, String, super::SessionAttachment) {
         use super::{Client, ClientState};
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         let session = store.test_session("moving", &crate::session_record::new_artifact_key());
         let attachment = attachment::claim_session_attachment(
-            &store,
+            store,
             &session.id,
             None,
             &store.test_lf_process(),
@@ -360,6 +358,33 @@ mod tests {
             departure: None,
             wake: None,
         }));
+        (client, session.id.to_string(), attachment)
+    }
+
+    #[test]
+    fn release_without_a_move_leaves_the_exit_to_the_child() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
+        let (client, session, attachment) = attached_client(&store);
+        attachment::finish_session_attachment(
+            &store,
+            &session,
+            &attachment,
+            "interrupted",
+            None,
+            || Ok(false),
+        )
+        .unwrap();
+        assert!(!client.check(&store).unwrap());
+        assert!(!client.attached());
+        assert!(client.take_departure().is_none());
+    }
+
+    #[test]
+    fn client_retirement_waits_for_a_readable_store_and_keeps_its_move_notice() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
+        let (client, session, attachment) = attached_client(&store);
         assert!(!client.check(&store).unwrap());
         store
             .conn
@@ -377,7 +402,7 @@ mod tests {
             .unwrap();
         attachment::finish_session_attachment(
             &store,
-            &session.id,
+            &session,
             &attachment,
             "completed",
             Some(&crate::process::Departure::Terminal {

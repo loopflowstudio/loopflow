@@ -1777,3 +1777,51 @@ while [ ! -f finish ]; do sleep 0.02; done"#,
     drop(watch);
     registry.close();
 }
+
+#[test]
+fn initial_attach_waits_for_settlement_even_with_closed_stdin() {
+    use super::super::relay::{attach_with_terminal, RelayInput};
+    use super::{Answer, Answered, REVISION};
+
+    let _ledger = TestLedgerGuard::new();
+    let store = crate::journal::process_ledger().unwrap();
+    let terminal = TerminalId::new();
+    store.create_terminal(&terminal, BUILD).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(super::entrance().unwrap()).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let request = super::named(&terminal);
+    let ended = terminal.clone();
+    let server = std::thread::spawn(move || {
+        // The first Waiting starts reconnect. The second makes it poll stdin.
+        for answer in [Answered::Waiting, Answered::Waiting, Answered::Ended] {
+            let mut accepted = None;
+            wait_until("viewer connection", || {
+                accepted = listener.accept().ok();
+                accepted.is_some()
+            });
+            let (mut socket, _) = accepted.unwrap();
+            let mut line = vec![0; request.len()];
+            socket.read_exact(&mut line).unwrap();
+            assert_eq!(line, request);
+            if matches!(answer, Answered::Ended) {
+                store.end_terminal(&ended, Some(24)).unwrap();
+            }
+            socket
+                .write_all(&super::wire::line(&Answer {
+                    answer,
+                    revision: REVISION,
+                }))
+                .unwrap();
+        }
+    });
+    let error =
+        attach_with_terminal(&terminal, None, None, &mut RelayInput::new(true)).unwrap_err();
+    assert_eq!(
+        error
+            .downcast_ref::<crate::process::CommandExit>()
+            .unwrap()
+            .0,
+        24
+    );
+    server.join().unwrap();
+}

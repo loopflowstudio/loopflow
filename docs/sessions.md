@@ -524,21 +524,28 @@ pending until delivery is recorded.
   reaches a breakpoint, fails, merges or closes. A
   steer for a child stays with the child.
 - **Flow steps** show in a Task's open work sessions as the run moves, and
-  none of them takes a turn or a token. Leave a Pi conversation open over an
-  overnight loop and its transcript reads:
+  none of them enters model context, takes a turn, or uses a token. Leave a Pi
+  conversation open over a loop—even if a run dies mid-step and recovery
+  retries it—and its transcript reads:
 
   ```
   LOO-1145 · build (lfp_3f…) · implement · pass 4 started
   LOO-1145 · build (lfp_3f…) · implement · pass 4 succeeded · 18m
   LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 started
+  LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 unknown · 2m
+  LOO-1145 · build (lfp_3f…) · unknown at loop-or-next · pass 4 · 20m
+  LOO-1145 · build (lfp_9a…) · loop-or-next · pass 4 started
   ```
 
-  A Pi conversation reopened mid-run shows the current run's lines from the
-  start, once each. A recorded run end limits those lines to conversations
-  that were open during the run. Claude shows the newest line in its status bar,
-  under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf run show <run-id>` only. The run settling
-  does not wake an idle conversation; it shows at the next prompt.
+  A Pi conversation that was open during a run shows that run's recorded ending
+  once before a replacement run starts, even when recovery retries in the same
+  pass or the server restarts between observations. A conversation opened after
+  the earlier run ended starts with the replacement run and shows its lines
+  from the start, once each. Claude shows only the newest line in its status
+  bar (under your own `statusLine` when you have one), moving to the
+  replacement run once it starts a step. Codex, OpenCode and Antigravity show
+  steps in Desktop and `lf run show <run-id>` only. The run settling does not
+  wake an idle conversation; it shows at the next prompt.
 - **A Task's first open.** `lf run` prepares the conversation without starting
   its provider. Selecting a never-started or dormant Task opens **Chat** with
   its saved transcript or an empty composer. A board prepares a missing Session

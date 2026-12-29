@@ -1164,19 +1164,24 @@ button.lf-mark-number {
 </p>
 
 <p>
-  <strong>Review stage:</strong> Pre-implementation plan review (no production diff yet;
-  <code>## Review targets</code> is not yet populated in <code>.lf/scratch/plan.md</code>).
+  <strong>Review stage:</strong> Built code review against <code>HEAD</code>
+  (<code>e20ed0b54</code>, Pass 1 complete). No unmet items in <code>## Review targets</code>;
+  earlier plan-review recommendations (deleting <code>Meta.direct</code> and adding unit coverage
+  for stale wake-preparation receipts, <code>readopt</code> identity recovery, live-upgrade
+  <code>meta.json</code> tolerance, and orphaned shell adoption) are committed and verified.
 </p>
 
-<h2>Domain vs. code concepts</h2>
+<h2>Domain vs. code concepts at <code>e20ed0b54</code></h2>
 
 <p>
-  In the domain model after LOO-1259 (<code>3ba7c6859</code>), every held terminal has one holder
-  and at most two kinds of occupant: a <strong>Desktop shell</strong> (<code>Registry::start</code>,
-  no provider receipt) or a <strong>direct held Session</strong>
-  (<code>Registry::start_session</code>, owns a <code>ProviderReceipt</code> in
-  <code>exit-record.json</code> plus viewer return lines in <code>native-client.json</code>).
-  There is no longer a third category of "indirect pre-LOO-1259 CLI re-exec launcher."
+  After LOO-1259 (<code>3ba7c6859</code>) and this cleanup (<code>e20ed0b54</code>), every held
+  terminal has one holder and at most two kinds of occupant: a <strong>Desktop shell</strong>
+  (<code>Registry::start</code>, writes <code>meta.json</code> with <code>session: None</code>, no
+  <code>exit-record.json</code>) or a <strong>direct held Session</strong>
+  (<code>Registry::start_session</code>, writes <code>meta.json</code> with
+  <code>session: Some(id)</code> plus child-scoped <code>exit-record.json</code> and
+  <code>native-client.json</code>). The retired pre-LOO-1259 third category ("CLI re-exec launcher")
+  has no remaining reader or coexistence flag.
 </p>
 
 <table>
@@ -1184,304 +1189,377 @@ button.lf-mark-number {
     <tr>
       <th>Concept</th>
       <th>Domain truth</th>
-      <th>Current code</th>
+      <th>Code at <code>e20ed0b54</code></th>
       <th>Alignment</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td><code>ProviderReceipt</code></td>
-      <td>Pairs the holder start <code>request</code> with <code>ExitSettlement</code> so restart adoption detects a crash mid-wake-preparation.</td>
-      <td><code>request: Option&lt;String&gt;</code> with <code>#[serde(default)]</code> + <code>capture: Option&lt;LegacyExitRecord&gt;</code> fallback.</td>
-      <td><strong>Mismatch</strong> — legacy shim (fixed in plan).</td>
+      <td>Child-scoped receipt pairing holder start <code>request</code> with <code>ExitSettlement</code> so restart adoption detects a crash mid-wake-preparation.</td>
+      <td><code>ProviderReceipt { request: String, #[serde(flatten)] exit: ExitSettlement }</code>; <code>LegacyExitRecord</code> and <code>capture</code> deleted; <code>ProviderReceipt::read</code> delegates directly to <code>hosted::read_kept</code>.</td>
+      <td><strong>Aligned</strong> — single owner of current direct-launch receipts; legacy receipts without <code>request</code> read as <code>None</code>.</td>
     </tr>
     <tr>
       <td><code>ExitSettlement</code></td>
-      <td>Harness-side settlement payload (<code>session</code>, <code>attachment</code>, <code>provider</code>, <code>client</code>, <code>cwd</code>, <code>capture_key</code>).</td>
-      <td>Carries dead <code>diagnostics: Option&lt;(PathBuf, u64)&gt;</code> (always <code>None</code>) and no-op <code>#[serde(default)]</code> on <code>capture_key</code>.</td>
-      <td><strong>Mismatch</strong> — legacy shim (fixed in plan).</td>
+      <td>Harness-side settlement payload (<code>session</code>, <code>attachment</code>, <code>provider</code>, <code>client</code>, <code>cwd</code>, <code>capture_key</code>), all six fields actively consumed.</td>
+      <td>Dead <code>diagnostics: Option&lt;(PathBuf, u64)&gt;</code>, unreachable diagnostics branch in <code>settle_exit</code>, and redundant <code>#[serde(default)]</code> on <code>capture_key</code> deleted.</td>
+      <td><strong>Aligned</strong> — zero unused fields or legacy fallback branches.</td>
     </tr>
     <tr>
-      <td><code>Meta</code> vs. <code>Meta.direct</code></td>
-      <td><code>meta.json</code> records terminal-level start identity (<code>session</code>, <code>request</code>). Presence of <code>exit-record.json</code> already owns "this terminal hosts a Session provider."</td>
-      <td><code>Meta</code> carries a third migration-era flag <code>#[serde(default)] direct: bool</code> used in <code>adopt</code>, <code>retry</code>, and <code>readopt</code>.</td>
-      <td><strong>Mismatch (missed in initial plan)</strong> — plan kept <code>Meta.direct</code> as a "Session vs. shell" discriminator; in reality it is a pre-LOO-1259 coexistence guard that leaks orphaned Desktop shells on crash.</td>
+      <td><code>Meta</code> vs. <code>ProviderReceipt</code> ownership</td>
+      <td><code>meta.json</code> owns terminal-lifetime identity (<code>session</code>, initial <code>request</code>); <code>exit-record.json</code> presence owns whether the terminal hosts a Session provider.</td>
+      <td><code>Meta.direct</code> deleted; <code>readopt</code> recovers child identity whenever <code>ProviderReceipt::read</code> succeeds; <code>adopt</code> and <code>retry</code> settle any <code>held_terminals</code> row absent from a live holder's inventory.</td>
+      <td><strong>Aligned</strong> — single owner per concern; orphaned Desktop shells are now cleaned up on restart, and existing post-LOO-1259 <code>meta.json</code> files with <code>"direct"</code> still deserialize cleanly.</td>
     </tr>
     <tr>
       <td><code>exit-record.json</code> vs. <code>native-client.json</code></td>
-      <td>Settlement receipt (lives until SQLite/capture commits) vs. viewer return instructions (removed when exit text drains).</td>
-      <td>Two small files in <code>&lt;holder-state&gt;/&lt;terminal&gt;/</code> with separate removal points.</td>
+      <td>Settlement receipt (lives until SQLite/capture commits) vs. viewer return instructions (removed when <code>finish_client</code> drains exit text).</td>
+      <td>Two separate files in <code>&lt;holder-state&gt;/&lt;terminal&gt;/</code> with distinct removal points.</td>
       <td><strong>Aligned</strong> — distinct lifecycles; keep separate.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch &amp; recommendation: <code>Meta.direct</code> is a pre-LOO-1259 shim, not a shell-vs-Session concept</h2>
+<h2>Biggest mismatch (resolved in <code>e20ed0b54</code>): legacy receipt shims and <code>Meta.direct</code></h2>
 
 <p>
-  The initial plan marked <code>Meta.direct</code> as <em>survives</em> on the assumption that it
-  separates held Sessions from Desktop shells during <code>adopt</code>, <code>retry</code>, and
-  <code>readopt</code>. Inspecting all three read sites shows the opposite:
+  Before <code>e20ed0b54</code>, pre-LOO-1259 launcher compatibility was split across three places:
+  <code>ProviderReceipt</code> (optional <code>request</code> + <code>LegacyExitRecord</code>),
+  <code>ExitSettlement.diagnostics</code> (always <code>None</code>), and
+  <code>Meta.direct</code> (which skipped settling running rows in <code>adopt</code>/<code>retry</code>
+  when a live holder lacked them, stranding orphaned Desktop shells whose server crashed between
+  <code>create_terminal</code> and <code>client.start</code>). All three are now collapsed into
+  the direct-launch model:
 </p>
-
-<ol>
-  <li>
-    <strong><code>readopt()</code></strong> already checks
-    <code>ProviderReceipt::read(&amp;exit_record_file(place, terminal))</code> immediately inside
-    <code>if meta.direct</code>. Desktop shells never write <code>exit-record.json</code>, so
-    <code>ProviderReceipt::read</code> is already <code>None</code> for every shell. The
-    <code>meta.direct</code> guard existed only to skip <em>pre-LOO-1259</em> Session receipts whose
-    holder lacked <code>ChildIdentity.started_at</code> — which <code>ProviderReceipt::read</code>
-    will now reject anyway once <code>request: String</code> is required.
-  </li>
-  <li>
-    <strong><code>adopt()</code> and <code>retry()</code></strong> cite the true reason right in
-    the comment: <code>// A launcher from an older build could be establishing its own record.</code>
-    Because <code>Registry::open</code> holds the exclusive Machine server lock, no concurrent
-    process starts terminals on a live holder during startup. Skipping
-    <code>place.claimed() &amp;&amp; !meta.direct</code> does not protect running Desktop shells (live
-    shells are already in <code>known</code> from <code>client.list()</code>); it only causes
-    orphaned Desktop shells whose server crashed between <code>create_terminal</code> and
-    <code>client.start</code> to stay stuck as "running" in <code>held_terminals</code> until the
-    holder exits.
-  </li>
-  <li>
-    <strong>Live-upgrade safety:</strong> Removing <code>direct: bool</code> from <code>Meta</code>
-    is non-breaking during <code>lf install</code> — serde ignores unknown <code>"direct"</code>
-    fields in post-LOO-1259 <code>meta.json</code> files already on disk.
-  </li>
-</ol>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Current code on disk (<code>Meta.direct</code> + legacy receipt shims)</h4>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:77-86</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>#[derive(Debug, Clone, Serialize, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>struct Meta {</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    session: Option&lt;LfSessionId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    /// Identifies the start; repeating it answers this terminal.</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    request: String,</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    #[serde(default)]</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    direct: bool,</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td></td></tr>
+    <h4>Base (<code>3c76173e3</code>): <code>Meta.direct</code> + <code>LegacyExitRecord</code> + adoption bypass</h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:77-135 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-single">77</td><td>#[derive(Debug, Clone, Serialize, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-single">78</td><td>struct Meta {</td></tr>
+<tr class="lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-single">79</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-single">80</td><td>    session: Option&lt;LfSessionId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-single">81</td><td>    /// Identifies the start; repeating it answers this terminal.</td></tr>
+<tr class="lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-single">82</td><td>    request: String,</td></tr>
+<tr class="lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-single">83</td><td>    #[serde(default)]</td></tr>
+<tr class="lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-single">84</td><td>    direct: bool,</td></tr>
+<tr class="lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-single">85</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-single">86</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="87"><td class="lf-ln lf-ln-single">87</td><td>impl Meta {</td></tr>
+<tr class="lf-code-row" data-old-line="88"><td class="lf-ln lf-ln-single">88</td><td>    fn path(place: &amp;Place, terminal: &amp;TerminalId) -&gt; PathBuf {</td></tr>
+<tr class="lf-code-row" data-old-line="89"><td class="lf-ln lf-ln-single">89</td><td>        place.terminal(terminal.as_str()).join(&quot;meta.json&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-single">91</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-single">92</td><td>    fn read(place: &amp;Place, terminal: &amp;TerminalId) -&gt; Option&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="93"><td class="lf-ln lf-ln-single">93</td><td>        let bytes = std::fs::read(Self::path(place, terminal)).ok()?;</td></tr>
+<tr class="lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-single">94</td><td>        serde_json::from_slice(&amp;bytes).ok()</td></tr>
+<tr class="lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-single">95</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-single">96</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-single">97</td><td>    fn write(&amp;self, place: &amp;Place, terminal: &amp;TerminalId) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-single">98</td><td>        let path = Self::path(place, terminal);</td></tr>
+<tr class="lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-single">99</td><td>        std::fs::create_dir_all(path.parent().expect(&quot;meta has a directory&quot;))?;</td></tr>
+<tr class="lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-single">100</td><td>        let draft = path.with_extension(&quot;json.draft&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="101"><td class="lf-ln lf-ln-single">101</td><td>        std::fs::write(&amp;draft, serde_json::to_vec(self)?)?;</td></tr>
+<tr class="lf-code-row" data-old-line="102"><td class="lf-ln lf-ln-single">102</td><td>        std::fs::rename(draft, path)?;</td></tr>
+<tr class="lf-code-row" data-old-line="103"><td class="lf-ln lf-ln-single">103</td><td>        Ok(())</td></tr>
+<tr class="lf-code-row" data-old-line="104"><td class="lf-ln lf-ln-single">104</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="105"><td class="lf-ln lf-ln-single">105</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-single">106</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-single">107</td><td>/// Which holder start owns the prepared exit record. Older receipts carry</td></tr>
+<tr class="lf-code-row" data-old-line="108"><td class="lf-ln lf-ln-single">108</td><td>/// the exit alone.</td></tr>
+<tr class="lf-code-row" data-old-line="109"><td class="lf-ln lf-ln-single">109</td><td>#[derive(Debug, Serialize, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-old-line="110"><td class="lf-ln lf-ln-single">110</td><td>pub(super) struct ProviderReceipt {</td></tr>
+<tr class="lf-code-row" data-old-line="111"><td class="lf-ln lf-ln-single">111</td><td>    #[serde(default)]</td></tr>
+<tr class="lf-code-row" data-old-line="112"><td class="lf-ln lf-ln-single">112</td><td>    request: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-single">113</td><td>    #[serde(flatten)]</td></tr>
+<tr class="lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-single">114</td><td>    pub(super) exit: crate::harness::exit::ExitSettlement,</td></tr>
+<tr class="lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-single">115</td><td>    #[serde(default, skip_serializing)]</td></tr>
+<tr class="lf-code-row" data-old-line="116"><td class="lf-ln lf-ln-single">116</td><td>    capture: Option&lt;LegacyExitRecord&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-single">117</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-single">118</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="119"><td class="lf-ln lf-ln-single">119</td><td>/// Pre-direct-launch receipts nested the capture key in the launcher&#39;s</td></tr>
+<tr class="lf-code-row" data-old-line="120"><td class="lf-ln lf-ln-single">120</td><td>/// recording state. Held native providers do not start a recorder attempt.</td></tr>
+<tr class="lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-single">121</td><td>/// LOO-1265 removes this reader after those holders drain.</td></tr>
+<tr class="lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-single">122</td><td>#[derive(Debug, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-old-line="123"><td class="lf-ln lf-ln-single">123</td><td>struct LegacyExitRecord {</td></tr>
+<tr class="lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-single">124</td><td>    key: String,</td></tr>
+<tr class="lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-single">125</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="126"><td class="lf-ln lf-ln-single">126</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="127"><td class="lf-ln lf-ln-single">127</td><td>impl ProviderReceipt {</td></tr>
+<tr class="lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-single">128</td><td>    pub(super) fn read(file: &amp;Path) -&gt; Option&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-single">129</td><td>        let mut receipt: Self = super::hosted::read_kept(file)?;</td></tr>
+<tr class="lf-code-row" data-old-line="130"><td class="lf-ln lf-ln-single">130</td><td>        if let Some(legacy) = receipt.capture.take() {</td></tr>
+<tr class="lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-single">131</td><td>            receipt.exit.capture_key.get_or_insert(legacy.key);</td></tr>
+<tr class="lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-single">132</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="133"><td class="lf-ln lf-ln-single">133</td><td>        Some(receipt)</td></tr>
+<tr class="lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-single">134</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-single">135</td><td>}</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:108-135</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>/// the exit alone.</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>#[derive(Debug, Serialize, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>pub(super) struct ProviderReceipt {</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    #[serde(default)]</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    request: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    #[serde(flatten)]</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    pub(super) exit: crate::harness::exit::ExitSettlement,</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    #[serde(default, skip_serializing)]</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    capture: Option&lt;LegacyExitRecord&gt;,</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td></td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>/// Pre-direct-launch receipts nested the capture key in the launcher&#39;s</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>/// recording state. Held native providers do not start a recorder attempt.</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>/// LOO-1265 removes this reader after those holders drain.</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>#[derive(Debug, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>struct LegacyExitRecord {</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    key: String,</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td></td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>impl ProviderReceipt {</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    pub(super) fn read(file: &amp;Path) -&gt; Option&lt;Self&gt; {</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        let mut receipt: Self = super::hosted::read_kept(file)?;</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>        if let Some(legacy) = receipt.capture.take() {</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            receipt.exit.capture_key.get_or_insert(legacy.key);</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        Some(receipt)</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>}</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1078-1102 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="1078"><td class="lf-ln lf-ln-single">1078</td><td>        // A terminal the store still calls running whose holder is gone.</td></tr>
+<tr class="lf-code-row" data-old-line="1079"><td class="lf-ln lf-ln-single">1079</td><td>        let recorded = crate::journal::process_ledger()</td></tr>
+<tr class="lf-code-row" data-old-line="1080"><td class="lf-ln lf-ln-single">1080</td><td>            .and_then(|store| store.running_terminals())</td></tr>
+<tr class="lf-code-row" data-old-line="1081"><td class="lf-ln lf-ln-single">1081</td><td>            .unwrap_or_default();</td></tr>
+<tr class="lf-code-row" data-old-line="1082"><td class="lf-ln lf-ln-single">1082</td><td>        for (terminal, build) in recorded {</td></tr>
+<tr class="lf-code-row" data-old-line="1083"><td class="lf-ln lf-ln-single">1083</td><td>            if known.contains(&amp;terminal) {</td></tr>
+<tr class="lf-code-row" data-old-line="1084"><td class="lf-ln lf-ln-single">1084</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-old-line="1085"><td class="lf-ln lf-ln-single">1085</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="1086"><td class="lf-ln lf-ln-single">1086</td><td>            let Ok(place) = Place::of(&amp;build) else {</td></tr>
+<tr class="lf-code-row" data-old-line="1087"><td class="lf-ln lf-ln-single">1087</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-old-line="1088"><td class="lf-ln lf-ln-single">1088</td><td>            };</td></tr>
+<tr class="lf-code-row" data-old-line="1089"><td class="lf-ln lf-ln-single">1089</td><td>            if let Some(holder) = pending.iter_mut().find(|holder| holder.place == place) {</td></tr>
+<tr class="lf-code-row" data-old-line="1090"><td class="lf-ln lf-ln-single">1090</td><td>                holder.terminals.push(terminal);</td></tr>
+<tr class="lf-code-row" data-old-line="1091"><td class="lf-ln lf-ln-single">1091</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-old-line="1092"><td class="lf-ln lf-ln-single">1092</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="1093"><td class="lf-ln lf-ln-single">1093</td><td>            if place.claimed() &amp;&amp; !Meta::read(&amp;place, &amp;terminal).is_some_and(|meta| meta.direct) {</td></tr>
+<tr class="lf-code-row" data-old-line="1094"><td class="lf-ln lf-ln-single">1094</td><td>                // A launcher from an older build could be establishing its own record.</td></tr>
+<tr class="lf-code-row" data-old-line="1095"><td class="lf-ln lf-ln-single">1095</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-old-line="1096"><td class="lf-ln lf-ln-single">1096</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="1097"><td class="lf-ln lf-ln-single">1097</td><td>            unsettled.push(Unsettled::recorded(&amp;place, terminal));</td></tr>
+<tr class="lf-code-row" data-old-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>        (entries, pending)</td></tr>
+<tr class="lf-code-row" data-old-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="1101"><td class="lf-ln lf-ln-single">1101</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="1102"><td class="lf-ln lf-ln-single">1102</td><td>    /// Take up what the holder at `place` lists.</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1080-1100</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1080"><td class="lf-ln lf-ln-single">1080</td><td>            .and_then(|store| store.running_terminals())</td></tr>
-<tr class="lf-code-row" data-line="1081"><td class="lf-ln lf-ln-single">1081</td><td>            .unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="1082"><td class="lf-ln lf-ln-single">1082</td><td>        for (terminal, build) in recorded {</td></tr>
-<tr class="lf-code-row" data-line="1083"><td class="lf-ln lf-ln-single">1083</td><td>            if known.contains(&amp;terminal) {</td></tr>
-<tr class="lf-code-row" data-line="1084"><td class="lf-ln lf-ln-single">1084</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1085"><td class="lf-ln lf-ln-single">1085</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1086"><td class="lf-ln lf-ln-single">1086</td><td>            let Ok(place) = Place::of(&amp;build) else {</td></tr>
-<tr class="lf-code-row" data-line="1087"><td class="lf-ln lf-ln-single">1087</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1088"><td class="lf-ln lf-ln-single">1088</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="1089"><td class="lf-ln lf-ln-single">1089</td><td>            if let Some(holder) = pending.iter_mut().find(|holder| holder.place == place) {</td></tr>
-<tr class="lf-code-row" data-line="1090"><td class="lf-ln lf-ln-single">1090</td><td>                holder.terminals.push(terminal);</td></tr>
-<tr class="lf-code-row" data-line="1091"><td class="lf-ln lf-ln-single">1091</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1092"><td class="lf-ln lf-ln-single">1092</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1093"><td class="lf-ln lf-ln-single">1093</td><td>            if place.claimed() &amp;&amp; !Meta::read(&amp;place, &amp;terminal).is_some_and(|meta| meta.direct) {</td></tr>
-<tr class="lf-code-row" data-line="1094"><td class="lf-ln lf-ln-single">1094</td><td>                // A launcher from an older build could be establishing its own record.</td></tr>
-<tr class="lf-code-row" data-line="1095"><td class="lf-ln lf-ln-single">1095</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="1096"><td class="lf-ln lf-ln-single">1096</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1097"><td class="lf-ln lf-ln-single">1097</td><td>            unsettled.push(Unsettled::recorded(&amp;place, terminal));</td></tr>
-<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>        (entries, pending)</td></tr>
-<tr class="lf-code-row" data-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1194-1215</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1194"><td class="lf-ln lf-ln-single">1194</td><td>        &amp;self,</td></tr>
-<tr class="lf-code-row" data-line="1195"><td class="lf-ln lf-ln-single">1195</td><td>        place: &amp;Place,</td></tr>
-<tr class="lf-code-row" data-line="1196"><td class="lf-ln lf-ln-single">1196</td><td>        terminal: &amp;TerminalId,</td></tr>
-<tr class="lf-code-row" data-line="1197"><td class="lf-ln lf-ln-single">1197</td><td>        held: &amp;Held,</td></tr>
-<tr class="lf-code-row" data-line="1198"><td class="lf-ln lf-ln-single">1198</td><td>        revision: u32,</td></tr>
-<tr class="lf-code-row" data-line="1199"><td class="lf-ln lf-ln-single">1199</td><td>    ) -&gt; Result&lt;Entry&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1200"><td class="lf-ln lf-ln-single">1200</td><td>        let meta = Meta::read(place, terminal)</td></tr>
-<tr class="lf-code-row" data-line="1201"><td class="lf-ln lf-ln-single">1201</td><td>            .with_context(|| format!(&quot;terminal {terminal} has no readable meta.json&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="1202"><td class="lf-ln lf-ln-single">1202</td><td>        if meta.direct {</td></tr>
-<tr class="lf-code-row" data-line="1203"><td class="lf-ln lf-ln-single">1203</td><td>            if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, terminal)) {</td></tr>
-<tr class="lf-code-row" data-line="1204"><td class="lf-ln lf-ln-single">1204</td><td>                if let Err(error) = crate::journal::process_ledger()</td></tr>
-<tr class="lf-code-row" data-line="1205"><td class="lf-ln lf-ln-single">1205</td><td>                    .map_err(anyhow::Error::from)</td></tr>
-<tr class="lf-code-row" data-line="1206"><td class="lf-ln lf-ln-single">1206</td><td>                    .and_then(|store| record_child(&amp;store, &amp;record.exit, held.child))</td></tr>
-<tr class="lf-code-row" data-line="1207"><td class="lf-ln lf-ln-single">1207</td><td>                {</td></tr>
-<tr class="lf-code-row" data-line="1208"><td class="lf-ln lf-ln-single">1208</td><td>                    tracing::warn!(%error, %terminal, &quot;could not recover held provider identity&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1209"><td class="lf-ln lf-ln-single">1209</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1210"><td class="lf-ln lf-ln-single">1210</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1211"><td class="lf-ln lf-ln-single">1211</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1212"><td class="lf-ln lf-ln-single">1212</td><td>        self.started.lock().expect(&quot;registry lock poisoned&quot;).insert(</td></tr>
-<tr class="lf-code-row" data-line="1213"><td class="lf-ln lf-ln-single">1213</td><td>            (meta.session.clone(), meta.request.clone()),</td></tr>
-<tr class="lf-code-row" data-line="1214"><td class="lf-ln lf-ln-single">1214</td><td>            terminal.clone(),</td></tr>
-<tr class="lf-code-row" data-line="1215"><td class="lf-ln lf-ln-single">1215</td><td>        );</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1194-1215 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="1194"><td class="lf-ln lf-ln-single">1194</td><td>        &amp;self,</td></tr>
+<tr class="lf-code-row" data-old-line="1195"><td class="lf-ln lf-ln-single">1195</td><td>        place: &amp;Place,</td></tr>
+<tr class="lf-code-row" data-old-line="1196"><td class="lf-ln lf-ln-single">1196</td><td>        terminal: &amp;TerminalId,</td></tr>
+<tr class="lf-code-row" data-old-line="1197"><td class="lf-ln lf-ln-single">1197</td><td>        held: &amp;Held,</td></tr>
+<tr class="lf-code-row" data-old-line="1198"><td class="lf-ln lf-ln-single">1198</td><td>        revision: u32,</td></tr>
+<tr class="lf-code-row" data-old-line="1199"><td class="lf-ln lf-ln-single">1199</td><td>    ) -&gt; Result&lt;Entry&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="1200"><td class="lf-ln lf-ln-single">1200</td><td>        let meta = Meta::read(place, terminal)</td></tr>
+<tr class="lf-code-row" data-old-line="1201"><td class="lf-ln lf-ln-single">1201</td><td>            .with_context(|| format!(&quot;terminal {terminal} has no readable meta.json&quot;))?;</td></tr>
+<tr class="lf-code-row" data-old-line="1202"><td class="lf-ln lf-ln-single">1202</td><td>        if meta.direct {</td></tr>
+<tr class="lf-code-row" data-old-line="1203"><td class="lf-ln lf-ln-single">1203</td><td>            if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, terminal)) {</td></tr>
+<tr class="lf-code-row" data-old-line="1204"><td class="lf-ln lf-ln-single">1204</td><td>                if let Err(error) = crate::journal::process_ledger()</td></tr>
+<tr class="lf-code-row" data-old-line="1205"><td class="lf-ln lf-ln-single">1205</td><td>                    .map_err(anyhow::Error::from)</td></tr>
+<tr class="lf-code-row" data-old-line="1206"><td class="lf-ln lf-ln-single">1206</td><td>                    .and_then(|store| record_child(&amp;store, &amp;record.exit, held.child))</td></tr>
+<tr class="lf-code-row" data-old-line="1207"><td class="lf-ln lf-ln-single">1207</td><td>                {</td></tr>
+<tr class="lf-code-row" data-old-line="1208"><td class="lf-ln lf-ln-single">1208</td><td>                    tracing::warn!(%error, %terminal, &quot;could not recover held provider identity&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="1209"><td class="lf-ln lf-ln-single">1209</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="1210"><td class="lf-ln lf-ln-single">1210</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="1211"><td class="lf-ln lf-ln-single">1211</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="1212"><td class="lf-ln lf-ln-single">1212</td><td>        self.started.lock().expect(&quot;registry lock poisoned&quot;).insert(</td></tr>
+<tr class="lf-code-row" data-old-line="1213"><td class="lf-ln lf-ln-single">1213</td><td>            (meta.session.clone(), meta.request.clone()),</td></tr>
+<tr class="lf-code-row" data-old-line="1214"><td class="lf-ln lf-ln-single">1214</td><td>            terminal.clone(),</td></tr>
+<tr class="lf-code-row" data-old-line="1215"><td class="lf-ln lf-ln-single">1215</td><td>        );</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Proposed shape (applied to <code>.lf/scratch/plan.md</code>)</h4>
-    <pre><code>// Proposed — transport/registry.rs
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Meta {
-    #[serde(deserialize_with = "Option::deserialize")]
-    session: Option&lt;LfSessionId&gt;,
-    /// Identifies the start; repeating it answers this terminal.
-    request: String,
-}
-
-/// Which holder start owns the prepared exit record.
-#[derive(Debug, Serialize, Deserialize)]
-pub(super) struct ProviderReceipt {
-    request: String,
-    #[serde(flatten)]
-    pub(super) exit: crate::harness::exit::ExitSettlement,
-}
-
-impl ProviderReceipt {
-    pub(super) fn read(file: &amp;Path) -&gt; Option&lt;Self&gt; {
-        super::hosted::read_kept(file)
-    }
-}
-
-// Proposed — adopt(): settle every recorded terminal absent from live holders
-// (no `place.claimed() &amp;&amp; !meta.direct` bypass)
-unsettled.push(Unsettled::recorded(&amp;place, terminal));
-
-// Proposed — readopt(): ProviderReceipt presence is the single owner
-if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, terminal)) {
-    if let Err(error) = crate::journal::process_ledger()
-        .map_err(anyhow::Error::from)
-        .and_then(|store| record_child(&amp;store, &amp;record.exit, held.child))
-    {
-        tracing::warn!(%error, %terminal, "could not recover held provider identity");
-    }
-}</code></pre>
-    <p>
-      In <code>harness/exit.rs</code>, <code>ExitSettlement</code> drops dead
-      <code>diagnostics: Option&lt;(PathBuf, u64)&gt;</code> (and its unreachable branch in
-      <code>settle_exit</code>) plus the redundant <code>#[serde(default)]</code> on
-      <code>capture_key</code>:
-    </p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:15-31</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>#[derive(Debug, Clone, Serialize, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>pub struct ExitSettlement {</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    pub session: String,</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    /// Names the provider and its launcher Process, which completes at exit.</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    pub attachment: SessionAttachment,</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    pub provider: String,</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    /// A client of a provider running beside it, not the provider itself.</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    pub client: bool,</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    pub cwd: PathBuf,</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    /// The fresh input whose terminal receipt belongs to this launch.</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    #[serde(default)]</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    pub capture_key: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    /// Pre-direct-launch receipts carry the launcher&#39;s log and its starting size.</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    #[serde(skip_serializing_if = &quot;Option::is_none&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    pub diagnostics: Option&lt;(PathBuf, u64)&gt;,</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td></td></tr>
+    <h4>Committed (<code>e20ed0b54</code>): required <code>request</code>, single-owner <code>ProviderReceipt</code>, no <code>Meta.direct</code></h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:75-117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>/// What the server writes beside a terminal before asking its holder to start</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>/// it, so that another server instance can host the same child.</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>#[derive(Debug, Clone, Serialize, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>struct Meta {</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    session: Option&lt;LfSessionId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    /// Identifies the start; repeating it answers this terminal.</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    request: String,</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td></td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>impl Meta {</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    fn path(place: &amp;Place, terminal: &amp;TerminalId) -&gt; PathBuf {</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        place.terminal(terminal.as_str()).join(&quot;meta.json&quot;)</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td></td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    fn read(place: &amp;Place, terminal: &amp;TerminalId) -&gt; Option&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        let bytes = std::fs::read(Self::path(place, terminal)).ok()?;</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        serde_json::from_slice(&amp;bytes).ok()</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td></td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    fn write(&amp;self, place: &amp;Place, terminal: &amp;TerminalId) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        let path = Self::path(place, terminal);</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        std::fs::create_dir_all(path.parent().expect(&quot;meta has a directory&quot;))?;</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        let draft = path.with_extension(&quot;json.draft&quot;);</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        std::fs::write(&amp;draft, serde_json::to_vec(self)?)?;</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        std::fs::rename(draft, path)?;</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        Ok(())</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td></td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>/// The holder start that owns this prepared exit record.</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>#[derive(Debug, Serialize, Deserialize)]</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>pub(super) struct ProviderReceipt {</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>    request: String,</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    #[serde(flatten)]</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    pub(super) exit: crate::harness::exit::ExitSettlement,</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td></td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>impl ProviderReceipt {</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    pub(super) fn read(file: &amp;Path) -&gt; Option&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        super::hosted::read_kept(file)</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>}</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:82-95</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    if failed {</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>        settled.lines.push(exit_line(&amp;exit.provider, code));</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    if let Some((path, _)) = exit</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        .diagnostics</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        .filter(|(path, size)| std::fs::metadata(path).is_ok_and(|info| info.len() &gt; *size))</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        settled</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>            .lines</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>            .push(format!(&quot;Loopflow recorded diagnostics: {}&quot;, path.display()));</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    if let Some(Recording {</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1058-1077</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1058"><td class="lf-ln lf-ln-single">1058</td><td>        // Settle running rows missing from the inventory once the holder answers or is gone.</td></tr>
+<tr class="lf-code-row" data-line="1059"><td class="lf-ln lf-ln-single">1059</td><td>        let recorded = crate::journal::process_ledger()</td></tr>
+<tr class="lf-code-row" data-line="1060"><td class="lf-ln lf-ln-single">1060</td><td>            .and_then(|store| store.running_terminals())</td></tr>
+<tr class="lf-code-row" data-line="1061"><td class="lf-ln lf-ln-single">1061</td><td>            .unwrap_or_default();</td></tr>
+<tr class="lf-code-row" data-line="1062"><td class="lf-ln lf-ln-single">1062</td><td>        for (terminal, build) in recorded {</td></tr>
+<tr class="lf-code-row" data-line="1063"><td class="lf-ln lf-ln-single">1063</td><td>            if known.contains(&amp;terminal) {</td></tr>
+<tr class="lf-code-row" data-line="1064"><td class="lf-ln lf-ln-single">1064</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="1065"><td class="lf-ln lf-ln-single">1065</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="1066"><td class="lf-ln lf-ln-single">1066</td><td>            let Ok(place) = Place::of(&amp;build) else {</td></tr>
+<tr class="lf-code-row" data-line="1067"><td class="lf-ln lf-ln-single">1067</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="1068"><td class="lf-ln lf-ln-single">1068</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="1069"><td class="lf-ln lf-ln-single">1069</td><td>            if let Some(holder) = pending.iter_mut().find(|holder| holder.place == place) {</td></tr>
+<tr class="lf-code-row" data-line="1070"><td class="lf-ln lf-ln-single">1070</td><td>                holder.terminals.push(terminal);</td></tr>
+<tr class="lf-code-row" data-line="1071"><td class="lf-ln lf-ln-single">1071</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="1072"><td class="lf-ln lf-ln-single">1072</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="1073"><td class="lf-ln lf-ln-single">1073</td><td>            unsettled.push(Unsettled::recorded(&amp;place, terminal));</td></tr>
+<tr class="lf-code-row" data-line="1074"><td class="lf-ln lf-ln-single">1074</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1075"><td class="lf-ln lf-ln-single">1075</td><td>        (entries, pending)</td></tr>
+<tr class="lf-code-row" data-line="1076"><td class="lf-ln lf-ln-single">1076</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1077"><td class="lf-ln lf-ln-single">1077</td><td></td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1165-1186</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1165"><td class="lf-ln lf-ln-single">1165</td><td>    fn readopt(</td></tr>
+<tr class="lf-code-row" data-line="1166"><td class="lf-ln lf-ln-single">1166</td><td>        &amp;self,</td></tr>
+<tr class="lf-code-row" data-line="1167"><td class="lf-ln lf-ln-single">1167</td><td>        place: &amp;Place,</td></tr>
+<tr class="lf-code-row" data-line="1168"><td class="lf-ln lf-ln-single">1168</td><td>        terminal: &amp;TerminalId,</td></tr>
+<tr class="lf-code-row" data-line="1169"><td class="lf-ln lf-ln-single">1169</td><td>        held: &amp;Held,</td></tr>
+<tr class="lf-code-row" data-line="1170"><td class="lf-ln lf-ln-single">1170</td><td>        revision: u32,</td></tr>
+<tr class="lf-code-row" data-line="1171"><td class="lf-ln lf-ln-single">1171</td><td>    ) -&gt; Result&lt;Entry&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1172"><td class="lf-ln lf-ln-single">1172</td><td>        let meta = Meta::read(place, terminal)</td></tr>
+<tr class="lf-code-row" data-line="1173"><td class="lf-ln lf-ln-single">1173</td><td>            .with_context(|| format!(&quot;terminal {terminal} has no readable meta.json&quot;))?;</td></tr>
+<tr class="lf-code-row" data-line="1174"><td class="lf-ln lf-ln-single">1174</td><td>        if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, terminal)) {</td></tr>
+<tr class="lf-code-row" data-line="1175"><td class="lf-ln lf-ln-single">1175</td><td>            if let Err(error) = crate::journal::process_ledger()</td></tr>
+<tr class="lf-code-row" data-line="1176"><td class="lf-ln lf-ln-single">1176</td><td>                .map_err(anyhow::Error::from)</td></tr>
+<tr class="lf-code-row" data-line="1177"><td class="lf-ln lf-ln-single">1177</td><td>                .and_then(|store| record_child(&amp;store, &amp;record.exit, held.child))</td></tr>
+<tr class="lf-code-row" data-line="1178"><td class="lf-ln lf-ln-single">1178</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="1179"><td class="lf-ln lf-ln-single">1179</td><td>                tracing::warn!(%error, %terminal, &quot;could not recover held provider identity&quot;);</td></tr>
+<tr class="lf-code-row" data-line="1180"><td class="lf-ln lf-ln-single">1180</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="1181"><td class="lf-ln lf-ln-single">1181</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1182"><td class="lf-ln lf-ln-single">1182</td><td>        self.started.lock().expect(&quot;registry lock poisoned&quot;).insert(</td></tr>
+<tr class="lf-code-row" data-line="1183"><td class="lf-ln lf-ln-single">1183</td><td>            (meta.session.clone(), meta.request.clone()),</td></tr>
+<tr class="lf-code-row" data-line="1184"><td class="lf-ln lf-ln-single">1184</td><td>            terminal.clone(),</td></tr>
+<tr class="lf-code-row" data-line="1185"><td class="lf-ln lf-ln-single">1185</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="1186"><td class="lf-ln lf-ln-single">1186</td><td>        self.live</td></tr>
 </tbody></table></div></div>
   
   </div>
 </div>
 
 
+<h3>Committed diff in <code>harness/exit.rs</code> and <code>transport/registry.rs</code></h3>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:22-96</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -22,11 +22,7 @@ pub struct ExitSettlement {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>    pub client: bool,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>    pub cwd: PathBuf,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>    /// The fresh input whose terminal receipt belongs to this launch.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    #[serde(default)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="25"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>    pub capture_key: Option&lt;String&gt;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Pre-direct-launch receipts carry the launcher&#39;s log and its starting size.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    #[serde(skip_serializing_if = &quot;Option::is_none&quot;)]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    pub diagnostics: Option&lt;(PathBuf, u64)&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="26"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="27"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="28"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>/// How the owner reports a settled provider exit.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -83,15 +79,6 @@ pub fn settle_exit(exit: &amp;ExitSettlement, status: ExitStatus) -&gt; Settled {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="79"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td>    if failed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="84" data-line="80"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign"> </td><td>        settled.lines.push(exit_line(&amp;exit.provider, code));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="85" data-line="81"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if let Some((path, _)) = exit</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="87"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .diagnostics</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="88"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .as_ref()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="89"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .filter(|(path, size)| std::fs::metadata(path).is_ok_and(|info| info.len() &gt; *size))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        settled</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .lines</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .push(format!(&quot;Loopflow recorded diagnostics: {}&quot;, path.display()));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="95" data-line="82"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>    if let Some(Recording {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="83"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>        store, attachment, ..</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="84"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>    }) = &amp;owner</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1055-1185</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1075,7 +1055,7 @@ impl Registry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1075" data-line="1055"><td class="lf-ln lf-ln-old">1075</td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign"> </td><td>        if !crate::journal::ledger_exists() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1076" data-line="1056"><td class="lf-ln lf-ln-old">1076</td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign"> </td><td>            return (entries, pending);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1077" data-line="1057"><td class="lf-ln lf-ln-old">1077</td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1078"><td class="lf-ln lf-ln-old">1078</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // A terminal the store still calls running whose holder is gone.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>        // Settle running rows missing from the inventory once the holder answers or is gone.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1079" data-line="1059"><td class="lf-ln lf-ln-old">1079</td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign"> </td><td>        let recorded = crate::journal::process_ledger()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1080" data-line="1060"><td class="lf-ln lf-ln-old">1080</td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign"> </td><td>            .and_then(|store| store.running_terminals())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1081" data-line="1061"><td class="lf-ln lf-ln-old">1081</td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign"> </td><td>            .unwrap_or_default();</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1090,10 +1070,6 @@ impl Registry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1090" data-line="1070"><td class="lf-ln lf-ln-old">1090</td><td class="lf-ln lf-ln-new">1070</td><td class="lf-sign"> </td><td>                holder.terminals.push(terminal);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1091" data-line="1071"><td class="lf-ln lf-ln-old">1091</td><td class="lf-ln lf-ln-new">1071</td><td class="lf-sign"> </td><td>                continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1092" data-line="1072"><td class="lf-ln lf-ln-old">1092</td><td class="lf-ln lf-ln-new">1072</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1093"><td class="lf-ln lf-ln-old">1093</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if place.claimed() &amp;&amp; !Meta::read(&amp;place, &amp;terminal).is_some_and(|meta| meta.direct) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1094"><td class="lf-ln lf-ln-old">1094</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                // A launcher from an older build could be establishing its own record.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1095"><td class="lf-ln lf-ln-old">1095</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                continue;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1096"><td class="lf-ln lf-ln-old">1096</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1097" data-line="1073"><td class="lf-ln lf-ln-old">1097</td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign"> </td><td>            unsettled.push(Unsettled::recorded(&amp;place, terminal));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1098" data-line="1074"><td class="lf-ln lf-ln-old">1098</td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1099" data-line="1075"><td class="lf-ln lf-ln-old">1099</td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign"> </td><td>        (entries, pending)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1119,8 +1095,7 @@ impl Registry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1119" data-line="1095"><td class="lf-ln lf-ln-old">1119</td><td class="lf-ln lf-ln-new">1095</td><td class="lf-sign"> </td><td>                // in inventory belongs to the old child. Settle preparation</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1120" data-line="1096"><td class="lf-ln lf-ln-old">1120</td><td class="lf-ln lf-ln-new">1096</td><td class="lf-sign"> </td><td>                // as lost, even when that old child exited cleanly.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1121" data-line="1097"><td class="lf-ln lf-ln-old">1121</td><td class="lf-ln lf-ln-new">1097</td><td class="lf-sign"> </td><td>                let code = receipt</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1122"><td class="lf-ln lf-ln-old">1122</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .and_then(|receipt| receipt.request)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1123"><td class="lf-ln lf-ln-old">1123</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .is_none_or(|request| request == held.request)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1098"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1098</td><td class="lf-sign">+</td><td>                    .is_none_or(|receipt| receipt.request == held.request)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1124" data-line="1099"><td class="lf-ln lf-ln-old">1124</td><td class="lf-ln lf-ln-new">1099</td><td class="lf-sign"> </td><td>                    .then(|| exit.status());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1125" data-line="1100"><td class="lf-ln lf-ln-old">1125</td><td class="lf-ln lf-ln-new">1100</td><td class="lf-sign"> </td><td>                taken.unsettled.push(Unsettled::new(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1126" data-line="1101"><td class="lf-ln lf-ln-old">1126</td><td class="lf-ln lf-ln-new">1101</td><td class="lf-sign"> </td><td>                    terminal,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1162,10 +1137,7 @@ impl Registry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1162" data-line="1137"><td class="lf-ln lf-ln-old">1162</td><td class="lf-ln lf-ln-new">1137</td><td class="lf-sign"> </td><td>                Ok(client) =&gt; match self.take_up(&amp;holder.place, client) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1163" data-line="1138"><td class="lf-ln lf-ln-old">1163</td><td class="lf-ln lf-ln-new">1138</td><td class="lf-sign"> </td><td>                    Ok(mut taken) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1164" data-line="1139"><td class="lf-ln lf-ln-old">1164</td><td class="lf-ln lf-ln-new">1139</td><td class="lf-sign"> </td><td>                        for terminal in &amp;holder.terminals {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1165"><td class="lf-ln lf-ln-old">1165</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            if !taken.known.contains(terminal)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1166"><td class="lf-ln lf-ln-old">1166</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                &amp;&amp; Meta::read(&amp;holder.place, terminal)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1167"><td class="lf-ln lf-ln-old">1167</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                    .is_some_and(|meta| meta.direct)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1168"><td class="lf-ln lf-ln-old">1168</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1140</td><td class="lf-sign">+</td><td>                            if !taken.known.contains(terminal) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1169" data-line="1141"><td class="lf-ln lf-ln-old">1169</td><td class="lf-ln lf-ln-new">1141</td><td class="lf-sign"> </td><td>                                taken</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1170" data-line="1142"><td class="lf-ln lf-ln-old">1170</td><td class="lf-ln lf-ln-new">1142</td><td class="lf-sign"> </td><td>                                    .unsettled</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1171" data-line="1143"><td class="lf-ln lf-ln-old">1171</td><td class="lf-ln lf-ln-new">1143</td><td class="lf-sign"> </td><td>                                    .push(Unsettled::recorded(&amp;holder.place, terminal.clone()));</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1199,14 +1171,12 @@ impl Registry {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1199" data-line="1171"><td class="lf-ln lf-ln-old">1199</td><td class="lf-ln lf-ln-new">1171</td><td class="lf-sign"> </td><td>    ) -&gt; Result&lt;Entry&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1200" data-line="1172"><td class="lf-ln lf-ln-old">1200</td><td class="lf-ln lf-ln-new">1172</td><td class="lf-sign"> </td><td>        let meta = Meta::read(place, terminal)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1201" data-line="1173"><td class="lf-ln lf-ln-old">1201</td><td class="lf-ln lf-ln-new">1173</td><td class="lf-sign"> </td><td>            .with_context(|| format!(&quot;terminal {terminal} has no readable meta.json&quot;))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1174</td><td class="lf-sign">+</td><td>        if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, terminal)) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1175</td><td class="lf-sign">+</td><td>            if let Err(error) = crate::journal::process_ledger()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1176</td><td class="lf-sign">+</td><td>                .map_err(anyhow::Error::from)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1177</td><td class="lf-sign">+</td><td>                .and_then(|store| record_child(&amp;store, &amp;record.exit, held.child))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1178</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1179</td><td class="lf-sign">+</td><td>                tracing::warn!(%error, %terminal, &quot;could not recover held provider identity&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1210" data-line="1180"><td class="lf-ln lf-ln-old">1210</td><td class="lf-ln lf-ln-new">1180</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1211" data-line="1181"><td class="lf-ln lf-ln-old">1211</td><td class="lf-ln lf-ln-new">1181</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1212" data-line="1182"><td class="lf-ln lf-ln-old">1212</td><td class="lf-ln lf-ln-new">1182</td><td class="lf-sign"> </td><td>        self.started.lock().expect(&quot;registry lock poisoned&quot;).insert(</td></tr>
+</tbody></table></div></div>
+
 <h2>Findings &amp; open questions</h2>
 
+<p>
+  <strong>Committed from earlier review (retired):</strong> deleting <code>Meta.direct</code>,
+  tightening <code>ProviderReceipt.request</code> to <code>String</code>, removing
+  <code>ExitSettlement.diagnostics</code>, and testing stale wake-preparation receipt mismatch
+  (<code>a_clean_exit_from_the_old_child_does_not_complete_a_prepared_wake</code>),
+  <code>readopt</code> child-identity recovery with legacy <code>"direct": true</code> tolerance
+  (<code>a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it</code>),
+  pre-LOO-1259 receipt rejection
+  (<code>a_launcher_receipt_without_a_holder_request_is_unreadable</code>), normal quit settlement
+  (<code>a_normal_quit_settles_the_hosted_provider</code>), and orphaned Desktop shell adoption
+  (<code>adoption_closes_a_shell_recorded_before_the_holder_received_its_start</code>) all landed
+  in <code>e20ed0b54</code>.
+</p>
+
 <div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Delete Meta.direct alongside LegacyExitRecord and ExitSettlement.diagnostics</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <strong>Scope:</strong> <em>This work</em> (trivial cost; removes ~15 lines across
-    <code>registry.rs</code> and one test literal in <code>registry_tests.rs</code>). Reversible and
-    live-upgrade compatible (serde ignores <code>"direct"</code> in existing post-LOO-1259
-    <code>meta.json</code> files). Applied directly to <code>.lf/scratch/plan.md</code>.
-  </p>
-</div>
-  <div data-choice="f1" data-label="Delete Meta.direct alongside LegacyExitRecord and ExitSettlement.diagnostics">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Test stale wake-preparation receipt mismatch and readopt/adopt without Meta.direct</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <strong>Scope:</strong> <em>This work</em> (small test addition in
-    <code>registry_tests.rs</code>). <code>ProviderReceipt.request</code> survives specifically so
-    <code>take_up</code> settles an interrupted wake preparation as killed (<code>SIGKILL</code>)
-    when <code>receipt.request != held.request</code>, even if the old child exited <code>0</code>;
-    today no unit test exercises that mismatch. Added to Pass 1 step 3 of
-    <code>.lf/scratch/plan.md</code> alongside tests for <code>readopt</code> identity recovery and
-    orphaned shell cleanup in <code>adopt</code>.
-  </p>
-</div>
-  <div data-choice="f2" data-label="Test stale wake-preparation receipt mismatch and readopt/adopt without Meta.direct">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
@@ -1497,7 +1575,7 @@ if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, termina
     <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code>.
   </p>
 </div>
-  <div data-choice="f3" data-label="Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs">
+  <div data-choice="f1" data-label="Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1515,14 +1593,29 @@ if let Some(record) = ProviderReceipt::read(&amp;exit_record_file(place, termina
     preserves crash-safe idempotency.
   </li>
   <li>
+    <strong><code>Meta.request</code> vs. <code>ProviderReceipt.request</code>:</strong>
+    <code>Meta</code> is written once at terminal creation (preserving initial start idempotency and
+    rollback compatibility for older <code>Meta::read</code>), while
+    <code>ProviderReceipt.request</code> and <code>held.request</code> track child-lifetime identity
+    across wake/switch cycles so <code>take_up</code> can distinguish an old child's clean exit from
+    an interrupted wake preparation.
+  </li>
+  <li>
     <strong>Double read of <code>exit-record.json</code> during <code>take_up</code> -&gt;
     <code>Unsettled::record</code>:</strong> Speculative optimization only; reading the small JSON
     file once on discovery and once on settlement keeps <code>Unsettled</code> lightweight across
     retries.
   </li>
+  <li>
+    <strong>Minor stale comment:</strong> <code>exit_record_file</code> in
+    <code>rust/loopflow-execution/src/transport/registry.rs</code> still says
+    <code>"Where a held terminal keeps the exit record its launcher handed off."</code> even though
+    <code>keep_provider</code> writes it on the server. Below review bar; noted in
+    <code>## Deferred findings</code>.
+  </li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1265-remove-the-legacy","work":{"kind":"task","issue":"LOO-1265"},"steer":{"kind":"work","work_id":"task_79dae2c54594452899dcbe4350b1335e"},"operations":[],"images":[],"base":"3c76173e3192cbbf3c46fbc53fd3910767366b49","head":"3c76173e3","path":".lf/scratch/concept-review.html","build_id":"186bb89151eafaa2","controls":[{"kind":"choice","id":"f1","label":"Delete Meta.direct alongside LegacyExitRecord and ExitSettlement.diagnostics","reference":"`.lf/scratch/concept-review.html` § Delete Meta.direct alongside LegacyExitRecord and ExitSettlement.diagnostics: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Test stale wake-preparation receipt mismatch and readopt/adopt without Meta.direct","reference":"`.lf/scratch/concept-review.html` § Test stale wake-preparation receipt mismatch and readopt/adopt without Meta.direct: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs","reference":"`.lf/scratch/concept-review.html` § Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":55,"min_revision":55}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1265-remove-the-legacy","work":{"kind":"task","issue":"LOO-1265"},"steer":{"kind":"work","work_id":"task_79dae2c54594452899dcbe4350b1335e"},"operations":[],"images":[],"base":"3c76173e3192cbbf3c46fbc53fd3910767366b49","head":"e20ed0b54","path":".lf/scratch/concept-review.html","build_id":"50ad52af4a501d50","controls":[{"kind":"choice","id":"f1","label":"Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs","reference":"`.lf/scratch/concept-review.html` § Retire older-holder wire compatibility in terminal_holder/wire.rs and transport/held.rs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":55,"min_revision":55}}</script>
 <script>
 (function () {
   "use strict";

@@ -52,15 +52,14 @@ struct ChatTurnDiffTests {
     @Test(arguments: [false, true])
     func expandedTurnFlagsOnlyTruncatedPatches(_ truncated: Bool) async throws {
         let interval = try turnDiffInterval(at: 10)
-        let patch = "diff --git a/main b/main\n@@ -0,0 +1 @@\n+new line"
-        let snapshot = try CompanionFixture.diff(path: nil, base: "base", head: "head", patch: patch,
-                                                 truncated: truncated).decode(TaskDiffSnapshot.self)
-        let card = ChatTurnDiffCard(interval: interval, read: { _, _ in snapshot }, fork: nil,
-                                    comments: nil, canNote: false, willToggleDisclosure: { _ in })
+        let query = CompanionFixture.query(truncated: truncated)
+        let card = ChatTurnDiffCard(interval: interval, read: { before, after in
+            try await query.workDiff(work: CompanionFixture.work, base: before, head: after)
+        }, fork: nil, comments: nil, canNote: false, willToggleDisclosure: { _ in })
         let (window, host) = CompanionFixture.mount(card)
         defer { window.contentView = nil }
         try await host.pressAX(ChatTurnDiffCard.summary(interval))
-        try await host.waitForAX("main")
+        try await host.waitForAX(CompanionFixture.path)
         #expect((host.axElement("The rest of this diff is too long to show.") != nil) == truncated)
     }
 

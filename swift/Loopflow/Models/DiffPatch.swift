@@ -9,45 +9,14 @@ public struct ReviewDiff: Equatable, Sendable {
     public static func parse(_ patch: String) -> ReviewDiff {
         var files: [ReviewFile] = []
         var current: FileBuilder?
-        var old = 0, new = 0
         // Git delimits rows with LF. Swift treats CRLF as one character.
         for raw in patch.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
             let line = String(raw)
             if line.hasPrefix("diff --git ") {
                 if let current { files.append(current.build()) }
                 current = FileBuilder(header: line)
-                continue
-            }
-            guard let file = current else { continue }
-            if !file.inHunk {
-                if line.hasPrefix("new file mode") { file.status = .added }
-                else if line.hasPrefix("deleted file mode") { file.status = .deleted }
-                else if line.hasPrefix("rename from ") { file.oldPath = String(line.dropFirst("rename from ".count)); file.status = .renamed }
-                else if line.hasPrefix("rename to ") { file.path = String(line.dropFirst("rename to ".count)) }
-                else if line.hasPrefix("Binary files ") || line.hasPrefix("GIT binary patch") { file.binary = true }
-                else if line.hasPrefix("+++ "), line != "+++ /dev/null" { file.path = Self.strip(line.dropFirst(4)) }
-                else if line.hasPrefix("--- "), line != "--- /dev/null", file.oldPath == nil {
-                    let path = Self.strip(line.dropFirst(4))
-                    if path != file.path { file.oldPath = path }
-                }
-            }
-            if line.hasPrefix("@@") {
-                file.inHunk = true
-                let span = Self.hunkSpan(line)
-                old = span.old; new = span.new
-                file.lines.append(.hunk(line))
-                continue
-            }
-            guard file.inHunk else { continue }
-            if line.hasPrefix("+") {
-                file.lines.append(.line(ReviewLine(kind: .added, text: String(line.dropFirst()), old: nil, new: new)))
-                new += 1
-            } else if line.hasPrefix("-") {
-                file.lines.append(.line(ReviewLine(kind: .removed, text: String(line.dropFirst()), old: old, new: nil)))
-                old += 1
-            } else if line.hasPrefix(" ") {
-                file.lines.append(.line(ReviewLine(kind: .context, text: String(line.dropFirst()), old: old, new: new)))
-                old += 1; new += 1
+            } else {
+                current?.append(line)
             }
         }
         if let current { files.append(current.build()) }
@@ -75,13 +44,14 @@ public struct ReviewDiff: Equatable, Sendable {
     }
 
     private final class FileBuilder {
-        enum Item { case hunk(String), line(ReviewLine) }
         var path: String
         var oldPath: String?
         var status = ReviewFile.Status.modified
         var binary = false
-        var inHunk = false
-        var lines: [Item] = []
+        var old = 0, new = 0
+        var blocks: [ReviewBlock] = []
+        var removed: [ReviewLine] = []
+        var added: [ReviewLine] = []
 
         init(header: String) {
             // `diff --git a/x b/x`; `+++`/`rename to` refine it.
@@ -93,32 +63,54 @@ public struct ReviewDiff: Equatable, Sendable {
             }
         }
 
+        func append(_ line: String) {
+            if line.hasPrefix("@@") {
+                flushChange()
+                let span = ReviewDiff.hunkSpan(line)
+                old = span.old
+                new = span.new
+                blocks.append(.hunk(line))
+            } else if blocks.isEmpty {
+                readHeader(line)
+            } else if line.hasPrefix("+") {
+                added.append(ReviewLine(text: String(line.dropFirst()), old: nil, new: new))
+                new += 1
+            } else if line.hasPrefix("-") {
+                if !added.isEmpty { flushChange() }
+                removed.append(ReviewLine(text: String(line.dropFirst()), old: old, new: nil))
+                old += 1
+            } else if line.hasPrefix(" ") {
+                flushChange()
+                blocks.append(.context(ReviewLine(text: String(line.dropFirst()), old: old, new: new)))
+                old += 1
+                new += 1
+            }
+        }
+
+        private func readHeader(_ line: String) {
+            if line.hasPrefix("new file mode") { status = .added }
+            else if line.hasPrefix("deleted file mode") { status = .deleted }
+            else if line.hasPrefix("rename from ") {
+                oldPath = String(line.dropFirst("rename from ".count))
+                status = .renamed
+            } else if line.hasPrefix("rename to ") { path = String(line.dropFirst("rename to ".count)) }
+            else if line.hasPrefix("Binary files ") || line.hasPrefix("GIT binary patch") { binary = true }
+            else if line.hasPrefix("+++ "), line != "+++ /dev/null" { path = ReviewDiff.strip(line.dropFirst(4)) }
+            else if line.hasPrefix("--- "), line != "--- /dev/null", oldPath == nil {
+                let original = ReviewDiff.strip(line.dropFirst(4))
+                if original != path { oldPath = original }
+            }
+        }
+
+        private func flushChange() {
+            guard !removed.isEmpty || !added.isEmpty else { return }
+            blocks.append(.change(ReviewChange(removed: removed, added: added)))
+            removed = []
+            added = []
+        }
+
         func build() -> ReviewFile {
-            var blocks: [ReviewBlock] = []
-            var removed: [ReviewLine] = [], added: [ReviewLine] = []
-            func flush() {
-                guard !removed.isEmpty || !added.isEmpty else { return }
-                blocks.append(.change(ReviewChange(removed: removed, added: added)))
-                removed = []; added = []
-            }
-            for item in lines {
-                switch item {
-                case .hunk(let header):
-                    flush()
-                    blocks.append(.hunk(header))
-                case .line(let line):
-                    switch line.kind {
-                    case .removed:
-                        if !added.isEmpty { flush() }
-                        removed.append(line)
-                    case .added: added.append(line)
-                    case .context:
-                        flush()
-                        blocks.append(.context(line))
-                    }
-                }
-            }
-            flush()
+            flushChange()
             return ReviewFile(path: path, oldPath: oldPath, status: binary ? .binary : status, blocks: blocks)
         }
     }
@@ -159,19 +151,10 @@ public enum ReviewBlock: Equatable, Sendable {
 }
 
 public struct ReviewLine: Equatable, Sendable {
-    public enum Kind: Sendable { case context, added, removed }
-    public let kind: Kind
     public let text: String
     public let old: Int?
     public let new: Int?
     fileprivate(set) var segments: [ReviewSegment]?
-
-    public init(kind: Kind, text: String, old: Int?, new: Int?) {
-        self.kind = kind
-        self.text = text
-        self.old = old
-        self.new = new
-    }
 }
 
 /// One run of removed lines followed by the lines that replaced them.

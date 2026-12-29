@@ -44,7 +44,7 @@ const SEND_DEADLINE: Duration = Duration::from_secs(2);
 /// A provider's turn start loads nothing new; it answers once the turn exists.
 const TURN_START_DEADLINE: Duration = Duration::from_secs(15);
 
-/// The last store revisions checked by recovery's store-watching thread.
+/// The last store revisions checked by the recovery/wake watcher.
 pub(super) struct Watcher {
     /// Where step files are kept.
     home: PathBuf,

@@ -1,0 +1,45 @@
+diff --git a/swift/LoopflowiOSTests/MachineThemeTests.swift b/swift/LoopflowiOSTests/MachineThemeTests.swift
+index 5115f53516..485456aed4 100644
+--- a/swift/LoopflowiOSTests/MachineThemeTests.swift
++++ b/swift/LoopflowiOSTests/MachineThemeTests.swift
+@@ -78,6 +78,40 @@ final class MachineThemeTests: XCTestCase {
+         }
+     }
+ 
++    func testProbeFieldsKeepStraightPunctuation() async throws {
++        var reply = ""
++        var find = ""
++        var revision = 0
++        let fields = VStack {
++            TextField("Raw", text: .constant(""))
++            TextField("RawGrowing", text: .constant(""), axis: .vertical)
++            InputField("Reply", text: Binding(get: { reply }, set: { reply = $0; revision += 1 }), lines: .growing(1...6))
++            InputField("Find", text: Binding(get: { find }, set: { find = $0 }))
++            InputField.search("Search", text: .constant(""))
++        }
++        try await capture(fields, name: "probe-fields") { window in
++            func dump(_ view: UIView, _ depth: Int) {
++                if view is UITextField || view is UITextView {
++                    let t = view as! UITextInputTraits
++                    print("PROBE view", type(of: view), (view as? UITextField)?.placeholder ?? (view as? UITextView)?.accessibilityLabel ?? "?",
++                          "q=\(t.smartQuotesType!.rawValue) d=\(t.smartDashesType!.rawValue) i=\(t.smartInsertDeleteType!.rawValue) ac=\(t.autocorrectionType!.rawValue) editable=\((view as? UITextView)?.isEditable as Any)")
++                }
++                for child in view.subviews { dump(child, depth + 1) }
++            }
++            print("PROBE after layout"); dump(window, 0)
++            var inputs: [UIView] = []
++            func collect(_ v: UIView) { if v is UITextField || v is UITextView { inputs.append(v) }; v.subviews.forEach(collect) }
++            collect(window)
++            for input in inputs {
++                print("PROBE focus", input.becomeFirstResponder())
++                await Task.yield()
++                (input as! UIKeyInput).insertText("lf \"a b\" --stack")
++                try await Task.sleep(for: .milliseconds(200))
++            }
++            print("PROBE after focus+type reply=\(reply) find=\(find)"); dump(window, 0)
++        }
++    }
++
+     func testEditorsKeepStraightPunctuationAndProseAutocorrection() async throws {
+         var instructions = "Work"
+         let fields = VStack {

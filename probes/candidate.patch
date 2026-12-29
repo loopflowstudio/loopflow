@@ -1,0 +1,166 @@
+diff --git a/swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift b/swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift
+index 62cb659a81..99eb7ac626 100644
+--- a/swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift
++++ b/swift/Loopflow/Views/Chat/ChatComposerInputIOS.swift
+@@ -86,9 +86,7 @@ struct ChatComposerInputIOS: UIViewRepresentable {
+         view.backgroundColor = .clear
+         view.textContainerInset = .zero
+         view.textContainer.lineFragmentPadding = 0
+-        view.smartQuotesType = .no
+-        view.smartDashesType = .no
+-        view.smartInsertDeleteType = .no
++        view.keepTypedText()
+         view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+             UTType.plainText.identifier, UTType.image.identifier, UTType.fileURL.identifier,
+         ])
+diff --git a/swift/Loopflow/Views/Chat/ChatComposerInputMac.swift b/swift/Loopflow/Views/Chat/ChatComposerInputMac.swift
+index 84baea8c32..c09d3fa7c8 100644
+--- a/swift/Loopflow/Views/Chat/ChatComposerInputMac.swift
++++ b/swift/Loopflow/Views/Chat/ChatComposerInputMac.swift
+@@ -272,10 +272,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
+         editor.isRichText = true
+         editor.importsGraphics = false
+         editor.registerForDraggedTypes(Editor.imageTypes + [.fileURL])
+-        editor.isAutomaticQuoteSubstitutionEnabled = false
+-        editor.isAutomaticDashSubstitutionEnabled = false
+-        editor.isAutomaticTextReplacementEnabled = false
+-        editor.isAutomaticSpellingCorrectionEnabled = false
++        editor.keepTypedText()
+         editor.allowsUndo = true
+         editor.textContainerInset = .zero
+         editor.textContainer?.lineFragmentPadding = 0
+diff --git a/swift/LoopflowDesign/Controls/Controls.swift b/swift/LoopflowDesign/Controls/Controls.swift
+index 654587c802..74a96f34c6 100644
+--- a/swift/LoopflowDesign/Controls/Controls.swift
++++ b/swift/LoopflowDesign/Controls/Controls.swift
+@@ -307,8 +307,7 @@ public struct InputField: View {
+         #if os(macOS)
+         let field = control.autocorrectionDisabled().background { verbatim }
+         #else
+-        let field = control.textSelectionTint()
+-            .background { if lines == .editor { verbatim } }
++        let field = control.textSelectionTint().background { verbatim }
+         #endif
+         if let onSubmit, lines != .editor {
+             field.onSubmit(onSubmit)
+diff --git a/swift/LoopflowDesign/Controls/VerbatimTyping.swift b/swift/LoopflowDesign/Controls/VerbatimTyping.swift
+index c977e5b6ad..e4e5579829 100644
+--- a/swift/LoopflowDesign/Controls/VerbatimTyping.swift
++++ b/swift/LoopflowDesign/Controls/VerbatimTyping.swift
+@@ -2,7 +2,18 @@ import SwiftUI
+ 
+ #if os(macOS)
+ private typealias NativeView = NSView
+-private typealias NativeTextView = NSTextView
++private typealias NativeInput = NSTextView
++
++public extension NSTextView {
++    /// Keeps the characters typed: no smart quotes, smart dashes, text
++    /// replacement, or automatic spelling correction.
++    func keepTypedText() {
++        isAutomaticQuoteSubstitutionEnabled = false
++        isAutomaticDashSubstitutionEnabled = false
++        isAutomaticTextReplacementEnabled = false
++        isAutomaticSpellingCorrectionEnabled = false
++    }
++}
+ 
+ struct VerbatimTyping: NSViewRepresentable {
+     func makeNSView(context: Context) -> Probe { Probe() }
+@@ -11,41 +22,52 @@ struct VerbatimTyping: NSViewRepresentable {
+     final class Probe: NSView {
+         override func layout() {
+             super.layout()
+-            guard let editor else { return }
+-            editor.isAutomaticQuoteSubstitutionEnabled = false
+-            editor.isAutomaticDashSubstitutionEnabled = false
+-            editor.isAutomaticTextReplacementEnabled = false
++            editor?.keepTypedText()
+         }
+     }
+ }
+ #else
+ private typealias NativeView = UIView
+-private typealias NativeTextView = UITextView
++private typealias NativeInput = any VerbatimInput
++
++/// UIKit's text field and text view, which declare the same keyboard traits separately.
++@MainActor public protocol VerbatimInput: UIView {
++    var smartQuotesType: UITextSmartQuotesType { get set }
++    var smartDashesType: UITextSmartDashesType { get set }
++    var smartInsertDeleteType: UITextSmartInsertDeleteType { get set }
++}
++extension UITextField: VerbatimInput {}
++extension UITextView: VerbatimInput {}
++
++public extension VerbatimInput {
++    /// Keeps the characters typed: straight quotes, double hyphens, and the
++    /// spaces as entered. Autocorrection stays with the caller.
++    func keepTypedText() {
++        guard smartQuotesType != .no || smartDashesType != .no || smartInsertDeleteType != .no else { return }
++        smartQuotesType = .no
++        smartDashesType = .no
++        smartInsertDeleteType = .no
++        if isFirstResponder { reloadInputViews() }
++    }
++}
+ 
+ struct VerbatimTyping: UIViewRepresentable {
+     func makeUIView(context: Context) -> Probe { Probe() }
+-    func updateUIView(_ view: Probe, context: Context) { view.apply() }
++    func updateUIView(_ view: Probe, context: Context) { view.editor?.keepTypedText() }
+ 
+     final class Probe: UIView {
+         override func layoutSubviews() {
+             super.layoutSubviews()
+-            apply()
+-        }
+-
+-        func apply() {
+-            guard let editor, editor.smartQuotesType != .no || editor.smartDashesType != .no else { return }
+-            editor.smartQuotesType = .no
+-            editor.smartDashesType = .no
+-            if editor.isFirstResponder { editor.reloadInputViews() }
++            editor?.keepTypedText()
+         }
+     }
+ }
+ #endif
+ 
+-private extension VerbatimTyping.Probe {
++extension VerbatimTyping.Probe {
+     // SwiftUI can flatten adjacent editors into one container. Match the
+     // viewport over this background, starting with the nearest siblings.
+-    var editor: NativeTextView? {
++    fileprivate var editor: NativeInput? {
+         guard !bounds.isEmpty else { return nil }
+         var branch: NativeView = self
+         while let parent = branch.superview {
+@@ -57,7 +79,7 @@ private extension VerbatimTyping.Probe {
+         return nil
+     }
+ 
+-    func editor(in view: NativeView) -> NativeTextView? {
++    private func editor(in view: NativeView) -> NativeInput? {
+         #if os(macOS)
+         if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor {
+             return coversCenter(text.enclosingScrollView ?? text) ? text : nil
+@@ -72,6 +94,9 @@ private extension VerbatimTyping.Probe {
+         if let text = view as? UITextView, text.isEditable {
+             return coversCenter(text) ? text : nil
+         }
++        if let field = view as? UITextField {
++            return coversCenter(field) ? field : nil
++        }
+         #endif
+         for child in view.subviews {
+             if let match = editor(in: child) { return match }
+@@ -79,7 +104,7 @@ private extension VerbatimTyping.Probe {
+         return nil
+     }
+ 
+-    func coversCenter(_ view: NativeView) -> Bool {
++    private func coversCenter(_ view: NativeView) -> Bool {
+         let center = CGPoint(x: bounds.midX, y: bounds.midY)
+         return view.bounds.contains(view.convert(center, from: self))
+     }

@@ -1,0 +1,20 @@
+Test Case '-[LoopflowiOSTests.MachineThemeTests testEditorsKeepStraightPunctuationAndProseAutocorrection]' passed (1.776 seconds).
+PROBE after layout
+PROBE view UITextField Raw q=0 d=0 i=0 ac=0 editable=nil
+PROBE view VerticalTextView ? q=0 d=0 i=0 ac=0 editable=Optional(true)
+PROBE view VerticalTextView ? q=1 d=1 i=1 ac=0 editable=Optional(true)
+PROBE view UITextField Find q=1 d=1 i=1 ac=0 editable=nil
+PROBE view UITextField Search q=1 d=1 i=1 ac=1 editable=nil
+PROBE focus true
+PROBE focus true
+PROBE focus true
+PROBE focus true
+PROBE focus true
+PROBE after focus+type reply=lf "a b" --stack find=lf "a b" --stack
+PROBE view UITextField Raw q=0 d=0 i=0 ac=0 editable=nil
+PROBE view VerticalTextView ? q=0 d=0 i=0 ac=0 editable=Optional(true)
+PROBE view VerticalTextView ? q=1 d=1 i=1 ac=0 editable=Optional(true)
+PROBE view UITextField Find q=1 d=1 i=1 ac=0 editable=nil
+PROBE view UITextField Search q=1 d=1 i=1 ac=1 editable=nil
+Test Case '-[LoopflowiOSTests.MachineThemeTests testProbeFieldsKeepStraightPunctuation]' passed (1.768 seconds).
+** TEST SUCCEEDED **

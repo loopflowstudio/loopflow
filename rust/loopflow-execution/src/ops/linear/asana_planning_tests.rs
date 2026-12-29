@@ -365,7 +365,7 @@ fn mirrored(runtime: &tokio::runtime::Runtime, state: &Shared, id: &str) -> Valu
 #[test]
 fn fresh_home_sync_reports_unsaved_asana_task() {
     with_asana(|_, fixture, repo, _| {
-        let error = crate::ops::task::task_sync(repo, "123").unwrap_err();
+        let error = crate::ops::tracker::sync_work(repo, "123").unwrap_err();
         assert!(
             error
                 .to_string()
@@ -630,7 +630,7 @@ fn asana_readback_retires_a_rendered_edit_and_sends_the_next_one() {
         let action = || sqlite.tracker_actions_for(&owner).unwrap().pop().unwrap();
         runtime.block_on(state.lock()).lose_next_update = true;
         edit("First edit");
-        crate::ops::task::task_sync(repo, saved.id.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, saved.id.as_str()).unwrap();
         let first = action();
         assert_eq!(first.phase, ActionPhase::Sent);
 
@@ -642,7 +642,7 @@ fn asana_readback_retires_a_rendered_edit_and_sends_the_next_one() {
             remote["html_notes"] = json!("<body><strong>First edit</strong></body>");
             remote["modified_at"] = json!(revision);
         });
-        let result = crate::ops::task::task_sync(repo, saved.id.as_str()).unwrap();
+        let result = crate::ops::tracker::sync_work(repo, saved.id.as_str()).unwrap();
         assert!(result.contains("description · retired"), "{result}");
         assert_eq!(
             sqlite.tracker_action(&first.id).unwrap().unwrap().phase,
@@ -920,7 +920,7 @@ fn asana_only_creates_work_projects_on_request() {
             task["name"] = json!("Updated in Asana");
             task["modified_at"] = json!(modified);
         }
-        crate::ops::task::task_sync(repo, project.wave_id.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, project.wave_id.as_str()).unwrap();
         let local = runtime
             .block_on(fixture.store.get_task(&saved.id))
             .unwrap()
@@ -988,7 +988,7 @@ fn existing_asana_projects_take_nested_work_by_gid() {
                 Some(Asana),
             )
             .unwrap();
-        crate::ops::task::task_sync(repo, moved.id.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, moved.id.as_str()).unwrap();
         let task = mirrored(runtime, &state, moved.tracker_id.as_ref().unwrap().as_str());
         assert!(
             task["memberships"]
@@ -1405,7 +1405,7 @@ fn distinct_comment_ids_manual_sync_neither_resends_nor_confirms_by_text() {
                     .await;
                 });
             }
-            let status = crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+            let status = crate::ops::tracker::sync_work(repo, task.id.as_str()).unwrap();
             assert!(status.contains("story ID"), "{status}");
             fixture.assert_thread(&task, &[&id], &[&id]);
             assert_eq!(runtime.block_on(state.lock()).story_posts, 0);
@@ -1461,7 +1461,7 @@ fn connect_and_sync_upgraded_older_lf_store() {
                     Some(name)
                 );
             }
-            let status = crate::ops::task::task_sync(&repo, work.id.as_str()).unwrap();
+            let status = crate::ops::tracker::sync_work(&repo, work.id.as_str()).unwrap();
             assert!(status.contains("refreshed planning"), "{status}");
             assert_eq!(
                 sqlite.work_project(&work.id, Asana).unwrap().as_deref(),

@@ -113,6 +113,71 @@ async fn authenticated_graphql(
     planning_graphql(state, request).await
 }
 
+fn tracker_server(home: &Path, url: &str) -> loopflow_test_support::MachineServer {
+    loopflow_test_support::MachineServer::start_with_env(
+        env!("CARGO_BIN_EXE_lf"),
+        home,
+        &format!("{}/bin:/usr/bin:/bin", home.display()),
+        &[
+            ("LF_TEST_MACHINE_LINEAR_URL", url.as_ref()),
+            ("NO_PROXY", "127.0.0.1".as_ref()),
+        ],
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admitted_creation_publishes_through_the_machine_server() {
+    let fixture = Fixture::new().await;
+    let home = fixture.directory.path();
+    let (repo, _) = planning_repo(&fixture).await;
+    fs::create_dir(repo.join(".lf/graphs")).unwrap();
+    fs::write(repo.join(".lf/graphs/fixture.yaml"), "- breakpoint: demo\n").unwrap();
+    for args in [
+        &["config", "user.name", "Fixture Person"][..],
+        &["config", "user.email", "fixture@example.com"],
+        &["add", ".lf"],
+        &["commit", "-qm", "seed"],
+        &["config", "protocol.https.allow", "never"],
+    ] {
+        loopflow_execution::git::git_stdout(&repo, args).unwrap();
+    }
+    let state = Arc::new(Mutex::new(PlanningState::default()));
+    let app = Router::new()
+        .route("/", post(authenticated_graphql))
+        .with_state(state.clone());
+    let (url, server) = serve(app).await;
+    let mut login = command(home);
+    login
+        .current_dir(&repo)
+        .env("LF_TEST_MACHINE_LINEAR_URL", &url);
+    success(receive_linear(login));
+    let _machine = tracker_server(home, &url);
+    success(
+        command(home)
+            .current_dir(&repo)
+            .env("HTTPS_PROXY", "http://127.0.0.1:1")
+            .args([
+                "work",
+                "create",
+                "Admitted task",
+                "--parent",
+                "product",
+                "--run",
+                "--graph",
+                "fixture",
+                "--json",
+            ])
+            .output()
+            .unwrap(),
+    );
+    let provider = state.lock().await;
+    assert_eq!(provider.creation_writes, 1, "{:?}", provider.operations);
+    assert_eq!(provider.issues[0]["title"], "Admitted task");
+    assert_eq!(provider.issues[0]["assignee"]["id"], "fixture-viewer");
+    server.abort();
+    let _ = server.await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     let fixture = Fixture::new().await;
@@ -173,8 +238,15 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             })
             .unwrap()
     };
-    let sync =
-        |task: &loopflow_model::durable::TaskId| run(&["work", "link", "sync", task.as_str()]);
+    // Only the Machine server can reach the fixture tracker during sync.
+    let sync = |task: &loopflow_model::durable::TaskId| {
+        command(home)
+            .current_dir(&repo)
+            .env("HTTPS_PROXY", "http://127.0.0.1:1")
+            .args(["work", "link", "sync", task.as_str()])
+            .output()
+            .unwrap()
+    };
     let key = home.join("provider-token.key");
 
     assert_eq!(login(Provider::Linear).state, LoginState::SignedOut);
@@ -199,6 +271,12 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
         Some("native-opencode")
     );
     let fresh = queue("Publish from a headless Machine");
+    let stopped = failure(sync(&fresh.id));
+    assert!(
+        stopped.contains("only the Machine server syncs with the tracker"),
+        "{stopped}"
+    );
+    let machine = tracker_server(home, &url);
     let output = success(sync(&fresh.id));
     assert!(output.contains("nothing open"), "{output}");
 
@@ -232,6 +310,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
         assert_eq!(provider.issues[1]["title"], pending.title);
     }
 
+    drop(machine);
     fs::remove_file(&key).unwrap();
     success(run(&["machine", "auth", "logout", "linear"]));
     assert_eq!(login(Provider::Linear).state, LoginState::SignedOut);

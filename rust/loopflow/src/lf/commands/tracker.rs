@@ -6,7 +6,8 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 
 use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
-use loopflow_execution::ops::task;
+use loopflow_execution::machine::wire::TrackerSyncTarget;
+use loopflow_execution::ops::tracker;
 use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
 use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
@@ -131,34 +132,61 @@ fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
 
 /// Synchronize the spoke's edits before the hub drains the Task's tracker queue.
 pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
-    if let Some(store) = loopflow_execution::store::read_existing_registry()? {
-        if let Some(hub) = remote_hub(&store)? {
-            let path = status_repository(directory)?;
-            // The first exchange can replace a temporary identifier with the
-            // tracker's number. Address a Task we hold by its shared ID.
-            let saved = store.sqlite.work_at(&path.to_string_lossy(), issue)?;
-            let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
-            plan_hub::sync(&store.sqlite, &path)?;
-            let repo = repository_id(&store, &path)?;
-            let args = ["work", "link", "sync", selector].map(str::to_owned);
-            let output = loopflow_execution::runtime::block_on(ssh::request_at(
-                &hub.id,
-                &hub.route,
-                &args,
-                None,
-                Duration::from_secs(90),
-                &[(ssh::REPO_ID_ENV, repo.as_str())],
-                false,
-            ))?;
-            if let Err(error) = plan_hub::sync(&store.sqlite, &path) {
-                loopflow_execution::journal::request::diagnostic(format_args!(
-                    "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
-                ));
-            }
-            return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
+    sync_at_hub(directory, issue, |root, store| {
+        if tracker::local_tracker(&store.sqlite, root).is_none() {
+            return Ok(tracker::local_report(Some(store), root, issue)?);
         }
+        tracker::request_sync(
+            root,
+            TrackerSyncTarget::Work {
+                selector: issue.to_owned(),
+            },
+        )?
+        .ok_or_else(|| anyhow!("Machine server returned no tracker report"))
+    })
+}
+
+pub(super) fn sync_task_served(directory: &Path, issue: &str) -> Result<String> {
+    sync_at_hub(directory, issue, |root, _| {
+        Ok(tracker::sync_work(root, issue)?)
+    })
+}
+
+fn sync_at_hub(
+    directory: &Path,
+    issue: &str,
+    sync: impl FnOnce(&Path, &Store) -> Result<String>,
+) -> Result<String> {
+    let store = loopflow_execution::store::read_existing_registry()?;
+    let path = status_repository(directory)?;
+    let Some(store) = store else {
+        return Ok(tracker::local_report(None, &path, issue)?);
+    };
+    if let Some(hub) = remote_hub(&store)? {
+        // The first exchange can replace a temporary identifier with the
+        // tracker's number. Address a Task we hold by its shared ID.
+        let saved = store.sqlite.work_at(&path.to_string_lossy(), issue)?;
+        let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
+        plan_hub::sync(&store.sqlite, &path)?;
+        let repo = repository_id(&store, &path)?;
+        let args = ["work", "link", "sync", selector].map(str::to_owned);
+        let output = loopflow_execution::runtime::block_on(ssh::request_at(
+            &hub.id,
+            &hub.route,
+            &args,
+            None,
+            Duration::from_secs(90),
+            &[(ssh::REPO_ID_ENV, repo.as_str())],
+            false,
+        ))?;
+        if let Err(error) = plan_hub::sync(&store.sqlite, &path) {
+            loopflow_execution::journal::request::diagnostic(format_args!(
+                "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
+            ));
+        }
+        return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
     }
-    Ok(task::task_sync(directory, issue)?)
+    sync(&path, &store)
 }
 
 /// `lf repo tracker --subscribe`: `lf repo tracker --json` now and each time

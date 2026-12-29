@@ -2833,6 +2833,16 @@ async fn served(
             })
             .await
         }
+        Operation::Server(ServerOperation::TrackerSync { directory, target }) => {
+            loopflow_execution::journal::request::spawn_blocking(move || {
+                let _held = reservation;
+                loopflow_execution::ops::tracker::sync_target(&directory, target)
+                    .map(serde_json::Value::from)
+            })
+            .await
+            .map_err(unavailable)?
+            .map_err(unavailable)
+        }
         Operation::Server(ServerOperation::PlanSync { directory }) => {
             let plan = local_authority
                 .and_then(|authority| authority.plan)

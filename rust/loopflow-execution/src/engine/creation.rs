@@ -322,10 +322,28 @@ fn start_conversation(
     let mut created = answered(store, receipt)?;
     let main = crate::git::worktrees::main_repo_root(&input.directory)?;
     let span = tracing::Span::current();
+    let store = store.clone();
+    let served = crate::journal::request::active();
     let sync = move || {
         let _creation = span.enter();
         step("sync_planning", || {
-            crate::ops::task::sync_admitted(&main, &task.id)
+            if served {
+                crate::runtime::block_on(crate::ops::task_ownership::sync_claim(
+                    &store, &main, &task.id,
+                ));
+            } else if let Err(error) = crate::ops::tracker::request_sync(
+                &main,
+                crate::machine::wire::TrackerSyncTarget::Claim {
+                    work_id: task.id.clone(),
+                },
+            ) {
+                tracing::warn!(task = %task.id, error = %format!("{error:#}"), "planning sync after creation failed");
+            }
+            if let Err(error) = crate::git::integration_base(&main)
+                .and_then(|base| crate::git::fetch_tracking_ref(&main, &base))
+            {
+                tracing::warn!(%error, "default branch fetch after creation failed");
+            }
         })
     };
     created.after = crate::journal::request::after_reply(sync).map(|sync| After(Box::new(sync)));

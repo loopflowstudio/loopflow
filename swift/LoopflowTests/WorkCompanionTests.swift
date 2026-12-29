@@ -212,6 +212,23 @@ struct WorkCompanionTests {
         #expect(tree.listings[""]?.current?.nextCursor == "next")
     }
 
+    @Test(arguments: [(false, false), (true, false), (true, true)])
+    func changesOnlyFlagsTruncatedText(_ truncated: Bool, _ binary: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let query = Fixture.query(binary: binary, truncated: truncated)
+            let workWindow = try companionWindow(fixture, query: query)
+            let place = workWindow.canvas
+            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
+            let work = try #require(workWindow.store.projection.workID(for: place))
+            let view = WorkChangesView(window: workWindow, companion: WorkCompanionStore(), files: checkout,
+                                       work: work, turn: nil, focused: false)
+            let (window, host) = Fixture.mount(view)
+            defer { window.contentView = nil }
+            try await host.waitForAX(binary ? "Binary file" : "import Foundation")
+            #expect((host.axElement("The rest of this diff is too long to show.") != nil) == (truncated && !binary))
+        }
+    }
+
     @Test func cachedChangesKeepOneNoticeAndRefreshOnRecovery() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let outage = CheckoutOutage()
@@ -433,6 +450,27 @@ struct WorkCompanionTests {
         #expect(host.axElement("Show more") == nil)
     }
 
+    @Test func sourceNumbersBlankLinesButNotTheFinalTerminator() throws {
+        for (source, count) in [("a\nb\n", 2), ("\n", 1), ("a\n\n", 2), ("a\r\nb", 2)] {
+            let view = try CodeSurface(source: source, path: "file.txt", line: nil).inspect()
+            #expect(view.findAll(ViewType.HStack.self).count == count)
+            _ = try view.find(text: String(count))
+        }
+    }
+
+    @Test func sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() async throws {
+        let wide = String(repeating: "x", count: 120)
+        let palette = LoopflowPalette.dark
+        let surface = CodeSurface(source: "// Title\n\(wide)\n", path: "file.swift", line: 2, inset: Spacing.md)
+            .environment(\.palette, palette)
+        let code = try surface.inspect().find(text: wide)
+        #expect(try code.foregroundStyleShapeStyle(Color.self) == palette.text)
+        let row = try code.find(ViewType.HStack.self, relation: .parent)
+        #expect(try row.background().color().value() == palette.selectionFill)
+
+        try await expectHorizontalOverflow(surface, showing: wide)
+    }
+
     @Test func changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() async throws {
         let prefix = String(repeating: "x", count: 1_200)
         let diff = try Fixture.diff(path: "data", base: "abc", head: "def", patch: """
@@ -454,13 +492,17 @@ struct WorkCompanionTests {
             try expectHighlights(code, [(word, fill)])
         }
 
+        try await expectHorizontalOverflow(surface, showing: "\(prefix) new")
+    }
+
+    private func expectHorizontalOverflow(_ surface: some View, showing line: String) async throws {
         var width: CGFloat = 0
         let measured = surface.onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, value in
             width = value
         }
         let (window, host) = Fixture.mount(measured, width: 600, height: 108)
         defer { window.contentView = nil }
-        try await host.waitForAX("\(prefix) new")
+        try await host.waitForAX(line)
         try await eventually {
             window.layoutIfNeeded()
             return width > host.bounds.width
@@ -764,15 +806,18 @@ enum CompanionFixture {
         }
         """
 
-    static func diff(path: String?, base: String, head: String?, patch: String) throws -> ReadOutput {
+    static func diff(path: String?, base: String, head: String?, patch: String,
+                     binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
         let diff: [String: Any] = [
             "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
-            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch, "binary": false, "truncated": false
+            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch,
+            "binary": binary, "truncated": truncated
         ]
         return ReadOutput(try JSONSerialization.data(withJSONObject: diff))
     }
 
-    static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
+    static func query(stage: WorkflowStage? = nil, binary: Bool = false, truncated: Bool = false,
+                      willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
@@ -852,7 +897,8 @@ enum CompanionFixture {
                     +    return try await connection.handshake()
                      }
                     """
-                return try diff(path: path, base: base, head: head, patch: patch)
+                return try diff(path: path, base: base, head: head, patch: binary ? "" : patch,
+                                binary: binary, truncated: truncated)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

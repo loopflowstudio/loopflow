@@ -744,27 +744,6 @@ struct TaskChangesView: View {
     }
 }
 
-/// Code that scrolls both ways and starts at the top left, as the states beside it do.
-/// A two-axis scroll view centres content shorter or narrower than itself.
-private struct CodeScroll<Content: View>: View {
-    let target: Int?
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ScrollViewReader { scroll in
-            GeometryReader { proxy in
-                ScrollView([.vertical, .horizontal]) {
-                    content
-                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
-                        .task(id: target) {
-                            if let target { scroll.scrollTo(target, anchor: .topLeading) }
-                        }
-                }
-            }
-        }
-    }
-}
-
 /// One file as it stands in the Task's checkout.
 struct TaskFileView: View {
     let client: RemoteMobileClient
@@ -773,8 +752,8 @@ struct TaskFileView: View {
     var line: Int? = nil
     var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void,
                  fragmentChanged: @MainActor (String?) -> Void)?
-    @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
+    @State private var attempt = 0
 
     var body: some View {
         Group {
@@ -782,60 +761,36 @@ struct TaskFileView: View {
             case .loading: ProgressView()
             case .failed(let message):
                 StateView("Couldn’t load", sentence: message) {
-                    Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
+                    Button("Try again") { attempt += 1 }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .value(let file):
-                if let content = file.content {
+                if file.state != .text {
+                    StateView(file.state.title)
+                } else if let content = file.content, !content.isEmpty {
                     if let review {
                         MobileReviewPage(html: content, path: path, fragment: review.fragment, client: client,
                                          interaction: (review.comments, {
                             try await client.file(task: task.id, path: $0)
                         }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
                     } else {
-                        source(content)
+                        CodeSurface(source: content, path: path, line: line, inset: Spacing.md)
                     }
                 } else {
-                    StateView(file.state.title)
+                    StateView(file.content == nil ? "No readable text" : "This file is empty")
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ground(\.stage)
-        .task { await load() }
-    }
-
-    private func source(_ content: String) -> some View {
-        CodeScroll(target: line) {
-            Group {
-                if let line, let parts = Self.around(line, in: content) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if !parts.before.isEmpty { Text(verbatim: parts.before) }
-                        Text(verbatim: parts.line.isEmpty ? " " : parts.line)
-                            .ground(\.surfaceMuted)
-                            .id(line)
-                        if !parts.after.isEmpty { Text(verbatim: parts.after) }
-                    }
-                } else {
-                    Text(verbatim: content)
-                }
+        .task(id: attempt) {
+            file = .loading
+            let result: Loaded<TaskFileSnapshot>
+            do {
+                result = .value(try await client.file(task: task.id, path: path))
+            } catch {
+                result = .failed(machineConnectionMessage(error))
             }
-            .font(Typography.mono)
-            .foregroundStyle(theme.palette.text)
-            .textSelection(.enabled)
-            .padding(Spacing.md)
-        }
-    }
-
-    private static func around(_ line: Int, in content: String) -> (before: String, line: String, after: String)? {
-        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard lines.indices.contains(line - 1) else { return nil }
-        return (lines.prefix(line - 1).joined(separator: "\n"), String(lines[line - 1]),
-                lines.dropFirst(line).joined(separator: "\n"))
-    }
-
-    private func load() async {
-        do { file = .value(try await client.file(task: task.id, path: path)) } catch {
-            file = .failed(machineConnectionMessage(error))
+            if !Task.isCancelled { file = result }
         }
     }
 }
@@ -880,7 +835,7 @@ struct TaskDiffView: View {
             case .value(let diff):
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     if diff.truncated {
-                        InlineCallout("The rest of this diff is too long to show.", tone: .stopped)
+                        InlineCallout.diffTruncation
                             .padding([.horizontal, .top], Spacing.md)
                     }
                     if diff.rows.isEmpty {

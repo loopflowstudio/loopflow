@@ -1,0 +1,119 @@
+<header>
+  <h1>Ship review — Pass machine errors via <code>machine:</code> (3ff70f)</h1>
+  <p><strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2414">#2414</a> · <strong>Head:</strong> <code>65924317a7</code> over <code>dccc76ca1d</code> · <strong>Reading order:</strong> <a href="tour.yaml"><code>.lf/scratch/tour.yaml</code></a></p>
+  <p>Aligns the remaining four <code>InlineCallout</code> error sites across Desktop (<code>LoopflowMac</code>) and shared Review (<code>Loopflow</code>, Desktop + Mobile) to Loopflow’s error anatomy: concise human sentence in <code>Typography.textStrong</code> (tone ink) with verbatim RPC, <code>gh</code>, or transport error bytes beneath in selectable <code>Typography.mono</code>. Session feed notices now name each session by its live title and separate clean stream closure from thrown failures.</p>
+</header>
+
+<section>
+  <h2>What changes</h2>
+  <ul>
+    <li><strong>Work page session feed notices</strong> (<code>WorkSessionPane</code> and <code>WorkDetailView.brief</code>): replaces raw <code>Session &lt;id&gt; unavailable · &lt;error&gt;</code> interpolation with typed <code>SessionNotice</code> callouts named by live <code>SessionStatus.title</code> (falling back to <code>"Session"</code> when blank). Clean stream EOF renders <code>"Session “&lt;title&gt;” feed closed"</code> in <code>.neutral</code> ink with no mono block; thrown stream errors render <code>"Session “&lt;title&gt;” unavailable"</code> in <code>.failure</code> ink with selectable mono <code>machine:</code> bytes beneath.</li>
+    <li><strong>Landed PR summary &amp; follow-up form</strong> (<code>LandedDetail.swift</code>, shared by Desktop Review and Mobile Review): <code>"PR summary unavailable"</code> (with <strong>Retry</strong>) and <code>"Could not confirm creation"</code> move raw <code>gh</code>/RPC failures from <code>detail:</code> to <code>machine:</code>.</li>
+    <li><strong>Shell dock closure</strong> (<code>WorkShellDock.swift</code>): <code>"Could not confirm shell closure"</code> (with <strong>Retry</strong>) moves <code>Close.failed(error)</code> from <code>detail:</code> to <code>machine:</code>.</li>
+    <li><strong>Design Catalog</strong>: adds a standalone neutral <code>"Session feed closed"</code> callout beneath the existing <code>.failure</code> + <code>machine:</code> callout so both states render together across themes.</li>
+  </ul>
+
+  <p><strong>Try locally:</strong></p>
+  <pre><code>scripts/test_desktop.sh --filter 'WorkReviewTests|WorkShellDockTests|WorkDesktopTests|DesignDisciplineTests|DesignRatchetTests'
+uv run python scripts/loopflow-dev.py screenshots --catalog</code></pre>
+
+  <h3>Rendered visual verification (Dark, Light, Terracotta)</h3>
+  <p>Current PNGs rendered on <code>65924317a7</code> were inspected across <code>Loopflow Dark</code>, <code>Loopflow Light</code>, and <code>Terracotta</code>:</p>
+  <ul>
+    <li><strong>Pane alignment:</strong> Sidebar, Review list column, LandedDetail pane, and bottom Steer composer align cleanly without overlap or clipping across all three themes; catalog rows sit flush inside the Controls grid.</li>
+    <li><strong>Control styling from <code>LoopflowDesign/</code>:</strong> <code>InlineCallout</code> uses its standard hairline container with <code>Typography.textStrong</code> in failure ink (<code>"PR summary unavailable"</code>, <code>"Connection unavailable"</code>), selectable <code>Spline Sans Mono</code> in secondary ink (<code>"Offline"</code>, <code>"Stream closed."</code>), neutral <strong>Retry</strong> button inside the callout, and a clean single-line neutral frame for <code>"Session feed closed"</code> — zero leading accent bars, nested cards, or extra chrome.</li>
+    <li><strong>Hierarchy:</strong> Landed title → PR metadata → failure callout → summary → proof-of-work disclosure → follow-up link → revert form reads clearly top-to-bottom in all three palettes, and mono error bytes stand out immediately from Atkinson sans prose.</li>
+    <li><strong>No leaked internal IDs or raw paths in callout headlines:</strong> <code>SessionNotice.callout</code> formats trimmed <code>SessionStatus.title</code> (verified in <code>WorkDesktopTests</code>, never interpolating <code>address.id</code>); the <code>.lf/scratch/qa.html · MacBook</code> link below the callout is the fixture’s intentional QA review-page row.</li>
+    <li><strong>Not rendered live:</strong> A dropped live session stream in a running Desktop window (exercised by <code>WorkDesktopTests</code> against mounted <code>WorkPage</code> and <code>WorkDetailView</code>) and iOS Simulator output for shared <code>LandedDetail</code> (covered by CI).</li>
+  </ul>
+
+  <div role="tablist" aria-label="Rendered theme captures">
+    <button type="button" data-show="theme:dark">Loopflow Dark</button>
+    <button type="button" data-show="theme:light">Loopflow Light</button>
+    <button type="button" data-show="theme:terracotta">Terracotta</button>
+  </div>
+
+  <section data-panel="theme:dark">
+    <h4>Loopflow Dark</h4>
+    <img src="screenshots/desktop-work-review-revert-wide-loopflow-dark.png" alt="Desktop Review revert scene in Loopflow Dark showing PR summary unavailable in failure ink with Offline in Spline Sans Mono and Retry button">
+    <img src="screenshots/catalog/controls-loopflow-dark-comfortable.png" alt="Design Catalog controls in Loopflow Dark showing Connection unavailable with mono Stream closed and neutral Session feed closed">
+  </section>
+
+  <section data-panel="theme:light">
+    <h4>Loopflow Light</h4>
+    <img src="screenshots/desktop-work-review-revert-wide-loopflow-light.png" alt="Desktop Review revert scene in Loopflow Light showing PR summary unavailable in failure ink with Offline in Spline Sans Mono and Retry button">
+    <img src="screenshots/catalog/controls-loopflow-light-comfortable.png" alt="Design Catalog controls in Loopflow Light showing Connection unavailable with mono Stream closed and neutral Session feed closed">
+  </section>
+
+  <section data-panel="theme:terracotta">
+    <h4>Terracotta</h4>
+    <img src="screenshots/desktop-work-review-revert-wide-terracotta.png" alt="Desktop Review revert scene in Terracotta showing PR summary unavailable in failure ink with Offline in Spline Sans Mono and Retry button">
+    <img src="screenshots/catalog/controls-terracotta-comfortable.png" alt="Design Catalog controls in Terracotta showing Connection unavailable with mono Stream closed and neutral Session feed closed">
+  </section>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>No Rust wire DTOs, SQLite tables, or transport endpoints changed. Three small Swift types/helpers carry the session-notice behavior cleanly for future callers:</p>
+  <ul>
+    <li><code>SessionNotice: Identifiable</code> (<code>WorkSessionDeckView.swift</code>) — keyed by <code>WorkTreeProjection.SessionAddress</code>, holding live <code>title: String</code> and <code>Reason</code> (<code>.closed</code> / <code>.failed(String)</code>), with a single computed <code>callout</code> shared by <code>WorkSessionPane</code> and <code>WorkDetailView</code>.</li>
+    <li><code>WorkPage.Feed</code> (<code>WorkSessionDeckView.swift</code>) — stores the last observed <code>reading: Session?</code> alongside <code>interruption: SessionNotice.Reason?</code> in one map entry, so a fresh reading clears any interruption atomically and candidate pruning drops both together.</li>
+    <li><code>WorkTreeProjection.wakeableSession(at:) -&gt; SessionStatus?</code> (<code>WorkTreeProjection.swift</code>) — replaces <code>hasWakeableSession(_:)</code> (matching <code>liveSession(at:)</code>), returning the status directly so <code>WorkPage.body</code> derives live session titles in one lookup.</li>
+  </ul>
+
+  <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift">
+    <lf-note line="155">Single switch shared by both WorkSessionPane and WorkDetailView.brief so sentence, tone, and optional machine error stay aligned.</lf-note>
+    <lf-note line="172">Replaces separate readings and errors dictionaries: yielding a fresh Session clears interruption; EOF/throw preserves the last reading.</lf-note>
+    <lf-note line="200">Derived live from wakeableSession(at:), so renaming a session refreshes its notice automatically without stale cached strings.</lf-note>
+    <lf-note line="406">Clean async-stream completion records .closed (.neutral, machine: nil); thrown errors record .failed(error.localizedDescription) (.failure, machine: error).</lf-note>
+  </lf-diff>
+
+  <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift"></lf-diff>
+  <lf-diff path="swift/Loopflow/Views/LandedDetail.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowMac/Work/WorkShellDock.swift"></lf-diff>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>Split tone on session feed interruption (intentional behavior change):</strong> Clean stream EOF remains <code>.neutral</code> with no mono block, while thrown stream errors switch from <code>.neutral</code> to <code>.failure</code> with <code>machine:</code> bytes — matching <code>DESIGN.md</code> and sibling error callouts.</li>
+    <li><strong>Live title instead of raw <code>address.id</code>:</strong> Drops internal <code>LfSessionId</code> strings from Atkinson headlines and keys <code>ForEach</code> by <code>SessionAddress</code> so two sessions with identical titles stay distinct.</li>
+    <li><strong><code>ThemeEditor.swift:75</code> left on <code>detail:</code>:</strong> Audited and confirmed <code>AppearanceStore.draftErrors</code> holds Loopflow-authored contrast validation sentences, not raw machine output.</li>
+    <li><strong>Retry &amp; sibling <code>StateView</code> drift deferred:</strong> Kept out of this PR so the change stays scoped to the four <code>InlineCallout</code> sites; both are surfaced as follow-up decisions below.</li>
+    <li><strong>Security:</strong> Presentation-only Swift change with no wire, storage, auth, or network boundary edits. <code>InlineCallout</code> renders <code>machine:</code> via <code>Text(verbatim:)</code>, so untrusted error strings are not parsed as Markdown or links.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outside findings</h2>
+  <p>Concept review found zero blocking issues in scope. Two bundled follow-ups need a File Task / Drop call; four low-priority nits are dropped below.</p>
+
+  <lf-component name="decision" id="f1" title="1. Add session-feed Retry and align adjacent pane error strips" recommendation="File Task">
+    <p><strong>Small Desktop follow-up (~1 PR):</strong> Failed session stream notices in <code>WorkSessionPane</code> and <code>WorkDetailView</code> currently have no <strong>Retry</strong> button because <code>WorkPage.read(_:)</code> only restarts when <code>window.store.observationGeneration</code> changes. In the same panes, <code>WorkSessionDeckView.swift:502</code> renders viewer/note-insertion errors as bare <code>Text(message).font(Typography.meta)</code> instead of <code>InlineCallout</code>, and <code>WorkShellDock.swift:178</code> renders its failure callout flush inside <code>VStack(spacing: 0)</code> with zero inset.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="498-506"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkShellDock.swift" lines="175-185"></lf-file>
+    <p><button type="button" data-lf='{"kind":"work.create","parent_id":"task_a80074415fa642f6b74ebbda211093b6","title":"Add session-feed Retry and align WorkSessionPane and WorkShellDock callouts","request":"Add a Retry button to failed SessionNotice callouts in WorkSessionPane/WorkDetailView (restarting the feed without waiting for observationGeneration), replace bare Text(message) viewer/note errors at WorkSessionDeckView.swift:502 with InlineCallout(..., machine:, tone: .failure), and add horizontal inset padding to the WorkShellDock failure callout at WorkShellDock.swift:178. Run on desktop flow with rendered screenshots.","flow":"desktop"}'>File Desktop Task</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Align sibling StateView and WorkRoutingMatrixView machine-error callouts" recommendation="File Task">
+    <p><strong>Medium cross-platform follow-up (~1 PR across <code>Loopflow</code>, <code>LoopflowMac</code>, <code>LoopflowiOS</code>):</strong> <code>StateView</code> exposes the same <code>sentence:</code> vs <code>machine:</code> split as <code>InlineCallout</code>, yet <code>ReadingView.swift:35</code>, <code>WorkShellDock.swift:183</code>, <code>WorkWorkflowView.swift:52</code>, <code>SessionChatView.swift:340</code>, and iOS error views still pass raw failure strings into <code>sentence:</code>. <code>WorkRoutingMatrixView.swift:43-44</code> also renders <code>Text("Routing unavailable · \(routingError)")</code> and <code>Text("Spend unavailable · \(usageError)")</code> without <code>InlineCallout</code>.</p>
+    <lf-file path="swift/Loopflow/Views/ReadingView.swift" lines="27-39"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift" lines="41-46"></lf-file>
+    <p><button type="button" data-lf='{"kind":"work.create","parent_id":"task_a80074415fa642f6b74ebbda211093b6","title":"Pass machine errors via machine: in StateView callers and WorkRoutingMatrixView","request":"Audit StateView callers (ReadingView.swift:35, WorkShellDock.swift:183, WorkWorkflowView.swift:52, SessionChatView.swift:340, and iOS error views) so raw failure strings pass via machine: instead of sentence:, and replace interpolated error Text lines in WorkRoutingMatrixView.swift:43-44 with InlineCallout(..., machine:, tone: .failure). Run on desktop flow with rendered screenshots.","flow":"desktop"}'>File Desktop Task</button></p>
+  </lf-component>
+
+  <h3>Dropped (no Task)</h3>
+  <ul>
+    <li><strong><code>WorkSessionDeckView.swift:198-202</code> (<code>.workspace</code> selection):</strong> <code>sessionNotices</code> does not filter by <code>reading?.workspaceId</code> on multi-workspace Machines — pre-existing edge case that only appears if a sibling workspace’s feed closes after yielding a reading.</li>
+    <li><strong><code>MachineConnections.swift:53</code>:</strong> <code>MachineConnectionHealth.error(String)</code> feeds both raw unreachable reasons and two Loopflow-authored sentences into <code>machine:</code> — minor mixed-prose nit, low impact.</li>
+    <li><strong><code>RepositoriesWindowView.swift:243</code>:</strong> <code>InlineCallout(repo.path, machine: repo.error, tone: .failure)</code> places a path in <code>sentence:</code> — low-priority cosmetic detail; fold into #2 only if touched.</li>
+    <li><strong><code>MachineThemeNoticeView.swift:19</code> (iOS):</strong> passes <code>machineConnectionMessage(error)</code> into <code>sentence:</code> where <code>ServerError</code> and <code>RegistryQueryError</code> pass through verbatim — mostly human guidance prose; fold into #2 only if touched.</li>
+  </ul>
+
+  <h3>Open questions</h3>
+  <ol>
+    <li><strong>Session notice Retry &amp; adjacent pane strip (Card 1):</strong> <code>1a</code> File Task (recommended) · <code>1b</code> Drop</li>
+    <li><strong>Sibling <code>StateView</code> &amp; <code>WorkRoutingMatrixView</code> machine-error alignment (Card 2):</strong> <code>2a</code> File Task (recommended) · <code>2b</code> Drop</li>
+  </ol>
+</section>

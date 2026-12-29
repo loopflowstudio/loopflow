@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry private var paintedGround: ThemeRGB?
+    @Entry fileprivate var paintedGround: ThemeRGB?
 
     /// The opaque color underneath the content, including any intervening wells.
     public internal(set) var ground: ThemeRGB {
@@ -11,11 +11,12 @@ extension EnvironmentValues {
 }
 
 public extension View {
-    func ground(_ token: KeyPath<PaletteDefinition, ThemeRGB>) -> some View {
+    /// A nil token leaves the surface clear and inherits the enclosing ground.
+    func ground(_ token: KeyPath<PaletteDefinition, ThemeRGB>?) -> some View {
         modifier(SurfaceGround<Rectangle>(token: token, shape: nil))
     }
 
-    func ground(_ token: KeyPath<PaletteDefinition, ThemeRGB>, in shape: some Shape) -> some View {
+    func ground(_ token: KeyPath<PaletteDefinition, ThemeRGB>?, in shape: some Shape) -> some View {
         modifier(SurfaceGround(token: token, shape: shape))
     }
 
@@ -25,18 +26,22 @@ public extension View {
 }
 
 private struct SurfaceGround<S: Shape>: ViewModifier {
-    let token: KeyPath<PaletteDefinition, ThemeRGB>
+    let token: KeyPath<PaletteDefinition, ThemeRGB>?
     let shape: S?
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {
-        let ground = palette.definition[keyPath: token]
-        let surface = content.environment(\.ground, ground)
+        let ground = token.map { palette.definition[keyPath: $0] }
+        let fill = ground?.color ?? .clear
+        // Keep content mounted across toggles and leave the stage fallback palette-relative.
+        let surface = content.transformEnvironment(\.paintedGround) { inherited in
+            if let ground { inherited = ground }
+        }
         if let shape {
-            surface.background(ground.color, in: shape)
+            surface.background(fill, in: shape)
         } else {
             // Preserve the default safe-area extension of an unshaped background.
-            surface.background(ground.color)
+            surface.background(fill)
         }
     }
 }

@@ -168,8 +168,8 @@ struct ChatComposerControls: View {
                     .lineLimit(1)
                     .padding(.horizontal, Spacing.sm)
                     .frame(minHeight: HitTarget.control)
-                    .background(index == selectedCandidate ? palette.surfaceMuted : palette.surface,
-                                in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                    .ground(index == selectedCandidate ? \.surfaceMuted : \.surface,
+                            in: RoundedRectangle(cornerRadius: CornerRadius.row))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

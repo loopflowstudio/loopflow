@@ -9,3 +9,5 @@
 4. **`ChatComposerView.swift:73` on Desktop.** Kept `.ground(stageFocused ? \.stage : nil)` (paint-identical for both Desktop and Mobile). Passed over deleting the Desktop branch without focus-transition screenshot review.
 
 5. **`RowChrome` raised + selected ground.** Publishes `stageUnfocused` beneath translucent `selectionFill`, matching `BorderedSurface(selected:)` (`BorderedSurface.swift:15-16`). Passed over compositing `selectionFill` into `ground`.
+
+6. Use transformEnvironment on the optional painted ground so a clear layer keeps both view identity and the palette-dependent stage fallback without reading the enclosing color on every surface. NoticePresentation.swift creates a separate NSHostingView on Desktop. NoticePill therefore supplies the presenting palette to its ground modifier explicitly.

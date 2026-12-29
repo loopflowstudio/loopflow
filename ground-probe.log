@@ -1,0 +1,197 @@
+Another instance of SwiftPM (PID: 31622) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[1/8] Copying design_ratchet_baseline.json
+[4/8] Write swift-version--58304C5D6DBC2206.txt
+[6/14] Compiling LoopflowDesign Chip.swift
+[7/14] Compiling LoopflowDesign Ground.swift
+[8/25] Compiling LoopflowDesign RepositoryCard.swift
+[9/25] Compiling LoopflowDesign MonogramTile.swift
+[10/25] Emitting module LoopflowDesign
+[11/25] Compiling LoopflowDesign RowChrome.swift
+[12/25] Compiling LoopflowDesign InlineCallout.swift
+[13/25] Compiling LoopflowDesign PaletteShell.swift
+[14/25] Compiling LoopflowDesign ModeStrip.swift
+[15/25] Compiling LoopflowDesign Pane.swift
+[16/25] Compiling LoopflowDesign Composer.swift
+[17/25] Compiling LoopflowDesign WindowScaffold.swift
+[18/25] Compiling LoopflowDesign WindowHeader.swift
+[19/25] Compiling LoopflowDesign GhostHintMac.swift
+[20/25] Compiling LoopflowDesign BorderedSurface.swift
+[21/25] Compiling LoopflowDesign CheckpointCard.swift
+[22/25] Compiling LoopflowDesign Controls.swift
+[23/36] Compiling Loopflow ChatSelectionCiteMac.swift
+[24/36] Compiling Loopflow ProofOfWorkStrip.swift
+[25/36] Compiling Loopflow ChatComposerView.swift
+[26/36] Compiling Loopflow HarnessModelSwitcherView.swift
+[27/36] Compiling Loopflow ChatTurnDiffCard.swift
+[28/36] Compiling Loopflow ChatComposerInputMac.swift
+[29/36] Compiling Loopflow SessionChatView.swift
+[30/36] Compiling Loopflow Notice.swift
+[31/36] Compiling Loopflow ChatReadingControls.swift
+[32/36] Compiling Loopflow ChatTimelineRowViews.swift
+[33/36] Emitting module Loopflow
+[34/45] Compiling LoopflowMac WorkTopBarView.swift
+[35/45] Compiling LoopflowMac WorkSidebarView.swift
+[36/45] Compiling LoopflowMac LoopflowApp.swift
+[37/45] Compiling LoopflowMac SettingsWindow.swift
+[38/45] Compiling LoopflowMac ThemeChooser.swift
+[39/45] Emitting module LoopflowMac
+[40/45] Compiling LoopflowMac WorkMemoryView.swift
+[40/45] Write Objects.LinkFileList
+[41/45] Linking LoopflowMac
+[42/45] Applying LoopflowMac
+[44/49] Compiling LoopflowTests DesignCatalogView.swift
+[45/49] Compiling LoopflowTests DesignDisciplineTests.swift
+[46/49] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/WorkPaletteTests.swift:165:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+161 | 
+162 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+163 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+164 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+165 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+166 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+167 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/WorkPaletteTests.swift:166:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+161 | 
+162 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+163 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+164 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+165 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+166 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+167 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+168 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/WorkPaletteTests.swift:167:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+161 | 
+162 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+163 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+164 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+165 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+166 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+167 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+168 |         #expect(rest == palette.surface)
+169 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/WorkPaletteTests.swift:171:103: note: expanded code originates here
+161 | 
+162 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+163 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+164 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+165 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+169 |         #expect(hover == palette.surfaceMuted)
+170 |         #expect(press == palette.surfaceElement)
+171 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+172 |         #expect(0 < abs(hover.luminance - rest.luminance))
+173 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[47/49] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1253:24: warning: no calls to throwing functions occur within 'try' expression
+1251 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1252 |             }
+1253 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1254 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1255 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[47/49] Write Objects.LinkFileList
+[48/49] Linking LoopflowSwiftPackageTests
+Build complete! (14.79s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 21:12:45.188.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 21:12:45.189.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 21:12:45.189.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 21:12:45.189.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Desktop semantic colors" started.
+◇ Test "Raising and lowering a row changes its ground without resetting its label" started.
+✔ Test "Raising and lowering a row changes its ground without resetting its label" passed after 0.109 seconds.
+◇ Test "A clear shape leaves the stage fallback relative to the inner palette" started.
+✔ Test "A clear shape leaves the stage fallback relative to the inner palette" passed after 0.001 seconds.
+◇ Test "A notice in a separate host paints the presenting window’s palette" started.
+✔ Test "A notice in a separate host paints the presenting window’s palette" passed after 0.014 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.125 seconds.
+✔ Test run with 3 tests in 1 suite passed after 0.126 seconds.

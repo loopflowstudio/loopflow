@@ -1,0 +1,93 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Emitting module LoopflowDesign
+[5/9] Compiling LoopflowDesign RowChrome.swift
+[6/9] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1261:24: warning: no calls to throwing functions occur within 'try' expression
+1259 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1260 |             }
+1261 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1262 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1263 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[7/9] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:755:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 753 |                                alsoVisible: String? = nil,
+ 754 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 755 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 756 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 757 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1229:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1227 |             return nil
+1228 |         }
+1229 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1230 |     }
+1231 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[7/9] Write Objects.LinkFileList
+[8/9] Linking LoopflowSwiftPackageTests
+Build complete! (9.66s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $111a55b04).Scene.agents, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+BRIEF work-agents 0 NSDeviceRGBColorSpace 0.152941 0.160784 0.172549 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents 1 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents 2 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents 3 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents 4 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents 5 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents-expanded", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $111a55b04).Scene.agentsExpanded, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+BRIEF work-agents-expanded 0 NSDeviceRGBColorSpace 0.168627 0.176471 0.188235 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents-expanded 1 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents-expanded 2 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents-expanded 3 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents-expanded 4 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+BRIEF work-agents-expanded 5 NSDeviceRGBColorSpace 0.145098 0.152941 0.164706 1 stage #2B2D30 unfocused #25272A
+✔ Test captureRequestedSnapshots(surface:) with 2 test cases passed after 4.778 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 4.778 seconds.
+✔ Test run with 1 test in 1 suite passed after 4.778 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/.lf/scratch/ground-focus/desktop-work-agents-expanded-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/.lf/scratch/ground-focus/desktop-work-agents-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/9aaf72-catch-ternary-palette/.lf/scratch/ground-focus/manifest.json

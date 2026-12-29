@@ -1,0 +1,24 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-work-agents-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-agents",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Agents",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-agents-expanded-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-agents-expanded",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Expanded Agents",
+    "width" : 2880
+  }
+]

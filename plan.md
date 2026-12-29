@@ -94,10 +94,9 @@ No migration-only nouns.
   - Removing ground `Color` accessors from `LoopflowPalette` (blocked until `.listRowBackground` and remaining non-background callers are migrated).
   - Removing `ChatComposerView.swift:73`'s Desktop paint branch (kept paint-identical here).
 
-## Passes
+## Implementation
 
-1. **Extend `Ground.swift` + tighten the test rule.** Change `paintedGround` to `fileprivate`, make `.ground` / `SurfaceGround.token` optional without `if let` branching, add the `WorkPaletteTests` ground-passthrough/fallback/`RowChrome` cases, and lift + tighten `DesignDisciplineTests.groundPaint` with its parameterized pattern test. Run the focused tests and confirm `surfacesPublishTheirGround` fails on exactly the 14 listed sites.
-2. **Rewrite all 14 sites, update ratchet + docs, verify.** Apply the 14 rewrites, lower `design_ratchet_baseline.json` (`Loopflow`: 127, `LoopflowiOS`: 68), update `DESIGN.md:69`, run `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests'`, verify the `RowChrome.swift:54` revert check, and capture/inspect Desktop + catalog screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Passes 1–2 completed in `a535135cd7` with docs in `5947a2220d`. The 14 violations fell to zero, restoring RowChrome alone triggered the rule, and all 28 focused tests passed. The separate Desktop notice host needs its presenting palette. All 86 catalog captures and 256 of 261 Desktop captures matched exactly. Three theme error captures show temporary paths, and both Agents captures sampled the Brief focus animation, which settled at #25272A. See `.lf/scratch/screenshots/manifest.json` and `.lf/scratch/screenshots/catalog/index.html`. iOS compilation and tests remain with CI.
 
 ## Deferred findings
 

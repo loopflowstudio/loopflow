@@ -187,7 +187,8 @@ struct NoticePill: View {
         .padding(.leading, Spacing.lg)
         .padding(.trailing, Spacing.md)
         .padding(.vertical, Spacing.sm)
-        .background(RoundedRectangle(cornerRadius: CornerRadius.row).fill(palette.surfaceElement))
+        .ground(\.surfaceElement, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .environment(\.palette, palette) // The Desktop panel has its own hosting view.
         .overlay(RoundedRectangle(cornerRadius: CornerRadius.row).strokeBorder(palette.border, lineWidth: 1))
         .frame(maxWidth: widthLimit)
         .fixedSize(horizontal: widthLimit != nil, vertical: widthLimit != nil)

@@ -5,7 +5,7 @@
     "middleDotJoin": 6,
     "progressView": 3,
     "shapeConstructor": 50,
-    "paletteReference": 133
+    "paletteReference": 127
   },
   "LoopflowMac": {
     "plainButtonStyle": 6,
@@ -29,6 +29,6 @@
     "middleDotJoin": 0,
     "progressView": 13,
     "shapeConstructor": 7,
-    "paletteReference": 73
+    "paletteReference": 68
   }
 }

@@ -30,7 +30,8 @@ public struct Chip: View {
             .lineLimit(1)
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.xs)
-            .background(quiet ? palette.surface : tone.fill(in: palette), in: shape)
+            .background(quiet ? .clear : tone.fill(in: palette), in: shape)
+            .ground(quiet ? \.surface : nil, in: shape)
             .overlay { shape.strokeBorder(quiet ? palette.border : tone.stroke(in: palette), lineWidth: Mark.hairline) }
             .contentShape(shape)
     }

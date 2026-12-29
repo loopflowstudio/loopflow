@@ -101,11 +101,62 @@ struct WorkPaletteTests {
         let colors = theme.palette.definition
         var observed: ThemeRGB?
         let view = Composer(focused: focused) {
-            GroundProbe { observed = $0 }
+            GroundProbe { color, _ in observed = color }
         }
         .ground(\.background)
         _ = try OffscreenSnapshot.render(view, size: NSSize(width: 320, height: 76), theme: theme, density: .compact)
         #expect(observed == (focused ? colors.codeWell.over(colors.background) : colors.background))
+    }
+
+    @Test("Raising and lowering a row changes its ground without resetting its label")
+    @MainActor
+    func rowGround() throws {
+        let palette = ThemeDefinition.light.palette
+        var observed: ThemeRGB?
+        var identity: UUID?
+        func row(raised: Bool) -> some View {
+            RowChrome(raised: raised, select: {}) {
+                GroundProbe { color, id in
+                    observed = color
+                    identity = id
+                }
+            }
+            .ground(\.surfaceMuted)
+            .environment(\.palette, palette)
+        }
+        let host = NSHostingView(rootView: row(raised: false))
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 40)
+        _ = try OffscreenSnapshot.bitmap(of: host)
+        let original = try #require(identity)
+        #expect(observed == palette.definition.surfaceMuted)
+        for raised in [true, false] {
+            host.rootView = row(raised: raised)
+            _ = try OffscreenSnapshot.bitmap(of: host)
+            #expect(observed == (raised ? palette.definition.stageUnfocused : palette.definition.surfaceMuted))
+            #expect(identity == original)
+        }
+    }
+
+    @Test("A clear shape leaves the stage fallback relative to the inner palette")
+    @MainActor
+    func clearGround() throws {
+        var observed: ThemeRGB?
+        let view = GroundProbe { color, _ in observed = color }
+            .environment(\.palette, .light)
+            .ground(nil, in: Rectangle())
+        _ = try OffscreenSnapshot.render(view, size: NSSize(width: 40, height: 40), theme: .dark, density: .compact)
+        #expect(observed == ThemeDefinition.light.palette.definition.stage)
+    }
+
+    @Test("A notice in a separate host paints the presenting window’s palette")
+    @MainActor
+    func noticeGround() throws {
+        let pill = NoticePill(notice: Notice(" "), center: NoticeCenter(), palette: .light)
+        func centerColor(in theme: ThemeDefinition) throws -> NSColor {
+            let bitmap = try OffscreenSnapshot.render(pill, size: NSSize(width: 100, height: 40), theme: theme, density: .compact)
+            return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        }
+        #expect(try centerColor(in: .dark) == centerColor(in: .light))
     }
 
     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
@@ -242,10 +293,11 @@ struct WorkPaletteTests {
 
 private struct GroundProbe: View {
     @Environment(\.ground) private var ground
-    let observe: (ThemeRGB) -> Void
+    @State private var identity = UUID()
+    let observe: (ThemeRGB, UUID) -> Void
 
     var body: some View {
-        let _ = observe(ground)
+        let _ = observe(ground, identity)
         Color.clear
     }
 }

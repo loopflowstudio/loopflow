@@ -22,7 +22,9 @@ Passes in <1 s on macOS and Linux with zero sleeps and zero live OS FSEvents str
 | Noun | Verdict | Role / Justification |
 | --- | --- | --- |
 | `TaskFilesTests.swift` / `ignoredWritesFromReadsNeverScheduleAnotherRead` | `deleted` | Already removed on `main` in PR #2177 (`c777cc5592`) with `TaskFilesStore` and `TaskFileObservation`. |
-| `observe::watch_checkout_paths` (free function) | `collapsed` | Collapse into `Cache::watch_checkout_paths(self: &Arc<Self>, ...)` beside `Cache::hold_checkout_watches` and `Cache::watch_transcripts`; eliminates the lone free function hardcoding `Cache::shared()`. |
+| `observe::watch_checkout_paths` (free function) | `collapsed` | Collapsed into `Cache::watch_checkout_paths(self: &Arc<Self>, ...)` beside `Cache::hold_checkout_watches` and `Cache::watch_transcripts`; eliminates the lone free function hardcoding `Cache::shared()`. |
+| `FsEventQueue::push` | `survives` | Each notify event can carry several paths. The fake and native watchers both push one event at a time. |
+| `FakeFsWatch` / `Cache::with_fake_watcher` (`rust/loopflow-execution/src/observe/fs/tests.rs`) | `survives` | `#[cfg(test)]` helper built on `fake_cache()`/`Backend`; drops pause controls for immediate commits and adds worker-barrier `flush()` + `push()` for cross-module tests without duplicating `Backend` or exposing `FsWatcher` internals. |
 | Proposed `#[cfg(test)] checkout_relative_paths` wrapper | `deleted` | Rejected in concept review: bypassed `FsEventQueue`, `route_fs_events`, and `TaskFilesWatch::watch`. Replaced by driving the real pipeline with a fake `notify::Watcher` backend on `Cache`. |
 | Proposed `PendingPaths::record` test-seam extraction | `deleted` | No longer needed as a test seam once `TaskFilesWatch::watch` runs its real callback; `PendingPaths` stays private to `workspace.rs`. |
 | `TaskFilesWatch` (`rust/loopflow-execution/src/ops/task/workspace.rs`) | `survives` | Distinct behavior: follows one bound Workspace's checkout record via SQLite, manages its checkout watch on `observations: Arc<Cache>`, and maintains `TaskFilesRevision`. |
@@ -51,7 +53,7 @@ Migration-only pieces: none.
 
 ## Boundaries & security
 
-- **Determinism & runtime:** Zero sleeps, zero wall-clock timeouts, zero OS FSEvents streams. Only synchronous temp-dir Git commands (`git init`, `git worktree add`, `git check-ignore`), an ephemeral SQLite store (`store::opening::open_ephemeral`), and the `observe-fs` worker thread driven by a non-blocking fake `notify::Watcher` backend with atomic `push_batch` + `wake` channel handshakes; completes in <1 s on slow runners on both macOS and Linux.
+- **Determinism & runtime:** Zero sleeps, zero wall-clock timeouts, zero OS FSEvents streams. Only synchronous temp-dir Git commands (`git init`, `git worktree add`, `git check-ignore`), a temporary SQLite store (`loopflow_storage::test_fixture::task`), and the `observe-fs` worker thread driven by a non-blocking fake `notify::Watcher` backend with multi-path events and a worker acknowledgment independent of the wake callback; completes in <1 s on slow runners on both macOS and Linux.
 - **Mock side effects, not internal wiring:** Mocks only the OS `notify::Watcher` backend at `observe::fs` (extending the existing `FsWatcher::start` fake-backend pattern in `observe/fs/tests.rs`). Zero factory traits, zero test-only production parameters on `TaskFilesWatch::open`, and zero `#[cfg(test)]` path-mapping wrappers.
 - **Security and privacy:** No changes to auth, secrets, credential forwarding, telemetry, outbound data, install/release publishing, wire DTOs, or SQLite schema. `lf security-review` is not needed.
 

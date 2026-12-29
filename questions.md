@@ -6,3 +6,4 @@
 
 - Reused `loopflow_storage::test_fixture::task()` and `seed_task` for the bound ephemeral workspace. A parent temp directory owns both Git checkouts so the linked checkout is cleaned up too.
 - Wait for the worker to acknowledge a batch independently of callback delivery. A lost wake then fails a count assertion, and an access-only event can be checked for zero wakes without sleeping.
+- Compression uses one multi-path notify event per change. Task Files reads paths together after filtering access events. The separate access check and worker acknowledgment keep the zero-wake assertion deterministic.

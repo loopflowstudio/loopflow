@@ -1153,26 +1153,41 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: Task Files live observation &amp; ignored-write suppression (LOO-975)</h1>
 
-<p><strong>Area &amp; setup:</strong> Task Files live observation (<code>workspace.files.watch</code> → <code>observe::fs::FsWatcher</code> → <code>TaskFilesWatch</code> → <code>Subscriptions::files</code> → Desktop/Mobile clients) serving a developer with Desktop or Mobile open against a Task's main checkout or linked Git worktree on their laptop or an always-on Machine while agents, CLI <code>lf</code> commands, and builds write into git-ignored directories.</p>
+<p><strong>Area &amp; setup:</strong> Task Files live observation (<code>workspace.files.watch</code> → <code>observe::fs::FsWatcher</code> → <code>TaskFilesWatch</code> → <code>Subscriptions::files</code> → Desktop/Mobile clients) serving Desktop or Mobile open against a Task's main checkout or linked Git worktree on a laptop or an always-on Machine while agents, CLI <code>lf</code> commands, and builds write into git-ignored directories.</p>
 
-<p><strong>Review stage &amp; targets:</strong> Pre-code plan review (<code>HEAD == origin/main</code>, no <code>## Review targets</code> section yet). Clear conceptual fixes have been applied directly to <code>.lf/scratch/plan.md</code> so the next <code>implement</code> pass can execute cleanly.</p>
+<p><strong>Review stage &amp; targets:</strong> Built review at <code>2535fdbdbc</code> against base <code>076643abed</code>. No <code>## Review targets</code> were open from prior passes. Every conceptual fix from the pre-code review landed cleanly, the deterministic Rust regression test exercises the real pipeline on both checkout layouts with zero sleeps, and no findings meet the <code>## Review targets</code> bar.</p>
+
+<section data-region="review-targets">
+  <h2>Outcome &amp; verification against HEAD</h2>
+  <table>
+    <thead>
+      <tr><th>Planned behavior</th><th>Status</th><th>Evidence at <code>2535fdbdbc</code></th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Collapse <code>watch_checkout_paths</code> onto <code>observe::Cache</code></td><td><strong>Met</strong></td><td><code>Cache::watch_checkout_paths(self: &amp;Arc&lt;Self&gt;, ...)</code> sits beside <code>hold_checkout_watches</code> and <code>watch_transcripts</code> in <code>observe/fs.rs:56-66</code>; standalone re-export deleted from <code>observe.rs</code>.</td></tr>
+      <tr><td>Hold <code>observations: Arc&lt;Cache&gt;</code> on <code>TaskFilesWatch</code></td><td><strong>Met</strong></td><td><code>TaskFilesWatch</code> stores <code>observations: Arc&lt;Cache&gt;</code> (defaulting to <code>Cache::shared()</code> in <code>open</code>, matching <code>read_stream::Reader</code>) with zero test-only production parameters or factory traits.</td></tr>
+      <tr><td>Mock only the OS <code>notify::Watcher</code> side effect</td><td><strong>Met</strong></td><td><code>Cache::with_fake_watcher()</code> reuses <code>fake_cache()</code>/<code>Backend</code> with immediate commits and a <code>#[cfg(test)]</code> worker barrier (<code>FsEventQueueState::processed</code>) so <code>TaskFilesWatch</code> runs its real <code>follow_record</code> → <code>watch</code> → <code>FsEventQueue</code> → <code>route_fs_events</code> → <code>PendingPaths</code> → <code>classify_changes</code> → <code>ReadingClock::Default</code> path.</td></tr>
+      <tr><td>Deterministic, zero-sleep ignored-write coverage across main &amp; linked worktrees</td><td><strong>Met</strong></td><td><code>ignored_writes_from_reads_never_advance_revision</code> covers <code>EventKind::Access</code> (zero wakes), <code>.lf/journal/traces/</code> via <code>git::exclude</code>, <code>target/</code> via <code>.gitignore</code>, parent folders, <code>.lf/scratch/plan.md</code>, tracked writes, post-read ignored writes, mixed batches, and <code>.git/HEAD</code> on both layouts; <code>ops::task::workspace::</code> passes in 0.48 s and <code>observe::fs::</code> passes in 0.85 s on macOS (Linux deferred to CI).</td></tr>
+    </tbody>
+  </table>
+</section>
 
 <section data-region="domain-vs-code">
   <h2>Domain vs code concepts</h2>
-  <p>The production pipeline already has a single owner per layer — except <code>watch_checkout_paths</code> sits outside <code>observe::Cache</code>, which pushed the kickoff plan to invent detached test seams instead of mocking only the OS watcher backend.</p>
+  <p>The Rust observation pipeline now has one owner per layer and mocks only the OS watcher boundary. Across the whole area, the only remaining concept mismatch lives downstream in the Swift clients' split handling of <code>TaskFilesRevision.scratch_files</code> (deferred as a separate Swift outcome).</p>
 
   <div class="lf-split">
     <div class="lf-sticky">
-      <div class="lf-map" data-lf-edges='[{"start":{"node":"os","side":"bottom","index":0,"count":1},"end":{"node":"fs","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"fs","side":"bottom","index":0,"count":1},"end":{"node":"watch","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"watch","side":"bottom","index":0,"count":1},"end":{"node":"sub","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"sub","side":"bottom","index":0,"count":1},"end":{"node":"clients","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false}]'>
+      <div class="lf-map" data-lf-edges='[{"start":{"node":"os","side":"bottom","index":0,"count":1},"end":{"node":"fs","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"fs","side":"bottom","index":0,"count":1},"end":{"node":"watch","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"watch","side":"bottom","index":0,"count":1},"end":{"node":"sub","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false},{"start":{"node":"sub","side":"bottom","index":0,"count":1},"end":{"node":"clients","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false}]'>
 <div class="lf-map-stage" style="--lf-map-columns: 1">
 <svg class="lf-map-wires" aria-hidden="true"></svg>
 <div class="lf-map-row">
 <p class="lf-map-tier-label">OS</p>
 <div class="lf-map-tier">
-<button type="button" class="lf-map-node" data-lf-node="os" data-show="node:os">
-<span class="lf-kicker">OS side effect</span>
+<button type="button" class="lf-map-node" data-lf-node="os" data-show="node:os" data-lf-diff="changed">
+<span class="lf-kicker">Mocked boundary</span>
 <strong class="lf-map-title">notify::Watcher</strong>
-<span class="lf-map-detail">FSEvents / inotify</span>
+<span class="lf-map-detail">FSEvents / inotify / FakeFsWatch</span>
 </button>
 </div>
 </div>
@@ -1180,9 +1195,9 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Observation</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="fs" data-show="node:fs" data-lf-diff="changed">
-<span class="lf-kicker">1 seam gap</span>
+<span class="lf-kicker">Aligned</span>
 <strong class="lf-map-title">observe::fs + Cache</strong>
-<span class="lf-map-detail">FsEventQueue, WatchPaths, route_fs_events</span>
+<span class="lf-map-detail">Cache::watch_checkout_paths, FsEventQueue</span>
 </button>
 </div>
 </div>
@@ -1190,7 +1205,7 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Task Files</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="watch" data-show="node:watch" data-lf-diff="changed">
-<span class="lf-kicker">Checkout state</span>
+<span class="lf-kicker">Aligned</span>
 <strong class="lf-map-title">TaskFilesWatch</strong>
 <span class="lf-map-detail">follow_record, PendingPaths, classify_changes</span>
 </button>
@@ -1200,7 +1215,7 @@ button.lf-mark-number {
 <p class="lf-map-tier-label">Server</p>
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="sub" data-show="node:sub">
-<span class="lf-kicker">Wire dedup</span>
+<span class="lf-kicker">Aligned</span>
 <strong class="lf-map-title">Subscriptions::files</strong>
 <span class="lf-map-detail">ReadingClock::Default + Delivery</span>
 </button>
@@ -1223,113 +1238,309 @@ button.lf-mark-number {
 
     <div>
       <section data-panel="node:os">
-        <h3>notify::Watcher (OS side effect)</h3>
-        <p><strong>Aligned:</strong> Only <code>observe-fs</code> touches the OS watcher backend. <code>FsWatcher::start</code> already accepts a generic <code>W: notify::Watcher</code> factory, which <code>observe/fs/tests.rs</code> uses to test watch reconciliation, worktree metadata mapping, and overflow without OS FSEvents or sleeps.</p>
+        <h3>notify::Watcher &amp; FakeFsWatch</h3>
+        <p><strong>Aligned:</strong> Only <code>observe-fs</code> touches the OS watcher backend. <code>Cache::with_fake_watcher()</code> reuses the existing <code>Backend</code> fake in <code>observe/fs/tests.rs</code> (dropping the pause controls so <code>paths_mut()</code> commits immediately) and synchronizes with the worker thread via <code>flush()</code> rather than sleeping or polling.</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs/tests.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs/tests.rs</span><span class="lf-codeblock-range">:125-160</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -124,6 +122,43 @@ fn fake_cache() -&gt; (Arc&lt;Cache&gt;, BackendControl) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="123"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="124"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>pub(crate) struct FakeFsWatch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>    queue: Arc&lt;super::FsEventQueue&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>    committed: mpsc::Receiver&lt;Batch&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>impl Cache {</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>    pub(crate) fn with_fake_watcher() -&gt; (Arc&lt;Self&gt;, FakeFsWatch) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>        // Dropping the pause controls lets every backend commit proceed immediately.</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>        let (cache, BackendControl { committed, .. }) = fake_cache();</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        let queue = cache.fs_watcher().unwrap().queue.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        (cache, FakeFsWatch { queue, committed })</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>impl FakeFsWatch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>    // Wait for the worker, independently of whether any listener was notified.</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>    fn flush(&amp;self) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>flush()</code> waits for the worker to drain queued events and watch reconciliations independently of listener wakes, so access-only batches can assert zero wakes without sleeping.</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>        let (processed, done) = mpsc::channel();</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        let mut state = self.queue.state.lock().unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>        state.processed = Some(processed);</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>        self.queue.ready.notify_one();</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>        drop(state);</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        done.recv().unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>    pub(crate) fn installed(&amp;self) -&gt; HashSet&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>        self.flush();</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>        self.committed.try_recv().unwrap().added</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>    pub(crate) fn push_batch(&amp;self, events: impl IntoIterator&lt;Item = Event&gt;) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        self.queue.push_batch(events.into_iter().map(Ok));</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>        self.flush();</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="162"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>fn wait_for(mut ready: impl FnMut() -&gt; bool) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="163"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>    let deadline = Instant::now() + WAIT;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="164"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>    while !ready() {</td></tr>
+</tbody></table></div></div>
       </section>
 
       <section data-panel="node:fs">
-        <h3>observe::fs + Cache (seam gap)</h3>
-        <p><strong>Mismatch:</strong> <code>Cache</code> owns <code>fs_watcher</code>, <code>hold_checkout_watches</code>, and <code>watch_transcripts</code>, but <code>watch_checkout_paths</code> is a standalone free function that hardcodes <code>Cache::shared()</code>. Collapsing it onto <code>Cache::watch_checkout_paths</code> lets <code>TaskFilesWatch</code> hold <code>observations: Arc&lt;Cache&gt;</code> (matching <code>read_stream::Reader</code>) and run the entire real event path against a fake <code>notify::Watcher</code> backend.</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs.rs</span><span class="lf-codeblock-range">:94-106</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>/// Subscribe a Task files callback to the shared watcher for `checkout` and</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>/// its Git metadata directory. Path preparation and worker spawn errors return</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>/// before registration. Backend failures after registration arrive through `changed`.</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>pub(crate) fn watch_checkout_paths(</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>    checkout: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>    changed: impl Fn(notify::Result&lt;Vec&lt;String&gt;&gt;) + Send + Sync + &#39;static,</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>) -&gt; anyhow::Result&lt;FsWatchGuard&gt; {</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    let paths = WatchPaths::checkout(checkout)?;</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>    let cache = Cache::shared();</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Hardcoding <code>Cache::shared()</code> here forced the kickoff plan to bypass <code>FsWatcher</code>, <code>FsEventQueue</code>, and <code>route_fs_events</code> with a test-only <code>checkout_relative_paths</code> wrapper.</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    let watcher = cache</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        .fs_watcher()</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        .ok_or_else(|| anyhow::anyhow!(&quot;shared filesystem watcher could not start&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))</td></tr>
+        <h3>observe::fs + Cache</h3>
+        <p><strong>Aligned:</strong> <code>Cache</code> now owns all three filesystem watch entry points (<code>hold_checkout_watches</code>, <code>watch_checkout_paths</code>, <code>watch_transcripts</code>). <code>FsEventQueue::push</code> collapsed cleanly into <code>push_batch</code>, keeping production (<code>[event]</code>) and test batches on one access-filtering, overflow-bounded path.</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs.rs</span><span class="lf-codeblock-range">:50-68</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -50,6 +50,21 @@ impl Cache {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="50"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>                })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="51" data-line="51"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>    /// Subscribe a Task files callback to the shared watcher for `checkout` and</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>    /// its Git metadata directory. Path preparation and worker spawn errors return</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>    /// before registration. Backend failures after registration arrive through `changed`.</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>    pub(crate) fn watch_checkout_paths(</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Matches <code>hold_checkout_watches</code> and <code>watch_transcripts</code>; removes the standalone function that hardcoded <code>Cache::shared()</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>        self: &amp;Arc&lt;Self&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>        checkout: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>        changed: impl Fn(notify::Result&lt;Vec&lt;String&gt;&gt;) + Send + Sync + &#39;static,</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>    ) -&gt; anyhow::Result&lt;FsWatchGuard&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>        let paths = WatchPaths::checkout(checkout)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>        let watcher = self</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>            .fs_watcher()</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>            .ok_or_else(|| anyhow::anyhow!(&quot;shared filesystem watcher could not start&quot;))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>        Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="68"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>    /// Watch all existing harness transcript roots through this cache&#39;s single</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="69"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>    /// shared filesystem watcher until the returned guard drops.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="70"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>    pub(crate) fn watch_transcripts(self: &amp;Arc&lt;Self&gt;) -&gt; FsWatchGuard {</td></tr>
+</tbody></table></div></div>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs.rs</span><span class="lf-codeblock-range">:120-166</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -120,21 +120,29 @@ struct FsEventQueueState {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="120"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>    overflowed: bool,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>    wanted_changed: bool,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="122"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>    closed: bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>    #[cfg(test)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    processed: Option&lt;std::sync::mpsc::Sender&lt;()&gt;&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="125"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="126"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="127"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>impl FsEventQueue {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="126"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn push(&amp;self, event: notify::Result&lt;notify::Event&gt;) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="127"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if event.as_ref().is_ok_and(|event| event.kind.is_access()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>    fn push_batch(&amp;self, events: impl IntoIterator&lt;Item = notify::Result&lt;notify::Event&gt;&gt;) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Single <code>push_batch</code> filters <code>EventKind::Access</code> before locking and caps queue depth at <code>FS_EVENT_QUEUE_CAPACITY</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        let mut events = events</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>            .into_iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>            .filter(|event| !event.as_ref().is_ok_and(|event| event.kind.is_access()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>            .peekable();</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>        if events.peek().is_none() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="134"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td>            return;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="135"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="136"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>        let mut state = self.state.lock().expect(&quot;fs event queue&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="137"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>        if state.closed || state.overflowed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="132" data-line="138"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign"> </td><td>            return;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="139"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if state.events.len() == FS_EVENT_QUEUE_CAPACITY {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            state.events.clear();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            state.overflowed = true;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>        for event in events {</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            if state.events.len() == FS_EVENT_QUEUE_CAPACITY {</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                state.events.clear();</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>                state.overflowed = true;</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>                break;</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="146"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>            state.events.push(event);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="147"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="148"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>        self.ready.notify_one();</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -149,6 +157,10 @@ impl FsEventQueue {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="157"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>        let mut state = self</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="158"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>            .ready</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="159"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>            .wait_while(self.state.lock().expect(&quot;fs event queue&quot;), |state| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                #[cfg(test)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>                if state.processed.is_some() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>                    return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="164"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>                !state.closed</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="165"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>                    &amp;&amp; !state.wanted_changed</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="166"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>                    &amp;&amp; !state.overflowed</td></tr>
 </tbody></table></div></div>
       </section>
 
       <section data-panel="node:watch">
         <h3>TaskFilesWatch</h3>
-        <p><strong>Aligned in production, split in kickoff plan:</strong> <code>TaskFilesWatch</code> cleanly separates checkout lifecycle (<code>follow_record</code>), bounded event coalescing (<code>PendingPaths</code>), and Git ignore classification (<code>classify_changes</code> → <code>git::ignored_paths</code>). The kickoff plan bypassed <code>follow_record()</code> and <code>watch()</code> by hand-constructing a half-initialized struct (even omitting <code>current.revision</code>, which would make baseline <code>R0</code> be <code>None</code>).</p>
-        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:92-167</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    /// The current reading. A changed checkout record replaces the watcher.</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>    pub fn reading(&amp;mut self) -&gt; Result&lt;&amp;TaskFilesRevision&gt; {</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        if self.follow_record()? {</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            return Ok(&amp;self.current);</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        let Some(watching) = &amp;mut self.watching else {</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            return Ok(&amp;self.current);</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        let batch = std::mem::take(&amp;mut *watching.pending.lock().expect(&quot;file watch paths&quot;));</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        if let Some(error) = batch.error {</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>            return Err(error.into());</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        let checkout = self.current.checkout.as_deref().expect(&quot;watched checkout&quot;);</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        let changes = classify_changes(checkout, &amp;batch.paths, &amp;mut watching.ignore_failed);</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        if changes.tree {</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>            self.current.revision = Some(uuid::Uuid::new_v4().to_string());</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        if changes.scratch {</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            match scan_scratch_files(checkout) {</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>                Ok(files) =&gt; self.current.scratch_files = files,</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>                Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>                    tracing::warn!(&quot;scratch scan kept prior state: {error}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>        Ok(&amp;self.current)</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td></td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>    fn follow_record(&amp;mut self) -&gt; Result&lt;bool&gt; {</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        // The record names a checkout before Git makes it; its CheckoutReady</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        // event is the next planning write, which reads it again.</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        let checkout = self</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            .store</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            .live_workspace(&amp;self.workspace)?</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            .filter(|record| record.work_id.as_ref() == Some(&amp;self.current.task_id))</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            .map(|record| record.path)</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            .filter(|worktree| worktree.join(&quot;.git&quot;).exists());</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Hand-setting <code>current.checkout = Some(...)</code> makes <code>follow_record()</code> return <code>Ok(false)</code> and skips both watch registration and initial <code>revision</code> minting.</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        if checkout == self.current.checkout {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        self.watching = checkout</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>            .as_deref()</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            .map(|path| self.watch(path))</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            .transpose()?;</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        self.current.revision = checkout.as_ref().map(|_| uuid::Uuid::new_v4().to_string());</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        self.current.scratch_files = checkout</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            .as_deref()</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            .and_then(|path| scan_scratch_files(path).ok())</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            .unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        self.current.checkout = checkout;</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        Ok(true)</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td></td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    fn watch(&amp;self, checkout: &amp;Path) -&gt; Result&lt;CheckoutWatch&gt; {</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        let pending = Arc::new(Mutex::new(PendingPaths::default()));</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        let changes = pending.clone();</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        let wake = self.wake.clone();</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        let watcher = crate::observe::watch_checkout_paths(checkout, move |event| {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Calling <code>self.observations.watch_checkout_paths(...)</code> aligns <code>TaskFilesWatch</code> with <code>read_stream::Reader</code> without adding any test-only production parameters.</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            let mut batch = changes.lock().expect(&quot;file watch paths&quot;);</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            match event {</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>                Err(error) =&gt; batch.error = Some(error),</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                Ok(paths) if !batch.paths.contains(&quot;&quot;) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                    batch.paths.extend(paths);</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>                    if batch.paths.len() &gt; 1024 || batch.paths.contains(&quot;&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>                        batch.paths.clear();</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>                        batch.paths.insert(String::new());</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                Ok(_) =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            drop(batch);</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>            wake();</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        })?;</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        Ok(CheckoutWatch {</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            _watcher: watcher,</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>            pending,</td></tr>
+        <p><strong>Aligned:</strong> <code>TaskFilesWatch</code> holds <code>observations: Arc&lt;Cache&gt;</code> (matching <code>read_stream::Reader</code>) and delegates checkout lifecycle (<code>follow_record</code>), bounded coalescing (<code>PendingPaths</code>), and git-ignore classification (<code>classify_changes</code> → <code>git::ignored_paths</code>) cleanly. The new test drives the real watch callback and verifies installed watch roots on both a main repo (1 root) and a linked worktree (2 roots).</p>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:148-174</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -146,22 +149,24 @@ impl TaskFilesWatch {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="149"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>        let pending = Arc::new(Mutex::new(PendingPaths::default()));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="150"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>        let changes = pending.clone();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="151"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>        let wake = self.wake.clone();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let watcher = crate::observe::watch_checkout_paths(checkout, move |event| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let mut batch = changes.lock().expect(&quot;file watch paths&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            match event {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Err(error) =&gt; batch.error = Some(error),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Ok(paths) if !batch.paths.contains(&quot;&quot;) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    batch.paths.extend(paths);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if batch.paths.len() &gt; 1024 || batch.paths.contains(&quot;&quot;) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        batch.paths.clear();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        batch.paths.insert(String::new());</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>        let watcher = self</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>            .observations</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Registers through <code>self.observations.watch_checkout_paths</code> so tests run the exact production callback and <code>PendingPaths</code> logic.</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>            .watch_checkout_paths(checkout, move |event| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>                let mut batch = changes.lock().expect(&quot;file watch paths&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>                match event {</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>                    Err(error) =&gt; batch.error = Some(error),</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>                    Ok(paths) if !batch.paths.contains(&quot;&quot;) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>                        batch.paths.extend(paths);</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                        if batch.paths.len() &gt; 1024 || batch.paths.contains(&quot;&quot;) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>                            batch.paths.clear();</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>                            batch.paths.insert(String::new());</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>                        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="164"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>                    Ok(_) =&gt; {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="166"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Ok(_) =&gt; {}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            drop(batch);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            wake();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        })?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>                drop(batch);</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>                wake();</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>            })?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="170"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign"> </td><td>        Ok(CheckoutWatch {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="171"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td>            _watcher: watcher,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="172"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign"> </td><td>            pending,</td></tr>
+</tbody></table></div></div>
+        <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs</span><span class="lf-codeblock-range">:277-401</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -254,9 +259,146 @@ fn scan_scratch_files(root: &amp;Path) -&gt; std::io::Result&lt;Vec&lt;TaskScratchFile&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="277"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign">+</td><td>    #[test]</td></tr>
+<tr class="lf-add lf-code-row" data-line="278"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign">+</td><td>    fn ignored_writes_from_reads_never_advance_revision() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="279"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign">+</td><td>        let home = tempfile::tempdir().unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign">+</td><td>        let repo = TestRepo::new_in(home.path());</td></tr>
+<tr class="lf-add lf-code-row" data-line="281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign">+</td><td>        repo.create_file(&quot;.gitignore&quot;, &quot;target/\n&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign">+</td><td>        repo.create_file(&quot;tracked.txt&quot;, &quot;one\n&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="283"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign">+</td><td>        repo.stage_all();</td></tr>
+<tr class="lf-add lf-code-row" data-line="284"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign">+</td><td>        repo.commit(&quot;Track a file and ignore build output&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>        let linked = repo.create_named_worktree(&quot;files&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="286"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="287"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign">+</td><td>        check_file_events(repo.path());</td></tr>
+<tr class="lf-add lf-code-row" data-line="288"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign">+</td><td>        check_file_events(&amp;linked);</td></tr>
+<tr class="lf-add lf-code-row" data-line="289"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="258" data-line="290"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="291"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign">+</td><td>    fn check_file_events(checkout: &amp;Path) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign">+</td><td>        crate::git::exclude(checkout, &quot;.lf/journal/&quot;).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>        crate::git::scratch::ensure(checkout).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>        let (_home, store, mut task, pr) = loopflow_storage::test_fixture::task();</td></tr>
+<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>        task.worktree = Some(checkout.to_owned());</td></tr>
+<tr class="lf-add lf-code-row" data-line="296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign">+</td><td>        store.seed_task(&amp;task, &amp;pr, None).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign">+</td><td>        let workspace = store.workspace_at(checkout).unwrap().unwrap().id;</td></tr>
+<tr class="lf-add lf-code-row" data-line="298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign">+</td><td>        let (observations, backend) = Cache::with_fake_watcher();</td></tr>
+<tr class="lf-add lf-code-row" data-line="299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign">+</td><td>        let (wake, wakes) = mpsc::channel();</td></tr>
+<tr class="lf-add lf-code-row" data-line="300"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign">+</td><td>        let mut watch = TaskFilesWatch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="301"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign">+</td><td>            workspace,</td></tr>
+<tr class="lf-add lf-code-row" data-line="302"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign">+</td><td>            store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign">+</td><td>            observations,</td></tr>
+<tr class="lf-add lf-code-row" data-line="304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign">+</td><td>            wake: Arc::new(move || wake.send(()).unwrap()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="305"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign">+</td><td>            watching: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="306"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign">+</td><td>            current: TaskFilesRevision {</td></tr>
+<tr class="lf-add lf-code-row" data-line="307"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign">+</td><td>                task_id: task.id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="308"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">308</td><td class="lf-sign">+</td><td>                machine_id: MachineId::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="309"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">309</td><td class="lf-sign">+</td><td>                machine_label: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="310"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">310</td><td class="lf-sign">+</td><td>                checkout: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="311"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">311</td><td class="lf-sign">+</td><td>                revision: None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="312"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">312</td><td class="lf-sign">+</td><td>                scratch_files: Vec::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="313"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">313</td><td class="lf-sign">+</td><td>            },</td></tr>
+<tr class="lf-add lf-code-row" data-line="314"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">314</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="315"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">315</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="316"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">316</td><td class="lf-sign">+</td><td>        assert_eq!(watch.reading().unwrap().checkout.as_deref(), Some(checkout));</td></tr>
+<tr class="lf-add lf-code-row" data-line="317"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">317</td><td class="lf-sign">+</td><td>        let root = checkout.canonicalize().unwrap();</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Starts with <code>watching: None</code> and <code>checkout: None</code>, so <code>follow_record()</code> installs the watch and mints the real baseline revision.</td></tr>
+<tr class="lf-add lf-code-row" data-line="318"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">318</td><td class="lf-sign">+</td><td>        let git = crate::git::absolute_git_dir(checkout)</td></tr>
+<tr class="lf-add lf-code-row" data-line="319"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">319</td><td class="lf-sign">+</td><td>            .unwrap()</td></tr>
+<tr class="lf-add lf-code-row" data-line="320"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">320</td><td class="lf-sign">+</td><td>            .canonicalize()</td></tr>
+<tr class="lf-add lf-code-row" data-line="321"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">321</td><td class="lf-sign">+</td><td>            .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="322"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">322</td><td class="lf-sign">+</td><td>        let mut roots = HashSet::from([root.clone()]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="323"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign">+</td><td>        if root.join(&quot;.git&quot;).is_file() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="324"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign">+</td><td>            roots.insert(git.clone());</td></tr>
+<tr class="lf-add lf-code-row" data-line="325"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="326"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign">+</td><td>        assert_eq!(backend.installed(), roots);</td></tr>
+<tr class="lf-add lf-code-row" data-line="327"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">327</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="328"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign">+</td><td>        // The install rescan and each subsequent path batch wake the subscription once.</td></tr>
+<tr class="lf-add lf-code-row" data-line="329"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign">+</td><td>        let mut read = || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>            assert_eq!(wakes.try_iter().count(), 1);</td></tr>
+<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>            let reading = watch.reading().unwrap().clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>            let body = serde_json::to_value(&amp;reading).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>            let identity = ReadingClock::Default.identity(None, Some(&amp;body)).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="334"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign">+</td><td>            (reading, identity)</td></tr>
+<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>        let (baseline, initial_identity) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>        assert!(baseline.revision.is_some());</td></tr>
+<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>        assert!(baseline.scratch_files.is_empty());</td></tr>
+<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign">+</td><td>        let write = |path: &amp;str, content: &amp;str| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign">+</td><td>            let path = root.join(path);</td></tr>
+<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>            fs::create_dir_all(path.parent().unwrap()).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign">+</td><td>            fs::write(&amp;path, content).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path)</td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>        let folder = |path: &amp;str| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>            Event::new(EventKind::Create(CreateKind::Folder)).add_path(root.join(path))</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>        let access =</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>            Event::new(EventKind::Access(AccessKind::Read)).add_path(root.join(&quot;tracked.txt&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>        backend.push_batch([access.clone()]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>        assert!(wakes.try_recv().is_err());</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>        backend.push_batch([</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>            folder(&quot;.lf/journal&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>            folder(&quot;.lf/journal/traces&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>            folder(&quot;.lf/journal/traces/first&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign">+</td><td>            write(&quot;.lf/journal/traces/first/events.jsonl&quot;, &quot;{}\n&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign">+</td><td>            folder(&quot;target&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign">+</td><td>            write(&quot;target/first&quot;, &quot;build&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="361"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign">+</td><td>            access,</td></tr>
+<tr class="lf-add lf-code-row" data-line="362"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign">+</td><td>        ]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="363"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign">+</td><td>        let (ignored, identity) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="364"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign">+</td><td>        assert_eq!(ignored, baseline);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Verifies <code>.lf/journal/traces/</code> (excluded via <code>git::exclude</code>), <code>target/</code> (via <code>.gitignore</code>), parent folders, and <code>EventKind::Access</code> preserve both <code>TaskFilesRevision</code> and its <code>ReadingClock::Default</code> wire identity.</td></tr>
+<tr class="lf-add lf-code-row" data-line="365"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign">+</td><td>        assert_eq!(identity, initial_identity);</td></tr>
+<tr class="lf-add lf-code-row" data-line="366"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="367"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign">+</td><td>        backend.push_batch([write(&quot;.lf/scratch/plan.md&quot;, &quot;# Plan&quot;)]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="368"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">368</td><td class="lf-sign">+</td><td>        let (scratch, scratch_identity) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="369"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">369</td><td class="lf-sign">+</td><td>        assert_eq!(scratch.revision, baseline.revision);</td></tr>
+<tr class="lf-add lf-code-row" data-line="370"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">370</td><td class="lf-sign">+</td><td>        assert_eq!(scratch.scratch_files.len(), 1);</td></tr>
+<tr class="lf-add lf-code-row" data-line="371"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">371</td><td class="lf-sign">+</td><td>        assert_eq!(scratch.scratch_files[0].path, &quot;.lf/scratch/plan.md&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="372"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">372</td><td class="lf-sign">+</td><td>        assert_ne!(scratch_identity, initial_identity);</td></tr>
+<tr class="lf-add lf-code-row" data-line="373"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">373</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="374"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">374</td><td class="lf-sign">+</td><td>        backend.push_batch([write(&quot;tracked.txt&quot;, &quot;two\n&quot;)]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="375"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">375</td><td class="lf-sign">+</td><td>        let (edited, edited_identity) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="376"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">376</td><td class="lf-sign">+</td><td>        assert_ne!(edited.revision, scratch.revision);</td></tr>
+<tr class="lf-add lf-code-row" data-line="377"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">377</td><td class="lf-sign">+</td><td>        assert_ne!(edited_identity, scratch_identity);</td></tr>
+<tr class="lf-add lf-code-row" data-line="378"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">378</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="379"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">379</td><td class="lf-sign">+</td><td>        // A later batch from the resulting read must not trigger another client refresh.</td></tr>
+<tr class="lf-add lf-code-row" data-line="380"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">380</td><td class="lf-sign">+</td><td>        backend.push_batch([</td></tr>
+<tr class="lf-add lf-code-row" data-line="381"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">381</td><td class="lf-sign">+</td><td>            write(&quot;.lf/journal/traces/second/events.jsonl&quot;, &quot;{}\n&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="382"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">382</td><td class="lf-sign">+</td><td>            write(&quot;target/second&quot;, &quot;build&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="383"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign">+</td><td>        ]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="384"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign">+</td><td>        let (later, identity) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign">+</td><td>        assert_eq!(later, edited);</td></tr>
+<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>        assert_eq!(identity, edited_identity);</td></tr>
+<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>        backend.push_batch([</td></tr>
+<tr class="lf-add lf-code-row" data-line="389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign">+</td><td>            write(&quot;target/third&quot;, &quot;build&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>            write(&quot;tracked.txt&quot;, &quot;three\n&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign">+</td><td>        ]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign">+</td><td>        let (mixed, _) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">393</td><td class="lf-sign">+</td><td>        assert_ne!(mixed.revision, edited.revision);</td></tr>
+<tr class="lf-add lf-code-row" data-line="394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">394</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="395"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">395</td><td class="lf-sign">+</td><td>        backend.push_batch([</td></tr>
+<tr class="lf-add lf-code-row" data-line="396"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">396</td><td class="lf-sign">+</td><td>            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(git.join(&quot;HEAD&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="397"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">397</td><td class="lf-sign">+</td><td>        ]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="398"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">398</td><td class="lf-sign">+</td><td>        let (metadata, _) = read();</td></tr>
+<tr class="lf-add lf-code-row" data-line="399"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">399</td><td class="lf-sign">+</td><td>        assert_ne!(metadata.revision, mixed.revision);</td></tr>
+<tr class="lf-add lf-code-row" data-line="400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">400</td><td class="lf-sign">+</td><td>        assert!(wakes.try_recv().is_err());</td></tr>
+<tr class="lf-add lf-code-row" data-line="401"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">401</td><td class="lf-sign">+</td><td>    }</td></tr>
 </tbody></table></div></div>
       </section>
 
@@ -1373,23 +1584,44 @@ button.lf-mark-number {
 
       <section data-panel="node:clients">
         <h3>Desktop &amp; Mobile consumers</h3>
-        <p><strong>Separate-outcome mismatch:</strong> <code>TaskFilesRevision</code> intentionally separates working-tree <code>revision</code> from <code>scratch_files</code>. <code>PageReader</code> honors that split via <code>fileStamp(for:)</code>, but Desktop <code>WorkFilesTreeStore.receive</code> compares the entire struct (reloading every open directory on any scratch edit) while Mobile <code>TaskFilesTree.watchFiles</code> ignores <code>scratchFiles</code> completely.</p>
+        <p><strong>Separate-outcome mismatch:</strong> <code>TaskFilesRevision</code> intentionally splits working-tree <code>revision</code> from <code>scratch_files</code>. <code>PageReader</code> honors that split via <code>fileStamp(for:)</code>, while Desktop <code>WorkFilesTreeStore.receive</code> reloads every open directory on any scratch edit and Mobile <code>TaskFilesTree.watchFiles</code> ignores <code>scratchFiles</code> completely.</p>
+        <div class="lf-codeblock" data-path="swift/Loopflow/Views/PageReader.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/PageReader.swift</span><span class="lf-codeblock-range">:60-71</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        watch = {</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>            let files = try query.watchFiles(address)</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>            defer { files.cancel() }</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            var previous: String?</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            for try await frame in files.updates {</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                try Task.checkCancellation()</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>                guard let stamp = frame.body?.fileStamp(for: path) else { continue }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Honors the domain split: tracks <code>fileStamp(for: path)</code> so scratch pages reload on scratch edits without tying file-tree reloads to scratch edits.</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>                if let previous, previous != stamp { attempt.wrappedValue += 1 }</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                previous = stamp</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    }</td></tr>
+</tbody></table></div></div>
         <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkFilesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkFilesView.swift</span><span class="lf-codeblock-range">:67-73</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    func receive(_ frame: Reading&lt;TaskFilesRevision&gt;) async {</td></tr>
 <tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        guard let next = frame.current else { failure = frame.failure; return }</td></tr>
 <tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        let changed = failure != nil || (revision != nil &amp;&amp; revision != next)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Overloads the property name <code>revision</code> to hold the full <code>TaskFilesRevision</code>, so a <code>scratchFiles</code> stamp edit triggers a full tree <code>refresh()</code>.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Overloads the property name <code>revision</code> to hold the full <code>TaskFilesRevision</code>, so any <code>scratchFiles</code> edit triggers a full tree <code>refresh()</code>.</td></tr>
 <tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        revision = next</td></tr>
 <tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        failure = nil</td></tr>
 <tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        if changed { await refresh() }</td></tr>
 <tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    }</td></tr>
 </tbody></table></div></div>
-        <div class="lf-codeblock" data-path="swift/LoopflowMobile/TaskFilesTree.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TaskFilesTree.swift</span><span class="lf-codeblock-range">:180-190</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+        <div class="lf-codeblock" data-path="swift/LoopflowMobile/TaskFilesTree.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TaskFilesTree.swift</span><span class="lf-codeblock-range">:174-191</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>                guard let body = reading.body else {</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>                    unavailable = reading.unavailable ?? &quot;Live file observation unavailable&quot;</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>                    continue</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>                let recovered = unavailable != nil</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>                unavailable = nil</td></tr>
 <tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>                let changed = machineID != nil</td></tr>
 <tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>                    &amp;&amp; (body.machineID != machineID || body.checkout != checkout || body.revision != revision)</td></tr>
 <tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>                machineID = body.machineID</td></tr>
 <tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>                checkout = body.checkout</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Checks only <code>machineID</code>, <code>checkout</code>, and <code>revision</code> — never reloads when a file is added or removed under <code>.lf/scratch/</code>.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Checks only <code>machineID</code>, <code>checkout</code>, and <code>revision</code> — new or deleted scratch files do not appear until a working-tree change occurs.</td></tr>
 <tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                revision = body.revision</td></tr>
 <tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>                if changed || recovered || notStarted {</td></tr>
 <tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>                    await reload()</td></tr>
@@ -1397,6 +1629,7 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            }</td></tr>
 <tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        } catch is CancellationError {</td></tr>
 <tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            return</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>        } catch {</td></tr>
 </tbody></table></div></div>
       </section>
     </div>
@@ -1404,48 +1637,102 @@ button.lf-mark-number {
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch &amp; recommendation</h2>
-  <p><strong>Mismatch:</strong> The kickoff plan mocked internal wiring across three detached seams (<code>#[cfg(test)] checkout_relative_paths</code>, extracted <code>PendingPaths::record</code>, and a hand-assembled <code>TaskFilesWatch</code> with <code>FsWatchGuard::default()</code>) instead of mocking only the OS <code>notify::Watcher</code> side effect at <code>observe::Cache</code>. That skipped <code>follow_record()</code>, <code>TaskFilesWatch::watch</code>, <code>FsEventQueue</code>'s <code>EventKind::Access</code> filter, <code>route_fs_events</code>, and worktree watch-root installation — and contained a concrete bug where hand-setting <code>current.checkout</code> without <code>current.revision</code> left baseline <code>R0 == None</code>.</p>
+  <h2>Resolved branch mismatch &amp; remaining area mismatch</h2>
+
+  <h3>1. Resolved in <code>2535fdbdbc</code>: checkout watch ownership moved onto <code>observe::Cache</code></h3>
+  <p>Moving <code>watch_checkout_paths</code> onto <code>Cache</code> closed the lone free-function seam hardcoding <code>Cache::shared()</code>, allowing <code>TaskFilesWatch</code> to be tested end-to-end against a fake <code>notify::Watcher</code> without detached test wrappers.</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Kickoff plan (3 detached test seams)</h4>
-      <pre><code>observe/fs.rs:
-  #[cfg(test)] fn checkout_relative_paths(checkout, paths)
-    // skips FsEventQueue, route_fs_events, WatchPaths::roots
-
-ops/task/workspace.rs:
-  extract PendingPaths::record(...)
-  hand-build TaskFilesWatch {
-    watching: Some(CheckoutWatch { _watcher: FsWatchGuard::default(), ... }),
-    current: TaskFilesRevision { checkout: Some(checkout), revision: None, ... }
-    // follow_record() returns Ok(false) → R0 is None!
-  }</code></pre>
-      <p>Calls <code>checkout_relative_paths</code> → <code>pending.record()</code> → <code>reading()</code> manually; never runs <code>TaskFilesWatch::watch</code>, <code>wake()</code>, or <code>FsEventQueue</code>.</p>
+      <h4>Before (<code>076643abed</code>): standalone free function</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs.rs</span><span class="lf-codeblock-range">:94-106 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-single">94</td><td>/// Subscribe a Task files callback to the shared watcher for `checkout` and</td></tr>
+<tr class="lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-single">95</td><td>/// its Git metadata directory. Path preparation and worker spawn errors return</td></tr>
+<tr class="lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-single">96</td><td>/// before registration. Backend failures after registration arrive through `changed`.</td></tr>
+<tr class="lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-single">97</td><td>pub(crate) fn watch_checkout_paths(</td></tr>
+<tr class="lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-single">98</td><td>    checkout: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-single">99</td><td>    changed: impl Fn(notify::Result&lt;Vec&lt;String&gt;&gt;) + Send + Sync + &#39;static,</td></tr>
+<tr class="lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-single">100</td><td>) -&gt; anyhow::Result&lt;FsWatchGuard&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="101"><td class="lf-ln lf-ln-single">101</td><td>    let paths = WatchPaths::checkout(checkout)?;</td></tr>
+<tr class="lf-code-row" data-old-line="102"><td class="lf-ln lf-ln-single">102</td><td>    let cache = Cache::shared();</td></tr>
+<tr class="lf-code-row" data-old-line="103"><td class="lf-ln lf-ln-single">103</td><td>    let watcher = cache</td></tr>
+<tr class="lf-code-row" data-old-line="104"><td class="lf-ln lf-ln-single">104</td><td>        .fs_watcher()</td></tr>
+<tr class="lf-code-row" data-old-line="105"><td class="lf-ln lf-ln-single">105</td><td>        .ok_or_else(|| anyhow::anyhow!(&quot;shared filesystem watcher could not start&quot;))?;</td></tr>
+<tr class="lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-single">106</td><td>    Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))</td></tr>
+</tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>Updated plan (mock OS backend only)</h4>
-      <pre><code>observe/fs.rs:
-  Cache::watch_checkout_paths(self: &amp;Arc&lt;Self&gt;, checkout, changed)
-  #[cfg(test)] fn fake_watch_cache() -&gt; (Arc&lt;Cache&gt;, FakeFsWatch)
-    // immediate-commit notify::Watcher + atomic push_batch()
-
-ops/task/workspace.rs:
-  TaskFilesWatch { observations: Arc&lt;Cache&gt;, ... }
-  // TaskFilesWatch::open uses Cache::shared() (like read_stream::Reader)
-  // Test starts with watching: None, checkout: None
-  // follow_record() → watch() → WatchPaths::checkout → FsEventQueue
-  // → route_fs_events → callback → wake_rx → reading()</code></pre>
-      <p>Zero sleeps, zero OS FSEvents, zero test-only path wrappers; verifies 2 installed roots for linked worktrees, <code>EventKind::Access</code> filtering, <code>.lf/journal/traces/</code>, <code>target/</code>, <code>.lf/scratch/</code>, tracked writes, and <code>.git/HEAD</code>.</p>
+      <h4>After (<code>2535fdbdbc</code>): method on <code>observe::Cache</code></h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe/fs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe/fs.rs</span><span class="lf-codeblock-range">:53-66</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    /// Subscribe a Task files callback to the shared watcher for `checkout` and</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    /// its Git metadata directory. Path preparation and worker spawn errors return</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    /// before registration. Backend failures after registration arrive through `changed`.</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    pub(crate) fn watch_checkout_paths(</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        self: &amp;Arc&lt;Self&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        checkout: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        changed: impl Fn(notify::Result&lt;Vec&lt;String&gt;&gt;) + Send + Sync + &#39;static,</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    ) -&gt; anyhow::Result&lt;FsWatchGuard&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        let paths = WatchPaths::checkout(checkout)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        let watcher = self</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            .fs_watcher()</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            .ok_or_else(|| anyhow::anyhow!(&quot;shared filesystem watcher could not start&quot;))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    }</td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
+
+  <h3>2. Biggest remaining mismatch in the area (<em>separate outcome</em>): Desktop vs Mobile <code>scratch_files</code></h3>
+  <p><code>TaskFilesRevision</code> models working-tree invalidation (<code>revision</code>) separately from scratch-file invalidation (<code>scratch_files</code>), yet Desktop and Mobile diverge on how they interpret that struct:</p>
+
+  <div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+      <h4>Desktop (<code>WorkFilesTreeStore.receive</code>)</h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkFilesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkFilesView.swift</span><span class="lf-codeblock-range">:67-73</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    func receive(_ frame: Reading&lt;TaskFilesRevision&gt;) async {</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        guard let next = frame.current else { failure = frame.failure; return }</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        let changed = failure != nil || (revision != nil &amp;&amp; revision != next)</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        revision = next</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        failure = nil</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        if changed { await refresh() }</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    }</td></tr>
+</tbody></table></div></div>
+      <p>Compares the full <code>TaskFilesRevision</code> struct, reloading every expanded directory whenever a scratch file stamp changes.</p>
+    
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+      <h4>Mobile (<code>TaskFilesTree.watchFiles</code>)</h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMobile/TaskFilesTree.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TaskFilesTree.swift</span><span class="lf-codeblock-range">:180-191</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>                let changed = machineID != nil</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>                    &amp;&amp; (body.machineID != machineID || body.checkout != checkout || body.revision != revision)</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>                machineID = body.machineID</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>                checkout = body.checkout</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                revision = body.revision</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>                if changed || recovered || notStarted {</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>                    await reload()</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        } catch is CancellationError {</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            return</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>        } catch {</td></tr>
+</tbody></table></div></div>
+      <p>Compares only <code>machineID</code>, <code>checkout</code>, and <code>revision</code>, ignoring <code>scratchFiles</code> additions and removals completely.</p>
+    
+  </div>
+</div>
+
+  <p><strong>Recommendation:</strong> File as a separate small Swift Task (on the <code>desktop</code>/<code>mobile</code> flow) so both tree stores reload on working-tree <code>revision</code> changes and refresh only <code>.lf/scratch</code> when <code>scratchFiles</code> paths change.</p>
 </section>
 
 <section data-region="noun-inventory">
@@ -1456,58 +1743,26 @@ ops/task/workspace.rs:
     </thead>
     <tbody>
       <tr><td><code>TaskFilesTests.swift</code></td><td><strong>Deleted</strong></td><td>Already removed on <code>main</code> in PR #2177 (<code>c777cc5592</code>) along with <code>TaskFilesStore</code> and <code>TaskFileObservation</code>.</td></tr>
-      <tr><td><code>observe::watch_checkout_paths</code> (free fn)</td><td><strong>Collapsed</strong></td><td>Moves onto <code>Cache::watch_checkout_paths</code> beside <code>hold_checkout_watches</code> and <code>watch_transcripts</code>; one production caller.</td></tr>
-      <tr><td>Proposed <code>checkout_relative_paths</code></td><td><strong>Deleted</strong></td><td>Redundant test-only wrapper bypassing <code>FsEventQueue</code> and <code>route_fs_events</code>.</td></tr>
-      <tr><td>Proposed <code>PendingPaths::record</code> extraction</td><td><strong>Deleted</strong></td><td>Unnecessary test seam once <code>TaskFilesWatch::watch</code> runs its real callback.</td></tr>
+      <tr><td><code>observe::watch_checkout_paths</code> (free fn)</td><td><strong>Collapsed</strong></td><td>Collapsed onto <code>Cache::watch_checkout_paths</code> beside <code>hold_checkout_watches</code> and <code>watch_transcripts</code>; one production caller.</td></tr>
+      <tr><td><code>FsEventQueue::push</code></td><td><strong>Collapsed</strong></td><td>Replaced in place by <code>FsEventQueue::push_batch</code> so production (<code>[event]</code>) and test batches share one access-filtering, overflow-bounded path.</td></tr>
+      <tr><td><code>FakeFsWatch</code> / <code>Cache::with_fake_watcher</code></td><td><strong>Survives</strong> (<code>#[cfg(test)]</code>)</td><td>Distinct test role from <code>BackendControl</code>: drops pause channels for immediate commits and adds worker-barrier <code>flush()</code> + <code>push_batch()</code> for cross-module callers without exposing <code>FsWatcher</code> internals.</td></tr>
       <tr><td><code>TaskFilesWatch</code>, <code>PendingPaths</code>, <code>classify_changes</code>, <code>TaskFilesRevision</code>, <code>WatchPaths</code>, <code>ReadingClock::Default</code></td><td><strong>Survive</strong></td><td>Each owns one distinct responsibility (checkout record tracking, bounded event coalescing, git-ignore split, wire DTO, worktree path resolution, frame identity dedup).</td></tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="findings">
-  <h2>Findings &amp; open questions</h2>
+  <h2>Findings &amp; deferred notes</h2>
 
   <div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Collapse watch_checkout_paths onto Cache and drive the real FsWatcher pipeline</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (applied directly to <code>.lf/scratch/plan.md</code>; ~40 lines across <code>observe/fs.rs</code>, <code>observe.rs</code>, and <code>ops/task/workspace.rs</code>; completely reversible, crate-internal only). Eliminates the test-only <code>checkout_relative_paths</code> wrapper, fixes the baseline <code>revision: None</code> bug in the kickoff plan, and runs the real <code>follow_record</code> → <code>watch</code> → <code>FsEventQueue</code> → <code>route_fs_events</code> → <code>reading</code> pipeline with atomic <code>push_batch</code> + <code>wake</code> synchronization.</p>
-  </div>
-  <div data-choice="f1" data-label="Collapse watch_checkout_paths onto Cache and drive the real FsWatcher pipeline">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Clarify served reads vs CLI journal writes in plan framing</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>This work</em> (applied to <code>.lf/scratch/plan.md</code>). Served <code>workspace.*</code> reads now run under <code>journal::request::isolate</code> and no longer write <code>.lf/journal/traces/...</code> themselves; CLI <code>lf</code> invocations (agents, shell, Desktop's <code>lf ws publish</code>), prompts, telemetry, and builds still write ignored files into watched checkouts. Keeping deterministic Rust regression coverage for <code>TaskFilesWatch</code> protects real use without any sleeps. Reversible: if no new Rust test is wanted, the branch can be dropped and LOO-975 closed as superseded by PR #2177.</p>
-  </div>
-  <div data-choice="f2" data-label="Clarify served reads vs CLI journal writes in plan framing">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Align Desktop and Mobile TaskFilesRevision scratch_files handling</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Scope:</strong> <em>Separate outcome</em> (small Swift change, ~20 lines + tests, requires <code>desktop</code>/<code>mobile</code> flow). Desktop <code>WorkFilesTreeStore.receive</code> reloads every open directory whenever <code>scratchFiles</code> changes, while Mobile <code>TaskFilesTree.watchFiles</code> ignores <code>scratchFiles</code> completely. Recorded under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+    <p><strong>Scope:</strong> <em>Separate outcome</em> (small Swift change, ~20 lines + tests; requires the <code>desktop</code>/<code>mobile</code> flow and rendered screenshot verification). Desktop <code>WorkFilesTreeStore.receive</code> reloads every expanded directory on any <code>scratchFiles</code> stamp change, while Mobile <code>TaskFilesTree.watchFiles</code> ignores <code>scratchFiles</code> completely. Recorded under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for <code>ship-review</code>.</p>
   </div>
-  <div data-choice="f3" data-label="Align Desktop and Mobile TaskFilesRevision scratch_files handling">
+  <div data-choice="f1" data-label="Align Desktop and Mobile TaskFilesRevision scratch_files handling">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1517,19 +1772,16 @@ ops/task/workspace.rs:
 
   <h3>Speculative / operational notes (not fixes)</h3>
   <ul>
-    <li><strong>Unchanged <code>Subscriptions::files</code> publishes:</strong> <code>Subscriptions::files</code> calls <code>self.publish(...)</code> even when <code>TaskFilesWatch::reading()</code> did not change <code>TaskFilesRevision</code>; <code>Delivery::run</code> suppresses duplicate wire frames via <code>ReadingClock::Default</code>. Worth changing only if profiling shows server wake churn during heavy builds.</li>
-    <li><strong>Bounded-memory overflow fallback:</strong> Exceeding 1024 unique paths in <code>PendingPaths</code> or 4096 events in <code>FsEventQueue</code> collapses to <code>""</code> (one coarse refresh) to bound memory — acceptable degradation, not a feedback loop.</li>
+    <li><strong>Unchanged <code>Subscriptions::files</code> publishes:</strong> <code>Subscriptions::files</code> calls <code>self.publish(...)</code> even when <code>TaskFilesWatch::reading()</code> leaves <code>TaskFilesRevision</code> unchanged; <code>Delivery::run</code> suppresses duplicate wire frames via <code>ReadingClock::Default</code>. Worth optimizing only if profiling shows wake churn during heavy builds.</li>
+    <li><strong>Bounded-memory overflow fallback:</strong> Exceeding 1024 unique paths in <code>PendingPaths</code> or 4096 events in <code>FsEventQueue</code> intentionally collapses to <code>""</code> (one coarse refresh) to bound memory — acceptable degradation, not a feedback loop.</li>
     <li><strong>Install &amp; FSEvents-restart rescans:</strong> <code>finish_watches</code> emits <code>""</code> on initial watch install and macOS FSEvents stream restarts to close watch-gap races.</li>
+    <li><strong>Linux CI verification:</strong> Local tests verified macOS in &lt;1 s; Linux verification of <code>ops::task::workspace::</code> and <code>observe::fs::</code> runs in CI.</li>
   </ul>
 
-  <div data-choice="q1" data-label="LOO-975 scope after PR #2177">
-    <p>1. Because PR #2177 (<code>c777cc5592</code>) already deleted the flaky Swift test, proceed with the deterministic Rust <code>TaskFilesWatch</code> regression test or close LOO-975 with no code change?</p>
-    <button data-value="rust-test">Add deterministic Rust TaskFilesWatch test (recommended, reversible)</button>
-    <button data-value="close-superseded">Close LOO-975 as superseded by PR #2177 with no code change</button>
-  </div>
+  <p><strong>Committed vs open:</strong> Everything in scope for LOO-975 is committed in <code>2535fdbdbc</code> with no irreversible choices open (if no new Rust regression test were wanted after PR #2177, dropping the branch is fully reversible).</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-975"},"steer":{"kind":"work","work_id":"task_21ba175e2a6f4c2ea64d653ceee9f25a"},"operations":[],"images":[],"base":"076643abed37d6c37e5bf2d5886145f398c8829b","head":"076643abed","path":".lf/scratch/concept-review.html","build_id":"b6f7e2a504d51828","controls":[{"kind":"choice","id":"f1","label":"Collapse watch_checkout_paths onto Cache and drive the real FsWatcher pipeline","reference":"`.lf/scratch/concept-review.html` § Collapse watch_checkout_paths onto Cache and drive the real FsWatcher pipeline: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Clarify served reads vs CLI journal writes in plan framing","reference":"`.lf/scratch/concept-review.html` § Clarify served reads vs CLI journal writes in plan framing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Align Desktop and Mobile TaskFilesRevision scratch_files handling","reference":"`.lf/scratch/concept-review.html` § Align Desktop and Mobile TaskFilesRevision scratch_files handling: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"LOO-975 scope after PR #2177","reference":"`.lf/scratch/concept-review.html` § LOO-975 scope after PR #2177: ","options":[{"value":"rust-test","label":"Add deterministic Rust TaskFilesWatch test (recommended, reversible)","reply":"rust-test"},{"value":"close-superseded","label":"Close LOO-975 as superseded by PR #2177 with no code change","reply":"close-superseded"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-975"},"steer":{"kind":"work","work_id":"task_21ba175e2a6f4c2ea64d653ceee9f25a"},"operations":[],"images":[],"base":"076643abed","head":"2535fdbdbc","path":".lf/scratch/concept-review.html","build_id":"22bde87c854dc83e","controls":[{"kind":"choice","id":"f1","label":"Align Desktop and Mobile TaskFilesRevision scratch_files handling","reference":"`.lf/scratch/concept-review.html` § Align Desktop and Mobile TaskFilesRevision scratch_files handling: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
 <script>
 (function () {
   "use strict";

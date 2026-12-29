@@ -11,3 +11,5 @@
 5. **`RowChrome` raised + selected ground.** Publishes `stageUnfocused` beneath translucent `selectionFill`, matching `BorderedSurface(selected:)` (`BorderedSurface.swift:15-16`). Passed over compositing `selectionFill` into `ground`.
 
 6. Use transformEnvironment on the optional painted ground so a clear layer keeps both view identity and the palette-dependent stage fallback without reading the enclosing color on every surface. NoticePresentation.swift creates a separate NSHostingView on Desktop. NoticePill therefore supplies the presenting palette to its ground modifier explicitly.
+
+7. Compression relies on WorkTone.fill(in:) owning the neutral clear fill. Chip keeps its opaque surface underneath. SessionChatContainerView applies the muted fill once per banner because the warning row already covers its message. NoticePill reuses one shape for paint and border, lowering the Loopflow shape count to 49.

@@ -27,18 +27,18 @@ struct VerbatimTyping: NSViewRepresentable {
 }
 #else
 private typealias NativeView = UIView
-private typealias NativeInput = any VerbatimInput
 
-@MainActor private protocol VerbatimInput: UIView {
+// UITextInputTraits makes these setters optional, but both controls implement them.
+@MainActor private protocol NativeInput: UIView {
     var smartQuotesType: UITextSmartQuotesType { get set }
     var smartDashesType: UITextSmartDashesType { get set }
     var smartInsertDeleteType: UITextSmartInsertDeleteType { get set }
 }
 
-extension UITextField: VerbatimInput {}
-extension UITextView: VerbatimInput {}
+extension UITextField: NativeInput {}
+extension UITextView: NativeInput {}
 
-private extension VerbatimInput {
+private extension NativeInput {
     func applyVerbatimTyping() {
         guard smartQuotesType != .no || smartDashesType != .no || smartInsertDeleteType != .no else { return }
         smartQuotesType = .no

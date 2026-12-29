@@ -303,12 +303,13 @@ public struct InputField: View {
     }
 
     @ViewBuilder private var input: some View {
-        let verbatim = VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true)
-        #if os(macOS)
-        let field = control.autocorrectionDisabled().background { verbatim }
-        #else
-        let field = control.textSelectionTint().background { verbatim }
-        #endif
+        let field = control
+            #if os(macOS)
+            .autocorrectionDisabled()
+            #else
+            .textSelectionTint()
+            #endif
+            .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
         if let onSubmit, lines != .editor {
             field.onSubmit(onSubmit)
         } else {

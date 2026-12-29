@@ -9,14 +9,14 @@ import Testing
 @Suite("Verbatim typing", .serialized)
 @MainActor
 struct VerbatimTypingTests {
-    private func expectVerbatimTyping(_ editor: NSTextView) {
-        #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
-        #expect(!editor.isAutomaticDashSubstitutionEnabled)
-        #expect(!editor.isAutomaticTextReplacementEnabled)
-        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+    private func expectSubstitutions(_ editor: NSTextView, enabled: Bool) {
+        #expect(editor.isAutomaticQuoteSubstitutionEnabled == enabled)
+        #expect(editor.isAutomaticDashSubstitutionEnabled == enabled)
+        #expect(editor.isAutomaticTextReplacementEnabled == enabled)
+        #expect(editor.isAutomaticSpellingCorrectionEnabled == enabled)
     }
 
-    private func enableAutomaticSubstitutions() -> [String: Any] {
+    private func enableAutomaticSubstitutions() -> () -> Void {
         LoopflowDesign.bootstrapLoopflowApp()
         let defaults = UserDefaults.standard
         let domain = UserDefaults.argumentDomain
@@ -27,13 +27,13 @@ struct VerbatimTypingTests {
         enabled["NSAutomaticTextReplacementEnabled"] = true
         enabled["NSAutomaticSpellingCorrectionEnabled"] = true
         defaults.setVolatileDomain(enabled, forName: domain)
-        return previous
+        return { defaults.setVolatileDomain(previous, forName: domain) }
     }
 
     @Test(arguments: [InputField.Lines.one, .growing(1...6)])
     func fieldsKeepTypedTextVerbatimWhenFocused(lines: InputField.Lines) throws {
-        let previous = enableAutomaticSubstitutions()
-        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        let restore = enableAutomaticSubstitutions()
+        defer { restore() }
 
         let (baseline, rawHost) = CompanionFixture.mount(TextField("Raw", text: .constant("")).textFieldStyle(.plain))
         defer { baseline.contentView = nil }
@@ -60,7 +60,7 @@ struct VerbatimTypingTests {
         try #require(window.makeFirstResponder(input))
         let editor = try #require(input.currentEditor() as? NSTextView)
         #expect(editor === shared)
-        expectVerbatimTyping(editor)
+        expectSubstitutions(editor, enabled: false)
         #expect(editor.isContinuousSpellCheckingEnabled == underlines)
 
         let note = #"omw "auth probe" --stack"#
@@ -69,8 +69,8 @@ struct VerbatimTypingTests {
     }
 
     @Test func editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() throws {
-        let previous = enableAutomaticSubstitutions()
-        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        let restore = enableAutomaticSubstitutions()
+        defer { restore() }
 
         var yaml = "agents:\n  - codex"
         let fields = VStack(spacing: 0) {
@@ -84,13 +84,9 @@ struct VerbatimTypingTests {
         let raw = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Raw" })
         let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Prose" })
         let code = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == yaml })
-        for editor in [raw, prose, code] {
-            let usesDefaults = editor === raw
-            #expect(editor.isAutomaticQuoteSubstitutionEnabled == usesDefaults)
-            #expect(editor.isAutomaticDashSubstitutionEnabled == usesDefaults)
-            #expect(editor.isAutomaticTextReplacementEnabled == usesDefaults)
-            #expect(editor.isAutomaticSpellingCorrectionEnabled == usesDefaults)
-        }
+        expectSubstitutions(raw, enabled: true)
+        expectSubstitutions(prose, enabled: false)
+        expectSubstitutions(code, enabled: false)
         #expect(prose.isContinuousSpellCheckingEnabled == raw.isContinuousSpellCheckingEnabled)
         #expect(prose.font?.fontName != Typography.monoFace)
         #expect(code.font?.fontName == Typography.monoFace)
@@ -101,8 +97,8 @@ struct VerbatimTypingTests {
     }
 
     @Test func composerKeepsTypedTextVerbatim() throws {
-        let previous = enableAutomaticSubstitutions()
-        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+        let restore = enableAutomaticSubstitutions()
+        defer { restore() }
 
         var draft = ""
         let composer = ChatComposerInputMac(
@@ -115,7 +111,7 @@ struct VerbatimTypingTests {
         host.layoutSubtreeIfNeeded()
         let editor = try #require(host.firstDescendant(ofType: ChatComposerInputMac.Editor.self))
         try #require(window.makeFirstResponder(editor))
-        expectVerbatimTyping(editor)
+        expectSubstitutions(editor, enabled: false)
         let command = #"lf worktree create "auth probe" --stack"#
         editor.insertText(command, replacementRange: editor.selectedRange())
         #expect(draft == command)
@@ -131,9 +127,7 @@ struct VerbatimTypingTests {
         defer { window.contentView = nil }
         terminal.searchBar.open(needle: "")
         terminal.searchBar.layoutSubtreeIfNeeded()
-        let field = try #require(terminal.searchBar.firstDescendant(ofType: NSSearchField.self) {
-            $0.accessibilityIdentifier() == "terminal-find-field"
-        })
+        let field = try #require(terminal.searchBar.firstDescendant(ofType: NSSearchField.self))
         try #require(window.makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.isAutomaticQuoteSubstitutionEnabled = true
@@ -144,7 +138,7 @@ struct VerbatimTypingTests {
         let restore = preservePasteboard(NSPasteboard(name: .find))
         defer { restore() }
         editor.insertText("omw", replacementRange: editor.selectedRange())
-        expectVerbatimTyping(editor)
+        expectSubstitutions(editor, enabled: false)
         #expect(terminal.searchBar.query == "omw")
     }
     #endif

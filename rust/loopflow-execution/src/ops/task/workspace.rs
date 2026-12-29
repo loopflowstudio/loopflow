@@ -62,7 +62,7 @@ struct CheckoutWatch {
 #[derive(Debug, Default)]
 struct PendingPaths {
     paths: BTreeSet<String>,
-    error: Option<notify::Error>,
+    error: Option<String>,
 }
 
 impl TaskFilesWatch {
@@ -99,7 +99,7 @@ impl TaskFilesWatch {
         };
         let batch = std::mem::take(&mut *watching.pending.lock().expect("file watch paths"));
         if let Some(error) = batch.error {
-            return Err(error.into());
+            anyhow::bail!(error);
         }
         let checkout = self.current.checkout.as_deref().expect("watched checkout");
         let changes = classify_changes(checkout, &batch.paths, &mut watching.ignore_failed);

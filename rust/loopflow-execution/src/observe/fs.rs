@@ -6,7 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
 use anyhow::Context;
-use notify::{RecursiveMode, Watcher};
+
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::MacOsFsEvents as NativeWatcher;
+#[cfg(not(target_os = "macos"))]
+use notify::{RecommendedWatcher as NativeWatcher, Watcher};
 
 use super::{scope, Cache, SharedSlot};
 use crate::transcript::watch::TranscriptHints;
@@ -96,7 +101,7 @@ impl Drop for FsWatchGuard {
 /// before registration. Backend failures after registration arrive through `changed`.
 pub(crate) fn watch_checkout_paths(
     checkout: &Path,
-    changed: impl Fn(notify::Result<Vec<String>>) + Send + Sync + 'static,
+    changed: impl Fn(Result<Vec<String>, String>) + Send + Sync + 'static,
 ) -> anyhow::Result<FsWatchGuard> {
     let paths = WatchPaths::checkout(checkout)?;
     let cache = Cache::shared();
@@ -104,6 +109,50 @@ pub(crate) fn watch_checkout_paths(
         .fs_watcher()
         .ok_or_else(|| anyhow::anyhow!("shared filesystem watcher could not start"))?;
     Ok(watcher.register([Watch::new(paths, Sink::Paths(Arc::new(changed)))]))
+}
+
+#[derive(Debug)]
+enum FsEvent {
+    Path {
+        path: PathBuf,
+        created: bool,
+    },
+    Rescan(Option<PathBuf>),
+    #[cfg(not(target_os = "macos"))]
+    Error(String),
+}
+
+trait RootWatcher: Sized {
+    fn watch_root(&mut self, path: &Path) -> Result<(), String>;
+    fn unwatch_root(&mut self, path: &Path) -> Result<(), String>;
+}
+
+#[cfg(not(target_os = "macos"))]
+fn native_watcher(queue: Arc<FsEventQueue>) -> Result<NativeWatcher, String> {
+    notify::recommended_watcher(move |result: notify::Result<notify::Event>| match result {
+        Err(error) => queue.push(FsEvent::Error(error.to_string())),
+        Ok(event) if event.need_rescan() => queue.push(FsEvent::Rescan(None)),
+        Ok(event) if event.kind.is_access() => {}
+        Ok(event) => {
+            let created = event.kind.is_create();
+            for path in event.paths {
+                queue.push(FsEvent::Path { path, created });
+            }
+        }
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+impl RootWatcher for NativeWatcher {
+    fn watch_root(&mut self, path: &Path) -> Result<(), String> {
+        self.watch(path, notify::RecursiveMode::Recursive)
+            .map_err(|error| error.to_string())
+    }
+
+    fn unwatch_root(&mut self, path: &Path) -> Result<(), String> {
+        self.unwatch(path).map_err(|error| error.to_string())
+    }
 }
 
 const FS_EVENT_QUEUE_CAPACITY: usize = 4096;
@@ -116,17 +165,14 @@ struct FsEventQueue {
 
 #[derive(Default, Debug)]
 struct FsEventQueueState {
-    events: Vec<notify::Result<notify::Event>>,
+    events: Vec<FsEvent>,
     overflowed: bool,
     wanted_changed: bool,
     closed: bool,
 }
 
 impl FsEventQueue {
-    fn push(&self, event: notify::Result<notify::Event>) {
-        if event.as_ref().is_ok_and(|event| event.kind.is_access()) {
-            return;
-        }
+    fn push(&self, event: FsEvent) {
         let mut state = self.state.lock().expect("fs event queue");
         if state.closed || state.overflowed {
             return;
@@ -207,7 +253,7 @@ enum WatchState {
     Failed,
 }
 
-type PathCallback = Arc<dyn Fn(notify::Result<Vec<String>>) + Send + Sync>;
+type PathCallback = Arc<dyn Fn(Result<Vec<String>, String>) + Send + Sync>;
 
 enum Sink {
     Checkout { holders: usize },
@@ -246,12 +292,6 @@ impl WatchPath {
         let resolved = path
             .canonicalize()
             .with_context(|| format!("resolve filesystem watch path {}", path.display()))?;
-        // notify's FSEvents implementation assumes UTF-8 path strings.
-        anyhow::ensure!(
-            !cfg!(target_os = "macos") || resolved.to_str().is_some(),
-            "FSEvents requires a UTF-8 path: {}",
-            resolved.display()
-        );
         Ok(Self {
             original: path.to_path_buf(),
             resolved,
@@ -314,6 +354,10 @@ impl WatchPaths {
             .map(|inside| inside.to_string_lossy().into_owned())
     }
 
+    fn overlaps(&self, path: &Path) -> bool {
+        self.matches(path) || self.roots().any(|root| root.starts_with(path))
+    }
+
     fn matches(&self, path: &Path) -> bool {
         self.root.relative(path).is_some()
             || self
@@ -325,14 +369,14 @@ impl WatchPaths {
 
 impl FsWatcher {
     fn new(cache: Weak<Cache>) -> io::Result<Arc<Self>> {
-        Self::start(cache, |queue| {
-            notify::recommended_watcher(move |event| queue.push(event))
-        })
+        #[cfg(target_os = "macos")]
+        let native_watcher = NativeWatcher::new;
+        Self::start(cache, native_watcher)
     }
 
-    fn start<W: Watcher>(
+    fn start<W: RootWatcher>(
         cache: Weak<Cache>,
-        backend: impl FnOnce(Arc<FsEventQueue>) -> notify::Result<W> + Send + 'static,
+        backend: impl FnOnce(Arc<FsEventQueue>) -> Result<W, String> + Send + 'static,
     ) -> io::Result<Arc<Self>> {
         let queue = Arc::new(FsEventQueue::default());
         let watches = Arc::new(Mutex::new(FsWatches::default()));
@@ -458,10 +502,10 @@ impl Drop for FsWatcher {
     }
 }
 
-fn reconcile_watches<W: Watcher>(
+fn reconcile_watches<W: RootWatcher>(
     watches: &Mutex<FsWatches>,
     cache: &Weak<Cache>,
-    backend: &mut notify::Result<W>,
+    backend: &mut Result<W, String>,
     installed: &mut HashSet<PathBuf>,
 ) {
     let wanted: HashSet<_> = watches
@@ -472,37 +516,24 @@ fn reconcile_watches<W: Watcher>(
         .flat_map(|watch| watch.paths.roots().cloned())
         .collect();
     let mut failures = HashMap::new();
-    let restarted = match backend {
-        // A new registration can share an already installed root.
-        _ if wanted == *installed => false,
+    match backend {
         Ok(backend) => {
-            let mut paths = backend.paths_mut();
             for path in installed.difference(&wanted) {
-                if let Err(error) = paths.remove(path) {
+                if let Err(error) = backend.unwatch_root(path) {
                     tracing::debug!(root = %path.display(), %error, "Could not remove filesystem watch");
                 }
             }
             for path in wanted.difference(installed) {
-                if let Err(error) = paths.add(path, RecursiveMode::Recursive) {
-                    failures.insert(path.clone(), error.to_string());
+                if let Err(error) = backend.watch_root(path) {
+                    failures.insert(path.clone(), error);
                 }
             }
             *installed = wanted;
             installed.retain(|path| !failures.contains_key(path));
-            // FSEvents stops the stream when paths_mut opens, including when add fails.
-            if let Err(error) = paths.commit() {
-                for path in installed.drain() {
-                    failures.insert(path, error.to_string());
-                }
-            }
-            W::kind() == notify::WatcherKind::Fsevent
         }
-        Err(error) => {
-            failures.extend(wanted.into_iter().map(|path| (path, error.to_string())));
-            false
-        }
-    };
-    finish_watches(watches, cache, installed, &failures, restarted);
+        Err(error) => failures.extend(wanted.into_iter().map(|path| (path, error.clone()))),
+    }
+    finish_watches(watches, cache, installed, &failures);
 }
 
 fn finish_watches(
@@ -510,7 +541,6 @@ fn finish_watches(
     cache: &Weak<Cache>,
     installed: &HashSet<PathBuf>,
     failures: &HashMap<PathBuf, String>,
-    restarted: bool,
 ) {
     let mut routed = RoutedEvents::default();
     let mut transcript_roots = Vec::new();
@@ -524,7 +554,7 @@ fn finish_watches(
                 if !was_installed && matches!(watch.sink, Sink::Transcripts { .. }) {
                     transcript_roots.push(watch.paths.root.original.clone());
                 }
-                if restarted || !was_installed {
+                if !was_installed {
                     routed.rescan(watch, None);
                 }
             } else if let Some((path, error)) = watch
@@ -535,9 +565,7 @@ fn finish_watches(
                 if watch.state != WatchState::Failed {
                     errors.push((path.clone(), error.clone()));
                     if let Sink::Paths(callback) = &watch.sink {
-                        routed
-                            .paths
-                            .push((callback.clone(), Err(notify::Error::generic(error))));
+                        routed.paths.push((callback.clone(), Err(error.clone())));
                     }
                 }
                 watch.state = WatchState::Failed;
@@ -560,7 +588,7 @@ fn finish_watches(
 
 #[derive(Default)]
 struct RoutedEvents {
-    paths: Vec<(PathCallback, notify::Result<Vec<String>>)>,
+    paths: Vec<(PathCallback, Result<Vec<String>, String>)>,
     checkout: HashSet<PathBuf>,
     rescan_transcripts: bool,
     transcripts: TranscriptHints,
@@ -572,7 +600,7 @@ impl RoutedEvents {
             Sink::Paths(callback) => {
                 let result = error.map_or_else(
                     || Ok(vec![String::new()]),
-                    |message| Err(notify::Error::generic(message)),
+                    |message| Err(message.to_owned()),
                 );
                 self.paths.push((callback.clone(), result));
             }
@@ -602,62 +630,69 @@ impl RoutedEvents {
 fn route_fs_events(
     watches: &Mutex<FsWatches>,
     cache: &Weak<Cache>,
-    events: Vec<notify::Result<notify::Event>>,
+    events: Vec<FsEvent>,
     overflowed: bool,
 ) {
     if events.is_empty() && !overflowed {
         return;
     }
-    let error = events
+    let error: Option<&str> = events.iter().find_map(|event| match event {
+        #[cfg(not(target_os = "macos"))]
+        FsEvent::Error(error) => Some(error.as_str()),
+        _ => None,
+    });
+    let rescan = overflowed
+        || error.is_some()
+        || events
+            .iter()
+            .any(|event| matches!(event, FsEvent::Rescan(None)));
+    let scopes: Vec<_> = events
         .iter()
-        .find_map(|event| event.as_ref().err())
-        .map(ToString::to_string);
-    let rescan =
-        overflowed || error.is_some() || events.iter().flatten().any(notify::Event::need_rescan);
+        .filter_map(|event| match event {
+            FsEvent::Rescan(Some(path)) => Some(path),
+            _ => None,
+        })
+        .collect();
+    let paths = events.iter().filter_map(|event| match event {
+        FsEvent::Path { path, created } => Some((path, *created)),
+        _ => None,
+    });
     let mut routed = RoutedEvents::default();
     {
         let watches = watches.lock().expect("fs watches");
         for watch in watches.by_key.values() {
-            if rescan {
-                routed.rescan(watch, error.as_deref());
+            if rescan || scopes.iter().any(|path| watch.paths.overlaps(path)) {
+                routed.rescan(watch, error);
                 continue;
             }
-            let events = events.iter().flatten();
             match &watch.sink {
                 Sink::Paths(callback) => {
-                    let paths: Vec<_> = events
-                        .flat_map(|event| &event.paths)
-                        .filter_map(|path| watch.paths.relative(path))
+                    let paths: Vec<_> = paths
+                        .clone()
+                        .filter_map(|(path, _)| watch.paths.relative(path))
                         .collect();
                     if !paths.is_empty() {
                         routed.paths.push((callback.clone(), Ok(paths)));
                     }
                 }
                 Sink::Transcripts { store } => {
-                    for event in events {
-                        for path in &event.paths {
-                            let root = &watch.paths.root;
-                            if let Some(relative) = root.relative(path) {
-                                let created = event.kind.is_create();
-                                routed.transcripts.record(path, store.as_deref(), created);
-                                // The backend watches the resolved root, but readers can
-                                // hold the path through the configured transcript home.
-                                if store.is_none() && !path.starts_with(&root.original) {
-                                    routed.transcripts.record(
-                                        &root.original.join(relative),
-                                        None,
-                                        created,
-                                    );
-                                }
+                    for (path, created) in paths.clone() {
+                        let root = &watch.paths.root;
+                        if let Some(relative) = root.relative(path) {
+                            routed.transcripts.record(path, store.as_deref(), created);
+                            // Readers may hold the configured path through a symlink.
+                            if store.is_none() && !path.starts_with(&root.original) {
+                                routed.transcripts.record(
+                                    &root.original.join(relative),
+                                    None,
+                                    created,
+                                );
                             }
                         }
                     }
                 }
                 Sink::Checkout { .. } => {
-                    if events
-                        .flat_map(|event| &event.paths)
-                        .any(|path| watch.paths.matches(path))
-                    {
+                    if paths.clone().any(|(path, _)| watch.paths.matches(path)) {
                         routed.checkout.insert(watch.paths.root.original.clone());
                     }
                 }

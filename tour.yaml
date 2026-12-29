@@ -1,0 +1,13 @@
+at: 171592ee1f8a861bf763251dab7afb0327346a03
+first:
+  - path: DESIGN.md
+    why: the rule for conditional grounds
+  - path: swift/LoopflowDesign/Tokens/Ground.swift
+    why: optional-token .ground API
+  - path: swift/LoopflowTests/DesignDisciplineTests.swift
+    why: tightened lint
+  - path: swift/LoopflowTests/WorkPaletteTests.swift
+    why: ground identity tests
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: lowered baseline count

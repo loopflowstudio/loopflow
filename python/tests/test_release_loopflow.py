@@ -52,6 +52,20 @@ def test_release_bundle_carries_the_cli(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert legacy["ProgramArguments"] == ["lf", "machine", "service", "run"]
 
 
+def test_local_release_stops_if_locked_cli_build_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def fail_build(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        assert cmd == ["cargo", "build", "--release", "--locked", "--bin", "lf"]
+        return subprocess.CompletedProcess(cmd, 1)
+
+    monkeypatch.delenv("LF_RELEASE_BINARY", raising=False)
+    monkeypatch.setattr(release_loopflow.subprocess, "run", fail_build)
+
+    with pytest.raises(RuntimeError, match="Failed to build bundled control binaries"):
+        release_loopflow._copy_bundled_tools(tmp_path / "Contents/MacOS")
+
+
 def _write_test_app(app_path: Path, script: str) -> None:
     app_macos_dir = app_path / "Contents" / "MacOS"
     app_macos_dir.mkdir(parents=True)

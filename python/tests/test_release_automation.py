@@ -52,7 +52,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     }
 
     commands = "\n".join(step.get("run", "") for step in native["steps"])
-    assert "cargo build --release" in commands
+    assert "cargo build --release --locked" in commands
     assert "tar czf" in commands
     assert "package-smoke/lf --version" in commands
     assert "package-smoke/lf --help" in commands
@@ -72,9 +72,18 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     acceptance = workflow["jobs"]["acceptance"]
     assert acceptance["if"] == "inputs.release_tag == ''"
     acceptance_commands = "\n".join(step.get("run", "") for step in acceptance["steps"])
+    assert "cargo test --locked" in acceptance_commands
     assert "agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in" in (
         acceptance_commands
     )
+
+
+def test_package_cargo_commands_use_the_checked_in_lockfile() -> None:
+    for job in _workflow("package-build")["jobs"].values():
+        for step in job["steps"]:
+            for line in step.get("run", "").splitlines():
+                if line.lstrip().startswith("cargo "):
+                    assert "--locked" in line.partition(" -- ")[0].split(), line
 
 
 def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revision():

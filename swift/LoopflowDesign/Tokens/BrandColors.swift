@@ -70,7 +70,6 @@ public struct LoopflowPalette: Sendable {
     public var stageUnfocused: Color { definition.stageUnfocused.color }
     public var paneFocusedBorder: Color { definition.stage == definition.desk ? borderActive : stageEdge }
     public var stageEdge: Color { text.opacity(isDark ? 0.16 : 0.20) }
-    public var commandBarBase: Color { codeWell }
     public var requestTint: Color { text.opacity(PaletteDefinition.requestOpacity) }
     public var codeWell: Color { definition.codeWell.color }
     public var background: Color { definition.background.color }

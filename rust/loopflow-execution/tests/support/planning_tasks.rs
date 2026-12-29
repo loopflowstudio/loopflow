@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use serde_json::json;
 
 use crate::ops::linear::test_fixture::{now, Fixture, PlanningEnvironment};
-use crate::ops::linear::{LinearRefresh, LINEAR_TEST_CONTEXT};
+use crate::ops::linear::LINEAR_TEST_CONTEXT;
 use loopflow_storage::work::task::Task;
 
 pub async fn planning_repo(fixture: &Fixture) -> (PathBuf, crate::work::wave::Wave) {
@@ -689,11 +689,8 @@ pub fn seed_provider_task(
         }));
         drop(state);
         fixture.force_wave_inventory(repo).await?;
-        Ok(
-            crate::ops::linear::test_fixture::refresh_task_input(repo, &id, LinearRefresh::Force)
-                .await?
-                .item,
-        )
+        // The inventory already imported the issue and materialized its Task.
+        Ok(fixture.retained_task(repo, &id).item)
     })
 }
 

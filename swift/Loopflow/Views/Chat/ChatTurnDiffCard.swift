@@ -81,7 +81,7 @@ struct ChatTurnDiffCard: View {
             Button("Open in Changes") { openChanges(before, after) }.buttonStyle(LoopflowButtonStyle())
         }
         if let patch = patch.value {
-            if patch.snapshot.truncated { Text("Patch preview is truncated").foregroundStyle(palette.warning) }
+            if patch.snapshot.truncated { InlineCallout.diffTruncation }
             if patch.diff.files.isEmpty {
                 Text(patch.snapshot.binary ? "Binary changes" : "No text patch available")
             }

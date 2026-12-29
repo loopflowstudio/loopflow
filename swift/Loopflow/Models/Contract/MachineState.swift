@@ -107,12 +107,13 @@ public struct RepositoryRegistration: Codable, Equatable, Sendable {
     public let repositoryId: WorkId
     public let path: String
     public let standing: RegistrationStanding
+    public let launchable: Bool
     public let foundAt: [String]
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case repositoryId = "repository_id"
-        case path, standing, sentence
+        case path, standing, launchable, sentence
         case foundAt = "found_at"
     }
 
@@ -121,6 +122,7 @@ public struct RepositoryRegistration: Codable, Equatable, Sendable {
         repositoryId = try fields.decode(WorkId.self, forKey: .repositoryId)
         path = try fields.decode(String.self, forKey: .path)
         standing = try fields.decode(RegistrationStanding.self, forKey: .standing)
+        launchable = try fields.decode(Bool.self, forKey: .launchable)
         foundAt = try fields.decode([String].self, forKey: .foundAt)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
@@ -187,6 +189,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let auto: Bool
     public var status: WorkExecutionStatus
     public var failed: Bool
+    public var statusWord: String?
     public let primaryRun: RunStatus?
     /// The live agent running the primary Run's current step on this Machine while this Work is working.
     public let agent: WorkAgent?
@@ -199,6 +202,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaces, sessions, sentence, attended, auto, status, failed, agent
+        case statusWord = "status_word"
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
@@ -212,6 +216,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         auto = try fields.decode(Bool.self, forKey: .auto)
         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
         failed = try fields.decode(Bool.self, forKey: .failed)
+        statusWord = try fields.decode(String?.self, forKey: .statusWord)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         agent = try fields.decode(WorkAgent?.self, forKey: .agent)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
@@ -228,6 +233,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         try fields.encode(auto, forKey: .auto)
         try fields.encode(status, forKey: .status)
         try fields.encode(failed, forKey: .failed)
+        try fields.encode(statusWord, forKey: .statusWord)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(agent, forKey: .agent)
         try fields.encode(checkpoints, forKey: .checkpoints)

@@ -8,6 +8,7 @@ loopflow.studio uses Loopflow Light. Edit other themes in the specs below.
 """
 from __future__ import annotations
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -25,8 +26,8 @@ ROLES = [
     "desk", "background", "surface", "surface-muted", "surface-element", "border", "border-strong",
     "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "emphasis-ink",
-    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink", "work-selected-fill",
-    "work-selected-text", "work-selected-secondary-text", "selection-fill",
+    "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
+    "text-selection-fill", "text-selection-ink", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
     "diff-added", "diff-removed",
@@ -39,8 +40,7 @@ PROTOTYPE_ROLES = {
     "text": "text", "text-secondary": "text-secondary", "text-tertiary": "text-tertiary",
     "link-ink": "link-ink",
     "emphasis-ink": "emphasis-ink", "accent": "accent", "accent-text": "accent-text",
-    "keyboard-focus": "accent-ink", "work-selected-fill": "work-selected-fill",
-    "work-selected-text": "work-selected-text", "work-selected-secondary": "work-selected-secondary-text",
+    "keyboard-focus": "accent-ink", "selection-fill": "selection-fill",
     "working": "working-ink", "waiting": "warning-ink", "available": "available-ink",
     "failure": "failure-ink", "success": "success-ink",
 }
@@ -54,6 +54,7 @@ WEBSITE_ROLES = [
 ]
 
 PAGE_ROLES = [
+    "text-selection-ink",
     "surface", "surface-muted", "surface-element", "border", "border-strong",
     "text", "text-secondary", "text-tertiary",
     "accent", "accent-hover", "accent-text", "accent-ink",
@@ -64,9 +65,12 @@ PAGE_ROLES = [
 
 # ── color, as `ThemeRGB` computes it ─────────────────────────────────────────
 
-def rgb(h):
-    h = h.lstrip("#")
-    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+def _rgb_bytes(color: str) -> bytes:
+    return bytes.fromhex(color.removeprefix("#"))
+
+
+def rgb(color: str) -> tuple[float, ...]:
+    return tuple(channel / 255 for channel in _rgb_bytes(color))
 
 
 def hexs(c):
@@ -88,6 +92,17 @@ def mix(a, b, amount):
     return hexs(tuple(x * (1 - amount) + y * amount for x, y in zip(rgb(a), rgb(b))))
 
 
+def _selection_paint(ground: str, fill: str) -> tuple[str, float]:
+    """Minimum opacity that produces fill on ground, as in PaletteDefinition."""
+    alpha = 0.0
+    for base, target in zip(rgb(ground), rgb(fill)):
+        if target < base:
+            alpha = max(alpha, (base - target) / base)
+        elif target > base:
+            alpha = max(alpha, (target - base) / (1 - base))
+    return (mix(ground, fill, 1 / alpha) if alpha else ground), alpha
+
+
 def ok(L, C, h):
     """OKLCH to sRGB hex, clipped to the gamut."""
     a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
@@ -102,10 +117,6 @@ def ok(L, C, h):
         v = min(1, max(0, v))
         out.append(12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
     return "#%02x%02x%02x" % tuple(int(v * 255 + 0.5) for v in out)
-
-
-def prefers_light_text(h):
-    return cr(h, "#ffffff") > cr(h, "#000000")
 
 
 def readable(color, surfaces, dark, ratio=4.5):
@@ -250,7 +261,7 @@ def generate(spec, dark):
         ladder = [bg, step(0.028), step(0.05), step(0.075)]
     else:
         ladder = [bg, ok(min(L0 + 0.012, 1.0), C0 * 0.6, h0), step(-0.028), step(-0.05)]
-    if spec.get("ratio") == 7:
+    if ratio == 7:
         ladder = [bg, step(0.18 if dark else -0.015), step(0.24 if dark else -0.03), step(0.30 if dark else -0.045)]
     stage = ladder[0] if dark else ladder[1]
     desk = spec.get("desk")
@@ -260,12 +271,13 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selection = [mix(base, text, opacity) for base in (desk, stage)]
-    insets = [mix(stage, text, amount) for amount in (0.05, 0.085)]
+    selected_rows = [mix(base, text, opacity) for base in (desk, stage)]
+    stage_well = mix(stage, text, 0.05)
+    insets = [stage_well, mix(stage, text, 0.085)]
 
     tL, tC, th = spec["text"]
     secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
-                         grounds + selection, dark, ratio)
+                         grounds + selected_rows, dark, ratio)
     # Tertiary: as far toward the ground as it can go and still read.
     tertiary = secondary
     for amount in [x / 100 for x in range(45, 4, -1)]:
@@ -288,18 +300,6 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
-    # Work selection: far enough from the ground to show, near enough that focus still reads on it.
-    selected = None
-    for amount in [x / 100 for x in range(36 if ratio > 5 else 18, 6, -1)]:
-        candidate = ok(L0 + (amount if dark else -amount), max(C0, 0.012) + 0.008, h0)
-        if cr(ink, candidate) >= 3.05 and cr(candidate, ladder[1]) >= 1.25:
-            selected = candidate
-            break
-    selected = selected or ok(L0 + (0.12 if dark else -0.08), C0, h0)
-    sel_dark = prefers_light_text(selected)
-    sel_text = readable(text, [selected], sel_dark, ratio)
-    sel_secondary = readable(mix(sel_text, selected, 0.2), [selected], sel_dark, ratio)
-
     hues = dict(HUES, **spec["hues"])
     roles = {
         "desk": desk, "background": bg, "surface": ladder[1],
@@ -309,7 +309,7 @@ def generate(spec, dark):
         "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
         "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
-        "work-selected-fill": selected, "work-selected-text": sel_text, "work-selected-secondary-text": sel_secondary,
+        "text-selection-ink": text,
         "selection-fill": text,
     }
 
@@ -342,6 +342,39 @@ def generate(spec, dark):
             roles["diff-removed"] = diff_fill(seed)
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
+
+    unfocused = mix(stage, desk, 0.5)
+    plain = [desk, stage, unfocused, ladder[1], *insets]
+    words = [roles["diff-added"], roles["diff-removed"]]
+    tints = words.copy()
+    for base in (stage, unfocused):
+        tints.extend(mix(base, word, 0.45) for word in words)
+        tints.extend([mix(base, ink, 0.24), mix(base, text, opacity)])
+    mobile = [bg, ladder[1], stage_well, mix(bg, text, 0.05)]
+    mobile_opacity = 0.35 if dark else 0.20
+
+    def readable_selection(selection: str) -> bool:
+        paint, alpha = _selection_paint(stage, selection)
+        for bases, minimum in ((plain, 1.25), (tints, 1.2)):
+            for ground in bases:
+                selected = mix(ground, paint, alpha)
+                # Allow for AppKit rounding premultiplied channels on diff words.
+                if cr(selected, ground) < minimum or cr(text, selected) < ratio + 0.02:
+                    return False
+        for ground in mobile:
+            tint = mix(ground, selection, 1 / mobile_opacity)
+            if cr(ground, mix(ground, tint, mobile_opacity)) < 1.25:
+                return False
+        return True
+
+    for percent in range(36 if ratio == 7 else 18, 6, -1):
+        offset = (percent if dark else -percent) / 100
+        selection = ok(L0 + offset, C0, h0)
+        if readable_selection(selection):
+            roles["text-selection-fill"] = selection
+            break
+    else:
+        raise ValueError(f"{spec['name']} has no readable text selection")
 
     # Terminal: the same ground and text as the window; the accent ink is the cursor.
     def ansi(name, L, C, r=4.5):
@@ -403,6 +436,8 @@ def read_theme(path):
             t["term"][key] = value.lower()
         elif key == "loopflow-appearance":
             t["dark"] = value == "dark"
+        elif key == "loopflow-selection-opacity":
+            t["selection-opacity"] = float(value)
         elif key.startswith("loopflow-"):
             t["roles"][key[len("loopflow-"):]] = value.lower()
     t["ansi"] = [ansi[i] for i in range(16)]
@@ -411,16 +446,18 @@ def read_theme(path):
 
 def prototype(themes: list[dict]) -> str:
     """`desktop-themes.js`: the roles the prototypes paint, in the app's order: Loopflow, then by name."""
-    blocks = []
+    tokens = {}
     for t in themes:
-        rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
-        rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
-        blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
+        tokens[t["name"]] = {
+            "_mode": "dark" if t["dark"] else "light",
+            **{key: t["roles"][role] for key, role in PROTOTYPE_ROLES.items()},
+            "selection-opacity": f'{t["selection-opacity"]:g}',
+        }
     header = (
         "// Written by scripts/theme_catalogue.py from "
         "swift/LoopflowDesign/Themes/Catalogue; do not edit.\n"
     )
-    return header + "var THEMES = {\n" + ",\n".join(blocks) + "\n};\n"
+    return header + "var THEMES = " + json.dumps(tokens, indent=0) + ";\n"
 
 
 def website(light: dict) -> str:
@@ -432,17 +469,34 @@ def website(light: dict) -> str:
     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
 
 
+def _css_channels(color: str) -> str:
+    return ", ".join(map(str, _rgb_bytes(color)))
+
+
+def _page_selection(theme: dict) -> str:
+    roles = theme["roles"]
+    ink = roles["text-selection-ink"]
+    paint, alpha = _selection_paint(roles["surface"], roles["text-selection-fill"])
+    # Three decimal places can shift a channel by one byte on a saturated fill.
+    alpha = round(alpha, 6)
+    for ground in (
+        "background", "surface", "surface-muted", "surface-element",
+        "working-fill", "warning-fill", "failure-fill", "success-fill",
+    ):
+        selected = mix(roles[ground], paint, alpha)
+        if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
+            raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
+    return f"rgba({_css_channels(paint)}, {alpha})"
+
+
 def _page_root(theme: dict) -> str:
     roles = theme["roles"]
     dark = theme["dark"]
-
-    def channels(role: str) -> str:
-        return ", ".join(str(v) for v in bytes.fromhex(roles[role].removeprefix("#")))
-
-    ink = channels("accent-ink")
-    shadow = channels("shadow")
+    ink = _css_channels(roles["accent-ink"])
+    shadow = _css_channels(roles["shadow"])
     tokens = {
         "bg": roles["background"],
+        "text-selection-fill": _page_selection(theme),
         **{role: roles[role] for role in PAGE_ROLES},
         "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
         "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",

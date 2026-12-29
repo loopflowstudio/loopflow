@@ -354,8 +354,10 @@ the same checkpoint, one gets `accepted` and advances the Run. The other gets
 
 `lf run show <run-id>` prints each checkpoint's step ID, generation, and
 recorded answer. In `run.show`, a `RunStep.stop` is a `checkpoint` or an
-`external_wait`. In Run detail and `machine.state`, a `Checkpoint` carries
-`run_id`, `work_id`, and a nullable `answer`.
+`external_wait`. In `lf run show <run-id> --json` and `lf machine state --json`,
+a `Checkpoint` carries `run_id`, `work_id`, a nullable `answer`, and `page_path`.
+The path is relative to the Run’s checkout, or `null` if the preceding step
+showed no [review page](surfaces.md#review-pages).
 
 Older stores keep existing step IDs, generations, and receipts. If a generation
 matches multiple checkpoints in the named Run or Work, `lf run` stops and
@@ -513,7 +515,10 @@ lf page show .lf/scratch/ship-review.html                    # show in your brow
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
-`<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
+`<script>`. `lf page build` writes the first `<h1>` into `<title>` (escaping
+HTML entities once, falling back to the file stem when there is no `<h1>`) so
+`lf work review` and **Companion → Review** can list pages by title. It wraps
+the body with the theme CSS, runtime script,
 and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
 the validated `images` manifest authorizing embedded `.lf/scratch/` captures,
 the validated `data-lf` `operations` authorized for browser loopback grants,
@@ -555,10 +560,12 @@ and expands:
   order for each `group` starts visible; all others start hidden. Clicking (or
   pressing `Enter`/`Space` on) any `data-show` element activates its target
   panels (multi-token values jump across groups, such as `data-show="view:map
-  node:work"`). Non-default selections sync to the URL hash (`#node:work`,
-  `#view:api&node:run`), so sibling pages can deep-link directly. Use
-  `data-panel-label` to set the note label for a panel. By default the runtime
-  uses its first heading.
+  node:work"`). The URL hash lists only visible, non-default selections
+  (`#node:work`, `#view:api&node:run`). It clears when all visible groups
+  return to their defaults. Hiding a parent removes nested selections from
+  the hash. Showing it again restores them. A plain `#id` link changes only
+  the panels needed to reveal its target. Use `data-panel-label` to set a
+  panel’s note label. By default the runtime uses its first heading.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
   optional `style.css`), overriding builtins. Substitutes HTML-escaped
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
@@ -672,6 +679,10 @@ Customize review pages for your repository without forking builtins:
 To switch to blue, set both `--lf-accent` for button and badge fills and
 `--lf-accent-ink` for links, borders, and focus rings. Note highlights use
 their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
+In browsers and Desktop, set `--lf-text-selection-fill` and
+`--lf-text-selection-ink` for `::selection`. Keep the fill translucent so
+code, diffs and notes remain visible. Loopflow Mobile uses the built-in
+Loopflow Light or Dark selection tint.
 
 ```css
 /* .lf/theme.css */
@@ -679,6 +690,8 @@ their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
   --lf-accent: #1d4ed8;
   --lf-accent-hover: #1e40af;
   --lf-accent-ink: #1d4ed8;
+  --lf-text-selection-fill: rgba(29, 78, 216, 0.14);
+  --lf-text-selection-ink: #171615;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -686,6 +699,8 @@ their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
     --lf-accent: #2563eb;
     --lf-accent-hover: #1d4ed8;
     --lf-accent-ink: #93c5fd;
+    --lf-text-selection-fill: rgba(147, 197, 253, 0.24);
+    --lf-text-selection-ink: #f5f1ea;
   }
 }
 ```

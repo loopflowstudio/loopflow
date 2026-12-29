@@ -6,6 +6,7 @@
       "workspace_id": "ws_00000000000000000000000000000001",
       "workspace_branch": "record-run",
       "path": ".lf/scratch/review.html",
+      "title": "Review everywhere",
       "modified_at": 1796507100
     }
   ],
@@ -20,10 +21,12 @@
       "brief": "Preserve earlier runs.",
       "body": null,
       "merge_commit": null,
+      "open": false,
       "landed_at": 1796507000,
       "pages": [
         {
           "path": ".lf/scratch/qa.html",
+          "title": null,
           "modified_at": 1796506900
         }
       ]
@@ -46,7 +49,8 @@
       "pull_request": {
         "number": 43,
         "url": "https://example.com/studio/pull/43",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": 1796507200
       }
     }
   ]

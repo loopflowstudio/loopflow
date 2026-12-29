@@ -87,6 +87,7 @@ public struct LandedDetail: View {
     }
 
     private let proof: () async throws -> WorkProof
+    private let openLink: (TerminalHyperlink) -> Void
     private let open: (WorkId) -> Void
     private let file: (FollowUpSubmission) async throws -> Void
     @State private var action: FollowUpKind?
@@ -94,12 +95,14 @@ public struct LandedDetail: View {
     public init(item: ReviewLanding, machineName: @escaping (String) -> String,
                 select: @escaping (ViewAddress.Target) -> Void, readPr: @escaping () async throws -> LandedPr,
                 proof: @escaping () async throws -> WorkProof,
+                openLink: @escaping (TerminalHyperlink) -> Void,
                 open: @escaping (WorkId) -> Void, file: @escaping (FollowUpSubmission) async throws -> Void) {
         self.landing = item
         self.machineName = machineName
         self.select = select
         self.readPr = readPr
         self.proof = proof
+        self.openLink = openLink
         self.open = open
         self.file = file
     }
@@ -116,16 +119,16 @@ public struct LandedDetail: View {
                 if let summary = landing.row.summary(using: fetched?.body) {
                     MarkdownBlocks(source: summary)
                         .environment(\.openURL, OpenURLAction { url in
-                            Self.isWebURL(url) ? .systemAction : .discarded
+                            openLink(TerminalHyperlink(url: url))
+                            return .handled
                         })
                 }
-                ForEach(item.retainedPages, id: \.self) { target in
-                    if case .retainedPage(let machine, _, let path) = target {
-                        Button { select(target) } label: {
-                            Label("\(path) · \(machineName(machine))", systemImage: "doc.richtext")
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                ForEach(item.retainedPages) { page in
+                    Button { select(page.id) } label: {
+                        Label("\(page.title ?? page.path) · \(machineName(page.machine))", systemImage: "doc.richtext")
                     }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .help(page.path)
                 }
                 ProofOfWorkStrip(revision: item.proofMachine, read: proof)
                     .id(item.proofMachine)
@@ -164,16 +167,11 @@ public struct LandedDetail: View {
         }
     }
 
-    static func isWebURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else { return false }
-        return scheme == "https" || scheme == "http"
-    }
-
     private var header: some View {
         let metadata = MetaLine(item.metadata.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: fetched?.title ?? item.row.title).font(Typography.textStrong)
-            if let url = URL(string: item.row.url), Self.isWebURL(url) {
+            if let url = TerminalHyperlink(target: item.row.url).webURL {
                 Link(destination: url) {
                     HStack(spacing: Spacing.xs) {
                         metadata
@@ -189,7 +187,7 @@ public struct LandedDetail: View {
     }
 }
 
-private struct FollowUpForm: View {
+struct FollowUpForm: View {
     let item: ReviewLanding
     let kind: FollowUpKind
     let file: (FollowUpSubmission) async throws -> Void

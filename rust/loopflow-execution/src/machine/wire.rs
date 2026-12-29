@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 40 adds retained Review pages and on-demand landed PR reads.
-pub const REVISION: u32 = 40;
-pub const MIN_REVISION: u32 = 40;
+/// Revision 53 requires footprint on machine.doctor reports.
+pub const REVISION: u32 = 53;
+pub const MIN_REVISION: u32 = 53;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -398,6 +398,8 @@ pub enum ServerOperation {
         seat: ContinuitySeat,
         text: DraftText,
         #[serde(deserialize_with = "Option::deserialize")]
+        draft_id: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Transfer the draft and return its text to the claiming install.
@@ -423,6 +425,8 @@ pub enum ServerOperation {
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
         draft: Option<DraftText>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        draft_id: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         expected_draft_revision: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -873,7 +877,7 @@ mod tests {
 
     #[test]
     fn checkout_missing_matches_the_shared_refusal() {
-        use crate::engine::Error;
+        use crate::repository::location::checkout_refusal;
         use loopflow_model::durable::RepositoryId;
         use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
 
@@ -885,7 +889,7 @@ mod tests {
         };
         let refusal = ServerMessage::error(
             Some("run-1".into()),
-            Error::checkout_missing(&repository, &record),
+            checkout_refusal(None, &repository, &record),
         );
         let raw = include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json");
         let expected: serde_json::Value = serde_json::from_str(raw).unwrap();

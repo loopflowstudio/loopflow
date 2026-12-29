@@ -1,5 +1,5 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
 import Testing
 @testable import LoopflowMobile
 
@@ -46,34 +46,58 @@ struct MobileReadyTests {
         let state = try #require(feed.reports[machine]?.state)
         #expect(feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work)?.id == target.id)
-        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: state.observedAt, value: state))])
-        #expect(feed.reports[machine]?.stateReach == .cached(at: state.observedAt))
+        let cachedAt = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
+        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .cached(at: cachedAt, value: state))])
+        let cached = try #require(feed.reports[machine])
+        #expect(cached.stateReach == .cached(at: cachedAt))
+        #expect(cached.staleness == MachineReport.asOf(cachedAt))
         #expect(!feed.canReply(to: target))
         #expect(feed.readyTarget(for: target.work) == nil)
 
         feed.apply([MachineReading(machine: machine, label: "Mini",
                                    reading: .unreachable(lastSeenAt: nil, reason: "offline"))])
-        #expect(feed.reports[machine]?.state == state)
-        #expect(feed.reports[machine]?.stateReach.freshness(observedAt: state.observedAt)
-            == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
+        let offline = try #require(feed.reports[machine])
+        #expect(offline.state == state)
+        #expect(offline.staleness == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
         #expect(!feed.canReply(to: target))
 
-        feed.apply([MachineReading(machine: machine, label: "Mini", reading: .live(value: state))])
-        feed.markCached()
-        #expect(feed.reports[machine]?.stateReach == .cached(at: nil))
-        #expect(feed.reports[machine]?.state == state)
-        #expect(!feed.canReply(to: target))
         feed.apply([])
         #expect(feed.reports.isEmpty)
         #expect(feed.readyTarget(for: target.work) == nil)
     }
 
+    @Test func reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() throws {
+        let feed = phone()
+        let target = try open(feed)
+        let state = try #require(feed.reports[target.machine]?.state)
+        #expect(feed.canReply(to: target))
+
+        changes.linkLost()
+        #expect(feed.reports[target.machine]?.state == state)
+        #expect(feed.reports[target.machine]?.stateReach == .cached(at: state.observedAt))
+        #expect(feed.readyTarget(for: target.work) == nil)
+        #expect(!feed.canReply(to: target))
+
+        changes.linkReturned()
+        #expect(feed.reports[target.machine]?.stateReach == .cached(at: state.observedAt))
+        #expect(feed.readyTarget(for: target.work) == nil)
+        #expect(!feed.canReply(to: target))
+
+        feed.apply([try live()])
+        let report = try #require(feed.reports[target.machine])
+        #expect(report.stateReach == .live)
+        #expect(report.freshness == "live")
+        #expect(report.staleness == nil)
+        #expect(feed.readyTarget(for: target.work)?.id == target.id)
+        #expect(feed.canReply(to: target))
+    }
+
     private let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     private var cache: SessionTranscriptCache { SessionTranscriptCache(machineID: "paired", caches: root, support: root) }
     private let notices = NoticeCenter()
+    let changes = PendingChanges(send: { _, _ in nil })
 
-    private func phone(connected: @escaping @MainActor () -> Bool = { true },
-                       submit: @escaping CheckpointReply.Submit = { _, _, _ in
+    private func phone(submit: @escaping CheckpointReply.Submit = { _, _, _ in
                            Issue.record("Unexpected run.answer")
                            throw CancellationError()
                        },
@@ -81,19 +105,17 @@ struct MobileReadyTests {
                            Issue.record("Unexpected checkpoint.get")
                            throw CancellationError()
                        }) -> MobileReadyFeed {
-        MobileReadyFeed(cache: cache, notices: notices, connected: connected, submit: submit, read: read)
+        MobileReadyFeed(cache: cache, notices: notices, changes: changes, submit: submit, read: read)
     }
 
     private func live(_ generation: Int = 2, removeLand: Bool = false) throws -> MachineReading<MachineState> {
-        let data = try loadFixtureData("contract_machine_state.json")
-        var body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try loadFixture("contract_machine_state.json")
         var works = try #require(body["works"] as? [[String: Any]])
         var checkpoints = try #require(works[0]["checkpoints"] as? [[String: Any]])
         checkpoints[0]["addressee"] = ["kind": "person"]
         checkpoints[0]["generation"] = generation
         if removeLand { checkpoints[0]["options"] = [["value": "hold", "label": "Keep open"]] }
         works[0]["checkpoints"] = checkpoints
-        works[0]["status"] = "waiting"
         body["works"] = works
         let state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
         return MachineReading(machine: "mini", label: "Mini", reading: .live(value: state))
@@ -165,12 +187,30 @@ struct MobileReadyTests {
         #expect(restored.receipts.isEmpty)
     }
 
+    @Test func checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let error = missingCheckout()
+        var attempts = 0
+        let feed = phone(submit: { _, target, _ in
+            attempts += 1
+            if attempts == 1 { throw error }
+            return .accepted(answer: try winner(target))
+        })
+        let target = try open(feed)
+        await feed.answer("hold", at: target)
+        #expect(attempts == 1 && feed.canReply(to: target))
+        #expect(notices.current == nil && feed.receipts.isEmpty && phone().receipts.isEmpty)
+        #expect(feed.refusals.entries[target.work]?.refusal == error.checkoutRefusal)
+        await feed.answer("hold", at: target)
+        #expect(attempts == 2)
+        #expect(feed.refusals.entries[target.work]?.refusal == nil)
+    }
+
     @Test func liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         var sends: [String] = []
         var reads = 0
-        let changes = PendingChanges(send: { _, _ in nil })
-        let feed = phone(connected: { changes.link == .connected }, submit: { value, _, _ in
+        let feed = phone(submit: { value, _, _ in
             sends.append(value)
             if sends.count == 2 { throw URLError(.networkConnectionLost) }
             throw ServerError(code: "invalid", message: "Choice refused", data: .null)
@@ -203,6 +243,27 @@ struct MobileReadyTests {
         #expect(try reply.state == .recorded(winner(target)))
     }
 
+    @Test func linkReturnRetriesFailedReadbackWithoutAWaitingReport() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        var reads = 0
+        let feed = phone(submit: { _, _, _ in throw URLError(.networkConnectionLost) }, read: { target in
+            reads += 1
+            if reads == 1 { throw URLError(.notConnectedToInternet) }
+            return .answered(answer: try winner(target))
+        })
+        let target = try open(feed)
+        await feed.answer("land", at: target)
+        let receipt = try #require(feed.receipt(for: target))
+        try await eventually { reads == 1 && !receipt.isChecking }
+        #expect(receipt.state == .unconfirmed("land"))
+
+        changes.linkLost()
+        changes.linkReturned()
+        try await eventually { !receipt.isPending }
+        #expect(try receipt.state == .recorded(winner(target)))
+        #expect(reads == 2)
+    }
+
     @Test func reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (gate, release) = AsyncStream<Void>.makeStream()
@@ -213,8 +274,9 @@ struct MobileReadyTests {
         let target = try open(feed)
         let sending = Task { await feed.answer("land", at: target) }
         try await eventually { feed.receipts.first?.state == .sending("land") }
-        feed.markCached()
-        feed.apply([])
+        changes.linkLost()
+        changes.linkReturned()
+        feed.apply([try live()])
         let receipt = try #require(feed.receipts.first)
         try await eventually { !receipt.isPending }
         feed.dismiss(receipt)
@@ -311,7 +373,7 @@ struct MobileReadyTests {
         try await eventually { sends == 1 }
         let foreign = SessionTranscriptCache(machineID: "../other", caches: root, support: root)
         try FileManager.default.copyItem(at: cache.draftDirectory, to: foreign.draftDirectory)
-        let other = MobileReadyFeed(cache: foreign, notices: notices, connected: { true },
+        let other = MobileReadyFeed(cache: foreign, notices: notices, changes: changes,
                                     submit: { _, _, _ in throw CancellationError() }, read: { _ in .waiting })
         #expect(other.receipts.isEmpty && other.warning != nil)
         feed.invalidate()

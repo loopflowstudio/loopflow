@@ -130,7 +130,7 @@ struct FileMetadata {
 #[derive(Debug, Clone)]
 enum Answer {
     FileAccess(Option<FileAccess>),
-    ScratchPages(Result<Vec<(String, i64)>, Failure>),
+    ScratchPages(Result<Vec<crate::git::scratch::CompiledPage>, Failure>),
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
@@ -1191,11 +1191,7 @@ fn trim_idle_checkouts(entries: &mut HashMap<Fact, SharedSlot>) {
             let Some(Answer::CheckoutFiles(Ok(files))) = &entry.answer else {
                 return None;
             };
-            Some((
-                entry.used,
-                files.paths.len() + files.scratch.len(),
-                fact.clone(),
-            ))
+            Some((entry.used, files.paths.len(), fact.clone()))
         })
         .collect();
     idle.sort_unstable_by_key(|(used, _, _)| std::cmp::Reverse(*used));
@@ -1401,7 +1397,7 @@ pub(crate) fn retained_page(root: &Path, path: &Path) -> anyhow::Result<(String,
     scratch::read_compiled_page(&directory, path, scratch::PAGE_BYTES)
 }
 
-pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<(String, i64)>> {
+pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<crate::git::scratch::CompiledPage>> {
     let Answer::ScratchPages(answer) = read(Fact::ScratchPages(absolute(path))) else {
         unreachable!("scratch pages returns compiled pages")
     };
@@ -1702,6 +1698,20 @@ pub fn now() -> time::OffsetDateTime {
     time::OffsetDateTime::from_unix_timestamp(at).expect("observed system timestamp")
 }
 
+/// Doctor is a one-shot read. Keep its bounded walk out of the long-lived
+/// fact cache so each report measures current allocation, including WAL growth.
+pub fn footprint(database: &Path) -> crate::disk::Footprint {
+    if crate::store::custom_home_selected() {
+        return crate::disk::footprint(database, None);
+    }
+    let root = crate::installation::root();
+    let mut report = crate::disk::footprint(database, root.as_deref().ok());
+    if root.is_err() {
+        report.unreadable_paths += 1;
+    }
+    report
+}
+
 /// Free bytes on the volume holding `path`, or `None` while at least `limit`.
 /// Below the limit the figure is rounded down to 100 MB, so a healthy volume
 /// never changes the answer.
@@ -1765,23 +1775,21 @@ mod tests {
         let cache = Arc::new(Cache::default());
         let inventory = || super::checkout_files(repo.path()).unwrap();
         let (first, dependencies) = cache.capture(inventory);
-        assert!(first.latest_scratch_page.is_none());
+        let note = ".lf/scratch/live.md".to_owned();
+        assert!(!first.paths.contains(&note));
         repo.create_file(".gitignore", ".lf/scratch/\nwork/\n");
         repo.create_file("work/ignored", "");
-        repo.create_file(".lf/scratch/live.md", "");
+        repo.create_file(&note, "");
         cache.refresh_all();
         let updated = cache.capture(inventory).0;
         assert!(dependencies.changed());
-        assert_eq!(
-            updated.latest_scratch_page.as_deref(),
-            Some(".lf/scratch/live.md")
-        );
+        assert!(updated.paths.contains(&note));
         assert!(!updated.paths.iter().any(|path| path == "work/ignored"));
         repo.create_file(".gitignore", ".lf/scratch/\n");
-        std::fs::remove_file(repo.path().join(".lf/scratch/live.md")).unwrap();
+        std::fs::remove_file(repo.path().join(&note)).unwrap();
         cache.refresh_all();
         let updated = cache.capture(inventory).0;
-        assert!(updated.latest_scratch_page.is_none());
+        assert!(!updated.paths.contains(&note));
         assert!(updated.paths.iter().any(|path| path == "work/ignored"));
     }
 

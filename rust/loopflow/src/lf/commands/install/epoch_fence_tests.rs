@@ -264,14 +264,11 @@ fn the_old_build_is_stopped_before_v3_validation_and_migration() {
 }
 
 #[test]
-fn a_reader_floor_alone_stops_the_old_server_and_starts_the_selected_build() {
+fn a_reader_floor_and_epoch_upgrade_stop_the_old_server_and_start_the_selected_build() {
     let mut fixture = Rehearsal::new(READER_BOUNDARY);
     let store = &fixture.receipt.target.store;
     let conn = rusqlite::Connection::open(store).unwrap();
-    assert_eq!(
-        migrations::store_planning_epoch(&conn).unwrap(),
-        Some(PLAN_PROTOCOL_VERSION)
-    );
+    assert_eq!(migrations::store_planning_epoch(&conn).unwrap(), Some(5));
     assert_fenced_cutover(&mut fixture);
     let upgrade = &fixture.receipt.server_fence.as_ref().unwrap().upgrade;
     assert_eq!(upgrade.target_planning_epoch, PLAN_PROTOCOL_VERSION);

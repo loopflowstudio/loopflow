@@ -221,7 +221,7 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
         json!({
             "session_id": SESSION,
             "session": {"interactive": true, "title": "Retained", "skill": null, "ended_at": null,
-                        "harness": null, "model": null, "model_switch": null},
+                        "agent": null, "model_switch": null},
             "conversation": null
         })
     );
@@ -271,8 +271,9 @@ fn every_headless_harness_has_bounded_session_metadata_before_its_first_turn() {
         assert_eq!(page.session.title, title[..1021]);
         assert_eq!(page.session.skill.as_deref(), Some(&title[..1021]));
         assert_eq!(page.session.ended_at, None);
-        assert_eq!(page.session.harness.as_deref(), Some(harness.as_str()));
-        assert_eq!(page.session.model.as_deref(), Some(&title[..1021]));
+        let agent = page.session.agent.unwrap();
+        assert_eq!(agent.harness, harness.as_str());
+        assert_eq!(agent.model.as_deref(), Some(&title[..1021]));
         assert_eq!(page.session.model_switch, None);
         assert!(page.conversation.is_none());
     }
@@ -591,6 +592,7 @@ fn copied_pages_follow_threads_and_expire_on_recollection() {
     assert!(empty.conversation.is_none());
     assert_eq!(empty.session.skill.as_deref(), Some("implement"));
     assert_eq!(empty.session.ended_at, Some(UnixSeconds(55)));
+    assert_eq!(empty.session.agent.unwrap().label, "Pi · test");
     for id in 0..=PAGE_ITEMS {
         import(
             RecordKind::Turn,

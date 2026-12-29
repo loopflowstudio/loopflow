@@ -84,7 +84,9 @@ jobs:
       - name: Verify the architecture map
         run: uv run --managed-python python scripts/check_architecture.py
       - name: Verify repository rules
-        run: uv run python scripts/check_repo_rules.py
+        env:
+          RULES_BASE: ${{ github.event.merge_group.base_sha || 'origin/main' }}
+        run: uv run python scripts/check_repo_rules.py --base "$RULES_BASE"
 
   # Draft PRs defer the hosted matrix. Queue and main always evaluate the required checks.
   # Lint and test are split so the clippy compile and the test compile run on
@@ -133,11 +135,12 @@ jobs:
     outputs:
       archive: ${{ steps.archive.outcome == 'success' }}
     steps:
-      # build.rs orders unmerged migrations after origin/main's; a shallow
-      # clone has no history and orders them by name instead.
+      # build.rs needs origin/main's commit and tree history to order migrations.
+      # Download file contents on demand so old blobs don't delay the build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
       - name: Fetch canonical migration history
         run: git fetch --no-tags origin main:refs/remotes/origin/main
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -322,8 +325,7 @@ jobs:
             sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/installation-cargo"
           fi
 
-  # Needs the full history: the check compares every migration against the last
-  # release tag, which is how an edited shipped migration is caught before publish.
+  # The checker uses main's first-parent history to order and date migrations.
   migration-check:
     needs: [merge-proof]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.merge-proof.outputs.reuse != 'true' }}
@@ -331,11 +333,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Install uv from PyPI
+        run: |
+          python3 -m venv "$RUNNER_TEMP/migration-uv"
+          "$RUNNER_TEMP/migration-uv/bin/python" -m pip install --only-binary=:all: uv==0.14.0
+          echo "$RUNNER_TEMP/migration-uv/bin" >> "$GITHUB_PATH"
       - name: Fetch canonical migration history
-        run: git fetch --no-tags origin main:refs/remotes/origin/main
+        run: git fetch --unshallow --no-tags origin main:refs/remotes/origin/main
       - name: Verify migration namespaces
         env:
           LOOPFLOW_REQUIRE_ORIGIN_MAIN: "1"

@@ -72,12 +72,69 @@ If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
 for 1.08:1 contrast against white.
 
-Selected Work rows use `loopflow-selection-fill` at `loopflow-selection-opacity`.
-Native text selection and the theme preview use solid `loopflow-work-selected-fill`,
-which targets 3:1 contrast with the focus ring and 1.25:1 with the surface.
+Selected rows and the Choose Theme **Selected row** preview use `loopflow-text`
+over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint defaults
+to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
+Edit both under **Selection → Row selection tint** and **Row selection opacity**.
 
-Older files with `loopflow-titlebar` still import. Desktop reports the retired
-key and omits it on export.
+### Text selection
+
+Edit **Selection → Text selection fill** and **Selected text** in the theme
+editor or in `~/.lf/themes/<name>`. Omit either key to let Loopflow fit that
+color to the rest of the theme.
+
+```text
+loopflow-text-selection-fill = #ccd4dc
+loopflow-text-selection-ink = #171615
+```
+
+**Desktop** uses the lowest opacity that reproduces the fill on the stage.
+In Loopflow Light, the example paints `#002850` at 20%, giving `#ccd4dc` on
+white and deepening added words from `#a5ddae` to `#84b99b`. macOS can round
+each channel by one step. The tint lets diff colors and notes in **Changes**,
+inline code wells in Markdown, and find matches in Markdown and Chat tool
+output show through.
+
+Reselect text after changing themes or editing a draft. Inactive windows use
+macOS gray. Terminal cells use `selection-background` and `selection-foreground`.
+
+**Mobile** derives a tint for each input field to match the fill, clipping
+channels to 0–255. UIKit uses this tint for the caret, handles, and highlight.
+Highlight opacity is 20% in light appearance and 35% in dark. Selected text
+keeps its original ink.
+
+**Review pages** use Desktop’s calculation over `loopflow-surface` in the
+document’s Loopflow Light or Dark appearance. Browsers and Desktop honor
+[repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
+On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
+
+The editor names failing backgrounds and disables **Apply**. Contrast is
+measured after blending.
+
+| Background | Selection against background | Text on selection |
+| --- | --- | --- |
+| Desktop desk, stage, unfocused stage, surface, code well, request tint | 1.25:1 | 4.5:1 |
+| Desktop changed words, added and removed lines, notes, and cursor rows on either stage | 1.2:1 | 4.5:1 |
+| Mobile background, surface, and code wells on stage and background | 1.25:1 | Original ink |
+| Review page backgrounds | 1.2:1 | 4.5:1 |
+
+The bundled Contrast themes require 7:1 for selected text on Desktop.
+
+### Retired and renamed keys
+
+On launch, Desktop renames these keys in `~/.lf/themes` to keep custom colors.
+In `~/.config/ghostty/themes`, make the same edits by hand.
+
+- `loopflow-work-selected-fill` → `loopflow-text-selection-fill`
+- `loopflow-work-selected-text` → `loopflow-text-selection-ink`
+- `loopflow-waiting-ink` → `loopflow-warning-ink`
+- `loopflow-waiting-fill` → `loopflow-warning-fill`
+
+Desktop ignores `loopflow-titlebar` and `loopflow-work-selected-secondary-text`.
+**Apply** saves the personal theme with current keys only.
+
+**Import file…** leaves the source untouched, lists old keys under the theme
+name and derives colors for missing roles.
 
 ## Diff highlights
 
@@ -104,13 +161,62 @@ For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against
 the stage while preserving text contrast. Only derived app text can move.
 
+## Theme resolution
+
+Desktop and Mobile resolve `theme:` in `~/.lf/config.yaml` for both appearances.
+They warn once per problem that affects either choice.
+
+- **Pairs** follow the system appearance. Each side falls back independently.
+- **One known name** such as `theme: Fig` applies in both modes. If it fails
+  readability checks, both modes use the default for that theme’s appearance.
+  An unreadable dark theme uses Loopflow Dark even in light mode.
+- **An unknown single name or an unset theme** follows the system defaults.
+
+The defaults are **Loopflow Light** and **Loopflow Dark**. Both apps check
+the following sources in order for each name, including any default they use.
+
+1. A personal file in `~/.lf/themes` wins. If it fails to parse, the apps
+   report the error and try the next source. A broken personal default only
+   matters when selected or used as a fallback. Pinning `Fig` bypasses both
+   defaults while Fig is readable.
+2. A built-in theme wins over any Ghostty file of the same name.
+3. A Ghostty file supplies any remaining name. If it fails to parse, the
+   apps show its error unless they already reported a personal file error
+   for that name. A parse error replaces the unknown-name warning.
+
+For example, with `theme: light:Latte,dark:Onxy`, a malformed personal
+`Latte` file and no other matches, both sides use their defaults.
+
+```text
+Couldn’t read your theme file “Latte”.
+No theme named “Onxy”. Using Loopflow’s default.
+```
+
+Desktop shows **2 theme problems** beside **Choose Theme…** at the bottom
+of the window. A single problem shows its sentence. Open **Settings →
+Appearance** or, on Mobile, **Machine → 2 theme problems** to see each fix.
+
+- Fix syntax errors in the theme file itself. Desktop lists unrelated broken
+  files under **Theme files that couldn’t be read** below the theme cards.
+  They trigger no banner or Mobile warning.
+- For readability errors, Desktop keeps the theme selected for **Customize**.
+  The inactive side of a pair has its own **Customize** button in the warning.
+- Correct unknown names in `config.yaml` or choose another theme in Desktop.
+
 ## Loopflow Mobile
 
-For `theme: light:Catppuccin Latte,dark:Loopflow Dark`, the Machine sends
-matching files for both names in `config.theme`. Only regular UTF-8 files up
-to 256 KiB qualify. The Machine skips symlinks and dotfiles.
+The Machine sends files for the declared names and both defaults in
+`config.theme`, even when `theme:` is unset. Only regular UTF-8 files up to
+256 KiB qualify. The Machine skips symlinks and dotfiles. If a file is too
+large or isn’t UTF-8, Desktop reports the file error. Mobile looks for the
+next source and reports an unknown name if none exists.
 
-Mobile applies the same contrast repairs as Desktop. If a name is missing
-or a theme still fails readability checks, Mobile uses Loopflow Light or
-Loopflow Dark for that side. Fix the file in Desktop’s **Appearance** pane.
-Returning to Mobile updates the colors even if the filename stayed the same.
+Mobile applies the same contrast repairs as Desktop. After a fix on your
+Machine, tap **Check again** or return to Mobile. Once the problems clear,
+the sheet closes, the badge disappears, and the colors update even if the
+filename stayed the same.
+
+Mobile caches colors and problems per Machine for offline use. If the
+Machine is unreachable or its version of `lf` omits theme files, **Check
+again** explains the failure and keeps the cached theme. **Forget Machine**
+clears that Machine’s cache.

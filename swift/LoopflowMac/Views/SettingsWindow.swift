@@ -85,7 +85,7 @@ struct SettingsWindow: View {
             .id("settings-detail")
         }
         .padding(Spacing.xs)
-        .background(palette.desk)
+        .ground(\.desk)
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .buttonStyle(LoopflowButtonStyle())
@@ -112,17 +112,12 @@ struct SettingsWindow: View {
     private var sidebar: some View {
         let matches = navigation.matches(in: personal.catalogue)
         return VStack(spacing: Spacing.sm) {
-            HStack(spacing: Spacing.xs) {
-                InputField("Search settings", text: $navigation.search, leadingIcon: "magnifyingglass") {
-                    if let match = navigation.selection(in: matches) { open(match) }
-                }
-                .onKeyPress(.downArrow) { move(1, in: matches) }
-                .onKeyPress(.upArrow) { move(-1, in: matches) }
-                .onExitCommand { navigation.search = "" }
-                if !navigation.search.isEmpty {
-                    RexIconButton("xmark", "Clear search") { navigation.search = "" }
-                }
+            InputField.search("Search settings", text: $navigation.search) {
+                if let match = navigation.selection(in: matches) { open(match) }
             }
+            .onKeyPress(.downArrow) { move(1, in: matches) }
+            .onKeyPress(.upArrow) { move(-1, in: matches) }
+            .onExitCommand { navigation.search = "" }
             if navigation.isSearching {
                 searchResults(matches)
             } else {
@@ -222,12 +217,14 @@ struct SettingsWindow: View {
     }
 
     private func sidebarRow(_ pane: SettingsPane) -> some View {
-        SidebarRow(title: pane.rawValue, selected: navigation.pane == pane, action: { navigation.open(pane) }) {
-            Image(systemName: pane.symbol).frame(width: HitTarget.minimum)
-                .accessibilityHidden(true)
+        RowChrome(selected: navigation.pane == pane, select: { navigation.open(pane) }) {
+            RowLabel(pane.rawValue, leading: {
+                Image(systemName: pane.symbol).frame(width: HitTarget.minimum)
+                    .accessibilityHidden(true)
+            })
+            .accessibilityHint(sidebarHint(for: pane))
         }
         .id(pane)
-        .accessibilityHint(sidebarHint(for: pane))
     }
 
     private func sidebarHint(for pane: SettingsPane) -> String {

@@ -29,6 +29,7 @@ public struct ContinuitySeat: Codable, Equatable, Sendable {
 
 /// Broadcast metadata, never the text of the draft.
 public struct SessionDraft: Codable, Equatable, Sendable {
+    public let id: String
     public let holder: ContinuitySeat
     public let charCount: UInt32
     /// Unix milliseconds.
@@ -36,11 +37,12 @@ public struct SessionDraft: Codable, Equatable, Sendable {
     public let revision: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case holder, charCount = "char_count", updatedAt = "updated_at", revision
+        case id, holder, charCount = "char_count", updatedAt = "updated_at", revision
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
         holder = try fields.decode(ContinuitySeat.self, forKey: .holder)
         charCount = try fields.decode(UInt32.self, forKey: .charCount)
         updatedAt = try fields.decode(UnixMillis.self, forKey: .updatedAt)
@@ -73,10 +75,10 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
     public let machineId: String?
     public let draft: SessionDraft?
     public let handoff: SessionReadingHandoff?
-    public let claimedDraftRevision: String?
+    public let claimedDraftId: String?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case sessionId = "session_id", machineId = "machine_id", draft, handoff, claimedDraftRevision = "claimed_draft_revision"
+        case sessionId = "session_id", machineId = "machine_id", draft, handoff, claimedDraftId = "claimed_draft_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -85,7 +87,7 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
         machineId = try fields.decode(String?.self, forKey: .machineId)
         draft = try fields.decode(SessionDraft?.self, forKey: .draft)
         handoff = try fields.decode(SessionReadingHandoff?.self, forKey: .handoff)
-        claimedDraftRevision = try fields.decode(String?.self, forKey: .claimedDraftRevision)
+        claimedDraftId = try fields.decode(String?.self, forKey: .claimedDraftId)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -94,7 +96,7 @@ public struct SessionContinuity: Codable, Equatable, Sendable {
         try fields.encode(machineId, forKey: .machineId)
         try fields.encode(draft, forKey: .draft)
         try fields.encode(handoff, forKey: .handoff)
-        try fields.encode(claimedDraftRevision, forKey: .claimedDraftRevision)
+        try fields.encode(claimedDraftId, forKey: .claimedDraftId)
     }
 }
 

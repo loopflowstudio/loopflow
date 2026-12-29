@@ -18,12 +18,12 @@ Every term the docs use, in one plain sentence.
 | **Repository** | A Git codebase with its own branch of the Work tree, listed under **All repositories**. |
 | **Task** | A deliverable in the Work tree. Desktop and Mobile call it **Work**, and its ID stays the same when it acquires a Workspace, Flow, or pull request. |
 | **Parent** / **child** | A Work relationship set with `--parent`. Settings, memory, and tracker links inherit along it, and spend rolls up through it. |
-| **Area** | Work with a flat `short_name`, addressable by a name such as `sync` or a path such as `platform/sync` (or an Org Area grouping repositories under `My Work`). CLI commands and Settings config also call repository areas Waves. |
-| **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and daily usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
+| **Area** | Named Work without a tracker issue link. Org Areas group repositories under `My Work`. Within a repository, Areas (also called Waves) have a flat name such as `sync` and a path such as `platform/sync`. |
+| **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and hourly usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
 | **Project** | A Linear or Asana container attached by a link. Descendants inherit the closest Project linked for that tracker. |
 | **Memory** | Notes attached to Work with `lf memory`, inherited by descendants and synced across your Machines. |
 | **Agents** | Live **Waiting**, **Working**, or **Stopped** descendants shown in Desktop's drawer or Mobile's embedded tile grid. In Settings, **Agents** are the harness and model choices for Skills. |
-| **Review** | The Companion mode for pages compiled with `lf page` on both platforms and for landed Work on Desktop. |
+| **Review** | The Companion mode for compiled `lf page` output and landed Work across Desktop and Mobile. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
 | **Work session** | A Work conversation in a held terminal that survives window close and `lf install` and wakes on steers. |
 | **Worker** | A headless step of a Run whose turns are reported to the server. |

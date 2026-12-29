@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import Loopflow
 import Observation
-import OSLog
 
 @MainActor @Observable
 final class WorkWindow {
@@ -110,8 +109,7 @@ final class WorkWindow {
         !triaging && selection.contains { store.canApply(action, to: $0) }
     }
 
-    func triage(_ action: WorkTriageAction) async {
-        let works = sidebarSelection
+    func triage(_ action: WorkTriageAction, works: [WorkId]) async {
         guard canTriage(action, selection: works) else { return }
         triaging = true
         defer { triaging = false }
@@ -129,7 +127,9 @@ final class WorkWindow {
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
-                case .complete: try await store.transport.completeWork(id)
+                case .complete:
+                    let revisions = try await store.transport.completeWork(id)
+                    store.confirm(id, ended: true, at: revisions)
                 }
                 selectedWorkIDs.remove(id)
                 if action != .pause { undoable.append(id) }
@@ -160,8 +160,10 @@ final class WorkWindow {
                 }
                 if !(await write.value) { remaining.append(id) }
             } else {
-                do { try await store.transport.reopenWork(id) }
-                catch {
+                do {
+                    let revisions = try await store.transport.reopenWork(id)
+                    store.confirm(id, ended: false, at: revisions)
+                } catch {
                     store.reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription, notices: notices)
                     remaining.append(id)
                 }
@@ -211,8 +213,15 @@ final class WorkWindow {
         return companion
     }
 
+    var companionWork: WorkId? { store.projection.workID(for: canvas) }
+
+    func canShowCompanion(_ mode: CompanionMode) -> Bool {
+        canvas.selection != nil && CompanionMode.modes(for: companionWork).contains(mode)
+    }
+
     func showCompanion(_ mode: CompanionMode) {
-        guard let place = canvas.selection else { return }
+        guard canShowCompanion(mode) else { return }
+        let place = canvas
         navigate(to: .init(place: place, target: companion(for: place).destination(mode)))
     }
 
@@ -246,6 +255,15 @@ final class WorkWindow {
 
     func noteFocus(_ focus: PaneFocus, on canvas: ViewAddress.Place) {
         if canvas == self.canvas { visitFocus = focus }
+    }
+
+    /// A change inside the displayed page updates this visit without navigating or taking focus.
+    func noteTarget(_ target: ViewAddress.Target, replacing source: ViewAddress.Target, on canvas: ViewAddress.Place) {
+        guard canvas == self.canvas else { return }
+        let companion = companion(for: canvas)
+        guard companion.target == source else { return }
+        companion.select(target)
+        state.visits.noteTarget(target)
     }
 
     func noteScroll(_ offset: Double, on canvas: ViewAddress.Place) {
@@ -319,11 +337,45 @@ final class WorkWindow {
         state.visits = log
     }
 
+    func reviewComments(for selection: ViewAddress.Place) -> ReviewComments? {
+        store.projection.workID(for: selection).map { deck.transcripts.reviewQueues[$0] }
+    }
+
     func composer(for selection: ViewAddress.Place) -> WorkComposer {
         if let composer = composers[selection] { return composer }
-        let composer = WorkComposer()
+        let composer = WorkComposer(selection: selection)
         composers[selection] = composer
         return composer
+    }
+
+    enum LinkFiles {
+        case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)
+        case landed
+    }
+
+    func openLink(_ link: TerminalHyperlink, files: LinkFiles) {
+        switch (link, files) {
+        case (.web(let url), _), (.mail(let url), _):
+            if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
+        case (.externalScheme(let url), _):
+            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))
+        case (.work(let url), _):
+            openDeepLink(url, using: deck.query)
+        case (.page, .landed), (.file, .landed):
+            notices.post(Notice(ReviewLanding.filesUnavailable))
+        case let (.page(path, fragment), .workspace(_, machine, workspace)):
+            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,
+                                                            path: path, fragment: fragment)))
+        case let (.file(file), .workspace(place, machine, workspace)):
+            do {
+                let checkout = store.activeCheckout(machine: machine, workspace: workspace)
+                try openFileLink(file, in: place, machine: machine, checkout: checkout) {
+                    NSWorkspace.shared.activateFileViewerSelecting([$0])
+                }
+            } catch { notices.post(Notice(error.localizedDescription)) }
+        case (.refused(let reason), _):
+            notices.post(Notice(reason))
+        }
     }
 
     func openDeepLink(_ url: URL, using query: RegistryQuery) {
@@ -341,25 +393,48 @@ final class WorkWindow {
         navigate(to: address)
     }
 
-    func openTerminalFile(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
-                          checkout: Workspace?, reveal: (URL) -> Void) throws {
+    func openFileLink(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
+                      checkout: Workspace?, reveal: @escaping (URL) -> Void) throws {
         let local = machine == store.localMachineId
         if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
 
-        let address: ViewAddress
-        do {
-            address = try store.fileAddress(in: place, machine: machine, checkout: checkout, path: file.path, line: file.line)
-        } catch where file.path.hasPrefix("/") {
-            guard local else { throw RegistryQueryError("This file is on \(store.machineName(machine)).") }
-            reveal(try file.openableURL())
-            return
+        func open(_ path: String) throws {
+            do {
+                navigate(to: try store.fileAddress(in: place, machine: machine, checkout: checkout,
+                                                   path: path, line: file.line))
+            } catch where file.path.hasPrefix("/") {
+                guard local else { throw RegistryQueryError("This file is on \(store.machineName(machine)).") }
+                reveal(try file.openableURL())
+            }
         }
 
-        if local, let checkout, case .file(_, _, let path, _, _) = address.target,
-           let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) {
+        guard let checkout, let reference = file.reference(in: checkout.path) else {
+            return try open(file.path)
+        }
+
+        // Finder accepts directories, but the Machine rejects them as file reads.
+        func revealFolder(_ path: String) throws -> Bool {
+            guard local, let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) else { return false }
             reveal(folder)
-        } else {
-            navigate(to: address)
+            return true
+        }
+        if try revealFolder(reference.path) { return }
+        guard !reference.fallbacks.isEmpty else { return try open(reference.path) }
+
+        let generation = navigationGeneration
+        Task {
+            do {
+                let path = try await reference.resolvedPath {
+                    if local, $0 != reference.path,
+                       try TerminalHyperlink.File.localDirectory($0, in: checkout.path) != nil { return false }
+                    return try await deck.query.workspaceFile(checkout.id, machine: machine, path: $0, maxBytes: 0).state == .missing
+                }
+                guard navigationGeneration == generation else { return }
+                if path != reference.path, try revealFolder(path) { return }
+                try open(path)
+            } catch {
+                if navigationGeneration == generation { notices.post(Notice(error.localizedDescription)) }
+            }
         }
     }
 
@@ -368,31 +443,43 @@ final class WorkWindow {
         let title = store.projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: store.imageDirectory)
         let composer = composer(for: selection)
-        let visibleChat = composer.chatDropSession
-        let session = composer.pendingDrop?.session ?? visibleChat ?? store.projection.liveSessions(for: selection).first
-        let write: (@MainActor (String) async -> Void)?
-        if let address = session, address != visibleChat {
-            write = { [transport = store.transport] text in
-                do {
-                    try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
-                                                          seat: .installation(device: "Mac"), text: text)
-                } catch {
-                    Logger(subsystem: "studio.loopflow", category: "work").error("Could not sync Work draft: \(String(describing: type(of: error)))")
-                }
-            }
-        } else {
-            write = nil
-        }
-        let target = WorkSteerTarget(.work(workId: id), title: store.projection.work(id)?.title ?? title, machine: nil)
+        let destination = await dropDestination(for: id)
         do {
-            try composer.stage(text, to: target, session: session, write: write)
+            if let destination {
+                try composer.moveDraft(to: destination.transcript, appending: text)
+            } else {
+                let target = WorkSteerTarget(.work(workId: id), title: store.projection.work(id)?.title ?? title, machine: nil)
+                try composer.stage(text, to: target)
+            }
         } catch {
             if case .image = drop, let saved = URL(string: text) { try? FileManager.default.removeItem(at: saved) }
             throw error
         }
-        notices.post(Notice("Staged in \(title) draft", action: .init("Open") { [weak self] in
-            self?.navigate(to: .init(place: selection), focus: .composer)
+        let warning = destination?.transcript.draftFile.warning.map { " · " + $0 } ?? ""
+        notices.post(Notice("Staged in \(title) draft" + warning, action: .init("Open") { [weak self] in
+            guard let self else { return }
+            let target = store.route(.init(place: selection), from: self, focus: .composer)
+            guard let destination else { return }
+            let sessions = store.projection.chatSessions(for: selection)
+            guard sessions.contains(destination.address) else { return }
+            target.deck.setMode(.chat, for: destination.address, model: destination.transcript.model)
+            target.deck.panes(for: selection, sessions: sessions)?.show(destination.address)
         }))
+    }
+
+    private func dropDestination(for id: WorkId) async
+        -> (address: WorkTreeProjection.SessionAddress, transcript: SessionTranscriptStore)? {
+        let projection = store.projection
+        let selection = ViewAddress.Place.work(id)
+        if canvas == selection, let focused = deck.existingPanes(for: selection)?.focused,
+           projection.work(for: focused) == id,
+           let pane = deck.presentation(for: focused, reading: nil, in: projection), pane.ownsChatComposer {
+            return (focused, await deck.transcripts.open(pane.key, query: deck.query))
+        }
+        // An unmounted step can disappear from the Machine's list before the Work opens.
+        guard let primary = projection.primarySession(for: id) else { return nil }
+        let key = deck.transcriptKey(for: primary, in: projection)
+        return (primary, await deck.transcripts.open(key, query: deck.query))
     }
 
     func bind(_ selection: ViewAddress.Place, to work: WorkId) async throws {

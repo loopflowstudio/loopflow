@@ -127,10 +127,16 @@ struct MobileRemoteTaskWorkspaceTests {
             // The repository has Work once it has filed something.
             _ = try await world.createTask("Existing work")
             _ = try await world.laptop.run(["set", "--global", "default_agent", "claude"], cwd: world.repo)
-            let context = try await client.creationContext()
-            let repository = try #require(context.repositories.first, "\(context.repositories)")
-            #expect(repository.path?.hasSuffix(world.repo.path) == true, "\(repository)")
-            let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
+            let joined = AsyncThrowingStream<Reading<MobileWorkTree>, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let observation = client.observeTasks { result in joined.continuation.yield(with: result) }
+            defer { observation.close() }
+            var readings = joined.stream.makeAsyncIterator()
+            let reading = try await readings.next()
+            let destinations = try #require(reading?.value?.destinations(on: client.machineID))
+            let repository = try #require(destinations.repositories.first)
+            #expect(repository.registration.launchable)
+            #expect(repository.registration.path.hasSuffix(world.repo.path), "\(repository)")
+            let submission = MobileTaskSubmission(id: UUID(), machineID: client.machineID, machineName: destinations.machineName,
                 repository: repository.id, repositoryName: repository.name, request: "Fix the retry test", submittedAt: .now)
             let answer = try await client.create(submission)
 

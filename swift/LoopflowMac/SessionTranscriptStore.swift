@@ -15,6 +15,10 @@ struct SessionTranscriptKey: Hashable {
         return "local"
     }
 
+    func file(in directory: URL) -> URL {
+        directory.appending(component: route).appending(component: Self.routeComponent(sessionId) + ".json")
+    }
+
     static func routeComponent(_ value: String) -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
@@ -28,16 +32,22 @@ final class SessionTranscriptRegistry {
         let registry = SessionTranscriptRegistry(directory: DesktopPaths.homeDirectory)
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
                                                queue: .main) { [weak registry] _ in
-            MainActor.assumeIsolated { registry?.states.values.forEach { $0.flush() } }
+            MainActor.assumeIsolated { registry?.flush() }
         }
         return registry
     }()
 
+    let reviewQueues = ReviewQueues()
     private let directory: URL
     @ObservationIgnored private var states: [SessionTranscriptKey: SessionChatStateStore] = [:]
     private var stores: [SessionTranscriptKey: SessionTranscriptStore] = [:]
 
     init(directory: URL) { self.directory = directory }
+
+    func flush() {
+        states.values.forEach { $0.flush() }
+        stores.values.forEach { $0.draftFile.flush() }
+    }
 
     func mode(for key: SessionTranscriptKey) -> SessionChatStateStore.Mode? { state(for: key).mode }
 
@@ -61,7 +71,9 @@ final class SessionTranscriptRegistry {
         let saved = await Task.detached { cache.load(key.sessionId) }.value
         // Another window may have opened this Session during the disk read.
         if let existing = store(for: key) { return existing }
-        let store = SessionTranscriptStore(key: key, query: query,
+        let draftURL = key.file(in: directory.appending(path: "session-chat-drafts"))
+        let store = SessionTranscriptStore(key: key, query: query, draftURL: draftURL,
+                                           review: key.task.map { reviewQueues[WorkId($0)] },
                                            state: state(for: key), cache: cache, saved: saved)
         stores[key] = store
         return store
@@ -76,6 +88,7 @@ final class SessionTranscriptStore {
     }
 
     let model: SessionChatModel
+    let draftFile: ChatDraftFile
     private(set) var pagingFailure: String?
 
     private let key: SessionTranscriptKey
@@ -106,15 +119,16 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
-    init(key: SessionTranscriptKey, query: RegistryQuery,
+    init(key: SessionTranscriptKey, query: RegistryQuery, draftURL: URL, review: ReviewComments?,
          state: SessionChatStateStore? = nil, cache: ChatTranscriptTailCache? = nil,
          saved: ChatTranscriptTailCache.Tail? = nil) {
-        let model = SessionChatModel()
+        let model = SessionChatModel(review: review)
         self.model = model
         self.key = key
         self.query = query
         self.state = state
         self.cache = cache
+        self.draftFile = ChatDraftFile(url: draftURL, machineID: key.machineId, sessionID: key.sessionId, model: model)
         self.continuity = SessionContinuityController(model: model, query: query, session: key.sessionId,
                                                       task: key.task, device: "Mac", machine: key.machineId)
         self.liveTail = SessionLiveTailController(model: model, query: query, session: key.sessionId, task: key.task, machine: key.machineId)
@@ -163,6 +177,7 @@ final class SessionTranscriptStore {
         liveTail.setVisible(showsChat && !sleeping)
         guard !mounted else { return }
         state?.flush()
+        draftFile.flush()
         stopReading()
         model.stopWaitingForMachine()
         sleeping = false
@@ -342,12 +357,7 @@ final class SessionTranscriptStore {
     }
 
     func steer(body: String, requestID: String, delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt {
-        do {
-            return try await query.steerSession(session: key.sessionId, task: key.task,
-                                                message: body, delivery: delivery, requestID: requestID, machine: key.machineId)
-                .chatReceipt(task: key.task)
-        } catch let error as ServerError where error.isDefiniteRefusal {
-            throw SessionChatModel.SteerRejected(error.message)
-        }
+        let pending = try draftFile.prepareSteer(body: body, requestID: requestID, task: key.task, delivery: delivery)
+        return try await pending.send(using: query, machine: key.machineId)
     }
 }

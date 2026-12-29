@@ -15,11 +15,11 @@ struct TaskWorkspaceView: View {
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
     let showAgents: () -> Void
+    let openWork: (MobileTask) -> Void
     let connectionRetry: Int
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
-    @State private var requestedPage: String?
-    @State private var reviewComments = ReviewComments()
+    @State private var reviewTarget: ViewAddress.Target = .review
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -35,7 +35,7 @@ struct TaskWorkspaceView: View {
 
     init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         showAgents: @escaping () -> Void, connectionRetry: Int,
+         showAgents: @escaping () -> Void, openWork: @escaping (MobileTask) -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.feed = feed
         self.task = task
@@ -45,6 +45,7 @@ struct TaskWorkspaceView: View {
         self.terminal = terminal
         self.showPanel = showPanel
         self.showAgents = showAgents
+        self.openWork = openWork
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
@@ -130,7 +131,7 @@ struct TaskWorkspaceView: View {
                 panelHeader(.chat, row: current)
                 chatPanel.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(theme.palette.stage)
+            .ground(\.stage)
             .preference(key: MobilePanelAsOf.self, value: chatAsOf)
             .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
 
@@ -138,12 +139,15 @@ struct TaskWorkspaceView: View {
                 panelHeader(.companion, row: current)
                 companion.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(theme.palette.stage)
+            .ground(\.stage)
             .mobilePanel(.companion, in: deck, width: width, covered: inSheet)
         }
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
             MobileSheetContainerView(stack: sheet, sessionModel: sheetStream?.model) { page in
                 sheetPage(page)
+                    .overlay(alignment: .top) {
+                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)
+                    }
             }
         }
         .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,
@@ -221,6 +225,9 @@ struct TaskWorkspaceView: View {
                     .padding(.horizontal, Spacing.lg)
                     .padding(.bottom, Spacing.xs)
                     .accessibilityIdentifier("task-machine")
+            }
+            if panel == deck.resting, raw == nil, let callout = feed.checkoutCallout(for: work) {
+                callout.padding(.horizontal, Spacing.sm)
             }
         }
         .tint(theme.palette.text)
@@ -380,7 +387,7 @@ struct TaskWorkspaceView: View {
             Button("Copy branch") { UIPasteboard.general.string = branch }
         }
         if let pr = row.workspace?.workspace.pullRequest, let number = pr.number,
-           let url = pr.url.flatMap(URL.init(string:)) {
+           let url = TerminalHyperlink(target: pr.url).webURL {
             Link("Open PR #\(number)", destination: url)
         }
         TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
@@ -475,7 +482,7 @@ struct TaskWorkspaceView: View {
             }
 
             if let raw {
-                TerminalView(link: raw, replyTitle: replyTitle, openLink: openTerminalLink) {
+                TerminalView(link: raw, replyTitle: replyTitle, chatModel: sessionStream?.model, openLink: links.open) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }
@@ -499,8 +506,15 @@ struct TaskWorkspaceView: View {
                             Text(verbatim: sentence).font(Typography.meta)
                         }
                         if detail.brief.isEmpty { StateView("No brief yet") }
-                        else { MarkdownBlocks(source: detail.brief).textSelection(.enabled) }
-                        if row?.primaryRun != nil {
+                        else {
+                            MarkdownBlocks(source: detail.brief)
+                                .textSelection(.enabled)
+                                .environment(\.openURL, OpenURLAction { url in
+                                    links.open(TerminalHyperlink(url: url))
+                                    return .handled
+                                })
+                        }
+                        if row?.primaryRun != nil, CompanionMode.modes(for: work).contains(.workflow) {
                             Button("View Workflow") { deck.mode = .workflow }.buttonStyle(LoopflowButtonStyle())
                         }
                         ProofOfWorkStrip(revision: detailKey) { try await client.query.workProof(work: task.id) }
@@ -533,26 +547,12 @@ struct TaskWorkspaceView: View {
             })
             .id(detailKey)
         case .mode(.review):
-            let current = row
-            if let placement = current?.workspace {
-                let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
-                let checkpoints = current?.placements.first { $0.machine == address.machine }?.execution.checkpoints ?? []
-                CompanionPages(query: client.query, address: address, checkpoints: checkpoints,
-                               requested: $requestedPage, message: machineConnectionMessage) { path, html in
-                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, readImage: {
-                        try await client.query.workspaceFile(address.workspace, machine: address.machine, path: $0)
-                    }, openDeepLink: openDeepLink)
-                }
-                .id(address).id(connectionRetry)
-                .buttonStyle(LoopflowButtonStyle())
-            } else if let message = current?.unread {
-                StateView("Pages unavailable", sentence: message) {
-                    Button("Retry") { Task { await feed.refresh() } }.buttonStyle(LoopflowButtonStyle())
-                }
-            } else { StateView("No Workspace yet") }
+            MobileReviewView(feed: feed, work: work, title: task.title, target: $reviewTarget,
+                             connectionRetry: connectionRetry, openWork: openWork, showChat: { showPanel(.chat) },
+                             links: links)
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
-                TerminalView(link: link, replyTitle: replyTitle, openLink: openTerminalLink) {
+                TerminalView(link: link, replyTitle: replyTitle, openLink: links.open) {
                     terminal.close()
                     deck.mode = .changes
                 }
@@ -560,48 +560,28 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func openTerminalLink(_ link: TerminalHyperlink) {
-        switch link {
-        case .file(let file):
-            guard let workspace else {
-                feed.notices.post(Notice("No Workspace yet.", key: "terminal-link"))
-                return
-            }
-            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace.worktree,
-                                                   line: file.line) else {
-                feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
-                return
-            }
-            sheet.present(page)
-        case .work(let url):
-            openDeepLink(url)
-        case .defaultApp(let url):
-            feed.notices.post(Notice(terminalLink: url) { [openURL] in openURL($0) })
-        case .externalScheme(let url):
-            feed.notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url), key: "terminal-link"))
-        case .refused(let reason):
-            feed.notices.post(Notice(reason, key: "terminal-link"))
-        }
+    private var links: MobileLinks {
+        MobileLinks(notices: feed.notices,
+                    files: workspace.map { .workspace(checkout: $0.worktree, sheet: sheet) } ?? .unavailable("No Workspace yet."),
+                    openWork: openDeepLink, leave: { [openURL] in openURL($0) })
     }
 
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {
-        let details = _details
-        let initialDirectory = task.workspace?.worktree
-        return SessionChatContainerView(feed: feed, stream: stream, session: seed,
-            machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
-            directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
-            pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
-            openFile: { page in
-                if inSheet { sheet.push(page) }
-                else { sheet.present(page) }
-            }, openDeepLink: openDeepLink, reviewComments: reviewComments,
+        SessionChatContainerView(feed: feed, stream: stream, session: seed,
+            machine: row?.owner ?? workspace?.machineId,
+            pullRequest: row?.workspace?.workspace.pullRequest?.url,
+            links: links,
             readPage: { path, maxBytes in
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)
             },
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else {
-                    requestedPage = path
+                    guard let placement = row?.workspace else {
+                        feed.notices.post(Notice("No Workspace yet.", key: "review-page"))
+                        return
+                    }
+                    reviewTarget = .page(machineId: placement.machine, workspace: placement.workspace.id, path: path)
                     deck.mode = .review
                     showPanel(.companion)
                 }
@@ -612,13 +592,16 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
-        case .fileReference(let path, let line):
-            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path, line: line,
+        case .fileReference(let reference):
+            SessionFileReferenceView(client: client, task: task, sheet: sheet, reference: reference,
                                      machine: workspace?.machineId)
         case .file(let path, let line):
             TaskFileView(client: client, task: task, path: path, line: line)
-        case .reviewPage(let path):
-            TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
+        case .reviewPage(let path, let fragment):
+            let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
+            TaskFileView(client: client, task: task, path: path, review: (feed.reviewQueues[work], fragment, openLink, {
+                sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
+            }))
         case .diff(let path, let line):
             TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
         case .directory(let path):
@@ -738,7 +721,7 @@ struct TaskChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.stage)
+        .ground(\.stage)
         .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
         .task(id: [machine, String(connectionRetry)]) { await load() }
     }
@@ -794,8 +777,8 @@ struct TaskFileView: View {
     let task: MobileTask
     let path: String
     var line: Int? = nil
-    var comments: ReviewComments? = nil
-    var openDeepLink: ((URL) -> Void)? = nil
+    var review: (comments: ReviewComments, fragment: String?, openLink: @MainActor (TerminalHyperlink) -> Void,
+                 fragmentChanged: @MainActor (String?) -> Void)?
     @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
 
@@ -809,11 +792,11 @@ struct TaskFileView: View {
                 }
             case .value(let file):
                 if let content = file.content {
-                    if let comments, let openDeepLink,
-                       content.contains(ReviewPageBridge.stamp) {
-                        MobileReviewPage(html: content, path: path, comments: comments, client: client, readImage: {
+                    if let review {
+                        MobileReviewPage(html: content, path: path, fragment: review.fragment, client: client,
+                                         interaction: (review.comments, {
                             try await client.file(task: task.id, path: $0)
-                        }, openDeepLink: openDeepLink)
+                        }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
                     } else {
                         source(content)
                     }
@@ -823,7 +806,7 @@ struct TaskFileView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.stage)
+        .ground(\.stage)
         .task { await load() }
     }
 
@@ -913,7 +896,7 @@ struct TaskDiffView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.stage)
+        .ground(\.stage)
         .task { await load() }
     }
 

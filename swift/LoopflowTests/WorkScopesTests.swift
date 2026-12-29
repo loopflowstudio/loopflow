@@ -5,6 +5,20 @@ import Loopflow
 @testable import LoopflowMobile
 
 struct WorkScopesTests {
+    @Test func onlyPersonalRootIsReplacedByItsChildren() throws {
+        let works = try PortfolioFixture(largeCatalog: false) { records in
+            records[2]["parent_id"] = NSNull()
+        }.list.works
+        let empty = WorkScopes(works: [works[0]])
+        #expect(empty.personalRoot == works[0].id)
+        #expect(empty.topLevel.isEmpty)
+        let mixed = WorkScopes(works: [works[0], works[1], works[3]])
+        #expect(mixed.topLevel == [works[1].id, works[3].id])
+        let area = WorkScopes(works: [works[2], works[4]])
+        #expect(area.personalRoot == nil)
+        #expect(area.topLevel == [works[2].id])
+    }
+
     @Test func stackStartsAtRepositoryAndRestoresAnEmptiedScope() throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
             records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
@@ -33,8 +47,39 @@ struct WorkScopesTests {
         let scopes = WorkScopes(works: Array(works.dropFirst()))
         let repo = works[1].id
         #expect(scopes.topLevel.contains(repo))
+        #expect(scopes.subtree(of: works[2].id).isEmpty)
+        #expect(scopes.subtree(of: works[3].id).isEmpty)
         #expect(scopes.scopePath(repo) == [repo])
         #expect(scopes.scopePath(works[2].id) == [WorkId("intermediate"), works[3].id, works[2].id])
+    }
+
+    @Test func summaryKeepsOpenDescendantsAcrossEndedBranchesAndSeparatesCachedReadings() throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            records[2]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
+        }
+        let works = sample.list.works
+        let repo = works[1].id
+        let ended = works[2].id
+        let task = works[3].id
+        let scopes = WorkScopes(works: works + [works[3]])
+        let tree = sample.tree
+        let cached = UnixSeconds(rawValue: 42)
+        let summary: WorkScopes.Summary<WorkExecution> = scopes.summarize { id in
+            #expect(id != works[0].id && id != ended)
+            if id == WorkId("working") { return .lastKnown(["away": cached]) }
+            return tree.execution(for: id).map { .live($0.value) }
+        }
+        let branch = try #require(summary.rollups[repo])
+        #expect(summary.rollups[task] == nil)
+        #expect(branch.open == 4)
+        #expect(branch.waiting == 1 && branch.stopped == 1 && branch.failed == 1)
+        #expect(branch.working == 0)
+        #expect(branch.staleMachines == ["away": cached])
+        #expect(branch.strongest?.workId == task)
+        #expect(summary.agents(under: repo).map(\.workId) == [task, WorkId("failed")])
+        #expect(summary.agents(under: ended).isEmpty)
+        #expect(summary.agents(under: works[0].id).isEmpty)
+        #expect(scopes.descendants(of: repo).count == 5)
     }
 
     @Test func mobileAndDesktopAgreeOnParentsAndLiveDescendants() throws {
@@ -47,6 +92,7 @@ struct WorkScopesTests {
             project["parent_id"] = works[1]["id"]
             works.append(project)
             var child = works[0]
+            child["kind"] = "task"
             child["id"] = "subtask"
             child["parent_id"] = works[3]["id"]
             works.append(child)
@@ -83,24 +129,172 @@ private extension PortfolioFixture {
 }
 
 struct MobileWorkTreeTests {
-    @Test func aRepositoryRunAppearsOnlyAboveTheRepository() throws {
-        let sample = try PortfolioFixture(largeCatalog: false)
-        let repo = sample.list.works[1].id
+    private func machineState(edit: (inout [String: Any]) throws -> Void) throws -> MachineState {
         var state = try loadFixture("contract_machine_state.json")
         var executions = try #require(state["works"] as? [[String: Any]])
-        executions[0]["work_id"] = repo.rawValue
+        try edit(&executions[0])
         state["works"] = executions
-        let machine = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+    }
+
+    @Test func restoredCheckoutMatchesStayVisibleButCannotAuthorizeReconnect() throws {
+        let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: ["/work/moved"])
+        let state = try #require(sample.machines["away"]?.state)
+        let repository = try #require(state.repositories.first?.repositoryId)
+        let fleet = FleetState(machines: [.init(machine: "away", label: "Away", reading: .live(value: state))],
+                               setAside: try #require(sample.setAside))
+        let live = MobileWorkTree(works: try #require(sample.work).works, fleet: fleet)
+        let restored = live.cached
+        #expect(restored.destinations(on: "away")?.live == false)
+        #expect(restored.machineLabels == ["away": "Away"])
+        #expect(restored.machines["away"]?.stateReach == .cached(at: state.observedAt))
+        #expect(restored.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
+
+        #expect(live.destinations(on: "away")?.live == true)
+        #expect(live.machines["away"]?.stateReach == .live)
+        #expect(live.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
+    }
+
+    @Test func cachingKeepsOwnerFirstAndOnlyLiveRunsCanBePaused() throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            var owner = try #require(records[3]["owner"] as? [String: Any])
+            owner["machine_id"] = "desk"
+            records[3]["owner"] = owner
+            owner["machine_id"] = "away"
+            records[4]["owner"] = owner
+        }
+        let works = sample.list.works
+        let desk = try #require(sample.machines["desk"]?.state)
+        let peer = try machineState { execution in
+            execution["primary_run"] = ["id": "run_peer", "state": "running", "current_step_id": NSNull()] as [String: Any]
+            execution.setExecutionStatus(.working)
+            execution["checkpoints"] = []
+        }
+        let earlier = UnixSeconds(rawValue: 42)
+        let fleet = FleetState(machines: [
+            .init(machine: "travel", label: "Travel", reading: .live(value: peer)),
+            .init(machine: "desk", label: "Desk", reading: .cached(at: earlier, value: desk)),
+            .init(machine: "mini", label: "Mini", reading: .live(value: peer)),
+            .init(machine: "away", label: "Away", reading: .unreachable(lastSeenAt: nil, reason: "Offline")),
+        ], setAside: sample.setAside)
+        let tree = MobileWorkTree(works: works, fleet: fleet)
+        let row = try #require(tree.rows[works[3].id])
+        #expect(row.primaryRun?.machine == "desk")
+        #expect(row.runningRun?.machine == "travel")
+        #expect(row.state == .working)
+
+        let cached = tree.cached
+        let saved = try #require(cached.rows[row.id])
+        #expect(saved.placements.map(\.machine) == ["desk", "travel", "mini"])
+        #expect(saved.placements.map(\.cachedAt) == [earlier, peer.observedAt, peer.observedAt])
+        #expect(saved.primaryRun?.status == row.primaryRun?.status)
+        #expect(saved.runningRun == nil)
+        #expect(saved.state == nil)
+        #expect(saved.unread == MachineReport.asOf(peer.observedAt))
+        #expect(cached.rows[works[4].id]?.unread == "Offline")
+        #expect(cached.machines == tree.machines.mapValues(\.cached))
+        #expect(cached.cached == cached)
+    }
+
+    @Test(arguments: [WorkExecutionStatus.waiting, .working, .stopped], [false, true])
+    func reviewMarksOnlyPagesWithAWaitingStop(status: WorkExecutionStatus, sharedPage: Bool) throws {
+        let machine = try machineState { execution in
+            execution.setExecutionStatus(status)
+            let session = try #require((execution["checkpoints"] as? [[String: Any]])?.first)
+            var person = session
+            person["stop_id"] = "stop_person"
+            person["run_step_id"] = "step_person"
+            person["addressee"] = ["kind": "person"]
+            var sessionOnly = session
+            sessionOnly["stop_id"] = "stop_session"
+            sessionOnly["run_step_id"] = "step_session"
+            sessionOnly["page_path"] = ".lf/scratch/session.html"
+            execution["checkpoints"] = sharedPage ? [person, session, sessionOnly] : [person, sessionOnly]
+        }
+        let execution = try #require(machine.works.first)
+        var review = ReviewCheckpoints()
+        review.add(from: execution, machine: "desk", title: nil)
+        #expect(Set(review.pages.map(\.path)) == [".lf/scratch/review.html", ".lf/scratch/session.html"])
+        let page = try #require(review.pages.first { $0.path == ".lf/scratch/review.html" })
+        #expect(review.waiting == (status == .waiting ? [page.id] : []))
+        #expect(review.waiting.isEmpty == execution.waitingStops(on: "desk").isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func reviewTargetsOnlyTheLiveWorkspaceHostingTheCheckpoint(hostEnded: Bool) throws {
+        let machine = try machineState { execution in
+            execution.setExecutionStatus(.waiting)
+            var checkpoint = try #require((execution["checkpoints"] as? [[String: Any]])?.first)
+            checkpoint["addressee"] = ["kind": "person"]
+            execution["checkpoints"] = [checkpoint]
+            var host = try #require((execution["workspaces"] as? [[String: Any]])?.first)
+            var sibling = host
+            sibling["id"] = "ws_sibling"
+            sibling["primary_run_id"] = "run_other"
+            if hostEnded { host["ended_at"] = 42 }
+            execution["workspaces"] = [sibling, host]
+        }
+        let execution = try #require(machine.works.first)
+        let host = try #require(execution.workspaces.last)
+        let target = ViewAddress.Target.page(machineId: "desk", workspace: host.id, path: ".lf/scratch/review.html")
+        var review = ReviewCheckpoints()
+        review.add(from: execution, machine: "desk", title: nil)
+        #expect(review.pages.map(\.id) == (hostEnded ? [] : [target]))
+        #expect(review.waiting == (hostEnded ? [] : [target]))
+    }
+
+    @Test func reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let works = sample.list.works
+        let owner = works[3].id
+        let machine = try machineState { execution in
+            let workspaces = try #require(execution["workspaces"] as? [[String: Any]])
+            var ended = workspaces[0]
+            ended["id"] = "ws_ended"
+            ended["ended_at"] = 42
+            execution["workspaces"] = workspaces + [ended]
+        }
+        let fleet = FleetState(machines: [.init(machine: "desk", label: "Desk", reading: .live(value: machine)),
+                                          .init(machine: "away", label: "Away",
+                                                reading: .cached(at: machine.observedAt, value: machine))],
+                               setAside: sample.setAside)
+        let tree = MobileWorkTree(works: works, fleet: fleet)
+        let workspace = try #require(machine.works.first?.workspaces.first?.id)
+        let address = WorkspaceAddress(workspace: workspace, machine: "desk")
+        #expect(tree.reviewOwner(of: address, in: works[1].id) == owner)
+        #expect(tree.reviewOwner(of: address, in: owner) == owner)
+        #expect(tree.cached.reviewOwner(of: address, in: owner) == nil)
+        let live = tree.reviewCheckpoints(in: owner)
+        #expect(live.pages.map(\.address) == [address])
+        #expect(live.waiting.isEmpty)
+        let cached = tree.cached.reviewCheckpoints(in: owner)
+        #expect(cached.pages.isEmpty)
+        #expect(cached.waiting.isEmpty)
+        #expect(tree.reviewOwner(of: address, in: WorkId("working")) == nil)
+        #expect(tree.reviewOwner(of: .init(workspace: workspace, machine: "away"), in: owner) == nil)
+        #expect(tree.reviewOwner(of: .init(workspace: .init(rawValue: "ws_ended"), machine: "desk"), in: owner) == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func aRepositoryRunAppearsOnlyAboveTheRepository(hasChildren: Bool) throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let repo = hasChildren ? sample.list.works[1].id : WorkId("repo_101")
+        let empty = WorkId("repo_102")
+        let machine = try machineState { $0["work_id"] = repo.rawValue }
         let fleet = FleetState(machines: [.init(machine: "desk", label: "Desk", reading: .live(value: machine))],
                                setAside: sample.setAside)
         let tree = MobileWorkTree(works: sample.list.works, fleet: fleet)
         #expect(tree.agents(under: nil).map(\.id) == [repo])
         #expect(tree.agents(under: repo).isEmpty)
         #expect(tree.parentRollup(repo)?.strongest?.workId == repo)
+        #expect(tree.parentRollup(repo)?.waiting == 1)
+        #expect(tree.parentRollup(empty) == MobileWorkTree.Rollup())
         let hidden = FleetState(machines: fleet.machines, setAside: .known(repositories: [repo]))
         let withoutRepo = MobileWorkTree(works: sample.list.works, fleet: hidden)
         #expect(withoutRepo.agents(under: nil).isEmpty)
         #expect(withoutRepo.rows(in: repo).isEmpty)
+        #expect(withoutRepo.descendants(of: repo).isEmpty)
+        #expect(withoutRepo.parentRollup(repo) == nil)
     }
 
     @Test func scopeRowsKeepTreeOrderAndRollUpOpenDescendants() throws {
@@ -117,6 +311,10 @@ struct MobileWorkTreeTests {
         #expect(tree.rows[WorkId("working")]?.repository == repo)
         let branch = try #require(tree.parentRollup(area))
         #expect(branch.open == 3)
+        let cached = tree.cached
+        #expect(cached.parentRollup(area)?.open == branch.open)
+        #expect(cached.parentRollup(area)?.strongest == nil)
+        #expect(cached.agents(under: repo).isEmpty)
         #expect(branch.strongest?.failed == true)
         #expect(tree.agents(under: repo).map(\.id) == [WorkId("failed"), WorkId("working")])
         #expect(tree.parentRollup(WorkId("intermediate")) == nil)

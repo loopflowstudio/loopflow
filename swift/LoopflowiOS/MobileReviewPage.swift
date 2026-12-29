@@ -7,11 +7,13 @@ import WebKit
 struct MobileReviewPage: View {
     let html: String
     let path: String
-    let comments: ReviewComments
+    var fragment: String? = nil
     let client: RemoteMobileClient
-    let readImage: ReviewPageBridge.ReadImage
-    let openDeepLink: (URL) -> Void
+    let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
+    let openLink: @MainActor (TerminalHyperlink) -> Void
+    var fragmentChanged: @MainActor (String?) -> Void = { _ in }
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var rules: WKContentRuleList?
     @State private var unavailable = false
     @State private var confirmation: Confirmation?
@@ -25,8 +27,8 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(html: html, rules: rules, path: path, comments: comments, readImage: readImage, openDeepLink: openDeepLink,
-                        state: comments.savedPageState(path: path), operation: runOperation)
+                Browser(page: self, rules: rules, state: interaction?.comments.savedPageState(path: path))
+                    .tint(LoopflowPalette.reviewPageSelectionTint(for: colorScheme))
                     .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")
@@ -75,80 +77,73 @@ struct MobileReviewPage: View {
     }
 
     private struct Browser: UIViewRepresentable {
-        let html: String
+        let page: MobileReviewPage
         let rules: WKContentRuleList
-        let path: String
-        let comments: ReviewComments
-        let readImage: ReviewPageBridge.ReadImage
-        let openDeepLink: (URL) -> Void
+        // Triggers updateUIView when the shared draft changes. The bridge reads the latest value.
         let state: JSONValue?
-        let operation: @MainActor ([String: Any]) async -> [String: Any]
 
-        func makeCoordinator() -> Coordinator {
-            Coordinator(bridge: ReviewPageBridge(comments: comments, path: path, html: html, readImage: readImage),
-                        openDeepLink: openDeepLink, operation: operation)
-        }
+        func makeCoordinator() -> Coordinator { Coordinator(page: page) }
 
         func makeUIView(context: Context) -> WKWebView {
+            let coordinator = context.coordinator
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
-            if html.contains(ReviewPageBridge.stamp) {
-                configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page,
+            coordinator.links.install(in: configuration.userContentController)
+            if coordinator.bridge != nil {
+                configuration.userContentController.addScriptMessageHandler(coordinator, contentWorld: .page,
                                                                             name: ReviewPageBridge.handlerName)
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
-            view.navigationDelegate = context.coordinator
-            context.coordinator.state = state
-            view.loadHTMLString(html, baseURL: nil)
+            view.navigationDelegate = coordinator.links
+            coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in
+                MainActor.assumeIsolated {
+                    guard let coordinator else { return }
+                    coordinator.links.observe(view.url, report: coordinator.page.fragmentChanged)
+                }
+            }
+            view.loadHTMLString(page.html, baseURL: nil)
             return view
         }
 
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
-            if coordinator.state != state {
-                coordinator.state = state
-                view.callAsyncJavaScript(ReviewPageBridge.applyState,
-                                         arguments: ["state": ReviewPageBridge.foundationState(state)],
+            coordinator.page = page
+            coordinator.links.openLink = page.openLink
+            coordinator.links.show(page.fragment)
+            if let arguments = coordinator.bridge?.takePendingState() {
+                view.callAsyncJavaScript(ReviewPageBridge.applyState, arguments: arguments,
                                          in: nil, in: .page, completionHandler: nil)
             }
         }
     }
 
-    private final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
-        let bridge: ReviewPageBridge
-        let openDeepLink: (URL) -> Void
-        let operation: @MainActor ([String: Any]) async -> [String: Any]
-        var state: JSONValue?
+    @MainActor private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
+        let bridge: ReviewPageBridge?
+        let links: ReviewPageLinks
+        var urlObservation: NSKeyValueObservation?
+        var page: MobileReviewPage
 
-        init(bridge: ReviewPageBridge, openDeepLink: @escaping (URL) -> Void,
-             operation: @escaping @MainActor ([String: Any]) async -> [String: Any]) {
-            self.bridge = bridge
-            self.openDeepLink = openDeepLink
-            self.operation = operation
+        init(page: MobileReviewPage) {
+            self.page = page
+            links = ReviewPageLinks(path: page.path, baseURL: nil, fragment: page.fragment, openLink: page.openLink)
+            if let interaction = page.interaction, page.html.contains(ReviewPageBridge.stamp) {
+                bridge = ReviewPageBridge(comments: interaction.comments, path: page.path, html: page.html,
+                                          readImage: interaction.readImage)
+            } else {
+                bridge = nil
+            }
         }
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) async -> (Any?, String?) {
-            guard message.frameInfo.isMainFrame, let payload = message.body as? [String: Any] else {
+            guard let bridge, message.frameInfo.isMainFrame, let payload = message.body as? [String: Any] else {
                 return (NSNull(), nil)
             }
             if payload["type"] as? String == "operation" {
-                return (await operation(payload), nil)
+                return (await page.runOperation(payload), nil)
             }
             return (await bridge.reply(to: payload), nil)
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            guard let url = action.request.url else { return .cancel }
-            if action.navigationType == .linkActivated {
-                if url.scheme?.lowercased() == "loopflow" { openDeepLink(url) }
-                else if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-                    await UIApplication.shared.open(url)
-                }
-                return .cancel
-            }
-            return url.absoluteString == "about:blank" ? .allow : .cancel
         }
     }
 }

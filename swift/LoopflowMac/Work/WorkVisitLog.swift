@@ -88,6 +88,10 @@ struct WorkVisitLog: Codable, Equatable {
         }
     }
 
+    mutating func noteTarget(_ target: ViewAddress.Target) {
+        visits[0].target = target
+    }
+
     mutating func updateCurrent(focus: PaneFocus?, scrollOffsetY: Double, portfolioCursor: ViewAddress.Place?) {
         visits[0].focus = focus
         visits[0].scrollOffsetY = scrollOffsetY

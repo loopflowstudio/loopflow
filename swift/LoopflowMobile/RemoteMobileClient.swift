@@ -88,8 +88,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// Tasks in the fleet’s visible repositories, kept current.
-    public func observeTasks() -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: savedReadings, observe: observe)
+    public func observeTasks(
+        deliver: @escaping @MainActor (Result<Reading<MobileWorkTree>, any Error>) -> Void
+    ) -> RemoteTaskObservation {
+        RemoteTaskObservation(saved: savedReadings, observe: observe, deliver: deliver)
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones
@@ -111,19 +113,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     func observe(_ read: ServedRead) -> ServerWatch<ServerSubscriptionUpdate> {
         ServerLink.subscribe(read) { [self] in try await connection() }
-    }
-
-    func steerSession(_ steer: PendingSessionSteer) async throws -> ChatSteerReceipt {
-        guard steer.machineID == savedMachine.machineID else {
-            throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
-        }
-        do {
-            return try await query.steerSession(session: steer.sessionID, task: steer.task,
-                                                message: steer.body, delivery: steer.delivery ?? .immediate, requestID: steer.id)
-                .chatReceipt(task: steer.task)
-        } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
-            throw SessionChatModel.SteerRejected(error.message)
-        }
     }
 
     public func machineTheme() async throws -> RawJSON {
@@ -240,18 +229,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// The phone's one shell in a Task, named the same on every Machine.
     static func shellID(task: String) -> String { "mobile-\(task)" }
 
-    public func creationContext() async throws -> MobileCreationContext {
-        var repositories: [MobileRepository] = []
-        for work in try await query.works() where work.isRepository && work.ended == nil {
-            var path: String?
-            var failure: String?
-            do { path = try await query.repositoryPath(work.id.rawValue) }
-            // A repository this Machine holds no checkout for stays listed with the reason.
-            catch let refusal as ServerError where refusal.code != nil { failure = refusal.message }
-            repositories.append(MobileRepository(id: work.id, name: work.shortName ?? work.title, path: path, error: failure))
-        }
-        return MobileCreationContext(machineID: savedMachine.machineID, name: savedMachine.endpoint.host ?? "Machine",
-                                     repositories: repositories)
+    public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
+        let move = RepositoryChange.relocate(repository: repository, path: path)
+        _ = try await change(.repositoriesSet(move, machine: machine), requestID: UUID().uuidString)
     }
 
     public func installedAgents() async throws -> [HarnessDetail] {

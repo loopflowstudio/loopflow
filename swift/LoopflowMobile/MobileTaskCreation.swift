@@ -2,18 +2,18 @@ import Foundation
 import Loopflow
 import Observation
 
-/// A repository's Work, with its checkout on the paired Machine or why it has none.
 public struct MobileRepository: Identifiable, Equatable, Sendable {
-    public let id: WorkId
+    public var id: WorkId { registration.repositoryId }
     public let name: String
-    public let path: String?
-    public let error: String?
+    public let registration: RepositoryRegistration
 }
 
-public struct MobileCreationContext {
-    public let machineID: String
-    public let name: String
+public struct MobileDestinations {
+    public let machineName: String
     public let repositories: [MobileRepository]
+    public let live: Bool
+    public fileprivate(set) var selected: MobileRepository?
+    public fileprivate(set) var canCreate = false
 }
 
 /// The Task as its phone workspace shows it: from `work.create`'s answer on
@@ -59,23 +59,42 @@ public struct MobileTaskDraft: Codable, Equatable {
 @MainActor
 @Observable
 public final class MobileTaskCreation: Identifiable {
+    private enum Activity {
+        case refreshing, reconnecting, starting(String)
+    }
+
     private let submissions: MobileSubmissions
     private var retryID: UUID?
-    private let defaultRepository: WorkId?
+    private var defaultRepository: WorkId?
+    private let readDestinations: @MainActor () -> MobileDestinations?
+    private let refresh: @MainActor () async throws -> Void
     public private(set) var draft = MobileTaskDraft()
     private var savedDraft = MobileTaskDraft()
-    public private(set) var context: MobileCreationContext?
-    private var preparing = false
-    private var sending: String?
-    public var busy: Bool { preparing || starting }
+    private var activity: Activity?
+    public var busy: Bool { activity != nil }
+    public var progress: String? {
+        switch activity {
+        case .refreshing: "Refreshing…"
+        case .reconnecting: "Reconnecting…"
+        case .starting: "Starting…"
+        case nil: nil
+        }
+    }
+    private var sending: String? {
+        if case .starting(let text) = activity { return text }
+        return nil
+    }
     public var starting: Bool { sending != nil }
     public var instructions: String { sending ?? draft.text }
     public private(set) var agentChoices: [HarnessDetail] = []
     public private(set) var error: String?
     public private(set) var storageUnavailable = false
 
-    public init(submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) {
-        self.defaultRepository = defaultRepository
+    public init(submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil,
+                destinations: @escaping @MainActor () -> MobileDestinations?,
+                refresh: @escaping @MainActor () async throws -> Void) {
+        self.readDestinations = destinations
+        self.refresh = refresh
         self.submissions = submissions
         retryID = retrying?.id
         do {
@@ -85,6 +104,11 @@ public final class MobileTaskCreation: Identifiable {
             } else {
                 draft = try MobileSubmissionStore.read(MobileTaskDraft.self, at: submissions.store.draftURL) ?? MobileTaskDraft()
             }
+            if draft.machineID != submissions.client.machineID {
+                draft.repository = nil
+                draft.machineID = submissions.client.machineID
+            }
+            if retrying == nil, draft.text.isEmpty { self.defaultRepository = defaultRepository }
             savedDraft = draft
         } catch {
             storageUnavailable = true
@@ -92,13 +116,19 @@ public final class MobileTaskCreation: Identifiable {
         }
     }
 
-    public var canCreate: Bool {
-        guard !busy, !storageUnavailable, let selectedRepository, selectedRepository.error == nil else { return false }
-        return !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !instructionsTooLong
-    }
-
-    public var selectedRepository: MobileRepository? {
-        context?.repositories.first { $0.id == draft.repository }
+    public var destinations: MobileDestinations? {
+        guard var destinations = readDestinations() else { return nil }
+        let repositories = destinations.repositories
+        if let defaultRepository, let scoped = repositories.first(where: { $0.id == defaultRepository && $0.registration.launchable }) {
+            destinations.selected = scoped
+        } else if let saved = draft.repository {
+            destinations.selected = repositories.first { $0.id == saved }
+        } else {
+            destinations.selected = repositories.first { $0.registration.launchable }
+        }
+        destinations.canCreate = !busy && !storageUnavailable && destinations.selected?.registration.launchable == true
+            && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !instructionsTooLong
+        return destinations
     }
 
     public var hasUnsavedChanges: Bool { draft != savedDraft }
@@ -112,11 +142,16 @@ public final class MobileTaskCreation: Identifiable {
 
     public func editText(_ text: String) {
         guard !starting, !storageUnavailable else { return }
+        if defaultRepository != nil || draft.repository == nil {
+            draft.repository = destinations?.selected?.id ?? draft.repository
+            defaultRepository = nil
+        }
         draft.text = text
     }
 
     public func selectRepository(_ id: WorkId) {
         guard !starting, !storageUnavailable else { return }
+        defaultRepository = nil
         draft.repository = id
     }
 
@@ -134,30 +169,36 @@ public final class MobileTaskCreation: Identifiable {
         }
     }
 
-    public func prepare() async {
-        guard !storageUnavailable, !busy else { return }
-        preparing = true
+    public func refreshDestinations() async {
+        guard !busy else { return }
+        activity = .refreshing
         error = nil
-        defer { preparing = false }
+        defer { activity = nil }
+        await refreshReading()
+    }
+
+    public func reconnect(_ repository: WorkId, at path: String) async {
+        guard !busy, readDestinations()?.live == true else { return }
+        activity = .reconnecting
+        error = nil
+        defer { activity = nil }
         do {
-            let context = try await submissions.client.creationContext()
-            try Task.checkCancellation()
-            if draft.machineID != context.machineID { draft.repository = nil }
-            if self.context == nil, retryID == nil, draft.text.isEmpty, let defaultRepository,
-               context.repositories.contains(where: { $0.id == defaultRepository && $0.error == nil }) {
-                draft.repository = defaultRepository
-            }
-            self.context = context
-            draft.machineID = context.machineID
-            if draft.repository == nil { draft.repository = context.repositories.first(where: { $0.error == nil })?.id }
-            saveDraft()
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            try await submissions.client.reconnect(repository, at: path, on: nil)
+            await refreshReading()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func refreshReading() async {
+        do { try await refresh() }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
     public func submit(defaultAgent: String? = nil, finish: (MobileTask?) -> Void) async {
-        guard !Task.isCancelled, canCreate, let context, let repository = selectedRepository, saveDraft() else { return }
-        sending = draft.text
-        defer { sending = nil }
+        guard !Task.isCancelled, let destinations, destinations.canCreate, let repository = destinations.selected else { return }
+        selectRepository(repository.id)
+        guard saveDraft() else { return }
+        activity = .starting(draft.text)
+        defer { activity = nil }
         error = nil
         if let defaultAgent {
             guard agentChoices.contains(where: { $0.harness == defaultAgent }) else { return }
@@ -169,7 +210,7 @@ public final class MobileTaskCreation: Identifiable {
             guard !Task.isCancelled else { return }
         }
         agentChoices = []
-        let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
+        let submission = MobileTaskSubmission(id: UUID(), machineID: submissions.client.machineID, machineName: destinations.machineName,
             repository: repository.id, repositoryName: repository.name, request: draft.text, submittedAt: .now)
         do {
             let send = try submissions.start(submission)
@@ -192,7 +233,10 @@ public final class MobileTaskCreation: Identifiable {
                     guard saveDraft() else { return }
                     submissions.discard(submission.id)
                 }
-                if refusal.needsAgentChoice {
+                if refusal.checkoutRefusal != nil {
+                    await refreshReading()
+                    guard error == nil, self.destinations?.selected?.registration.launchable == true else { return }
+                } else if refusal.needsAgentChoice {
                     agentChoices = (try? await submissions.client.installedAgents()) ?? []
                 }
                 if agentChoices.isEmpty { error = refusal.message }

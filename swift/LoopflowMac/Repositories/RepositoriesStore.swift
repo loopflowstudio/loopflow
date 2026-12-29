@@ -42,9 +42,9 @@ struct RepositoryStage {
     let missingSetAside: [WorkTreeProjection.Report<[RepositoryRegistration]>]
     let setAsideTurns: UInt64
     let untracked: [String]
-    let checkoutErrors: [PortfolioRepo]
+    let checkoutErrors: [SelectedRepository]
 
-    init(usage: RepositoryUsageSeries, portfolio: Portfolio?, projection: WorkTreeProjection,
+    init(usage: RepositoryUsageSeries, repositories: Repositories?, projection: WorkTreeProjection,
          attended: Set<WorkId>, localMachine: String?, order: [WorkId] = [], selected: WorkId? = nil) {
         let local = localMachine.flatMap { projection.machines[$0]?.state?.repositories }
         func localFirst<T>(_ lhs: WorkTreeProjection.Report<T>, _ rhs: WorkTreeProjection.Report<T>) -> Bool {
@@ -52,7 +52,7 @@ struct RepositoryStage {
             if rhs.machine == localMachine { return false }
             return (lhs.label, lhs.machine) < (rhs.label, rhs.machine)
         }
-        let explicit = Set(portfolio?.repos.filter(\.explicitlyAdded).map(\.path) ?? [])
+        let explicit = Set(repositories?.repos.filter(\.explicitlyAdded).map(\.path) ?? [])
         var remaining = Dictionary(uniqueKeysWithValues: usage.repositories.map { ($0.repositoryId, $0) })
         var rows = projection.portfolioRows(.init(attended: attended)).filter(\.work.isRepository).map { row in
             let records = (projection.registrations[row.id] ?? []).sorted(by: localFirst)
@@ -72,11 +72,11 @@ struct RepositoryStage {
         }.sorted(by: localFirst)
         // An explicit missing checkout already has a recovery row in Setup or the footer.
         let missingPaths = Set((local ?? []).filter { $0.standing == .checkoutMissing }.map(\.path))
-        checkoutErrors = (portfolio?.repos ?? []).filter { $0.error != nil && !missingPaths.contains($0.path) }
+        checkoutErrors = (repositories?.repos ?? []).filter { $0.error != nil && !missingPaths.contains($0.path) }
         setAsideTurns = remaining.values.reduce(0) { $0 + $1.series.days30.totals.turns }
-        if let local, let portfolio, portfolio.mode == .folder {
+        if let local, let repositories, repositories.mode == .folder {
             let known = Set(local.map(\.path)).union(local.flatMap(\.foundAt))
-            untracked = portfolio.repos.filter {
+            untracked = repositories.repos.filter {
                 !$0.explicitlyAdded && $0.error == nil && !known.contains($0.path)
             }.map(\.path)
         } else {
@@ -127,7 +127,7 @@ struct RepositoryStage {
 final class RepositoriesStore {
     let work: WorkStore
     let notices = NoticeCenter()
-    private(set) var portfolio = Reading<Portfolio>.loading
+    private(set) var repositories = Reading<Repositories>.loading
     private(set) var harnesses = Reading<HarnessCatalog>.loading
     var settings: RepositorySettings?
     var expandedReply: WaitingStop.ID?
@@ -141,7 +141,7 @@ final class RepositoriesStore {
     init(work: WorkStore) { self.work = work }
 
     func stage(_ series: RepositoryUsageSeries, resettle: Bool = false) -> RepositoryStage {
-        RepositoryStage(usage: series, portfolio: portfolio.current, projection: work.projection,
+        RepositoryStage(usage: series, repositories: repositories.current, projection: work.projection,
                         attended: work.attendedWork, localMachine: work.localMachineId,
                         order: resettle ? [] : order, selected: order.first)
     }
@@ -162,7 +162,7 @@ final class RepositoriesStore {
         generation += 1
         let request = generation
         let transport = work.transport
-        async let membership = portfolio.refreshed { try await transport.portfolio() }
+        async let membership = repositories.refreshed { try await transport.repositories() }
         async let catalog = harnesses.refreshed { try await transport.harnessCatalog() }
         await work.refreshRepositoryUsage()
         guard request == generation, !Task.isCancelled else { return }
@@ -172,7 +172,7 @@ final class RepositoriesStore {
 
         let selection = await membership
         guard request == generation, !Task.isCancelled else { return }
-        portfolio = selection
+        repositories = selection
 
         let options = await catalog
         guard request == generation, !Task.isCancelled else { return }
@@ -192,8 +192,11 @@ final class RepositoriesStore {
         defer { continuing.remove(id) }
         do {
             try await work.transport.continueRun(id, on: report.machine)
+            work.refusals.dismiss(id)
         } catch {
-            notices.post(Notice(error.localizedDescription))
+            if !work.refusals.take(error, for: id) {
+                notices.post(Notice(error.localizedDescription))
+            }
         }
     }
 
@@ -210,13 +213,13 @@ final class RepositoriesStore {
         return outcome + " Files and Work history stay."
     }
 
-    func change(_ changes: PortfolioChange...) async {
+    func change(_ changes: RepositoryChange...) async {
         curationError = nil
         do { try await apply(changes, on: nil) }
         catch { curationError = error.localizedDescription }
     }
 
-    func change(_ change: PortfolioChange, on report: CheckoutReport) async throws {
+    func change(_ change: RepositoryChange, on report: CheckoutReport) async throws {
         // A picker can remain open while the Machine disconnects or the path changes.
         guard let current = work.projection.registrations[report.value.repositoryId]?.first(where: {
             $0.machine == report.machine
@@ -224,7 +227,7 @@ final class RepositoriesStore {
         try await apply([change], on: report.machine == work.localMachineId ? nil : report.machine)
     }
 
-    private func apply(_ changes: [PortfolioChange], on machine: String?) async throws {
+    private func apply(_ changes: [RepositoryChange], on machine: String?) async throws {
         guard !changing else { return }
         changing = true
         let local = machine == nil
@@ -232,8 +235,8 @@ final class RepositoriesStore {
         var failure: Error?
         do {
             for change in changes {
-                let result = try await work.transport.changePortfolio(change, on: machine)
-                if local { portfolio = .available(result) }
+                let result = try await work.transport.changeRepositories(change, on: machine)
+                if local { repositories = .available(result) }
             }
         } catch { failure = error }
         changing = false

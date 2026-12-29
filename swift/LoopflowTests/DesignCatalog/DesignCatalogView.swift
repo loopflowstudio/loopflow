@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 1056)
+            case .controls: CGSize(width: 720, height: 1240)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -67,7 +67,7 @@ struct DesignCatalogView: View {
         .foregroundStyle(palette.text)
         .padding(Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.desk)
+        .ground(\.desk)
     }
 
     private struct SampleRepository: Identifiable {
@@ -195,15 +195,51 @@ struct DesignCatalogView: View {
                 FilterChip("Waiting", count: 3, selected: true) {}
                 FilterChip("Working", count: 2, selected: false) {}
                 SegmentedSwitch(items: Mode.items, selection: .chat, select: { _ in })
-                InputField("Search Work", text: .constant(""), leadingIcon: "magnifyingglass", trailingHint: "⌘K")
+                InputField.trigger("Search Work", shortcut: "⌘K") {}
                     .frame(width: 200)
                 RexIconButton("gearshape", "Settings (⌘,)") {}
             }
+            HStack(spacing: Spacing.sm) {
+                InputField("Reply", text: .constant("Review the changes\nbefore merging"), lines: .growing(1...6))
+                InputField.search("Search Work", text: .constant("Release"))
+                    .frame(width: 124)
+            }
+            InputField.code("Agent overrides", text: .constant("agents:\n  - codex"))
+                .frame(height: 65)
             SettingRow("Live tail", description: "Follow new conversation output.") {
                 Toggle("Live tail", isOn: .constant(true))
                     .toggleStyle(LoopflowToggleStyle())
                     .labelsHidden()
                     .fixedSize()
+            }
+            VStack(spacing: Spacing.xs) {
+                HStack(spacing: Spacing.md) {
+                    RowChrome(select: {}) {
+                        RowLabel("Appearance", leading: {
+                            Image(systemName: SettingsPane.appearance.symbol).frame(width: HitTarget.minimum)
+                                .accessibilityHidden(true)
+                        })
+                    }
+                    RowChrome(select: {}) {
+                        RowLabel("All Work", trailing: { Keycap(WorkAction.portfolio.defaultKey.display) })
+                    }
+                }
+                HStack(spacing: Spacing.md) {
+                    RowChrome(selected: true, select: {}) {
+                        RowLabel("Mobile access", subtitle: "This Mac")
+                    } actions: { _ in
+                        Toggle("Mobile access", isOn: .constant(true))
+                            .toggleStyle(LoopflowToggleStyle())
+                            .labelsHidden()
+                            .fixedSize()
+                    }
+                    RowChrome(select: {}) {
+                        RowLabel("Release notes", subtitle: "Studio Mac", trailing: { StatusDot(.filled(.warning)) })
+                            .accessibilityValue("Waiting · Studio Mac")
+                    } actions: { _ in
+                        RexIconButton("checkmark", "Complete") {}
+                    }
+                }
             }
             HStack(spacing: Spacing.md) {
                 RowChrome(raised: true, select: {}) {
@@ -286,7 +322,7 @@ struct DesignCatalogView: View {
                     .frame(width: layout.frames[.conversation]?.width)
                     Pane(isFocused: true) {
                         VStack(alignment: .leading, spacing: Spacing.md) {
-                            ModeStrip(items: CompanionMode.items, selection: .changes) { _ in }
+                            ModeStrip(items: CompanionMode.items(for: WorkId("task_catalog")), selection: .changes) { _ in }
                             DiffSurface(rows: [
                                 .init(old: nil, new: nil, text: "@@ -98,3 +98,4 @@"),
                                 .init(old: 98, new: 98, text: "func resume() async throws {"),

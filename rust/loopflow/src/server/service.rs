@@ -2388,7 +2388,16 @@ async fn operate(
                         return Answer::read(Err(Error::written(&error)));
                     }
                 }
-                effect(
+                use crate::lf::commands::write::Write;
+                use loopflow_model::contract::SteerTarget;
+                let session = match &change {
+                    Write::SteerSend {
+                        target: SteerTarget::Session { session_id },
+                        ..
+                    } => Some(session_id.clone()),
+                    _ => None,
+                };
+                let answer = effect(
                     target,
                     remembered.as_ref(),
                     &id,
@@ -2418,7 +2427,13 @@ async fn operate(
                             }
                         }
                     },
-                )
+                );
+                if answer.result.is_ok() {
+                    if let (Some(session), Some(request)) = (session, remembered) {
+                        hosted.continuity.clear_sent_draft(&session, &request.key);
+                    }
+                }
+                answer
             })
             .await
             .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))));
@@ -3106,9 +3121,10 @@ fn continuity_operation(
         ServerOperation::SessionDraftSet {
             session_id: session,
             seat,
+            draft_id,
             text,
             ..
-        } => serde_json::to_value(continuity.set(session, seat, text)?)?,
+        } => serde_json::to_value(continuity.set(session, seat, draft_id, text)?)?,
         ServerOperation::SessionDraftClaim {
             session_id: session,
             seat,
@@ -3118,6 +3134,7 @@ fn continuity_operation(
             session_id: session,
             seat,
             last_read_key,
+            draft_id,
             draft,
             expected_draft_revision,
             ..
@@ -3125,6 +3142,7 @@ fn continuity_operation(
             session,
             seat,
             last_read_key,
+            draft_id,
             draft,
             expected_draft_revision.as_deref(),
         )?)?,
@@ -3549,11 +3567,11 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_forwards_relocation_as_a_resident_write() {
+    fn repositories_forward_relocation_as_a_resident_write() {
         use crate::lf::commands::write::{Write, WriteContext, WriteResult};
         use loopflow_execution::engine::steer::SteerDeliveryContext;
         use loopflow_execution::machine::{client::Response, wire::MACHINE_CLIENT};
-        use loopflow_execution::{portfolio::PortfolioCommand, store::machines};
+        use loopflow_execution::{repository::selection::RepositoryChange, store::machines};
         use loopflow_model::durable::{MachineId, RepositoryId};
         use loopflow_test_support::TestRepo;
 
@@ -3574,7 +3592,7 @@ mod tests {
             std::fs::write(
                 loopflow_execution::store::lf_home_dir().join("config.yaml"),
                 format!(
-                    "portfolio: {{mode: manual, paths: [{}]}}\n",
+                    "repositories: {{mode: manual, paths: [{}]}}\n",
                     source.display()
                 ),
             )
@@ -3583,9 +3601,9 @@ mod tests {
             machines::add_machine(&store, &peer, "studio-ssh", "studio").unwrap();
             let mut client = Client::peer(&Server::fixture());
             client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
-            let command = Write::PortfolioSet {
+            let command = Write::RepositoriesSet {
                 machine: Some(peer.clone()),
-                change: PortfolioCommand::Relocate {
+                change: RepositoryChange::Relocate {
                     repository: repository.clone(),
                     path: path.clone(),
                 },
@@ -3603,7 +3621,7 @@ mod tests {
                                 assert!(sender.is_none());
                                 assert!(matches!(
                                     forwarded,
-                                    Write::PortfolioSet { machine: None, .. }
+                                    Write::RepositoriesSet { machine: None, .. }
                                 ));
                                 let reply = tokio::runtime::Handle::current().block_on(
                                     write_request(&mut client, "move", forwarded.clone()),
@@ -3628,13 +3646,13 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            let WriteResult::PortfolioSet(portfolio) = answer else {
+            let WriteResult::RepositoriesSet(repositories) = answer else {
                 panic!("{answer:?}")
             };
-            assert_eq!(portfolio.repos.len(), 1);
-            assert_eq!(portfolio.repos[0].path, path.to_str().unwrap());
+            assert_eq!(repositories.repos.len(), 1);
+            assert_eq!(repositories.repos[0].path, path.to_str().unwrap());
             assert_eq!(
-                store.repository_id(&portfolio.repos[0].path).unwrap(),
+                store.repository_id(&repositories.repos[0].path).unwrap(),
                 Some(repository.clone())
             );
             let mut local = Client::connect();
@@ -3650,9 +3668,9 @@ mod tests {
             let removed = write_request(
                 &mut local,
                 "remove",
-                Write::PortfolioSet {
+                Write::RepositoriesSet {
                     machine: None,
-                    change: PortfolioCommand::Remove { path: path.clone() },
+                    change: RepositoryChange::Remove { path: path.clone() },
                 },
             )
             .await;
@@ -3670,9 +3688,11 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_writes_register_empty_checkouts_without_starting_work() {
+    fn repositories_writes_register_empty_checkouts_without_starting_work() {
         use crate::lf::commands::write::Write;
-        use loopflow_execution::{config::files::Destination, portfolio::PortfolioCommand};
+        use loopflow_execution::{
+            config::files::Destination, repository::selection::RepositoryChange,
+        };
         use loopflow_test_support::TestRepo;
         with_empty_home(async {
             let store = create_store();
@@ -3689,7 +3709,7 @@ mod tests {
             .unwrap();
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
-            let initial = request(&mut client, "initial", Read::PortfolioGet {}).await;
+            let initial = request(&mut client, "initial", Read::RepositoriesGet {}).await;
             assert_eq!(initial["configured"], false);
             for repo in [&discovered, &authored] {
                 let path = repo.path().canonicalize().unwrap();
@@ -3710,9 +3730,9 @@ mod tests {
                 (
                     "folder",
                     &outside,
-                    Write::PortfolioSet {
+                    Write::RepositoriesSet {
                         machine: None,
-                        change: PortfolioCommand::Add {
+                        change: RepositoryChange::Add {
                             paths: vec![outside.path().to_owned()],
                         },
                     },
@@ -3722,7 +3742,7 @@ mod tests {
                     &manual,
                     Write::ConfigSet {
                         destination: Destination::PersonalGlobal {},
-                        key: "portfolio".into(),
+                        key: "repositories".into(),
                         value: format!("{{mode: manual, paths: [{}]}}", manual.path().display()),
                     },
                 ),
@@ -3731,23 +3751,27 @@ mod tests {
                 let ServerMessage::Response { result, .. } = reply else {
                     panic!("{reply:?}")
                 };
-                let portfolio =
-                    request(&mut client, &format!("read-{mode}"), Read::PortfolioGet {}).await;
+                let repositories = request(
+                    &mut client,
+                    &format!("read-{mode}"),
+                    Read::RepositoriesGet {},
+                )
+                .await;
                 if mode == "folder" {
-                    assert_eq!(result, portfolio);
+                    assert_eq!(result, repositories);
                 }
-                assert_eq!(portfolio["mode"], mode);
+                assert_eq!(repositories["mode"], mode);
                 let path = repo.path().canonicalize().unwrap();
                 let path = path.to_str().unwrap();
                 assert!(
-                    portfolio["repos"]
+                    repositories["repos"]
                         .as_array()
                         .unwrap()
                         .iter()
                         .any(|r| r["path"] == path
                             && r["explicitly_added"] == true
                             && r["error"].is_null()),
-                    "{portfolio}"
+                    "{repositories}"
                 );
                 let id = store.repository_id(path).unwrap().unwrap();
                 let work = request(
@@ -3803,9 +3827,9 @@ mod tests {
     }
 
     #[test]
-    fn repository_usage_serves_partial_personal_exchange() {
+    fn repository_usage_counts_both_machines_in_every_window() {
         use loopflow_model::contract::{RepositoryUsageSeries, UnixSeconds, UsageMachineStatus};
-        use loopflow_model::plan::{PlanRecordKind, SyncScope};
+        use loopflow_model::plan::SyncScope;
         use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
 
         with_empty_home(async {
@@ -3826,16 +3850,13 @@ mod tests {
                 ).unwrap();
                 store.refresh_local_usage_rollups().unwrap();
             }
-            // A pre-upgrade peer supplied the day but no hours.
             let scope = SyncScope::personal_root();
             spoke
                 .select_carrier(PERSONAL_CHANNEL, &scope, peer.as_str())
                 .unwrap();
-            let mut page = hub
+            let page = hub
                 .plan_records_since(PERSONAL_CHANNEL, &scope, 0, usize::MAX)
                 .unwrap();
-            page.records
-                .retain(|r| r.kind != PlanRecordKind::UsageHourlyRollup);
             assert!(spoke
                 .apply_replica_page(
                     PERSONAL_CHANNEL,
@@ -3864,14 +3885,14 @@ mod tests {
                 .iter()
                 .find(|r| r.repository_id == repo)
                 .unwrap();
-            for (scale, count, turns) in [
-                (&row.series.hours_24, 24, 1),
-                (&row.series.days_7, 28, 1),
-                (&row.series.days_30, 30, 2),
+            for (scale, count) in [
+                (&row.series.hours_24, 24),
+                (&row.series.days_7, 28),
+                (&row.series.days_30, 30),
             ] {
                 assert_eq!(scale.buckets.len(), count);
-                assert_eq!(scale.buckets[count - 1].totals.turns, turns);
-                assert_eq!(scale.totals.turns, turns);
+                assert_eq!(scale.buckets[count - 1].totals.turns, 2);
+                assert_eq!(scale.totals.turns, 2);
                 assert_eq!(scale.totals.cached_input_tokens, None);
                 assert_eq!(scale.totals.cost_usd, None);
             }
@@ -3880,8 +3901,10 @@ mod tests {
                 .iter()
                 .find(|m| m.machine_id == peer)
                 .unwrap();
-            assert_eq!(machine.status, UsageMachineStatus::HourlyMissing);
-            assert_eq!(machine.missing_hourly_turns, 1);
+            assert_eq!(machine.status, UsageMachineStatus::Complete);
+            assert!(machine.hourly_synced_at.is_some());
+            assert_eq!(machine.daily_synced_at, None);
+            assert_eq!(machine.missing_hourly_turns, 0);
         });
     }
 
@@ -5967,6 +5990,7 @@ mod tests {
                         record_locator: locator.into(),
                         part_ordinal: 0,
                     },
+                    draft_id: Some("draft".into()),
                     draft: Some(DraftText(text.into())),
                     expected_draft_revision: revision,
                     machine: Some(here.clone()),
@@ -6008,6 +6032,7 @@ mod tests {
                         session_id: session.clone(),
                         work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                         seat: seat.clone(),
+                        draft_id: Some("draft".into()),
                         text: DraftText("late".into()),
                         machine: Some(here.clone()),
                     },

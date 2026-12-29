@@ -1,6 +1,10 @@
 import SwiftUI
 
 /// The primary button and the independent controls on either side share one hover and focus target.
+/// Taps anywhere in the fill outside controls select the row, including gaps and status marks.
+/// The row owns the 4 pt corner gutters. Labels add only the insets needed to align columns.
+/// Put accessibility labels, values, hints and help for the primary button on its label.
+/// Modifiers on the whole row also reach the leading and trailing controls.
 public struct RowChrome<Leading: View, Label: View, Actions: View>: View {
     let raised: Bool
     let selected: Bool
@@ -50,6 +54,7 @@ public struct RowChrome<Leading: View, Label: View, Actions: View>: View {
         .background(raised ? palette.stageUnfocused : .clear)
         .clipShape(shape)
         .contentShape(shape)
+        .onTapGesture(perform: select)
         .hoverSource(hover)
         .keyboardFocusRing(keyboardCursor, cornerRadius: radius)
     }

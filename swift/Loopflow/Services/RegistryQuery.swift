@@ -43,7 +43,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     /// One page of a Work's unfinished Sessions, on the Machine that runs it.
     case sessionLs(work: WorkId?, headless: Bool, machine: String?, limit: Int)
     case usageRepositories(asOf: UnixSeconds)
-    case portfolioGet
+    case repositoriesGet
     case usageReport(work: WorkId?, from: String, before: String)
     case configExplain(destination: JSONValue, key: String)
     case configScope(directory: String?, workId: WorkId?, target: ConfigurationTarget)
@@ -127,7 +127,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.ls", ["work_id": work, "machine": machine, "headless": headless, "finished": false,
                                         "since": String?.none, "after": String?.none, "limit": limit])
         case .usageRepositories(let asOf): TaggedFields("usage.repositories", ["as_of": asOf])
-        case .portfolioGet: TaggedFields("portfolio.get")
+        case .repositoriesGet: TaggedFields("repositories.get")
         case .usageReport(let work, let from, let before):
             TaggedFields("usage.report", ["work_id": work, "from": from, "before": before])
         case .configExplain(let destination, let key):
@@ -189,7 +189,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case runPause(work: WorkId, run: RunId, stop: Bool = false, machine: String?)
     /// Continue the Work's primary Run, or start one; nil keeps what runs next.
     case runContinue(work: WorkId, flow: String? = nil, from: String? = nil, agent: String? = nil, machine: String? = nil)
-    case portfolioSet(PortfolioChange, machine: String?)
+    case repositoriesSet(RepositoryChange, machine: String?)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
@@ -265,7 +265,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("run.continue", ["work_id": work, "flow": flow, "from": from, "agent": agent, "machine": machine])
         case .workMove(let work, let machine):
             TaggedFields("work.move", ["work_id": work, "machine": machine])
-        case .portfolioSet(let change, let machine): TaggedFields("portfolio.set", ["change": change, "machine": machine])
+        case .repositoriesSet(let change, let machine): TaggedFields("repositories.set", ["change": change, "machine": machine])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["creation_id": request.creationId,
                 "work_id": request.workId, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,
@@ -479,8 +479,24 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
     }
 
-    public func workProof(work: String) async throws -> WorkProof {
-        try await serve(.workProof(work: work, machine: nil)).decode(WorkProof.self)
+    public func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview {
+        try await serve(.workReview(work: work, limit: nil, after: after, machine: machine)).decode(WorkReview.self)
+    }
+
+    public func workReviewPr(_ work: WorkId, on machine: String?) async throws -> LandedPr {
+        try await serve(.workReviewPr(work: work, machine: machine)).decode(LandedPr.self)
+    }
+
+    public func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage {
+        try await serve(.workReviewPage(work: work, path: path, machine: machine)).decode(RetainedReviewPage.self)
+    }
+
+    public func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt {
+        try await change(submission.write, submission.id).result.decode(TaskCreateReceipt.self)
+    }
+
+    public func workProof(work: String, machine: String? = nil) async throws -> WorkProof {
+        try await serve(.workProof(work: work, machine: machine)).decode(WorkProof.self)
     }
 
     public func subscribeSessionTranscript(
@@ -505,9 +521,9 @@ public struct RegistryQuery: Sendable {
         try watch(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
-    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String,
+    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?,
                                 machine: String? = nil) async throws -> SessionContinuity {
-        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, machine: machine)).decode()
+        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, draftID: draftID, machine: machine)).decode()
     }
 
     public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat,
@@ -516,10 +532,11 @@ public struct RegistryQuery: Sendable {
     }
 
     public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
-                                      lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String? = nil,
-                                      expectedDraftRevision: String? = nil) async throws -> SessionContinuity {
+                                      lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String?, draftID: String?,
+                                      expectedDraftRevision: String?) async throws -> SessionContinuity {
         try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey,
-                                                 machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
+                                                 machine: machine, draft: draft, draftID: draftID,
+                                                 expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
     public func watchMemory(directory: String, args: MemoryListArgs) throws -> ServerWatch<SubscriptionFrame<WorkMemoryReading>> {
@@ -582,6 +599,10 @@ public struct RegistryQuery: Sendable {
     /// One Work's Workspaces on the Machine that runs it.
     public func workspaces(of work: WorkId, machine: String?) async throws -> [Workspace] {
         try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces
+    }
+
+    func watchFiles(_ address: WorkspaceAddress) throws -> ServerWatch<SubscriptionFrame<TaskFilesRevision>> {
+        try watch(.workspaceFilesWatch(address.workspace, machine: address.machine))
     }
 
     /// One page of a Workspace directory's immediate entries, directories first;

@@ -61,30 +61,30 @@ struct ServerProtocolTests {
 
     @Test func repositoryReadsAndChangesMatchTheWire() throws {
         let asOf = UnixSeconds(rawValue: 1_796_428_800)
-        let change = ServedWrite.portfolioSet(.add(paths: ["/Volumes/work/payments"]), machine: nil)
+        let change = ServedWrite.repositoriesSet(.add(paths: ["/Volumes/work/payments"]), machine: nil)
         let key = change.idempotencyKey("019a0000-0000-7000-8000-000000000003")
         #expect(try encoded(.request(id: "usage-2", operation: .read(.usageRepositories(asOf: asOf)), idempotencyKey: nil))
                 == value("usage_repositories"))
-        #expect(try encoded(.request(id: "pf-0", operation: .read(.portfolioGet), idempotencyKey: nil))
-                == value("portfolio_get"))
+        #expect(try encoded(.request(id: "pf-0", operation: .read(.repositoriesGet), idempotencyKey: nil))
+                == value("repositories_get"))
         #expect(try encoded(.request(id: "pf-1", operation: .command(change), idempotencyKey: key))
-                == value("portfolio_set"))
-        let relocate = ServedWrite.portfolioSet(
+                == value("repositories_set"))
+        let relocate = ServedWrite.repositoriesSet(
             .relocate(repository: WorkId("repo_30115cfb3a8ecb51494082029703a1fa"), path: "/Users/you/work/payments"),
             machine: "home_00000000000000000000000000000002")
         let moveKey = relocate.idempotencyKey("019a0000-0000-7000-8000-000000000004")
         #expect(try encoded(.request(id: "pf-2", operation: .command(relocate), idempotencyKey: moveKey))
-                == value("portfolio_set_relocate"))
+                == value("repositories_set_relocate"))
         guard case .response(_, _, let usage, _) = try message("usage_repositories_answer"),
-              case .response(_, _, let before, _) = try message("portfolio_get_answer"),
-              case .response(_, _, let after, _) = try message("portfolio_set_answer") else {
+              case .response(_, _, let before, _) = try message("repositories_get_answer"),
+              case .response(_, _, let after, _) = try message("repositories_set_answer") else {
             Issue.record("Missing repository answers")
             return
         }
         #expect(try usage.decode(RepositoryUsageSeries.self).asOf == asOf)
-        #expect(try before.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false])
-        #expect(try after.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false, true])
-        let cases: [(PortfolioChange, JSONValue)] = [
+        #expect(try before.decode(Repositories.self).repos.map(\.explicitlyAdded) == [false])
+        #expect(try after.decode(Repositories.self).repos.map(\.explicitlyAdded) == [false, true])
+        let cases: [(RepositoryChange, JSONValue)] = [
             (.folder(path: nil), .object(["action": .string("folder"), "path": .null])),
             (.manual, .object(["action": .string("manual")])),
             (.remove(path: "/src/a"), .object(["action": .string("remove"), "path": .string("/src/a")])),
@@ -114,32 +114,11 @@ struct ServerProtocolTests {
         #expect(catalog.harnesses.map(\.harness) == ["claude", "codex", "agy", "opencode", "pi"])
         #expect(catalog.harnesses.last?.modelSwitch == .liveModelSwitch)
         #expect(result.outcome == .restarted)
-        #expect(result.model == "sonnet")
+        #expect(result.agent?.label == "Claude · sonnet")
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(catalog))
                 == JSONDecoder().decode(JSONValue.self, from: loadFixtureData("harness_models.json")))
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(result))
                 == value("session_restart_answer")["result"])
-    }
-
-    @Test func harnessCatalogAndSessionSwitchRequireTheirStatusFields() throws {
-        let catalog = try value("harness_catalog_answer")["result"]["harnesses"]
-        guard case .array(let entries) = catalog,
-              case .object(var entry) = try #require(entries.first),
-              case .object(var switched) = try value("session_restart_answer")["result"] else {
-            Issue.record("Missing switcher fixtures")
-            return
-        }
-        entry.removeValue(forKey: "model_switch")
-        switched.removeValue(forKey: "outcome")
-        let encoder = JSONEncoder()
-        let catalogEntry = try encoder.encode(JSONValue.object(entry))
-        let switchResult = try encoder.encode(JSONValue.object(switched))
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(HarnessDetail.self, from: catalogEntry)
-        }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(SessionSwitchResult.self, from: switchResult)
-        }
     }
 
     @Test func sessionLiveTailRequestsAndAnswersMatchTheWire() throws {
@@ -243,15 +222,16 @@ struct ServerProtocolTests {
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")
         let phone = ContinuitySeat(id: "seat_iphone_1", device: "iPhone")
         let key = TranscriptItemKey(sourceGen: "gen_1", recordLocator: "line:18", partOrdinal: 0)
+        let draftID = "019a0000-0000-7000-8000-000000000001"
         let read = ServedRead.sessionContinuity(session: session, task: nil)
         let requests: [(String, String, ServerOperation)] = [
             ("session_continuity", "session-continuity-1", .read(read)),
             ("session_draft_set", "session-draft-set-1", .sessionDraftSet(
-                session: session, task: nil, seat: mac, text: "Check the retry budget before landing.")),
+                session: session, task: nil, seat: mac, text: "Check the retry budget before landing.", draftID: draftID)),
             ("session_draft_claim", "session-draft-claim-1", .sessionDraftClaim(session: session, task: nil, seat: phone)),
             ("session_reading_handoff", "session-reading-handoff-1", .sessionReadingHandoff(
                 session: session, task: nil, seat: mac, lastReadKey: key, machine: machine,
-                draft: "Check the retry budget before landing.", expectedDraftRevision: "7f47e8ef-13de-4e13-9abe-82bee15b7d19")),
+                draft: "Check the retry budget before landing.", draftID: draftID, expectedDraftRevision: "7f47e8ef-13de-4e13-9abe-82bee15b7d19")),
         ]
         for (name, id, operation) in requests {
             #expect(try encoded(.request(id: id, operation: operation, idempotencyKey: nil)) == value(name))
@@ -272,8 +252,13 @@ struct ServerProtocolTests {
         #expect(handoff.lastReadKey == key)
         #expect(handoff.recordedAt == Date(timeIntervalSince1970: 1_796_507_004))
         let claim = try claimed.decode(SessionDraftClaim.self)
+        #expect(state.claimedDraftId == nil && claim.continuity.claimedDraftId == draftID)
         #expect(claim.text == "Check the retry budget before landing.")
         #expect(claim.continuity.draft?.holder == phone)
+        #expect(state.draft?.id == draftID && claim.continuity.draft?.id == draftID)
+        let clear = ServerOperation.sessionDraftSet(session: session, task: nil, seat: mac, text: "", draftID: nil)
+        let request = try encoded(.request(id: "clear", operation: clear, idempotencyKey: nil))
+        #expect(request["operation"]["draft_id"] == .null)
     }
 
     @Test func checkpointOutcomesRoundTripAllFourStates() throws {
@@ -306,7 +291,7 @@ struct ServerProtocolTests {
         #expect(transcript.sessionId == id)
         #expect(transcript.session == TranscriptSession(
             interactive: true, title: "Retained", skill: nil, endedAt: nil,
-            harness: "claude", model: "opus", modelSwitch: .restartRequired
+            agent: .claudeOpus, modelSwitch: .restartRequired
         ))
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
@@ -535,12 +520,30 @@ struct ServerProtocolTests {
         #expect(!error.mayHaveHappened)
         #expect(error.localizedDescription == text)
         #expect(error.revisions == nil)
+        let repository = WorkId("repo_30115cfb3a8ecb51494082029703a1fa")
         let encoded = try JSONEncoder().encode(error.data)
-        let fields = try JSONDecoder().decode([String: String].self, from: encoded)
-        #expect(fields == [
-            "reason": "checkout_missing",
-            "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
-        ])
+        #expect(try JSONDecoder().decode(JSONValue.self, from: encoded) == .object([
+            "reason": .string("checkout_missing"),
+            "repository_id": .string(repository.rawValue),
+            "machine_id": .null
+        ]))
+        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: text))
+    }
+
+    @Test func checkoutRefusalTargetsOnlyTheMachineNamedInTheError() {
+        let repository = WorkId("repo_30115cfb3a8ecb51494082029703a1fa")
+        let machine = "home_00000000000000000000000000000002"
+        var fields: [String: JSONValue] = [
+            "reason": .string("checkout_missing"),
+            "repository_id": .string(repository.rawValue)
+        ]
+        let older = ServerError(code: "not_found", message: "Moved", data: .object(fields))
+        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: "Moved"))
+        fields["machine_id"] = .string(machine)
+        let peer = ServerError(code: "not_found", message: "Moved", data: .object(fields))
+        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, message: "Moved"))
+        let unknown = ServerError(code: "outcome_unknown", message: "Moved", data: .object(fields))
+        #expect(unknown.checkoutRefusal == nil)
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {

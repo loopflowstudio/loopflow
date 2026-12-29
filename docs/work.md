@@ -265,17 +265,25 @@ lf work ls --subscribe --json                  # stream a JSON line on every cha
 $ lf work ls --work platform --state stopped
 loopflow · open Work
 LOO-12 · Stopped · Held · Retry budget
+LOO-14 · Failed · code failed at gate. · Sync backoff
 ```
 
 Inside a Git repository without `--all`, `lf work ls` prints the repository's
 open Work under a `<repo>` heading (`--json` returns the inventory array or
-closed page). `--state` filters by the canonical state words shared with
-Desktop: `waiting`, `working`, `stopped`, `idle`, and `unstarted` for open
-local Work, plus `done` and `abandoned` with `--closed`. Each row prints its
-state word and reports the same word in `--json` `lifecycle` (`null` for open
-Work owned by another Machine, whose local execution is unobserved here and
-does not match local open `--state` filters). With `--all`, or from any
-directory outside Git, `lf work ls` prints a plain indented
+closed page). `--state` filters local open Work by `waiting`, `working`,
+`stopped`, `idle`, or `unstarted`. With `--closed`, it accepts `done` and
+`abandoned`. Open Work owned by another Machine matches no local state filter.
+
+`--state stopped` includes both `Failed` (a failed Run or active CI incident)
+and `Stopped` (a hold or interrupted Run). Idle rows omit the label and can
+still show details such as `Checked out at …`. Planning labels are
+`Unstarted`, `Done`, and `Abandoned`.
+
+For scripts, use `--state` or read `lifecycle` in `--json` for the filter value
+(`null` for remote open Work). When `execution` is present, `execution.status_word`
+gives the Run label.
+
+With `--all`, or from outside Git, `lf work ls` prints a plain indented
 `My Work · saved plan` tree (`--json` returns `WorkList`). Repo-only filters
 (`--named`, `--attended`, `--project`, `--state`, `--since`, `--after`) require
 a repository checkout.
@@ -291,7 +299,10 @@ finished step's result and run the `lf run` command printed by `lf ready`.
 `set`, `cleared`, or `inherited`), saved `comments`, `spend` (a flat
 per-Machine list with `usage: TokenUsage`, `synced_at`, and `completeness`),
 and local active `execution` (`null` when unstarted here, personal, or owned by
-another Machine). Plain `lf work show` renders from the same reading and
+another Machine).
+
+Plain `lf work show` puts the running step's agent before the auto setting,
+as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. It
 distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
 run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
 execution across all registered Machines, use `lf machine state --json`. Use
@@ -299,7 +310,7 @@ execution across all registered Machines, use `lf machine state --json`. Use
 `exit_code`, and `error`.
 
 Subtree spend (`lf usage <ID>`) rolls up across your Machines (laptop,
-hub, and drained rentals) from `usage_daily_rollups` over the Personal sync
+hub, and drained rentals) from `usage_hourly_rollups` over the Personal sync
 channel, keeping `usage` (`input_tokens` including cache reads and cache writes,
 `cached_input_tokens`, `output_tokens`, and `cost_usd`) and completeness
 (`complete`, `partial`, or `unavailable`) per Machine. When no turn under a Work
@@ -324,7 +335,7 @@ Workspace, branch, and PR throughout.
 ### Review pages and landed work
 
 ```bash
-lf work review flow --limit 20 --json | jq '{landed: [.landed[].title], landed_next}'
+lf work review flow --limit 20 --json | jq '{open: [.landed[] | select(.open) | .work_id], landed_next}'
 lf --machine mini work review flow
 lf work review LOO-42 --page .lf/scratch/qa.html --json
 lf work review LOO-42 --pr --json
@@ -332,32 +343,47 @@ lf work review LOO-42 --pr --json
 
 ```text
 $ lf work review flow
-Review pages (1)
-  .lf/scratch/ship-review.html · Record the run · record-run
+Review pages (2)
+  Ship review · .lf/scratch/ship-review.html · Record the run · record-run
+  .lf/scratch/notes.html · Record the run · record-run
+Open merged (1)
+  #44 Pair a second Mac · https://github.com/loopflowstudio/loopflow/pull/44 · 00000000-0000-4000-8000-000000000006
 Landed (1)
   #42 Keep run history · https://github.com/loopflowstudio/loopflow/pull/42
-    Page · .lf/scratch/qa.html
+    Page · QA checklist · .lf/scratch/qa.html
     Follow-up · Record the run · 00000000-0000-4000-8000-000000000004
 ```
 
 `lf work review <WORK>` covers the selected Task, Wave or repository and its
-descendants. The [JSON response](../tests/fixtures/dto/contract_work_review.json)
-combines synced landings with details from the answering Machine without
-contacting GitHub.
+descendants. `Open merged (n)` appears above `Landed (n)` only when the page
+includes open Work. Use the ID at the end of each open row with
+`lf work complete <ID>`. The
+[JSON response](../tests/fixtures/dto/contract_work_review.json) combines synced
+landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
-  newest first. Source files ending in `.page.html` stay out of the list.
-- `landed` lists Work whose synced PR merged. Open Work comes first, followed
-  by completed Work (newest completion first), then other undated Work.
-  Work ID breaks ties in descending order. Local PR data can refine `landed_at`
-  without changing the order. Without it, `body` and `merge_commit` are null.
+  newest first. Source files ending in `.page.html` stay out of the list. Each
+  row includes `title` from the page’s `<title>` tag, which `lf page build`
+  writes from the first `<h1>`. Review reads only the first 4 KiB. If the title
+  is missing, incomplete, empty, or equal to the file stem, the value is
+  `null`. Plain output leads with the title when present and falls back to
+  the path alone when untitled.
+- `landed` lists Work with merged PRs, open rows first. Completed, canceled
+  and abandoned Work and rows without a planning state have `open: false`.
+  Each group sorts by synced `merged_at` or, if missing, completion time,
+  newest first. Undated rows come last. Work ID breaks ties in descending
+  order. For display, `landed_at` uses the first available time among synced
+  merge, local merge, completion and last update. Without local PR data,
+  `body` and `merge_commit` are null.
 - While the answering Machine has a live Workspace for a landed Work, its
   pages appear only in top-level `pages`. After the last Workspace closes,
-  `landed[].pages` lists the copies retained on that Machine.
+  `landed[].pages` lists the copies retained on that Machine with the same
+  required-nullable `title`.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
-- `follow_ups` lists follow-ups and reverts filed on this Machine for the
-  returned landings.
+- `follow_ups` lists follow-ups and reverts filed for the returned landings,
+  synced across Machines through the hub (ordered by arrival on the answering
+  Machine).
 
 To open a result, use the landed row’s `work_id` on the same Machine. Choose
 one of these options and omit the list flags `--limit` and `--after`.
@@ -366,7 +392,8 @@ one of these options and omit the list flags `--limit` and `--after`.
   `landed[].pages[].path`, including `.lf/scratch/`. With `--json` you get
   [the page and its metadata](../tests/fixtures/dto/contract_work_review_page.json).
 - `--pr` prints the PR title, merge commit and time when known, and the body
-  or its status. If the local body is missing or blank, Loopflow consults
+  or its status. Merge time comes from the synced PR when known, even without
+  local PR history; if the local body is missing or blank, Loopflow consults
   GitHub through cached `gh api` reads for `github.com` PRs. With `--json`,
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
@@ -378,8 +405,9 @@ image files and pages over 8 MiB, and retains up to 64 MiB per Work.
 [History retention](config.md#loopflow-history-retention) counts from each
 page’s original modification time.
 
-[Loopflow Desktop](surfaces.md#loopflow-desktop) combines these responses
-across live Machines in **Companion → Review** (**⌥⌘5**).
+[Loopflow Desktop](surfaces.md#loopflow-desktop) and
+[Loopflow Mobile](surfaces.md#loopflow-mobile) combine these responses across
+live Machines in **Companion → Review** (**⌥⌘5** on Mac).
 
 ## Adopt work already in progress
 
@@ -641,11 +669,11 @@ its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf repo` on the
 laptop and run `lf repo --bind <id>` in the hub's checkout.
 
-Work, tracker links, key-level settings, last published pull requests, comments,
-order, and [memory](#memory) created or edited on either Machine appear on the
-other through the hub. The hub exchanges a **Personal channel** first —
+Work, tracker links, follow-up and revert links, key-level settings, last
+published pull requests, comments, order, and [memory](#memory) created or
+edited on either Machine appear on the other through the hub. The hub exchanges a **Personal channel** first —
 carrying your root `My Work` node, optional Org Areas above repositories,
-portable `--global` settings, personal/org memory, and daily usage rollups — and
+portable `--global` settings, personal/org memory, and hourly usage rollups — and
 then each bound repository's channel. Create a named area before filing Work
 under it.
 
@@ -668,7 +696,8 @@ Hub this Machine.
 ```
 
 `lf work ls` shows a published PR's number and state, with its URL in JSON.
-The hub carries that PR line for Tasks in the shared plan. The line stays
+The hub carries that PR line (including its merge time once merged) and any
+follow-up or revert links for Tasks in the shared plan. The PR line stays
 visible when new work starts and changes when the Task next publishes.
 
 Use `lf work ls --all` (or plain `lf work ls` outside Git) to inspect the saved
@@ -710,16 +739,20 @@ repositories in scope, without waiting on peers. The `work.ls` server RPC
 also supports `include_ended` for Desktop and Mobile clients.
 
 ```bash
-lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON
+lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children
+lf work ls --all --json | jq '.works[] | {id, kind, short_name, title}'
 ```
 
-Each entry is a `Work` carrying optional typed modalities (`repository`,
-`tracker`, `doc`, `chat`) alongside `ended`, `rank`, and `owner`.
+Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
+`task`), optional bindings (`repository`, `tracker`, `doc`, `chat`), and `ended`,
+`rank`, and `owner`. Use `kind` to distinguish Areas from Tasks. A Task can
+have both a short name and a tracker Project link.
+
 `lf work sync-status --json` shows pending records, a frozen upload sequence if
 there is one, and the last delivery error or refusal for each channel. Both
 read this Machine's store without contacting the hub.
 
-Planning records, portable settings, work memory, and daily usage rollups travel
+Planning records, portable settings, work memory, and hourly usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,
 `repo_root`, `chrome`, `context.paste`, `scratch.backup`, `machine.jobs`,
 `logs.*`), pins, checkouts, Sessions, transcripts, prompts, Flows, processes,
@@ -780,7 +813,8 @@ shared fields:
 - When you name a hub on a Machine that already holds records for a bound
   repository, the first exchange reads the hub first: for any record both hold,
   the hub's copy stands. The joining Machine sends records the hub lacks and
-  fills in the last published PR on Tasks where the hub has yet to learn one.
+  fills in the last published PR (or its merge time) and follow-up links on
+  Tasks where the hub has yet to learn them.
   Areas created separately at the same path use the hub's ID.
   The joining Machine places their children and notes under that ID.
   A Linear issue has the same Task ID on both Machines. From then on the
@@ -1220,10 +1254,12 @@ removal together after this release. Save edits with `lf work update` and
 
 ### Paths and inheritance
 
-Give Work a flat name such as `sync` to make it an area. Open siblings have
-unique names, ignoring ASCII case. A bare name looks for a direct child of the
-current Work first, then checks each ancestor up to the repository root. From
-the repository, `sync` selects a top-level `sync` before a nested one. If no
+Give Work with no tracker issue link a flat name such as `sync` to make it an
+area (Work linked as a Linear issue or Asana task stays a Task even when named).
+Open siblings have unique names, ignoring ASCII case. A bare name looks for a
+direct child of the current Work first, then checks each ancestor up to the
+repository root.
+From the repository, `sync` selects a top-level `sync` before a nested one. If no
 scope has a matching child, a bare name can select a unique match anywhere in
 the repository. A path like `platform/sync` starts at the repository. If the
 path is missing there, the current checkout's Work and its parents are also

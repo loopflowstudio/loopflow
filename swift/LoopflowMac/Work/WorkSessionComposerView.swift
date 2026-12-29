@@ -16,14 +16,13 @@ struct WorkSteerTarget: Equatable {
 
 @MainActor @Observable
 final class WorkComposer {
-    struct PendingDrop: Equatable {
-        let session: WorkTreeProjection.SessionAddress?
-        let text: String
-    }
-
     enum Receipt {
         case sending(String), unconfirmed(String), saved(SteerReceipt), steer(Steer)
     }
+
+    let selection: ViewAddress.Place
+
+    init(selection: ViewAddress.Place) { self.selection = selection }
 
     private(set) var receipt: Receipt? {
         didSet { updateBusy() }
@@ -39,17 +38,12 @@ final class WorkComposer {
     @ObservationIgnored private var editRevision = 0
     private static let dropSeparator = "\n\n"
     private var steerMachine: String?
+    @ObservationIgnored private var forgetReview: (() -> Void)?
     @ObservationIgnored private var retracting = false {
         didSet { updateBusy() }
     }
     private(set) var hasDraft = false
     private(set) var busy = false
-    private(set) var pendingDrop: PendingDrop?
-    @ObservationIgnored private var chatHost: (id: UUID, session: WorkTreeProjection.SessionAddress)?
-    var chatDropSession: WorkTreeProjection.SessionAddress? { chatHost?.session }
-    @ObservationIgnored private var draftWriter: (@MainActor (String) async -> Void)?
-    @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
-    @ObservationIgnored private var savingDraft: Task<Void, Never>?
 
     private func updateBusy() {
         let next: Bool
@@ -77,78 +71,82 @@ final class WorkComposer {
         editRevision += 1
         if draftTarget == nil { draftTarget = target }
         draft = value
-        if let pendingDrop { self.pendingDrop = PendingDrop(session: pendingDrop.session, text: value) }
-        syncStagedDraft(value)
     }
 
     func clear() {
-        syncStagedDraft("")
-        resetStagedDraft()
-    }
-
-    private func resetStagedDraft() {
         editRevision += 1
-        draftWriter = nil
-        pendingDrop = nil
         draft = ""
         draftTarget = nil
     }
 
-    func stage(_ text: String, to target: WorkSteerTarget, session: WorkTreeProjection.SessionAddress?,
-               write: (@MainActor (String) async -> Void)?) throws {
-        let staged = hasDraft ? draft + Self.dropSeparator + text : text
-        guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
+    private static func stagedText(_ parts: String...) throws -> String {
+        let text = parts.filter { !$0.isEmpty }.joined(separator: dropSeparator)
+        guard text.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
+        return text
+    }
+
+    func stage(_ text: String, to target: WorkSteerTarget) throws {
+        draft = try Self.stagedText(hasDraft ? draft : "", text)
         if draftTarget == nil { draftTarget = target }
-        draftWriter = draftWriter ?? write
-        draft = staged
-        pendingDrop = PendingDrop(session: pendingDrop?.session ?? session, text: staged)
-        syncStagedDraft(staged, delay: .zero)
     }
 
-    func consumePendingDrop(into model: SessionChatModel, at address: WorkTreeProjection.SessionAddress) async {
-        guard let pendingDrop, pendingDrop.session == nil || pendingDrop.session == address, !busy else { return }
-        // Finish a write already handed off before Chat continuity becomes the writer.
-        await savingDraft?.value
-        guard !Task.isCancelled, self.pendingDrop == pendingDrop, !busy else { return }
-        scheduledDraft?.cancel()
-        resetStagedDraft()
-        model.stageDraft(pendingDrop.text)
+    func moveDraft(to transcript: SessionTranscriptStore, appending text: String = "") throws {
+        let carry = !busy && hasDraft
+        guard carry || !text.isEmpty else { return }
+        let model = transcript.model
+        model.draft = try Self.stagedText(model.draft, carry ? draft : "", text)
+        transcript.draftFile.flush()
+        if carry { clear() }
     }
 
-    func offerChatDropTarget(_ address: WorkTreeProjection.SessionAddress?, host: UUID) {
-        if let address { chatHost = (host, address) }
-        else if chatHost?.id == host { chatHost = nil }
+    func recoverDraft(from transcript: SessionTranscriptStore, to target: WorkSteerTarget) {
+        guard !busy, !transcript.model.draft.isEmpty else { return }
+        do { try stage(transcript.model.draft, to: target) }
+        catch { return } // Leave an oversized draft on disk.
+        transcript.model.draft = ""
+        transcript.draftFile.flush()
     }
 
-    private func syncStagedDraft(_ text: String, delay: Duration = .milliseconds(250)) {
-        guard let draftWriter else { return }
-        scheduledDraft?.cancel()
-        scheduledDraft = Task { [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
-            await self?.savingDraft?.value
-            guard !Task.isCancelled, let self else { return }
-            let write = Task { await draftWriter(text) }
-            self.savingDraft = write
-            await write.value
+    func canSubmit(in window: WorkWindow) -> Bool {
+        !busy && (hasDraft || window.reviewComments(for: selection)?.items.isEmpty == false)
+    }
+
+    func submit(to window: WorkWindow, target: WorkSteerTarget, delivery: SteerDeliveryMode = .immediate) async {
+        guard canSubmit(in: window) else { return }
+        let comments = window.reviewComments(for: selection)
+        let requestID = UUID().uuidString
+        if let comments, !comments.items.isEmpty {
+            do {
+                _ = try await comments.savedImages(using: nil)
+                // Stage before draining so the byte limit includes notes and a refusal keeps the entire draft.
+                try comments.insert(as: requestID, route: .message) { note in
+                    try stage(note, to: target)
+                    return true
+                }
+            } catch {
+                window.notices.post(Notice(error.localizedDescription))
+                return
+            }
         }
-    }
-
-    func submit(to window: WorkWindow, delivery: SteerDeliveryMode = .immediate) async {
-        guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
         let revision = editRevision
         let previous = receipt
         receipt = .sending(text)
         do {
             let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,
-                                                 delivery: delivery, requestID: UUID().uuidString)
+                                                         delivery: delivery, requestID: requestID)
+            comments?.confirm(requestID)
+            forgetReview = { comments?.forget(requestID) }
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
-        } catch let error as ServerError where error.isDefiniteRefusal {
-            receipt = previous
-            window.notices.post(Notice(error.localizedDescription))
-            return
         } catch {
+            comments?.forget(requestID)
+            if let error = error as? ServerError, error.isDefiniteRefusal {
+                receipt = previous
+                window.notices.post(Notice(error.localizedDescription))
+                return
+            }
+            forgetReview = nil
             receipt = .unconfirmed(text)
         }
         guard editRevision == revision else { return }
@@ -160,7 +158,12 @@ final class WorkComposer {
         do {
             for try await update in await window.store.observeSteer(id, on: steerMachine) {
                 guard !Task.isCancelled, steerID == id else { return }
-                if update.id == id { receipt = .steer(update) }
+                guard update.id == id else { continue }
+                if update.retractedAt != nil {
+                    forgetReview?()
+                    forgetReview = nil
+                }
+                receipt = .steer(update)
             }
         } catch {
             if !Task.isCancelled { window.notices.post(Notice(error.localizedDescription)) }
@@ -206,9 +209,12 @@ struct WorkSessionComposerView: View {
                             resolved: resolved,
                             showsClearDraft: draftTarget != nil && draftTarget != defaultTarget
                         )
+                        if let comments = window.reviewComments(for: selection),
+                           let sentence = QueuedNotesLine.sentence(count: comments.items.count, destination: nil) {
+                            MetaText(sentence).monospacedDigit()
+                        }
                         WorkSteerInputRow(
                             window: window,
-                            selection: selection,
                             composer: composer,
                             target: target,
                             canSend: resolved.canSend,
@@ -350,7 +356,6 @@ private struct WorkSteerHeaderRow: View {
 
 private struct WorkSteerInputRow: View {
     let window: WorkWindow
-    let selection: ViewAddress.Place
     let composer: WorkComposer
     let target: WorkSteerTarget
     let canSend: Bool
@@ -373,22 +378,24 @@ private struct WorkSteerInputRow: View {
             .keyboardShortcut(.return, modifiers: .command)
             .help(queued ? "Queue to \(target.title) (⌘Enter)" : "Steer \(target.title) (⌘Enter)")
             .accessibilityLabel(queued ? "Queue" : "Steer")
-            .disabled(composer.busy || !composer.hasDraft || !canSend)
+            .disabled(!canSend || !composer.canSubmit(in: window))
         }
         .onChange(of: window.navigationGeneration, initial: true) { _, _ in
-            if window.canvas.selection == selection, window.visitFocus == .composer {
+            if window.canvas.selection == composer.selection, window.visitFocus == .composer {
                 composerFocused = true
             }
         }
         .onChange(of: focusRequest) { _, _ in composerFocused = true }
         .onChange(of: composerFocused) { _, focused in
-            if focused { window.noteFocus(.composer, on: selection) }
+            if focused { window.noteFocus(.composer, on: composer.selection) }
         }
     }
 
     private func submit() {
         guard canSend, window.store.canSteer(target.destination, on: target.machine) else { return }
-        Task { await composer.submit(to: window, delivery: queued ? .afterTurn : .immediate) }
+        Task {
+            await composer.submit(to: window, target: target, delivery: queued ? .afterTurn : .immediate)
+        }
     }
 }
 

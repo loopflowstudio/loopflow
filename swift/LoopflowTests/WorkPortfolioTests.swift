@@ -20,20 +20,35 @@ func withPalette(
 
 @MainActor
 struct WorkPortfolioTests {
-    @Test func projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() throws {
+    @Test func portfolioAndSidebarUseTheReportedStatusWord() throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let tree = fixture.tree
+        let work = try #require(fixture.list.works.first { $0.id == WorkId("failed") })
+        let report = try #require(tree.execution(for: work.id))
+        var execution = report.value
+        execution.statusWord = "Xyzzy"
+        let custom = report.withValue(execution)
+        let row = WorkTreeProjection.PortfolioRow(work: work, depth: 0, rollup: nil, setAside: [],
+                                                  disambiguator: nil, expanded: nil, execution: custom, machine: nil)
+        #expect(row.state(in: tree, narrow: false) == "Xyzzy")
+        let dot = try sidebarStatus(custom).inspect().find(StatusDot.self)
+        #expect(try dot.accessibilityLabel().string().hasPrefix("Xyzzy · "))
+    }
+
+    @Test func repositoryLabelsIncludeRecentRepositoriesOnceAndStayOutOfSearch() throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let tree = fixture.tree
         let studio = fixture.list.works[1].id
-        let current = tree.projectLabels(attended: [], alongside: [studio, WorkId("repo_101")])
+        let current = tree.repositoryLabels(attended: [], alongside: [studio, WorkId("repo_101")])
         #expect(current[studio] == nil)
         #expect(current[WorkId("repo_101")] == "north/api")
-        let recent = tree.projectLabels(attended: [], alongside: [studio, WorkId("repo_old1")])
+        let recent = tree.repositoryLabels(attended: [], alongside: [studio, WorkId("repo_old1")])
         #expect(Set([recent[studio], recent[WorkId("repo_old1")]].compactMap { $0 }).count == 2)
         #expect(tree.portfolioRows(.init(search: "north")).isEmpty)
         #expect(tree.catalog(matching: "north").isEmpty)
     }
 
-    @Test func paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() async throws {
+    @Test func paletteLabelsCurrentAndRecentRepositoriesWithoutSearchingTheLabels() async throws {
         try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { workWindow, palette in
             let north = ViewAddress.Place.work(WorkId("repo_101"))
             let south = ViewAddress.Place.work(WorkId("repo_102"))
@@ -112,7 +127,7 @@ struct WorkPortfolioTests {
             #expect(palette.rows == [.init("30 matches in set-aside records", symbol: "list.bullet", detail: "All records")])
             #expect(palette.highlighted == nil)
             await palette.findFiles(using: RegistryQuery(serve: { _ in
-                ReadOutput(#"{"paths":["Orphan plan.md"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#)
+                ReadOutput(#"{"paths":["Orphan plan.md"],"truncated":false}"#)
             }))
             #expect(palette.rows.map(\.title) == ["30 matches in set-aside records", "Orphan plan.md"])
             #expect(palette.message == nil)
@@ -162,7 +177,7 @@ struct WorkPortfolioTests {
         }
     }
 
-    @Test func paletteKeepsEveryProjectWhenAMachineHasNotReported() async throws {
+    @Test func paletteKeepsEveryRepositoryWhenAMachineHasNotReported() async throws {
         var snapshot = try PortfolioFixture().snapshot
         let sentence = "No reading from Travel (unreachable: version mismatch)"
         snapshot.setAside = .unknown(sentence: sentence)
@@ -291,7 +306,7 @@ struct WorkPortfolioTests {
         #expect(tree.waiting.count == 2)
         #expect(tree.activity(in: nil).waiting == 1)
         let stale = try #require(workWindow.sidebarEntries.first { $0.work.displayName == "offline" }?.rollup)
-        #expect(stale.working == 0 && stale.strongestExecution == nil)
+        #expect(stale.working == 0 && stale.strongest == nil)
         #expect(stale.staleMachines["away"] == fixture.machines["away"]?.state?.observedAt)
         workWindow.drillDown(studio.id, .working)
         let hits = tree.portfolioRows(workWindow.portfolioQuery)
@@ -368,6 +383,27 @@ struct WorkPortfolioTests {
 }
 
 struct PortfolioFixture {
+    struct Checkout: Sendable {
+        let standing: RegistrationStanding
+        let launchable: Bool
+        let sentence: @Sendable (String) -> String
+
+        static let current = Self(standing: .current, launchable: true) { "Checkout at \($0)." }
+        static let unreadable = Self(standing: .current, launchable: false) { "Checkout unreadable at \($0)." }
+        static let temporary = Self(standing: .temporary, launchable: true) { "Temporary checkout at \($0)." }
+        static let checkoutMissing = Self(standing: .checkoutMissing, launchable: false) { "Checkout missing at \($0)." }
+        static let unlisted = Self(standing: .notSelected, launchable: true) { "Not in the manual list (\($0))." }
+        static let removed = Self(standing: .notSelected, launchable: false) { "Removed from Repositories (\($0))." }
+
+        func fields(at path: String, foundAt: [String] = []) -> [String: Any] {
+            let paths = standing == .checkoutMissing ? foundAt : []
+            var text = sentence(path)
+            if !paths.isEmpty { text += " Found at \(paths.joined(separator: " and "))." }
+            return ["path": path, "found_at": paths, "standing": standing.rawValue,
+                    "launchable": launchable, "sentence": text]
+        }
+    }
+
     let list: WorkList
     let machines: [String: MachineReport]
     let setAside: SetAside
@@ -375,7 +411,8 @@ struct PortfolioFixture {
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
-         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false,
+         deskId: String = "desk", stoppedRun: RunState? = nil, studioCheckout: Checkout = .unlisted,
+         foundAt: [String] = [],
          editWorks: (inout [[String: Any]]) throws -> Void = { _ in }) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
@@ -396,44 +433,38 @@ struct PortfolioFixture {
         func add(_ id: String, _ title: String, to parent: String) {
             var item = nodes[0]
             item["id"] = id
+            item["kind"] = "task"
             item["parent_id"] = parent
             item["title"] = title
             nodes.append(item)
         }
-        func project(_ id: String, _ name: String, _ registration: Fields, remote: String? = nil) {
+        func repository(_ id: String, _ name: String, _ registration: Fields, remote: String? = nil) {
             add(id, name, to: root)
+            nodes[nodes.count - 1]["kind"] = "repository"
             nodes[nodes.count - 1]["repository"] = ["remote_url": remote as Any? ?? NSNull()]
             var record = registration
             record["repository_id"] = id
             records.append(record)
-        }
-        func checkout(_ path: String, _ standing: String = "current") -> Fields {
-            let sentence = switch standing {
-            case "checkout_missing": "Checkout missing at \(path)."
-            case "temporary": "Temporary checkout at \(path)."
-            default: "Checkout at \(path)."
-            }
-            return ["path": path, "found_at": [], "standing": standing, "sentence": sentence]
         }
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
         add("intermediate", "Sprint", to: area)
         add("working", "Stream build logs", to: area)
         add("failed", "Verify release notes", to: area)
-        project("repo_101", "api", checkout("/src/api"), remote: "git@example.com:north/api.git")
-        project("repo_102", "api", checkout("/src/api"), remote: "https://example.com/south/api.git")
-        project("repo_one", "local", checkout("/first/local"))
-        project("repo_two", "local", checkout("/second/local"))
-        project("repo_offline", "offline", checkout("/src/offline", "checkout_missing"))
+        repository("repo_101", "api", Checkout.current.fields(at: "/src/api"), remote: "git@example.com:north/api.git")
+        repository("repo_102", "api", Checkout.current.fields(at: "/src/api"), remote: "https://example.com/south/api.git")
+        repository("repo_one", "local", Checkout.current.fields(at: "/first/local"))
+        repository("repo_two", "local", Checkout.current.fields(at: "/second/local"))
+        repository("repo_offline", "offline", Checkout.checkoutMissing.fields(at: "/src/offline"))
         add("stale", "Held reading", to: "repo_offline")
-        project("repo_test", "test", checkout("/tmp/test", "temporary"))
+        repository("repo_test", "test", Checkout.temporary.fields(at: "/tmp/test"))
         add("notes", "Notes", to: root)
         add("outside", "Outside studio", to: "notes")
         var hidden: [WorkId] = []
         for i in 1...(largeCatalog ? 30 : 3) {
             let id = "repo_temp\(i)"
             hidden.append(WorkId(id))
-            project(id, "archive \(i)", i == 2 ? unlisted : checkout("/tmp/\(i)", "checkout_missing"))
+            repository(id, "archive \(i)", i == 2 ? unlisted : Checkout.checkoutMissing.fields(at: "/tmp/\(i)"))
             add("task_old\(i)", "Orphan plan \(i)", to: id)
             if i == 1 {
                 nodes[nodes.count - 1]["tracker"] = [
@@ -444,7 +475,7 @@ struct PortfolioFixture {
         }
         for i in 1...(largeCatalog ? 4 : 1) {
             hidden.append(WorkId("repo_old\(i)"))
-            project("repo_old\(i)", "studio", earlier)
+            repository("repo_old\(i)", "studio", earlier)
         }
         setAside = .known(repositories: hidden)
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
@@ -457,11 +488,10 @@ struct PortfolioFixture {
         var checkpoints = try #require(waiting["checkpoints"] as? [Fields])
         if !conductor { checkpoints[0]["addressee"] = ["kind": "person"] }
         waiting["checkpoints"] = checkpoints
-        func execution(_ id: String, _ status: String) -> Fields {
+        func execution(_ id: String, _ status: WorkExecutionStatus, failed: Bool = false) -> Fields {
             var report = waiting
             report["work_id"] = id
-            report["status"] = status
-            report["failed"] = status == "stopped"
+            report.setExecutionStatus(status, failed: failed)
             report["attended"] = false
             report["sessions"] = []
             report["checkpoints"] = []
@@ -479,17 +509,18 @@ struct PortfolioFixture {
             report.stateReach = .live
             return report
         }
-        records.append(["repository_id": studio, "path": "/src/app",
-                        "found_at": [], "standing": studioSelected ? "current" : "not_selected",
-                        "sentence": studioSelected ? "Checkout at /src/app." : "Excluded."])
-        var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "found_at": [], "standing": "current",
-                                        "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
+        var app = studioCheckout.fields(at: "/src/app", foundAt: foundAt)
+        app["repository_id"] = studio
+        records.append(app)
+        var test = Checkout.current.fields(at: "/src/test")
+        test["repository_id"] = "repo_test"
+        var away = try machine("Away", [test], [execution("stale", .working)])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
-        var working = execution("working", "working")
-        var remote = execution("failed", "working")
+        var working = execution("working", .working)
+        var remote = execution("failed", .working)
         var desk: [Fields] = []
         if conductor {
-            var parent = execution(area, "idle")
+            var parent = execution(area, .idle)
             parent["attended"] = true
             parent["primary_session_id"] = waiting["primary_session_id"]
             parent["sessions"] = waiting["sessions"]
@@ -497,21 +528,20 @@ struct PortfolioFixture {
             waiting["sessions"] = []
             waiting["primary_session_id"] = NSNull()
             waiting["workspaces"] = []
-            waiting["status"] = "working"
+            waiting.setExecutionStatus(.working)
             working["attended"] = true
             // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
             remote["attended"] = true
         }
-        var stopped = execution("failed", "stopped")
+        var stopped = execution("failed", .stopped, failed: stoppedRun == nil || stoppedRun == .failed)
         if let stoppedRun {
             stopped["primary_run"] = ["id": "run_verify", "state": stoppedRun.rawValue, "current_step_id": NSNull()] as Fields
-            stopped["failed"] = stoppedRun == .failed
             stopped["sentence"] = stoppedRun == .failed ? "Release failed at verify." : "Release stopped at verify."
         }
         desk += [waiting, working, stopped]
         machines = [
             deskId: try machine("Desk", records, desk),
-            "travel": try machine("Travel", [], [remote, execution("outside", "working")]),
+            "travel": try machine("Travel", [], [remote, execution("outside", .working)]),
             "away": away,
         ]
     }

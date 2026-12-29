@@ -15,7 +15,7 @@ public struct Keycap: View {
             .lineLimit(1)
             .padding(.horizontal, Spacing.xs)
             .frame(minWidth: 18, minHeight: 17)
-            .background(palette.codeWell)
+            .codeWell(in: shape)
             .overlay(shape.strokeBorder(palette.borderStrong, lineWidth: Mark.hairline))
             .keycapBase(palette.borderStrong)
             .clipShape(shape)
@@ -216,56 +216,152 @@ public struct SegmentedSwitch<Option: Hashable>: View {
 extension SegmentedSwitch.Item: Equatable {}
 extension SegmentedSwitch.Item: Sendable where Option: Sendable {}
 
-/// Single-line input styled with the design system's well and hairline border (never a stock bezel).
+public extension View {
+    /// Scope the tint to the input so nearby buttons keep their action color.
+    func textSelectionTint() -> some View {
+        #if os(iOS)
+        modifier(TextSelectionTint())
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct TextSelectionTint: ViewModifier {
+    @Environment(\.ground) private var ground
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content.tint(palette.definition.textSelectionTint(on: ground).color)
+    }
+}
+#endif
+
 public struct InputField: View {
+    public enum Lines: Equatable, Sendable {
+        case one
+        case growing(ClosedRange<Int>)
+        case editor
+    }
+
+    public enum Style: Sendable {
+        case well
+        case bare
+    }
+
+    private enum Role { case plain, search, code }
+
     let placeholder: String
     @Binding var text: String
-    let leadingIcon: String?
-    let trailingHint: String?
+    let lines: Lines
+    let style: Style
     let onSubmit: (() -> Void)?
     let focus: FocusState<Bool>.Binding?
+    private var role: Role = .plain
     @Environment(\.palette) private var palette
     @FocusState private var isFocused: Bool
 
-    public init(_ placeholder: String, text: Binding<String>, leadingIcon: String? = nil,
-                trailingHint: String? = nil, focus: FocusState<Bool>.Binding? = nil,
-                onSubmit: (() -> Void)? = nil) {
+    /// For an editor, the placeholder serves as its accessibility label.
+    public init(_ placeholder: String, text: Binding<String>, lines: Lines = .one, style: Style = .well,
+                focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) {
         self.placeholder = placeholder
         self._text = text
-        self.leadingIcon = leadingIcon
-        self.trailingHint = trailingHint
+        self.lines = lines
+        self.style = style
         self.focus = focus
         self.onSubmit = onSubmit
     }
 
     public var body: some View {
-        HStack(spacing: Spacing.xs) {
-            if let leadingIcon {
-                Image(systemName: leadingIcon)
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityHidden(true)
+        switch style {
+        case .bare:
+            if let focus {
+                input.focused(focus)
+            } else {
+                input
             }
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(Typography.text)
-                .foregroundStyle(palette.text)
-                .focused(focus ?? $isFocused)
-                .onSubmit { onSubmit?() }
-            if let trailingHint, text.isEmpty { Keycap(trailingHint) }
+        case .well:
+            let focus = focus ?? $isFocused
+            HStack(spacing: Spacing.xs) {
+                if role == .search {
+                    Image(systemName: "magnifyingglass")
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityHidden(true)
+                }
+                input
+                    .font(role == .code ? Typography.mono : Typography.text)
+                    .foregroundStyle(palette.text)
+                    .focused(focus)
+                if role == .search && !text.isEmpty {
+                    RexIconButton("xmark.circle.fill", "Clear") { text = "" }
+                }
+            }
+            .modifier(InputWell(focused: focus.wrappedValue, multiline: lines != .one))
         }
-        .modifier(InputWell(focused: focus?.wrappedValue ?? isFocused))
     }
 
-    public static func trigger(_ title: String, leadingIcon: String, shortcut: String,
-                               action: @escaping () -> Void) -> some View {
-        InputTrigger(title: title, leadingIcon: leadingIcon, shortcut: shortcut, action: action)
+    @ViewBuilder private var input: some View {
+        let verbatim = VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true)
+        #if os(macOS)
+        let field = control.autocorrectionDisabled().background { verbatim }
+        #else
+        let field = control.textSelectionTint()
+            .background { if lines == .editor { verbatim } }
+        #endif
+        if let onSubmit, lines != .editor {
+            field.onSubmit(onSubmit)
+        } else {
+            field
+        }
+    }
+
+    @ViewBuilder private var control: some View {
+        let prompt = Text(verbatim: placeholder).foregroundStyle(palette.textSecondary)
+        switch lines {
+        case .one:
+            TextField(placeholder, text: $text, prompt: prompt).textFieldStyle(.plain)
+        case .growing(let range):
+            TextField(placeholder, text: $text, prompt: prompt, axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(range)
+        case .editor:
+            TextEditor(text: $text)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)
+        }
+    }
+
+    public static func search(_ prompt: String, text: Binding<String>,
+                              focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
+        var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
+        field.role = .search
+        #if os(iOS)
+        return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+        #else
+        return field
+        #endif
+    }
+
+    /// A monospaced editor for structured text such as YAML.
+    public static func code(_ label: String, text: Binding<String>) -> some View {
+        var field = InputField(label, text: text, lines: .editor)
+        field.role = .code
+        #if os(iOS)
+        return field.textInputAutocapitalization(.never).autocorrectionDisabled()
+        #else
+        return field
+        #endif
+    }
+
+    public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {
+        InputTrigger(title: title, shortcut: shortcut, action: action)
     }
 }
 
 private struct InputTrigger: View {
     let title: String
-    let leadingIcon: String
     let shortcut: String
     let action: () -> Void
     @Environment(\.palette) private var palette
@@ -274,7 +370,7 @@ private struct InputTrigger: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
-                Image(systemName: leadingIcon).accessibilityHidden(true)
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
                 Text(verbatim: title)
                 Spacer(minLength: 0)
                 Keycap(shortcut)
@@ -291,82 +387,21 @@ private struct InputTrigger: View {
 
 private struct InputWell: ViewModifier {
     let focused: Bool
+    var multiline = false
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
+        let height = max(density.controlHeight, HitTarget.control)
+        let flexible = multiline || height > density.controlHeight
         content
             .padding(.horizontal, Spacing.sm)
-            .frame(height: density.controlHeight)
-            .background(palette.codeWell, in: shape)
+            .padding(.vertical, flexible ? Spacing.xs : 0)
+            .frame(minHeight: height, maxHeight: flexible ? nil : height)
+            .codeWell(in: shape)
             .overlay { shape.strokeBorder(focused ? palette.keyboardFocus : palette.border, lineWidth: Mark.hairline) }
             .contentShape(shape)
-    }
-}
-
-/// Unified sidebar list row: selection is a rounded fill and crisp ink, never an edge bar.
-public struct SidebarRow<Leading: View, Trailing: View>: View {
-    let title: String
-    let subtitle: String?
-    let selected: Bool
-    let indent: CGFloat
-    let action: () -> Void
-    @ViewBuilder let leading: () -> Leading
-    @ViewBuilder let trailing: () -> Trailing
-    @Environment(\.palette) private var palette
-    @Environment(\.interfaceDensity) private var density
-    @State private var hovering = false
-
-    public init(
-        title: String,
-        subtitle: String? = nil,
-        selected: Bool = false,
-        indent: CGFloat = 0,
-        action: @escaping () -> Void,
-        @ViewBuilder leading: @escaping () -> Leading = { EmptyView() },
-        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.selected = selected
-        self.indent = indent
-        self.action = action
-        self.leading = leading
-        self.trailing = trailing
-    }
-
-    public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
-        Button(action: action) {
-            HStack(spacing: Spacing.xs) {
-                leading()
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: title)
-                        .font(Typography.text)
-                        .foregroundStyle(palette.text)
-                        .lineLimit(1)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(verbatim: subtitle)
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-                trailing()
-            }
-            .padding(.leading, Spacing.sm + indent)
-            .padding(.trailing, Spacing.sm)
-            .frame(minHeight: density.rowHeight)
-            .padding(.vertical, subtitle == nil ? 0 : Spacing.xs)
-            .background(selected ? palette.selectionFill : (hovering ? palette.hoverFill : .clear))
-            .clipShape(shape)
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -389,6 +424,7 @@ public struct SectionHeading: View {
             if let detail, !detail.isEmpty {
                 Text(verbatim: detail)
                     .font(Typography.meta)
+                    .monospacedDigit()
                     .foregroundStyle(palette.textTertiary)
             }
             Spacer(minLength: 0)

@@ -5,7 +5,7 @@ import Observation
 @MainActor
 public protocol MobileTaskCreationClient {
     var machineID: String { get }
-    func creationContext() async throws -> MobileCreationContext
+    func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws
     func installedAgents() async throws -> [HarnessDetail]
     func setDefaultAgent(_ harness: String) async throws
     func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated
@@ -165,13 +165,14 @@ public final class MobileSubmissions {
     private var checking: Task<Void, Never>?
     private var recheck = false
 
-    public init(client: any MobileTaskCreationClient, notices: NoticeCenter,
+    public init(client: any MobileTaskCreationClient, changes: PendingChanges, notices: NoticeCenter,
                 support: URL = .applicationSupportDirectory,
                 refreshTasks: @escaping @MainActor () -> Void) {
         self.client = client
         self.notices = notices
         self.refreshTasks = refreshTasks
         store = MobileSubmissionStore(support: support, machineID: client.machineID)
+        changes.whenLinkReturns { [weak self] in self?.reconcile() }
         do { pending = try store.load() }
         catch {
             storageUnavailable = true

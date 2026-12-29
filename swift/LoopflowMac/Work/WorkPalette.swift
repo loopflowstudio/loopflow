@@ -172,7 +172,7 @@ final class WorkPaletteController {
             if case .work(let id) = place { return id }
             return nil
         }
-        let labels = projection.projectLabels(attended: attended, alongside: recentWork)
+        let labels = projection.repositoryLabels(attended: attended, alongside: recentWork)
         var catalog = Catalog(projection: projection, attended: attended, labels: labels)
         let visits = recent.map(catalog.item)
         if mode != .search {
@@ -181,7 +181,7 @@ final class WorkPaletteController {
             message = nil
             return
         }
-        checkout = projection.workID(for: place) == nil ? nil
+        checkout = workWindow.companionWork == nil || !workWindow.canShowCompanion(.files) ? nil
             : workWindow.companion(for: place).resolve(projection.checkouts(for: place))
         let commands = WorkAction.commands.filter { $0.enabled(workWindow) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
@@ -191,7 +191,7 @@ final class WorkPaletteController {
         for visit in visits.prefix(5) { catalog.append(visit) }
         for action in commands {
             let title = action.title(in: workWindow)
-            let mode = CompanionMode(rawValue: title)
+            let mode = action.companionMode
             let row = PaletteShell.Row(title, symbol: mode?.symbol ?? "command", detail: action.key.display)
             let prefix = mode == nil ? "Command" : "Companion"
             catalog.append(.keywords(Result(row: row, destination: .command(action)), "\(prefix) \(title)"))
@@ -203,7 +203,7 @@ final class WorkPaletteController {
         }
         for visit in visits.dropFirst(5) { catalog.append(visit) }
         let visited = Set(recent)
-        for entry in projection.projectCatalog(attended: attended) where !visited.contains(.work(entry.id)) {
+        for entry in projection.repositoryCatalog(attended: attended) where !visited.contains(.work(entry.id)) {
             catalog.append(.work(entry.work))
         }
         for session in sessions {

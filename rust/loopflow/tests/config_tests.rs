@@ -872,13 +872,20 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         (today, "", "unrelated", Some(40.0), 2, 0),
     ] {
         db.execute(
-            "INSERT INTO usage_daily_rollups (machine_id,day,work_id,skill,agent,
+            "INSERT INTO usage_hourly_rollups (machine_id,hour,work_id,skill,agent,
              turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
              cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,updated_at,
              routed_turns,fallback_turns)
              VALUES('fixture',?1,?2,?3,'claude',2,CASE WHEN ?4 IS NULL THEN 0 ELSE 2 END,
              2,10,5,0,2,0,?4,1,?5,?6)",
-            rusqlite::params![day.to_string(), work, skill, cost, routed, fallbacks],
+            rusqlite::params![
+                format!("{day}T00:00:00Z"),
+                work,
+                skill,
+                cost,
+                routed,
+                fallbacks
+            ],
         )
         .unwrap();
     }
@@ -1369,9 +1376,9 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         .contains("Work \"unknown-work\" is not registered"));
 }
 
-/// The portfolio is a Machine setting: `lf config` is its only CLI.
+/// Repository selection is a Machine setting: `lf config` is its only CLI.
 #[test]
-fn portfolio_and_repo_root_round_trip_through_config() {
+fn repositories_and_repo_root_round_trip_through_config() {
     let home = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
@@ -1390,19 +1397,42 @@ fn portfolio_and_repo_root_round_trip_through_config() {
         );
         String::from_utf8(output.stdout).unwrap()
     };
+    let path = home.path().join("config.yaml");
+    std::fs::write(
+        &path,
+        "portfolio: {mode: manual, paths: [/private/legacy]}\n",
+    )
+    .unwrap();
+    for key in ["portfolio", "repositories"] {
+        assert!(run(&["config", "get", key, "--global", "--json"]).contains("/private/legacy"));
+    }
+    run(&["config", "unset", "repositories", "--global"]);
+    assert!(!run(&["config", "get", "portfolio", "--global", "--json"]).contains("/private/legacy"));
+    run(&[
+        "config",
+        "set",
+        "portfolio",
+        "{mode: manual, paths: []}",
+        "--global",
+    ]);
+    let saved = std::fs::read_to_string(path).unwrap();
+    assert!(
+        saved.contains("repositories:") && !saved.contains("portfolio:"),
+        "{saved}"
+    );
     for (key, value) in [
         (
-            "portfolio",
-            "{mode: manual, paths: [/private/portfolio-repo]}",
+            "repositories",
+            "{mode: manual, paths: [/private/repositories-repo]}",
         ),
-        ("repo_root", "/private/portfolio-root"),
+        ("repo_root", "/private/repositories-root"),
     ] {
         run(&["config", "set", key, value, "--global"]);
         let read = run(&["config", "get", key, "--global", "--json"]);
-        assert!(read.contains("/private/portfolio-"), "{read}");
+        assert!(read.contains("/private/repositories-"), "{read}");
         run(&["config", "unset", key, "--global"]);
         let read = run(&["config", "get", key, "--global", "--json"]);
-        assert!(!read.contains("/private/portfolio-"), "{read}");
+        assert!(!read.contains("/private/repositories-"), "{read}");
     }
 }
 

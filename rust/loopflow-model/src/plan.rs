@@ -9,7 +9,7 @@ use crate::id::WorkId;
 
 pub use crate::contract::SyncScope;
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 5;
+pub const PLAN_PROTOCOL_VERSION: u32 = 7;
 
 impl SyncScope {
     pub fn personal_root() -> Self {
@@ -57,7 +57,14 @@ pub fn host_local_setting(key: &str) -> bool {
     matches!(
         path,
         [
-            "chrome" | "paste" | "hub" | "repo_root" | "workspaces_dir" | "portfolio" | "stream",
+            "chrome"
+                | "paste"
+                | "hub"
+                | "repo_root"
+                | "workspaces_dir"
+                | "repositories"
+                | "portfolio"
+                | "stream",
             ..
         ] | [
             "pools"
@@ -129,7 +136,6 @@ pub enum PlanRecordKind {
     WorkSetting,
     WorkMemory,
     Comment,
-    UsageDailyRollup,
     UsageHourlyRollup,
 }
 
@@ -171,63 +177,26 @@ impl CommentId {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum RollupBucket {
-    Day(String),
-    Hour(String),
-}
-
-impl From<String> for RollupBucket {
-    fn from(value: String) -> Self {
-        if value.contains('T') {
-            Self::Hour(value)
-        } else {
-            Self::Day(value)
-        }
-    }
-}
-
-impl RollupBucket {
-    fn kind(&self) -> PlanRecordKind {
-        match self {
-            Self::Day(_) => PlanRecordKind::UsageDailyRollup,
-            Self::Hour(_) => PlanRecordKind::UsageHourlyRollup,
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Day(value) | Self::Hour(value) => value,
-        }
-    }
-
-    fn valid(&self) -> bool {
-        let day = match self {
-            Self::Day(day) => day.as_str(),
-            Self::Hour(hour) => {
-                let Some((day, clock)) = hour.split_once('T') else {
-                    return false;
-                };
-                let Some(h) = clock.strip_suffix(":00:00Z") else {
-                    return false;
-                };
-                if h.len() != 2 || !h.bytes().all(|b| b.is_ascii_digit()) || h > "23" {
-                    return false;
-                }
-                day
-            }
-        };
-        day.len() == 10
-            && day.as_bytes()[4] == b'-'
-            && day.as_bytes()[7] == b'-'
-            && time::Date::parse(day, &time::format_description::well_known::Iso8601::DATE).is_ok()
-    }
+fn valid_utc_hour(hour: &str) -> bool {
+    let Some((day, clock)) = hour.split_once('T') else {
+        return false;
+    };
+    let Some(h) = clock.strip_suffix(":00:00Z") else {
+        return false;
+    };
+    h.len() == 2
+        && h.bytes().all(|b| b.is_ascii_digit())
+        && h <= "23"
+        && day.len() == 10
+        && day.as_bytes()[4] == b'-'
+        && day.as_bytes()[7] == b'-'
+        && time::Date::parse(day, &time::format_description::well_known::Iso8601::DATE).is_ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RollupKey {
     pub machine: MachineId,
-    pub bucket: RollupBucket,
+    pub hour: String,
     pub work: String,
     pub skill: String,
     pub agent: String,
@@ -237,7 +206,7 @@ impl RollupKey {
     pub fn parts(&self) -> [&str; 5] {
         [
             self.machine.as_str(),
-            self.bucket.as_str(),
+            &self.hour,
             &self.work,
             &self.skill,
             &self.agent,
@@ -250,12 +219,12 @@ impl RollupKey {
 
     pub fn parse(id: &str) -> Result<Self, DurableDataError> {
         let invalid = || DurableDataError::InvalidId("invalid usage rollup ID".into());
-        let [machine, date, work, skill, agent]: [String; 5] =
+        let [machine, hour, work, skill, agent]: [String; 5] =
             serde_json::from_str(id).map_err(|_| invalid())?;
         let machine = MachineId::parse(&machine)?;
         let key = Self {
             machine,
-            bucket: date.into(),
+            hour,
             work,
             skill,
             agent,
@@ -268,7 +237,7 @@ impl RollupKey {
     }
 
     pub fn validate(&self) -> Result<(), DurableDataError> {
-        if !self.bucket.valid()
+        if !valid_utc_hour(&self.hour)
             || (!self.work.is_empty()
                 && !WorkId::parse(&self.work).is_ok_and(|id| id.as_str() == self.work))
             || !portable_usage_dimension(&self.skill)
@@ -318,13 +287,8 @@ impl PlanRecordId {
             }
             PlanRecordKind::WorkMemory => MemoryId::parse(value).map(Self::WorkMemory),
             PlanRecordKind::Comment => CommentId::parse(value).map(Self::Comment),
-            PlanRecordKind::UsageDailyRollup | PlanRecordKind::UsageHourlyRollup => {
+            PlanRecordKind::UsageHourlyRollup => {
                 let key = RollupKey::parse(value)?;
-                if key.bucket.kind() != kind {
-                    return Err(DurableDataError::InvalidId(
-                        "wrong usage bucket for record kind".into(),
-                    ));
-                }
                 Ok(Self::UsageRollup {
                     id: value.to_owned(),
                     key,
@@ -350,7 +314,7 @@ impl PlanRecordId {
             Self::WorkMemory(_) => PlanRecordKind::WorkMemory,
             Self::Comment(_) => PlanRecordKind::Comment,
             Self::WorkSetting(_) => PlanRecordKind::WorkSetting,
-            Self::UsageRollup { key, .. } => key.bucket.kind(),
+            Self::UsageRollup { .. } => PlanRecordKind::UsageHourlyRollup,
         }
     }
 }
@@ -459,6 +423,19 @@ pub struct PublishedPullRequest {
     pub number: u32,
     pub url: String,
     pub phase: PublishedPrPhase,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub merged_at: Option<i64>,
+}
+
+impl PublishedPullRequest {
+    pub fn loses_merge_time_from(&self, previous: Option<&Self>) -> bool {
+        self.merged_at.is_none()
+            && previous.is_some_and(|old| old.merged_at.is_some() && self.same_publication(old))
+    }
+
+    pub fn same_publication(&self, other: &Self) -> bool {
+        self.number == other.number && self.url == other.url && self.phase == other.phase
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -555,9 +532,9 @@ pub struct LinkBinding {
     pub external_id: String,
 }
 
-/// One Machine's measurement for a UTC day, Work, Skill and agent.
+/// One Machine's measurement for a UTC hour, Work, Skill and agent.
 /// A zero-turn value retracts a bucket whose attributed turns moved.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UsageRollupState {
     pub turn_count: i64,
@@ -570,10 +547,24 @@ pub struct UsageRollupState {
     pub reasoning_tokens: i64,
     #[serde(deserialize_with = "Option::deserialize")]
     pub cost_usd: Option<f64>,
-    #[serde(default)]
     pub routed_turns: i64,
-    #[serde(default)]
     pub fallback_turns: i64,
+}
+
+impl UsageRollupState {
+    pub const EMPTY: Self = Self {
+        turn_count: 0,
+        priced_turns: 0,
+        metered_turns: 0,
+        input_tokens: 0,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
+        output_tokens: 0,
+        reasoning_tokens: 0,
+        cost_usd: None,
+        routed_turns: 0,
+        fallback_turns: 0,
+    };
 }
 
 plan_fields! {
@@ -591,11 +582,11 @@ plan_fields! {
     (EndedAt, "ended_at", Option<i64>),
     (EndReason, "end_reason", Option<String>),
     (SupersededBy, "superseded_by_id", Option<crate::id::WorkId>),
+    (Follows, "follows", crate::contract::WorkFollows),
     (PullRequest, "pull_request", PublishedPullRequest),
     (RemoteUrl, "remote_url", Option<String>),
     (SettingOwner, "setting_owner", WorkId),
     (SettingValue, "value", Option<Value>),
-    (UsageRollup, "usage_rollup", UsageRollupState),
     (UsageHourlyRollup, "usage_hourly_rollup", UsageRollupState),
     (LinkOwner, "work_id", crate::id::WorkId),
     (Binding, "binding", LinkBinding),
@@ -619,9 +610,8 @@ impl PlanField {
         match self {
             Parent(_) | ShortName(_) | Title(_) | Description(_) | Rank(_) | Assignee(_)
             | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
-            | SupersededBy(_) | PullRequest(_) | RemoteUrl(_) => PlanRecordKind::Work,
+            | SupersededBy(_) | Follows(_) | PullRequest(_) | RemoteUrl(_) => PlanRecordKind::Work,
             SettingOwner(_) | SettingValue(_) => PlanRecordKind::WorkSetting,
-            UsageRollup(_) => PlanRecordKind::UsageDailyRollup,
             UsageHourlyRollup(_) => PlanRecordKind::UsageHourlyRollup,
             LinkOwner(_)
             | Binding(_)
@@ -686,20 +676,35 @@ mod tests {
     };
 
     #[test]
+    fn work_review_fields_require_an_explicit_merge_time() {
+        let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/plan_work_review.json"
+        ))
+        .unwrap();
+        let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
+        record.decode().unwrap();
+        assert_eq!(serde_json::to_value(record).unwrap(), wire);
+        wire["fields"][1]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("merged_at");
+        assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+    }
+
+    #[test]
     fn usage_rollup_preserves_an_explicit_unpriced_cost_on_the_wire() {
-        for fixture in [
-            include_str!("../../../tests/fixtures/dto/plan_usage_daily_rollup.json"),
-            include_str!("../../../tests/fixtures/dto/plan_usage_hourly_rollup.json"),
-        ] {
-            let mut wire: serde_json::Value = serde_json::from_str(fixture).unwrap();
-            let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
-            record.decode().unwrap();
-            assert_eq!(serde_json::to_value(record).unwrap(), wire);
-            wire["fields"][0]["value"]
+        let fixture = include_str!("../../../tests/fixtures/dto/plan_usage_hourly_rollup.json");
+        let wire: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
+        record.decode().unwrap();
+        assert_eq!(serde_json::to_value(record).unwrap(), wire);
+        for key in ["cost_usd", "routed_turns", "fallback_turns"] {
+            let mut incomplete = wire.clone();
+            incomplete["fields"][0]["value"]
                 .as_object_mut()
                 .unwrap()
-                .remove("cost_usd");
-            assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+                .remove(key);
+            assert!(serde_json::from_value::<PlanRecord>(incomplete).is_err());
         }
     }
 
@@ -719,7 +724,6 @@ mod tests {
             let id = record.id.replace("2026-12-05T13:00:00Z", bad);
             assert!(PlanRecordId::parse(record.kind, &id).is_err());
         }
-        assert!(PlanRecordId::parse(PlanRecordKind::UsageDailyRollup, &record.id).is_err());
         for label in [
             "implement",
             "claude:opus",

@@ -1,7 +1,6 @@
 import Foundation
 import Loopflow
 import Observation
-import os
 
 /// One Session's Chat, on the paired Machine's control connection.
 @MainActor
@@ -22,7 +21,7 @@ public final class SessionTranscriptStream {
         }
     }
 
-    public let model = SessionChatModel()
+    public let model: SessionChatModel
     public let sessionID: String
     let route: Route
     public var work: WorkId? { route.task.map { WorkId($0) } }
@@ -30,11 +29,11 @@ public final class SessionTranscriptStream {
     public private(set) var sessionMissing = false
     public private(set) var isLive = false
     public private(set) var notice: String?
-    public private(set) var draftWarning: String?
+    public var draftWarning: String? { draftFile?.warning }
 
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
-    private var draft: SessionTranscriptCache.Draft?
+    private var draftFile: ChatDraftFile?
 
     @ObservationIgnored private var window = SessionTranscriptWindow(earlierLimit: 8, expansionBytes: 2 * 1024 * 1024)
     @ObservationIgnored private var watch: ServerWatch<ServerSubscriptionUpdate>?
@@ -54,10 +53,9 @@ public final class SessionTranscriptStream {
         }
     }
 
-    private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
-
-    init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache,
-         invalidated: Bool = false) {
+    fileprivate init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache,
+                     review: ReviewComments?, invalidated: Bool) {
+        model = SessionChatModel(review: review)
         self.sessionID = sessionID
         self.route = route
         self.client = client
@@ -71,9 +69,8 @@ public final class SessionTranscriptStream {
             model.markTranscriptGap(since: saved.receivedAt)
         }
         if showsComposer {
-            model.isDraftLoaded = { [weak self] in self?.draft != nil }
-            model.onRecoveryChange = { [weak self] id, state in self?.reconcile(id, state: state) }
-            retryStorage()
+            draftFile = ChatDraftFile(url: cache.draftURL(sessionID), machineID: cache.machineID,
+                                      sessionID: sessionID, model: model)
         }
     }
 
@@ -141,7 +138,7 @@ public final class SessionTranscriptStream {
     fileprivate func invalidate() {
         suspend()
         invalidated = true
-        draft = nil
+        draftFile = nil
         model.resetComposer()
     }
 
@@ -297,60 +294,9 @@ public final class SessionTranscriptStream {
         }
     }
 
-    public func retryStorage() {
-        guard showsComposer, !invalidated else { return }
-        if draft != nil { persistDraft(); return }
-        do {
-            let saved = try cache.loadDraft(sessionID)
-            draft = saved
-            model.stageDraft(saved.text)
-            for pending in saved.pending {
-                model.restoreSubmission(id: pending.id, body: pending.body, state: pending.failed == true
-                    ? .failed(reason: "The Machine rejected this steer.")
-                    : .unconfirmed(reason: "No receipt was saved on this phone."),
-                    delivery: pending.delivery ?? .immediate)
-            }
-            draftWarning = nil
-            persistDraft()
-        } catch {
-            draftWarning = "Couldn't read the saved draft or steers. They won't be overwritten. Retry to read them again."
-            Self.log.error("Couldn't read a Session's saved draft or steers")
-        }
-    }
+    public func retryStorage() { draftFile?.retryStorage() }
 
-    /// Resolve only this request against the current draft, even while the view is closed.
-    private func reconcile(_ id: String, state: SessionChatModel.Submission.State?) {
-        guard var saved = draft else { return }
-        if let index = saved.pending.firstIndex(where: { $0.id == id }) {
-            switch state {
-            case nil: saved.pending.remove(at: index)
-            case .failed: saved.pending[index].failed = true
-            default: break
-            }
-        }
-        saveDraft(saved)
-    }
-
-    public func persistDraft() {
-        if let draft { saveDraft(draft) }
-    }
-
-    @discardableResult
-    private func saveDraft(_ next: SessionTranscriptCache.Draft) -> Bool {
-        var saved = next
-        saved.text = model.draftTextForPersistence
-        if saved == draft && draftWarning == nil { return true }
-        draft = saved
-        do {
-            try cache.saveDraft(saved, sessionID: sessionID)
-            draftWarning = nil
-            return true
-        } catch {
-            draftWarning = "Couldn't save the draft or update saved steers on this phone."
-            Self.log.error("Couldn't save a Session's draft or steers")
-            return false
-        }
-    }
+    func persistDraft() { draftFile?.flush() }
 
     public func loadTurnDiffs() async throws -> [SessionTurnDiff] {
         try await client.query.sessionTurnDiffs(session: sessionID, task: route.task, machine: route.machine)
@@ -379,33 +325,15 @@ public final class SessionTranscriptStream {
     public var steer: SessionChatModel.Steer {
         { [weak self] body, requestID, delivery in
             guard let self else { throw SessionChatModel.SteerRejected("The Session closed.") }
-            let pending = try prepareSteer(body: body, requestID: requestID, delivery: delivery)
-            return try await client.steerSession(pending)
-        }
-    }
-
-    private func prepareSteer(body: String, requestID: String, delivery: SteerDeliveryMode) throws -> PendingSessionSteer {
-        guard isLive else {
-            throw SessionChatModel.SteerRejected("Wait for a live transcript.")
-        }
-        guard let task = route.task, var saved = draft else {
-            throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
-        }
-        if let pending = saved.pending.first(where: { $0.id == requestID }) {
-            // Older local steers have no Work. Keep their original local route.
-            guard pending.failed != true, pending.task == nil || pending.task == task,
-                  pending.body == body, (pending.delivery ?? .immediate) == delivery else {
-                throw SessionChatModel.SteerRejected("This steer doesn't match the saved request for this Work.")
+            guard isLive else { throw SessionChatModel.SteerRejected("Wait for a live transcript.") }
+            guard let pending = try draftFile?.prepareSteer(body: body, requestID: requestID, task: route.task, delivery: delivery) else {
+                throw SessionChatModel.SteerRejected("The Session closed.")
             }
-            return pending
+            guard pending.machineID == client.machineID else {
+                throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
+            }
+            return try await pending.send(using: client.query, machine: nil)
         }
-        let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
-                                          sessionID: sessionID, task: task, delivery: delivery)
-        saved.pending.append(pending)
-        guard saveDraft(saved) else {
-            throw SessionChatModel.SteerRejected("Couldn't save this steer on the phone. Nothing was sent.")
-        }
-        return pending
     }
 }
 
@@ -413,6 +341,7 @@ public final class SessionTranscriptStream {
 @MainActor
 @Observable
 public final class SessionChats {
+    public private(set) var reviewQueues = ReviewQueues()
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     @ObservationIgnored private var streams: [String: SessionTranscriptStream] = [:]
@@ -430,19 +359,22 @@ public final class SessionChats {
         self.cache = cache
     }
 
+    private func makeStream(_ sessionID: String, route: SessionTranscriptStream.Route) -> SessionTranscriptStream {
+        SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache,
+                                review: route.task.map { reviewQueues[WorkId($0)] }, invalidated: invalidated)
+    }
+
     public func stream(for sessionID: String, task: String) -> SessionTranscriptStream {
         let route = SessionTranscriptStream.Route.work(task)
         if let stream = streams[sessionID], stream.route == route { return stream }
         streams[sessionID]?.invalidate()
-        let stream = SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache,
-                                             invalidated: invalidated)
+        let stream = makeStream(sessionID, route: route)
         streams[sessionID] = stream
         return stream
     }
 
     public func preview(for sessionID: String, on machine: String) -> SessionTranscriptStream {
-        let preview = SessionTranscriptStream(sessionID: sessionID, route: .machine(machine), client: client,
-                                              cache: cache, invalidated: invalidated)
+        let preview = makeStream(sessionID, route: .machine(machine))
         previews.add(preview)
         return preview
     }
@@ -470,16 +402,16 @@ public final class SessionChats {
     }
 
     /// Agent tiles read already shown streams without starting any.
-    public func liveSnippet(for sessionID: String) -> AgentCard.Snippet {
+    public func liveSnippet(for sessionID: String) -> AgentSnippet {
         guard let stream = shown.first(where: { $0.sessionID == sessionID }), stream.isLive,
               let text = stream.model.reading.current?.agentSnippet else { return .none }
         return .live(text)
     }
 
-    public func cachedSnippet(for sessionID: String) async -> AgentCard.Snippet {
+    public func cachedSnippet(for sessionID: String) async -> AgentSnippet {
         guard !invalidated else { return .none }
         let cache = self.cache
-        let snippet = await Task.detached(priority: .utility) { () -> AgentCard.Snippet in
+        let snippet = await Task.detached(priority: .utility) { () -> AgentSnippet in
             guard let saved = cache.tails.load(sessionID) else { return .none }
             var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
             window.replaceTail(saved.page)
@@ -498,6 +430,7 @@ public final class SessionChats {
         shown = []
         streams.removeAll()
         previews.removeAllObjects()
+        reviewQueues = ReviewQueues()
     }
 
     public func forget() throws {

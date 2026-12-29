@@ -5,9 +5,13 @@
   "result": {
     "session_id": "session_00000000000000000000000000000001",
     "outcome": "restarted",
-    "harness": "claude",
-    "model": "sonnet",
-    "receipt": "restarted on claude:sonnet"
+    "agent": {
+      "harness": "claude",
+      "model": "sonnet",
+      "harness_label": "Claude",
+      "label": "Claude · sonnet"
+    },
+    "receipt": "Restarted on Claude · sonnet, transcript kept"
   },
   "revisions": null
 }

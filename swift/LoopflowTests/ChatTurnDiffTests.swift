@@ -34,12 +34,15 @@ struct ChatTurnDiffTests {
     }
 
     @Test func forkOutcomeOpensTheAnsweredURL() throws {
-        var opened: [URL] = []
+        var links: [TerminalHyperlink] = []
         let forked = TurnFork(work: "task_2", identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
-        let view = ForkOutcomeRow(forked: forked)
-            .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { links.append($0) })
+        let view = SessionChatView(model: SessionChatModel(), actions: actions,
+                                   composerHeader: AnyView(ForkOutcomeRow(forked: forked)))
+            .environment(\.openURL, OpenURLAction { Issue.record("Fork escaped Chat: \($0)"); return .handled })
         try view.inspect().find(button: "Forked into LOO-13").tap()
-        #expect(opened == [URL(string: "loopflow://loopflow/task/LOO-13")!])
+        #expect(links == [.work(URL(string: "loopflow://loopflow/task/LOO-13")!)])
     }
 
     @Test func patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() async throws {
@@ -57,39 +60,80 @@ struct ChatTurnDiffTests {
         #expect(rows.map(\.new) == [nil, nil, 7, 8])
 
         let comments = ReviewComments()
-        let source = ReviewSelection.Source.diff(side: .new, revision: "head")
-        comments.select(path: file.path, source: source, line: 7, extend: false)
+        comments.select(path: file.path, side: .new, revision: "head", line: 7, extend: false)
         let palette = LoopflowPalette.dark
-        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, sent: [], canNote: false)
+        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: false)
             .environment(\.palette, palette).inspect()
         for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
-            let text = try view.find(text: "let scope = \"\(word) scope\"").attributedString()
-            let highlights = text.runs.filter { $0.backgroundColor != nil }
-            #expect(highlights.map { String(text.characters[$0.range]) } == [word])
-            #expect(highlights.first?.backgroundColor == fill)
-            #expect(text.runs.allSatisfy { $0.foregroundColor == nil })
+            let code = try view.find(text: "let scope = \"\(word) scope\"")
+            try expectHighlights(code, [(word, fill)])
         }
-        comments.select(path: file.path, source: source, line: 8, extend: true)
+        comments.select(path: file.path, side: .new, revision: "head", line: 8, extend: true)
         let selection = try #require(comments.selection)
         comments.draft = "Use one scope"
-        comments.add(anchor: selection.excerpt(in: file))
+        comments.pin(in: file)
         #expect(comments.items.first?.anchor == [#"let scope = "new scope""#, "scope.isEmpty"])
 
-        let chat = SessionChatModel()
+        let chat = SessionChatModel(review: comments)
         chat.apply(.available(ChatTranscript(source: .read)))
-        await chat.submit(including: comments) { body, _, _ in
+        await chat.submit { body, _, _ in
             #expect(body.contains("`main.swift:L7-8` (after, head) Use one scope"))
-            #expect(chat.sentLineNotes.isEmpty)
+            #expect(comments.sent.isEmpty)
             throw URLError(.networkConnectionLost)
         }
         #expect(comments.items.isEmpty)
-        #expect(chat.sentLineNotes.isEmpty)
+        #expect(comments.sent.isEmpty)
         let pending = try #require(chat.submissions.last)
         chat.apply(.init(steerID: "stored", sentence: "Saved"), forRequest: pending.id)
-        #expect(chat.sentLineNotes.first?.0.original == selection)
-        let sent = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments,
-                                    sent: chat.sentLineNotes, canNote: false)
+        #expect(comments.sent.first?.note.original == selection)
+        let sent = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: false)
         _ = try sent.inspect().find(text: "Use one scope")
+        let at = try #require(comments.sent.first?.at)
+        _ = try sent.inspect().find(text: "Sent \(at.formatted(date: .omitted, time: .shortened))")
+
+        comments.selection = selection
+        comments.draft = "Terminal note"
+        comments.pin(in: file)
+        comments.insert(route: .terminal) { _ in true }
+        let inserted = try #require(comments.sent.last?.at)
+        _ = try sent.inspect().find(text: "Inserted \(inserted.formatted(date: .omitted, time: .shortened))")
+    }
+
+    @Test func extendingAcrossSidesOrRevisionsStartsANewRange() {
+        let comments = ReviewComments()
+        comments.select(path: "main.swift", side: .old, revision: "base", line: 2, extend: false)
+        comments.select(path: "main.swift", side: .new, revision: "base", line: 4, extend: true)
+        #expect(comments.selection?.reference == "`main.swift:L4` (after, base) ")
+
+        comments.select(path: "main.swift", side: .new, revision: "head", line: 8, extend: true)
+        #expect(comments.selection?.reference == "`main.swift:L8` (after, head) ")
+    }
+
+    @Test func wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() throws {
+        let tail = String(repeating: "x", count: 1_200)
+        let prefix = String(repeating: "y", count: 997) + "🌱" // 999 UTF-16 units
+        let file = try #require(ReviewDiff.parse("""
+        diff --git a/data b/data
+        --- a/data
+        +++ b/data
+        @@ -1 +1,3 @@
+        -old \(tail)
+        +new \(tail)
+        +\(prefix)👩‍💻end
+        +\(prefix)!
+
+        """).files.first)
+        #expect(file.rows.dropFirst().map(\.text) == file.lines.map(\.text))
+        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: nil, canNote: false)
+            .inspect()
+        for line in ["old \(tail)", "new \(tail)"] {
+            let code = try view.find(text: line.prefix(1_000) + " …")
+            try expectHighlights(code, [])
+        }
+        _ = try view.find(text: "\(prefix) …")
+        _ = try view.find(text: "\(prefix)!")
+        let selection = ReviewSelection(path: file.path, side: .new, revision: "head", first: 1, last: 2)
+        #expect(selection.excerpt(in: file) == ["new \(tail)", "\(prefix)👩‍💻end"])
     }
 
     @Test func recordedRetryHidesOnlyThePromptUntilOpened() throws {
@@ -102,7 +146,7 @@ struct ChatTurnDiffTests {
                   provenance: .retried(step: "test", reason: "Timeout")),
         ])))
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in })
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
         let view = SessionChatView(model: model, actions: actions)
         let contents = try view.inspect()
         _ = try contents.find(text: "Retried after step failed")

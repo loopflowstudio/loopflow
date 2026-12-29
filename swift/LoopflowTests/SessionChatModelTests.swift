@@ -27,6 +27,44 @@ struct SessionChatModelTests {
         #expect(model.canSubmit == cancel)
     }
 
+    @Test func resettingOneChatKeepsOtherSessionsSentTints() async throws {
+        let comments = ReviewComments()
+        let first = SessionChatModel(review: comments)
+        let second = SessionChatModel(review: comments)
+        for (line, chat) in [(1, first), (2, second)] {
+            chat.apply(.available(ChatTranscript(source: .read)))
+            let range = ReviewSelection(path: "retry", side: .new, revision: "head", first: line, last: line)
+            comments.items = [ReviewComment(selection: range, text: "Wait here", anchor: ["wait()"])]
+            await chat.submit { _, id, _ in .init(steerID: id, sentence: "Saved") }
+        }
+        #expect(comments.sent.count == 2)
+        first.resetComposer()
+        #expect(comments.deliveries.map(\.id) == second.submissions.map(\.id))
+        #expect(comments.sent.count == 1)
+    }
+
+    @Test func heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() async throws {
+        let comments = ReviewComments()
+        let model = SessionChatModel(review: comments)
+        let range = ReviewSelection(path: "retry", side: .new, revision: "head", first: 1, last: 1)
+        let note = ReviewComment(selection: range, text: "Wait here", anchor: ["wait()"])
+        let text = ReviewComment.message([note])
+        let reject: SessionChatModel.Steer = { _, _, _ in throw SessionChatModel.SteerRejected("Unavailable") }
+        comments.items = [note]
+        model.beginWaking()
+        await model.submit(using: reject)
+        let held = try #require(model.submissions.first)
+        #expect(comments.deliveries.first?.id == held.id && comments.sent.isEmpty)
+        model.stopWaitingForMachine()
+        #expect(comments.deliveries.isEmpty && model.draft == text)
+
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = ""
+        comments.items = [note]
+        await model.submit(using: reject)
+        #expect(comments.deliveries.isEmpty && model.draft == text)
+    }
+
     @Test func cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() async throws {
         let (model, controller) = ContinuityMachine().chat("Mac")
         defer { controller.stop() }
@@ -78,25 +116,29 @@ struct SessionChatModelTests {
         #expect(model.lastSeenKey == latest.key)
     }
 
-    @Test(arguments: [SessionSwitchOutcome.switchedLive, .restarted, .afterTurn, .updatedForNextStart])
-    func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(outcome: SessionSwitchOutcome) async throws {
+    @Test(arguments: [
+        (SessionSwitchOutcome.alreadyActive, HarnessModel.piOpus, "Already on Pi · anthropic/opus" as String?),
+        (.switchedLive, .piSonnet, "live receipt from server"),
+        (.restarted, .openCodeSonnet, "restart receipt from server"),
+        (.afterTurn, .claudeSonnet, "after-turn receipt from server"),
+        (.updatedForNextStart, .claudeSonnet, "next-open receipt from server"),
+        (.restarted, .openCodeSonnet, nil),
+    ])
+    func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(
+        _ outcome: SessionSwitchOutcome, _ target: HarnessModel, _ receipt: String?
+    ) async throws {
         let model = SessionChatModel()
         let active = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
-                                       harness: "pi", model: "anthropic/opus",
-                                       modelSwitch: outcome == .updatedForNextStart ? nil : .liveModelSwitch)
+                                       agent: .piOpus, modelSwitch: outcome == .updatedForNextStart ? nil : .liveModelSwitch)
         model.apply(.available(ChatTranscript(source: .read, session: active)))
         model.draft = "Finish the"
         let attachment = ChatAttachment.shell(command: "pwd", output: "/tmp", exitCode: 0, truncated: false)
         model.composerDraft.attachments.append(attachment)
-        let target = outcome == .switchedLive ? "pi" : outcome == .restarted ? "opencode" : "claude"
-        let nextModel = target == "claude" ? "sonnet" : "anthropic/sonnet"
-        let result = try JSONDecoder().decode(SessionSwitchResult.self, from: Data("""
-            {"session_id":"session","outcome":"\(outcome.rawValue)","harness":"\(target)",
-             "model":"\(nextModel)","receipt":"continues on claude:sonnet"}
-            """.utf8))
+        let result = SessionSwitchResult(sessionId: "session", outcome: outcome, agent: target, receipt: receipt)
         let confirmed = outcome == .restarted || outcome == .afterTurn
-        await model.switchAgent("\(target):\(nextModel)", label: "Sonnet", confirmed: confirmed, session: active) { agent, confirm in
-            #expect(agent == "\(target):\(nextModel)")
+        let spec = "\(target.harness):\(try #require(target.model))"
+        await model.switchAgent(spec, confirmed: confirmed, session: active) { agent, confirm in
+            #expect(agent == spec)
             #expect(confirm == confirmed)
             #expect(model.switchingAgent)
             #expect(model.session == active)
@@ -104,16 +146,14 @@ struct SessionChatModelTests {
             if outcome == .restarted {
                 // The replacement can report its live socket before the write returns.
                 let replacement = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
-                                                    harness: target, model: nextModel, modelSwitch: .liveModelSwitch)
+                                                    agent: result.agent, modelSwitch: .liveModelSwitch)
                 model.apply(.available(ChatTranscript(source: .read, session: replacement)))
             }
             return result
         }
-        #expect(model.session?.harness == (outcome == .afterTurn ? active.harness : target))
-        #expect(model.session?.model == (outcome == .afterTurn ? active.model : nextModel))
-        if outcome == .switchedLive {
-            #expect(model.switchFeedback == .receipt("Switched to Sonnet · same process, draft kept"))
-        }
+        #expect(model.session?.agent == (outcome == .afterTurn ? active.agent : result.agent))
+        let feedback = outcome == .alreadyActive ? nil : receipt
+        #expect(model.switchFeedback == feedback.map(SessionChatModel.SwitchFeedback.receipt))
         if outcome == .restarted { #expect(model.session?.modelSwitch == .liveModelSwitch) }
         #expect(model.draft == "Finish the draft.")
         #expect(model.composerDraft.attachments == [attachment])
@@ -124,10 +164,12 @@ struct SessionChatModelTests {
     @Test func rejectedSwitchLeavesTheObservedAgentAndDraftInPlace() async {
         let model = SessionChatModel()
         let active = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
-                                       harness: "opencode", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+                                       agent: .init(harness: "opencode", model: "anthropic/opus",
+                                                    harnessLabel: "OpenCode", label: "OpenCode · anthropic/opus"),
+                                       modelSwitch: .liveModelSwitch)
         model.apply(.available(ChatTranscript(source: .read, session: active)))
         model.draft = "Keep this"
-        await model.switchAgent("opencode:anthropic/sonnet", label: "Sonnet", confirmed: false, session: active) { _, _ in
+        await model.switchAgent("opencode:anthropic/sonnet", confirmed: false, session: active) { _, _ in
             throw RegistryQueryError("Provider credentials are unavailable.")
         }
         #expect(model.session == active)
@@ -589,22 +631,25 @@ struct SessionChatModelTests {
         model.citeFocusedTurn()
         model.draft = "compare @a with @b"
         let cited = model.composerDraft
+        let originalID = model.draftID
         #expect(cited.attachments == [.quote(text: "Use the queue\nthen check it.", source: reply.key)])
         model.toggleStash()
         #expect(model.composerDraft.isEmpty)
         model.draft = "typed in between"
         model.toggleStash()
-        #expect(model.stash?.text == "typed in between")
+        #expect(model.stash?.draft.text == "typed in between")
         #expect(model.composerDraft == cited)
 
-        await model.submit { body, _, _ in
+        await model.submit { body, requestID, _ in
+            #expect(requestID == originalID)
             #expect(body == "> Use the queue\n> then check it.\n\ncompare @a with @b")
             #expect(model.composerDraft.isEmpty)
             throw SessionChatModel.SteerRejected("Session unavailable")
         }
         #expect(model.composerDraft == cited)
         #expect(model.submissions.last?.draft == cited)
-        #expect(model.stash?.text == "typed in between")
+        #expect(model.draftID != nil && model.draftID != originalID)
+        #expect(model.stash?.draft.text == "typed in between")
         #expect(!model.recallLastPrompt())
         model.resetComposer()
         #expect(model.composerDraft.isEmpty)

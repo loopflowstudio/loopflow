@@ -10,9 +10,9 @@ struct MobileReadyView: View {
     private var hasRecovery: Bool { ready.warning != nil || !ready.receipts.isEmpty }
     let retry: () -> Void
     let open: (MobileTask) -> Void
+    let openDeepLink: (URL) -> Void
     @State private var opening: MobileTask?
     @State private var selected: Entry?
-    @State private var previewingSession = false
     @Environment(\.palette) private var palette
 
     struct Entry: Identifiable {
@@ -24,22 +24,18 @@ struct MobileReadyView: View {
     }
 
     var body: some View {
+        let reports = ready.reports
         NavigationStack {
             List {
                 CheckpointReceipts(feed: feed, visible: visible && selected == nil)
                     .listRowBackground(palette.stage)
-                ForEach(ready.reports.keys.sorted(), id: \.self) { machine in
-                    if let report = ready.reports[machine] {
+                ForEach(reports.keys.sorted(), id: \.self) { machine in
+                    if let report = reports[machine] {
                         let works = report.state?.works ?? []
-                        if !works.isEmpty || !report.stateReach.isLive {
+                        let staleness = report.staleness
+                        if !works.isEmpty || staleness != nil {
                             Section {
-                                MobileListHeading(title: report.label)
-                                if !report.stateReach.isLive {
-                                    Text(report.stateReach.freshness(observedAt: report.state?.observedAt))
-                                        .font(Typography.meta)
-                                        .foregroundStyle(palette.textSecondary)
-                                        .listRowBackground(palette.stage)
-                                }
+                                MobileListHeading(title: report.label, detail: staleness)
                                 ForEach(works, id: \.workId) { work in
                                     let entry = Entry(machine: machine, title: feed.workTitle(work.workId) ?? "Work", work: work)
                                     Button { selected = entry } label: {
@@ -60,21 +56,21 @@ struct MobileReadyView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(palette.stage)
+            .ground(\.stage)
             .overlay {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
-                } else if !hasRecovery, let failure = ready.failure, ready.reports.isEmpty {
+                } else if !hasRecovery, let failure = ready.failure, reports.isEmpty {
                     StateView("Couldn’t load Waiting", sentence: failure) {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                 } else if !hasRecovery && ready.loaded && ready.failure == nil
-                            && ready.reports.values.allSatisfy({ $0.stateReach.isLive && $0.state?.works.isEmpty == true }) {
+                            && reports.values.allSatisfy({ $0.stateReach.isLive && $0.state?.works.isEmpty == true }) {
                     StateView("Nothing waiting")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let failure = ready.failure, !ready.reports.isEmpty || hasRecovery {
+                if let failure = ready.failure, !reports.isEmpty || hasRecovery {
                     HStack {
                         MetaText(failure)
                         Spacer()
@@ -107,6 +103,27 @@ struct MobileReadyView: View {
     }
 
     func detail(_ entry: Entry) -> some View {
+        MobileReadyDetail(entry: entry, feed: feed, visible: visible) { task in
+            opening = task
+            selected = nil
+        } openDeepLink: { url in
+            selected = nil
+            openDeepLink(url)
+        }
+    }
+}
+
+private struct MobileReadyDetail: View {
+    let entry: MobileReadyView.Entry
+    let feed: TaskFeed
+    let visible: Bool
+    let open: (MobileTask) -> Void
+    let openDeepLink: (URL) -> Void
+    private var ready: MobileReadyFeed { feed.ready }
+    @State private var previewingSession = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
         let work = ready.reports[entry.machine]?.state?.works.first { $0.workId == entry.id }
         let landing = work?.workspaces.compactMap(\.landing).filter { $0.state == .blocked } ?? []
         let checkpoints = work?.waitingStops(on: entry.machine) ?? []
@@ -114,17 +131,21 @@ struct MobileReadyView: View {
             Button("Open Work") {
                 let row = feed.row(entry.id) ?? MobileTaskRow(
                     id: entry.id, title: entry.title, placements: [.init(machine: entry.machine, execution: entry.work)])
-                opening = MobileTask(row)
-                selected = nil
+                open(MobileTask(row))
             }
             .buttonStyle(LoopflowButtonStyle())
             .listRowBackground(palette.stage)
             CheckpointReceipts(feed: feed, visible: visible && !previewingSession, work: entry.id, machine: entry.machine)
                 .listRowBackground(palette.stage)
-            ForEach(checkpoints) { target in
-                ReadyCheckpointView(target: target, ready: ready)
-                    .listRowBackground(palette.stage)
+            Group {
+                ForEach(checkpoints) { target in
+                    ReadyCheckpointView(target: target, ready: ready)
+                }
+                if let callout = feed.checkoutCallout(for: entry.id) {
+                    callout
+                }
             }
+            .listRowBackground(palette.stage)
             ForEach(landing, id: \.id) { landing in
                 Text(landing.sentence).listRowBackground(palette.stage)
             }
@@ -132,7 +153,7 @@ struct MobileReadyView: View {
                 Section("Conversations") {
                     ForEach(entry.work.sessions, id: \.id) { session in
                         NavigationLink(session.title) {
-                            ReadySessionView(entry: entry, session: session, feed: feed)
+                            ReadySessionView(entry: entry, session: session, feed: feed, openWork: openDeepLink)
                                 .onAppear { previewingSession = true }
                                 .onDisappear { previewingSession = false }
                         }
@@ -142,7 +163,7 @@ struct MobileReadyView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(palette.stage)
+        .ground(\.stage)
         .onAppear { ready.checkPending() }
         .navigationTitle(entry.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -253,17 +274,19 @@ private struct ReadySessionView: View {
     let entry: MobileReadyView.Entry
     let session: SessionStatus
     let feed: TaskFeed
+    let openWork: (URL) -> Void
+    @Environment(\.openURL) private var openURL
     @State private var stream: SessionTranscriptStream?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             if let stream {
+                let links = MobileLinks(notices: feed.notices,
+                    files: .unavailable("Choose Open Work to view files."), openWork: openWork,
+                    leave: { [openURL] in openURL($0) })
                 SessionChatContainerView(feed: feed, stream: stream, session: nil, machine: nil,
-                                         checkout: nil, directory: { nil }, pullRequest: nil,
-                                         openFile: { _ in
-                    feed.notices.post(Notice("Choose Open Work to view files."))
-                }, visible: true)
+                                         pullRequest: nil, links: links, visible: true)
             } else {
                 ProgressView()
             }

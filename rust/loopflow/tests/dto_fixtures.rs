@@ -53,7 +53,15 @@ fn session_switch_requires_outcome_and_keeps_nullable_fields() {
     let mut missing = wire.clone();
     missing.as_object_mut().unwrap().remove("outcome");
     assert!(from_value::<SessionSwitchResult>(missing).is_err());
-    for field in ["model", "receipt"] {
+    let mut default_model = wire.clone();
+    default_model["agent"]["model"] = Value::Null;
+    assert!(from_value::<SessionSwitchResult>(default_model.clone()).is_ok());
+    default_model["agent"]
+        .as_object_mut()
+        .unwrap()
+        .remove("model");
+    assert!(from_value::<SessionSwitchResult>(default_model).is_err());
+    for field in ["agent", "receipt"] {
         let mut nullable = wire.clone();
         nullable[field] = Value::Null;
         assert!(from_value::<SessionSwitchResult>(nullable.clone()).is_ok());
@@ -129,6 +137,27 @@ fn session_live_tail_requires_nullable_lines() {
 }
 
 #[test]
+fn session_draft_writes_require_a_nullable_id() {
+    use loopflow::server::wire::ServerOperation;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    for fixture in [
+        include_str!("../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
+        include_str!(
+            "../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff.json"
+        ),
+    ] {
+        let mut operation = from_str::<Value>(fixture).unwrap()["operation"].take();
+        let parsed = from_value::<ServerOperation>(operation.clone()).unwrap();
+        assert_eq!(to_value(parsed).unwrap(), operation);
+        operation["draft_id"] = Value::Null;
+        assert!(from_value::<ServerOperation>(operation.clone()).is_ok());
+        operation.as_object_mut().unwrap().remove("draft_id");
+        assert!(from_value::<ServerOperation>(operation).is_err());
+    }
+}
+
+#[test]
 fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() {
     use loopflow_model::contract::{SessionContinuity, SessionDraftClaim};
     use serde_json::{from_str, from_value, to_value, Value};
@@ -146,7 +175,10 @@ fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() 
         to_value(from_value::<SessionContinuity>(wire.clone()).unwrap()).unwrap(),
         wire
     );
-    for field in ["machine_id", "draft", "handoff", "claimed_draft_revision"] {
+    let mut missing_id = wire.clone();
+    missing_id["draft"].as_object_mut().unwrap().remove("id");
+    assert!(from_value::<SessionContinuity>(missing_id).is_err());
+    for field in ["machine_id", "draft", "handoff", "claimed_draft_id"] {
         let mut missing = wire.clone();
         missing[field] = Value::Null;
         assert!(from_value::<SessionContinuity>(missing.clone()).is_ok());
@@ -158,6 +190,10 @@ fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() 
     ))
     .unwrap();
     let claim: SessionDraftClaim = from_value(answer["result"].clone()).unwrap();
+    assert_eq!(
+        claim.continuity.claimed_draft_id.as_ref(),
+        Some(&claim.continuity.draft.as_ref().unwrap().id)
+    );
     assert!(!format!("{claim:?}").contains(&claim.text.0));
     assert_eq!(to_value(claim).unwrap(), answer["result"]);
     let mut leaked = wire;
@@ -363,6 +399,7 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.work_id, files.diff.work_id);
     assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
+    assert_required_keys(&files.find, &["paths", "truncated"]);
     assert_required_keys(&files.diff, &["head_commit", "path"]);
     assert_required_keys(&files.changes.files[0], &["old_path", "lines"]);
     assert_eq!(files.changes.commits[0].parent, files.changes.base_commit);

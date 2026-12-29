@@ -134,7 +134,7 @@ final class SessionTerminalTests: XCTestCase {
     private func terminalDeck(_ carrier: HeldTerminal, panel: MobilePanelDeck.Panel = .chat) async throws
         -> (HeldServer, MobileDeckView, TaskWorkspaceView) {
         let (server, feed, task) = try await startTask(terminal: carrier)
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         root.deck.select(task)
         root.deck.rest(on: panel)
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
@@ -148,7 +148,7 @@ final class SessionTerminalTests: XCTestCase {
         defer { workspace.terminal.close() }
         let view = try workspace.inspect().find(TerminalView.self).actualView()
         for (target, message) in [
-            ("slack://channel", "Terminal links cannot start apps. Open it yourself: slack://channel"),
+            ("slack://channel", "App link blocked · slack://channel"),
             ("https://user@example.com", "Invalid web link."),
             ("/checkout/loo-10/file", "This file reference is outside the Workspace."),
         ] {
@@ -156,6 +156,84 @@ final class SessionTerminalTests: XCTestCase {
             XCTAssertEqual(root.feed.notices.current?.text, message)
             XCTAssertNil(root.feed.notices.current?.action)
             XCTAssertNil(workspace.sheet.top)
+        }
+    }
+
+    func testRemoteTerminalDirectoryResetsWithTheSurface() async throws {
+        let (_, client, task) = try await remoteTask()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        defer { controller.link.close(); controller.terminal.close() }
+        controller.loadViewIfNeeded()
+        controller.view.layoutIfNeeded()
+        let surface = controller.terminal
+        let directory = "/checkout/loo-1/swift"
+        let report = Data("\u{1b}]7;file://remote.example\(directory)\u{7}".utf8)
+        surface.feed(report)
+        try await until { surface.reportedDirectory == directory }
+        surface.feed(Data("\u{1b}]7;\u{7}".utf8))
+        try await until { surface.reportedDirectory == nil }
+        surface.feed(report)
+        try await until { surface.reportedDirectory == directory }
+        surface.feed(report) // Still queued when the snapshot replaces the screen.
+        controller.link.render?(Data(), true)
+        XCTAssertNil(surface.reportedDirectory)
+        ghostty_app_tick(try XCTUnwrap(GhosttyRuntime.shared.app))
+        XCTAssertNil(surface.reportedDirectory)
+        controller.link.render?(report, true)
+        try await until { surface.reportedDirectory == directory }
+        surface.close()
+        XCTAssertNil(surface.reportedDirectory)
+    }
+
+    func testTerminalTapChoosesFileOrDiffFromTheReportedDirectory() async throws {
+        let cases: [(MobilePanelDeck.Panel, String, String, MobileSheetStack.Page?, [String])] = [
+            (.chat, "", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+            (.companion, "swift", "Loopflow/Foo.swift:2", .file(path: "swift/Loopflow/Foo.swift", line: 2), ["swift/Loopflow/Foo.swift"]),
+            (.companion, "swift", "src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), ["swift/src/changed.swift"]),
+            (.companion, "swift", "../src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+            (.companion, "swift", "../../outside.swift", nil, []),
+            (.companion, "src", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+        ]
+        for (panel, subdir, target, destination, probes) in cases {
+            let carrier = HeldTerminal()
+            let (server, root, workspace) = try await terminalDeck(carrier, panel: panel)
+            defer { workspace.terminal.close(); root.feed.stop() }
+            let view = root.environment(\.scenePhase, .active)
+            try await capture(view, name: "terminal-\(subdir)-\(target)") { window in
+                try await self.until { carrier.waiting }
+                try carrier.attach()
+                try await self.until { workspace.terminal.link?.state == .live }
+                let surface = try XCTUnwrap(window.firstView(GhosttySurfaceView.self))
+                let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
+                let directory = "/checkout/loo-1/\(subdir)"
+                surface.feed(Data("\u{1b}]7;kitty-shell-cwd://remote.example\(directory)\u{7}\u{1b}[5;1H\(target)".utf8))
+                surface.prepareFrame()
+                try await self.until { surface.reportedDirectory == directory }
+                if panel == .chat {
+                    let model = try XCTUnwrap(controller.chatModel)
+                    let tool = ChatItem(key: .init(sourceGen: "test", recordLocator: "1", partOrdinal: 0),
+                        content: .tool(name: "bash", effect: .runs, status: .completed, input: nil, output: nil,
+                                       duration: nil, workingDirectory: "src"))
+                    let turn = ChatTurn(key: tool.key, conversation: .init(harness: "claude", agentSessionID: "test"),
+                                        state: .ended, items: [tool])
+                    model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+                } else {
+                    XCTAssertNil(controller.chatModel)
+                }
+                self.tap(controller, row: 4)
+                guard let destination else {
+                    XCTAssertEqual(root.feed.notices.current?.text, "This file reference is outside the Workspace.")
+                    XCTAssertNil(workspace.sheet.top)
+                    return
+                }
+                try await self.until { workspace.sheet.top == destination }
+                try await self.until {
+                    guard let sheet = window.rootViewController?.presentedViewController else { return false }
+                    return workspace.terminal.link == nil && sheet.transitionCoordinator == nil
+                }
+            }
+            let observed = await server.fileReads.filter { $0.maxBytes == 0 }.map(\.path)
+            XCTAssertEqual(observed, probes)
         }
     }
 
@@ -197,7 +275,7 @@ final class SessionTerminalTests: XCTestCase {
                         XCTAssertEqual(opened?.absoluteString, url)
                     case .file:
                         self.tap(controller, row: 8)
-                        XCTAssertEqual(workspace.sheet.top, .fileReference(path: "AGENTS.md", line: 12))
+                        XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "AGENTS.md", line: 12)))
                         try await self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
                         try await self.until { workspace.terminal.link == nil }
                     case .diff:
@@ -208,7 +286,7 @@ final class SessionTerminalTests: XCTestCase {
                 }
                 if scene == .file {
                     let reads = await server.fileReads
-                    XCTAssertTrue(reads.contains("AGENTS.md"))
+                    XCTAssertTrue(reads.contains { $0.path == "AGENTS.md" })
                 }
             }
         }

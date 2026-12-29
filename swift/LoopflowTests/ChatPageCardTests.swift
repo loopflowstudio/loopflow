@@ -2,8 +2,14 @@ import Foundation
 import Testing
 @testable import Loopflow
 
+let reviewPNG = (
+    encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    digest: "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460"
+)
+
 @MainActor
 struct ChatPageCardTests {
+    private let png = reviewPNG.encoded
     let path = ".lf/scratch/explore.html"
 
     @Test func cardAndWebViewShareStateAndSendOneNote() async throws {
@@ -29,11 +35,11 @@ struct ChatPageCardTests {
         #expect(choice.selected(in: state) == ["draft-A"])
 
         comments.select(["draft  B"], for: choice, on: page)
-        let model = SessionChatModel()
+        let model = SessionChatModel(review: comments)
         model.apply(.available(ChatTranscript(source: .read)))
         model.draft = "Use this direction."
         var sent: String?
-        await model.submit(including: comments) { body, _, _ in
+        await model.submit { body, _, _ in
             sent = body
             throw URLError(.networkConnectionLost)
         }
@@ -47,7 +53,41 @@ struct ChatPageCardTests {
         #expect(comments.savedPageState(path: path)?["receipts"] != .null)
     }
 
-    private let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    @Test func documentReceivesOnlyStateItDoesNotHold() async throws {
+        let comments = ReviewComments()
+        let a = try makeBridge(comments)
+        let b = try makeBridge(comments)
+        let ready = ["type": "ready", "build_id": "build-1"]
+        func type(_ text: String) async {
+            _ = await a.reply(to: ["type": "sync", "build_id": "build-1",
+                                   "state": ["overall": text], "items": [text]])
+        }
+
+        #expect(await a.reply(to: ready) is NSNull)
+        await type("A")
+        #expect(b.takePendingState() == nil)
+        let restored = await b.reply(to: ready) as? [String: String]
+        #expect(restored == ["overall": "A"])
+        #expect(b.takePendingState() == nil)
+
+        await type("AB")
+        #expect(a.takePendingState() == nil)
+        await type("ABC")
+        #expect(a.takePendingState() == nil)
+        #expect(b.takePendingState()?["state"] as? [String: String] == ["overall": "ABC"])
+        #expect(b.takePendingState() == nil)
+
+        _ = await a.reply(to: ["type": "sync", "build_id": "build-1", "state": ["overall": "invalid"],
+                               "composites": [["src": "unknown.png"]]])
+        #expect(comments.savedPageState(path: path)?["overall"] == .string("ABC"))
+        #expect(a.takePendingState() == nil)
+
+        comments.insert(route: .terminal) { $0.contains("ABC") }
+        for document in [a, b] {
+            #expect(document.takePendingState()?["state"] is NSNull)
+            #expect(document.takePendingState() == nil)
+        }
+    }
 
     private func makeBridge(_ comments: ReviewComments) throws -> ReviewPageBridge {
         let html = try #require(snapshot(stamp).content)
@@ -74,11 +114,11 @@ struct ChatPageCardTests {
         let checkout = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: checkout) }
-        let model = SessionChatModel()
+        let model = SessionChatModel(review: comments)
         model.apply(.available(ChatTranscript(source: .read)))
         var messages = [String]()
-        await model.submit(including: comments, attachImage: { image in
-            #expect(!model.canSubmit(including: comments))
+        await model.submit(attachImage: { image in
+            #expect(!model.canSubmit)
             return try await image.save(in: checkout.path)
         }) { body, _, _ in
             messages.append(body)
@@ -92,7 +132,7 @@ struct ChatPageCardTests {
         #expect(comments.items.isEmpty && comments.composites.isEmpty)
         #expect(comments.pageReady(path: path, buildID: "build-1") == .object(["nextMark": .integer(3)]))
         model.draft = "Again"
-        await model.submit(including: comments) { body, _, _ in
+        await model.submit { body, _, _ in
             messages.append(body)
             return ChatSteerReceipt(steerID: "2", sentence: "Saved")
         }
@@ -124,22 +164,22 @@ struct ChatPageCardTests {
     }
 
     @Test func failedOrSupersededUploadsKeepTheLatestReviewAndDraft() async throws {
-        let model = SessionChatModel()
+        let comments = ReviewComments()
+        let model = SessionChatModel(review: comments)
         model.apply(.available(ChatTranscript(source: .read)))
         model.draft = "Keep this"
-        let comments = ReviewComments()
         let image = PageComposite(name: "x-marked.png", data: try #require(Data(base64Encoded: png)))
         comments.syncPage(path: path, buildID: "a", state: .object([:]), items: ["#1"], composites: [image])
         let unexpected: SessionChatModel.Steer = { _, _, _ in
             Issue.record("Sent a partial review")
             throw CancellationError()
         }
-        await model.submit(including: comments, using: unexpected)
+        await model.submit(using: unexpected)
         #expect(model.imageError != nil)
-        await model.submit(including: comments, attachImage: { _ in throw URLError(.notConnectedToInternet) }, using: unexpected)
+        await model.submit(attachImage: { _ in throw URLError(.notConnectedToInternet) }, using: unexpected)
         #expect(model.imageError == URLError(.notConnectedToInternet).localizedDescription)
         #expect(ReviewComment.message(comments.items) == "#1 ")
-        await model.submit(including: comments, attachImage: { _ in
+        await model.submit(attachImage: { _ in
             comments.syncPage(path: path, buildID: "a", state: .object([:]), items: ["#1 edited"])
             return .image(path: "old.png", byteCount: 10)
         }, using: unexpected)
@@ -149,7 +189,7 @@ struct ChatPageCardTests {
         #expect(!model.isAttachingImage)
 
         model.draft = ""
-        await model.submit(including: comments, attachImage: { _ in
+        await model.submit(attachImage: { _ in
             model.resetComposer()
             return .image(path: "old.png", byteCount: 10)
         }, using: unexpected)
@@ -159,7 +199,7 @@ struct ChatPageCardTests {
 
     @Test func webViewReadsOnlyUnchangedStampedScratchImages() async throws {
         let encoded = png
-        let digest = "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460"
+        let digest = reviewPNG.digest
         let manifest = """
         {"images":[
           {"src":"x.png","path":".lf/scratch/x.png","sha256":"\(digest)","mime":"image/png"},

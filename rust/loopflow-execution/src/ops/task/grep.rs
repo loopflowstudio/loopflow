@@ -202,11 +202,6 @@ mod tests {
         repo.create_file("scratch/catalog.md", "shared phrase\n");
 
         let inventory = TaskFileInventory::scan(repo.path()).unwrap();
-        assert_eq!(inventory.scratch, [".lf/scratch/nested/plan.md"]);
-        assert_eq!(
-            inventory.latest_scratch_page.as_deref(),
-            Some(".lf/scratch/nested/plan.md")
-        );
         let matches = search(repo.path(), &inventory, "shared phrase", false, &|| false).unwrap();
         let paths: Vec<_> = matches.hits.iter().map(|hit| hit.path.as_str()).collect();
         assert_eq!(paths, [".lf/scratch/nested/plan.md", "scratch/catalog.md"]);
@@ -235,8 +230,6 @@ mod tests {
             paths: ["binary", "gone", "invalid", "large", "link", "text"]
                 .map(String::from)
                 .into(),
-            scratch: vec![],
-            latest_scratch_page: None,
             truncated: false,
         };
         let exact = search(root.path(), &inventory, "a.b", false, &|| false).unwrap();

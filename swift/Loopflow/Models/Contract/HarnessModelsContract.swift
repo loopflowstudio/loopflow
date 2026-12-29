@@ -3,20 +3,52 @@ public enum ModelSwitchCapability: String, Codable, Sendable {
     case restartRequired = "restart_required"
 }
 
+public struct HarnessModel: Codable, Equatable, Sendable {
+    public let harness: String
+    public let model: String?
+    public let harnessLabel: String
+    public let label: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case harness, model, harnessLabel = "harness_label", label
+    }
+
+    public init(harness: String, model: String?, harnessLabel: String, label: String) {
+        self.harness = harness
+        self.model = model
+        self.harnessLabel = harnessLabel
+        self.label = label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        harness = try fields.decode(String.self, forKey: .harness)
+        model = try fields.decode(String?.self, forKey: .model)
+        harnessLabel = try fields.decode(String.self, forKey: .harnessLabel)
+        label = try fields.decode(String.self, forKey: .label)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(harness, forKey: .harness)
+        try fields.encode(model, forKey: .model)
+        try fields.encode(harnessLabel, forKey: .harnessLabel)
+        try fields.encode(label, forKey: .label)
+    }
+}
+
 public struct HarnessModelOption: Codable, Equatable, Sendable {
     public let id: String
-    public let label: String
     public let monospace: Bool
     public let isDefault: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, label, monospace, isDefault = "is_default"
+        case id, monospace, isDefault = "is_default"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
-        label = try fields.decode(String.self, forKey: .label)
         monospace = try fields.decode(Bool.self, forKey: .monospace)
         isDefault = try fields.decode(Bool.self, forKey: .isDefault)
     }
@@ -78,23 +110,23 @@ public enum SessionSwitchOutcome: String, Codable, Sendable {
     case restarted
 }
 
-public struct SessionSwitchResult: Codable, Equatable, Sendable {
+public struct SessionSwitchResult: Equatable, Sendable {
     public let sessionId: String
     public let outcome: SessionSwitchOutcome
-    public let harness: String
-    public let model: String?
+    public let agent: HarnessModel?
     public let receipt: String?
+}
 
+extension SessionSwitchResult: Codable {
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case sessionId = "session_id", outcome, harness, model, receipt
+        case sessionId = "session_id", outcome, agent, receipt
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         sessionId = try fields.decode(String.self, forKey: .sessionId)
         outcome = try fields.decode(SessionSwitchOutcome.self, forKey: .outcome)
-        harness = try fields.decode(String.self, forKey: .harness)
-        model = try fields.decode(String?.self, forKey: .model)
+        agent = try fields.decode(HarnessModel?.self, forKey: .agent)
         receipt = try fields.decode(String?.self, forKey: .receipt)
     }
 
@@ -102,8 +134,7 @@ public struct SessionSwitchResult: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(sessionId, forKey: .sessionId)
         try fields.encode(outcome, forKey: .outcome)
-        try fields.encode(harness, forKey: .harness)
-        try fields.encode(model, forKey: .model)
+        try fields.encode(agent, forKey: .agent)
         try fields.encode(receipt, forKey: .receipt)
     }
 }

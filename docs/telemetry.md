@@ -2,7 +2,7 @@
 
 Your agents have been working: launched by hand, running Tasks, landing PRs.
 This Machine keeps local turn history, transcripts collected from rentals, and
-daily and hourly usage rollups synced from your other Machines over the
+hourly usage rollups synced from your other Machines over the
 Personal hub channel. Telemetry shows what each conversation cost, what each
 command did, what is running, and whether Loopflow's own records are sound.
 Desktop's [Go → Repositories](surfaces.md#repositories) window plots these
@@ -43,26 +43,23 @@ and any recording gaps (`GAPS`).
 ### Cross-Machine usage rollups
 
 Before syncing the Personal channel, each Machine summarizes its own turns from
-`~/.lf/history.db` into daily (`(machine, UTC day, work, skill, agent)`) and
-hourly (`(machine, UTC hour, work, skill, agent)`) rollups in a single snapshot
-and sends only its own rows through the hub (including turns drained from a
-rental before it returns). Hourly rollup sync requires plan protocol v5: upgrade
-the Hub and every Machine together. Raw repository paths are normalized to
-canonical repository IDs so local paths never leave the Machine.
-Turns without a usable start time are still local evidence, but cannot go in a
-daily or hourly bucket. Each `~/.lf/history.db` carries a generation ID. If you
+`~/.lf/history.db` into UTC hourly rollups (`(machine, UTC hour, work, skill, agent)`)
+in a single snapshot and sends only its own rows through the hub (including turns
+drained from a rental before it returns). Hourly-only rollup sync requires plan
+protocol v7: upgrade the Hub and every Machine together. Raw repository paths
+are normalized to canonical repository IDs so local paths never leave the Machine.
+Turns without a usable start time are still local evidence, but cannot go in an
+hourly bucket. Each `~/.lf/history.db` carries a generation ID. If you
 remove the file while Loopflow is stopped, the recreated file starts a new
-generation. Buckets absent from that generation keep their previously synced
-spend. A Work detail combines live local history with any preserved
+generation. Hourly buckets absent from that generation keep their previously
+synced spend. A Work detail combines live local history with any preserved
 prior-generation local rollups and shows synced spend from other Machines as
-cached. New turns in the same bucket replace that bucket's previous measurement.
-A date correction within one generation retracts the old bucket when it is empty.
+cached. New turns in the same hour replace that bucket's previous measurement.
+A timestamp correction within one generation retracts the old bucket when it is empty.
 
-[Repository usage](server.md#repository-usage-and-portfolio) reads synced
-rollups even when `history.db` is unavailable. If a Machine last synced before
-protocol v5 or retained daily buckets from a lost history generation, its
-seven-day view may lack hourly turns. Check `missing_hourly_turns` before
-comparing short windows with the monthly total.
+[Repository usage](server.md#repositories-and-usage) reads synced hourly
+rollups even when `history.db` is unavailable, deriving the 24-hour, 7-day,
+and 30-day windows from the same hourly buckets.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
 Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),
@@ -269,7 +266,7 @@ running headless `implement` step looks like this:
 
 ```json
 {"session_id": "session_21fe…",
- "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null, "harness": "claude", "model": "opus", "model_switch": null},
+ "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null, "agent": {"harness": "claude", "model": "opus", "harness_label": "Claude", "label": "Claude · opus"}, "model_switch": null},
  "conversation": {
    "harness": "claude",
    "agent_session_id": "0199a213",
@@ -280,11 +277,13 @@ running headless `implement` step looks like this:
 ```
 
 Each `tool` item's `content` in `--json` carries server-classified `effect`,
-required-nullable `subject`, and required-nullable `duration_ms`:
+required-nullable `subject`, required-nullable `working_directory`, and
+required-nullable `duration_ms`:
 
 ```json
 {"kind": "tool", "name": "Read", "effect": "reads", "status": "completed",
  "subject": {"kind": "file", "text": "rust/loopflow-harness/src/transcript/mod.rs"},
+ "working_directory": null,
  "input": {"text": "rust/loopflow-harness/src/transcript/mod.rs", "total_bytes": 43, "more": null},
  "output": {"text": "…", "total_bytes": 6240, "more": "v1:chunk"},
  "duration_ms": 18}
@@ -294,19 +293,21 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   Flow steps and batches), `title`, required-nullable `skill` (for example
   `"implement"`, or `null` when absent), required-nullable `ended_at` (Unix
   seconds of recorded Session completion, else the agent's recorded end, or
-  `null` before either is recorded), and required-nullable `harness`, `model`,
-  and `model_switch` (`"live_model_switch"` when a running interactive process
+  `null` before either is recorded), and required-nullable `agent`
+  (`HarnessModel` carrying `harness`, required-nullable `model`,
+  `harness_label`, and `label`, or `null` when no harness is recorded) and
+  `model_switch` (`"live_model_switch"` when a running interactive process
   exposes its model socket and has a recorded native thread, `"restart_required"`
   when the running process must restart to change models, or `null` when the
   Session is stopped or headless). For a stopped Session with a pending
-  switch, `harness` and `model` reflect the pending target. Headless Sessions
+  switch, `agent` reflects the pending target. Headless Sessions
   with a recorded end no longer accept direct steers. Without `--json`,
   the heading shows the title and any distinct skill, marked **Headless** and,
   once ended, **Ended**.
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.
-- **Tool effect, subject, and duration.** `effect` is one of `reads`, `runs`,
+- **Tool effect and subject.** `effect` is one of `reads`, `runs`,
   `edits`, or `other`. Unrecognized and `mcp__*` tools stay `other` rather than
   being guessed as reads or edits. On Codex, where most calls run through
   `exec`, scripts calling `tools.apply_patch` are classified as `edits` while
@@ -318,7 +319,15 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   `file`, `query`, and `url` targets are omitted rather than shortened so a path
   or URL is never truncated into a different target. Without
   `--json`, `lf session transcript` prints the subject after `Tool <name>` when
-  present. `duration_ms` is always present: integer milliseconds when measured
+  present.
+- **Working directory.** For `runs` tools, `working_directory` combines the
+  recorded base (`workdir`, `cwd`, `Cwd`, `working_directory`, `workingDirectory`,
+  or Claude’s record `cwd`) with one leading literal `cd` followed by `&&` or `;`.
+  With a base of `/repo`, `cd swift && swift test` reports `"/repo/swift"`.
+  Without a base it reports `"swift"`. Later `cd` commands are ignored.
+  The field is `null` for other tool effects, unknown directories, paths over
+  1024 UTF-8 bytes, and unsupported targets such as `$VAR`, `~`, `-`, and globs.
+- **Duration.** `duration_ms` reports integer milliseconds when measured
   (`0` is a measured 0 ms call, distinct from `null`), or `null` while the tool
   is pending or running, when timestamps are missing or skewed, or when the
   provider does not record per-tool timing (Antigravity records none and emits
@@ -393,7 +402,7 @@ defaults to 90 days.
 Resumable Session inputs live in the main store separately from `history.db`, so
 deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
 without blocking Session resume, Run admission, checkpoints, or steers, and
-recreating `history.db` preserves prior synced daily and hourly rollups under their earlier
+recreating `history.db` preserves prior synced hourly rollups under their earlier
 generation instead of zeroing them out.
 
 Replay any captured request as new work (same prompt, model, and permissions,
@@ -409,7 +418,7 @@ lf session replay <run-id>
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs (`--work W`, `--current`, `--limit N`)
 lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error
-lf machine doctor             # installation, store, Loopflow history policy, lock contention, PTYs, and stray processes
+lf machine doctor             # installation, store, Loopflow history policy, disk footprint, lock contention, PTYs, and stray processes
 lf machine doctor --plan      # read-only check of repository planning
 lf machine doctor --retention # what providers (Claude, Codex, OpenCode, Pi) still keep in their native transcripts
 lf machine doctor --disk      # read-only Loopflow disk accounting and prune preview
@@ -418,8 +427,12 @@ lf machine doctor --prune     # reclaim expired Loopflow history, captures, stal
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
 `--json`) and lists any stray agent processes left behind after a crash so you
-can inspect and stop them by PID. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
-for the files and worktrees covered by `--prune`.
+can inspect and stop them by PID.
+
+For allocated bytes by category and scan status, run
+`lf machine doctor --json | jq .footprint`. The check warns above 10 GiB or
+when the scan is incomplete. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+for the paths counted and what `--prune` removes.
 
 ## Reference
 

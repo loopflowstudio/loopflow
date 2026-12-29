@@ -22,8 +22,7 @@ public struct ThemeFile: Sendable {
         ("text-secondary", \.textSecondary), ("text-tertiary", \.textTertiary), ("link-ink", \.linkInk), ("emphasis-ink", \.emphasisInk),
         ("accent", \.accent), ("accent-hover", \.accentHover), ("accent-pressed", \.accentPressed),
         ("accent-text", \.accentText), ("accent-ink", \.accentInk),
-        ("work-selected-fill", \.workSelectedFill),
-        ("work-selected-text", \.workSelectedText), ("work-selected-secondary-text", \.workSelectedSecondaryText),
+        ("text-selection-fill", \.textSelectionFill), ("text-selection-ink", \.textSelectionInk),
         ("selection-fill", \.selectionFill.rgb),
         ("working-ink", \.workingTone.inkRGB), ("working-fill", \.workingTone.fillRGB),
         ("warning-ink", \.warningTone.inkRGB), ("warning-fill", \.warningTone.fillRGB),
@@ -35,8 +34,13 @@ public struct ThemeFile: Sendable {
     ]
     /// Keys an earlier release wrote. `waiting` was one role for warnings and
     /// availability; its colors stay with the warning role it mostly served.
-    public static let retiredRoles = ["loopflow-waiting-ink": "loopflow-warning-ink",
-                                      "loopflow-waiting-fill": "loopflow-warning-fill"]
+    public static let retiredRoles = [
+        "loopflow-waiting-ink": "loopflow-warning-ink",
+        "loopflow-waiting-fill": "loopflow-warning-fill",
+        "loopflow-work-selected-fill": "loopflow-text-selection-fill",
+        "loopflow-work-selected-text": "loopflow-text-selection-ink",
+    ]
+    private static let removedRoles: Set<String> = ["loopflow-titlebar", "loopflow-work-selected-secondary-text"]
     private static let terminalKeys: [(key: String, path: WritableKeyPath<TerminalPalette, ThemeRGB> & Sendable)] = [
         ("background", \.background), ("foreground", \.foreground), ("cursor-color", \.cursor),
         ("cursor-text", \.cursorText), ("selection-background", \.selectionBackground),
@@ -80,7 +84,7 @@ public struct ThemeFile: Sendable {
         guard data.count <= maximumBytes else { throw ThemeError("Theme exceeds 256 KiB.") }
         guard let source = String(data: data, encoding: .utf8) else { throw ThemeError("Theme must be UTF-8 text.") }
         var colors: [String: ThemeRGB] = [:]
-        var roles: [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB] = [:]
+        var roles = GhosttyThemeMapping.RoleOverrides()
         var indexed: [Int: ThemeRGB] = [:]
         var appearance: Bool?
         var opacity: Double?
@@ -131,7 +135,7 @@ public struct ThemeFile: Sendable {
                 roles[role.path] = try rgb(value, line: line, key: key)
             } else if let renamed = retiredRoles[key] {
                 diagnostics.append("Line \(line): \(key) is now \(renamed); not applied.")
-            } else if key == "loopflow-titlebar" {
+            } else if removedRoles.contains(key) {
                 diagnostics.append("Line \(line): \(key) was retired; not applied.")
             } else {
                 diagnostics.append("Line \(line): omitted \(key) (themes import only colors).")
@@ -168,20 +172,8 @@ public struct ThemeFile: Sendable {
         var ansi = (0..<16).map { indexed[$0] ?? preset[$0] }
         ansi += TerminalPalette.xtermExtended
         for (index, value) in indexed where index >= 16 { ansi[index] = value }
-        var palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi, dark: dark)
-        let derivedStage = palette.stage
-        for (path, value) in roles { palette[keyPath: path] = value }
-        if roles[\.desk] == nil, palette.stage != derivedStage { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
-        if roles[\.linkInk] == nil { palette.linkInk = palette.text }
-        if roles[\.selectionFill.rgb] == nil { palette.selectionFill.rgb = palette.text }
-        let inks = [palette.text, palette.textSecondary]
-        if roles[\.diffAdded] == nil {
-            palette.diffAdded = GhosttyThemeMapping.diffFill(seed: ansi[2], stage: palette.stage, inks: inks)
-        }
-        if roles[\.diffRemoved] == nil {
-            palette.diffRemoved = GhosttyThemeMapping.diffFill(seed: ansi[1], stage: palette.stage, inks: inks)
-        }
-        if let opacity { palette.selectionFill.opacity = opacity }
+        let palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi,
+                                                 dark: dark, roles: roles, rowOpacity: opacity)
 
         let cursor = colors["cursor-color"] ?? palette.accentInk
         let selection = colors["selection-background"] ?? foreground

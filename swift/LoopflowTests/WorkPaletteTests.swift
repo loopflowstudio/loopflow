@@ -28,11 +28,13 @@ struct WorkPaletteTests {
         for tone in [WorkTone.available, .warning, .failure, .stopped] {
             #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
         }
-        let workSelection = rgb(palette.workSelectedFill, environment)
-        for ink in [palette.workSelectedText, palette.workSelectedSecondaryText] {
-            #expect(ratio(rgb(ink, environment), workSelection) >= 4.5)
+        let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
+        let colors = palette.definition
+        #expect(colors.textSelectionPaint.over(colors.stage) == colors.textSelectionFill)
+        #expect(definition.readabilityErrors.isEmpty, "\(theme): \(definition.readabilityErrors)")
+        for selected in colors.selectedTextBackgrounds {
+            #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(selected.css)")
         }
-        #expect(definition.terminal.readabilityErrors.isEmpty)
         for surface in surfaces {
             let base = rgb(surface, environment)
             #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
@@ -62,7 +64,6 @@ struct WorkPaletteTests {
             let line = composite(rgb(noted.fill, environment), over: base)
             #expect(ratio(rgb(noted.gutter, environment), line) >= 4.5, "\(theme): selected diff line")
         }
-        let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         let added = DiffSurface.Row(old: nil, new: 1, text: "added")
         let removed = DiffSurface.Row(old: 1, new: nil, text: "removed")
         for (row, highlight) in [(added, palette.diffAdded), (removed, palette.diffRemoved)] {
@@ -153,17 +154,19 @@ struct WorkPaletteTests {
         #expect(palette.available != palette.warning, "availability is not a warning")
     }
 
-    @Test("Idle stays quiet in a theme with vivid availability ink")
-    @MainActor
-    func quietIdleRow() throws {
-        let contents = "background=171924\nforeground=CAD2EF\nloopflow-available-ink=#FF8CF0"
-        let palette = try ThemeFile.parse(Data(contents.utf8), name: "Vivid").theme.palette
-        #expect(palette.available != palette.textSecondary)
-        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(.idle, sentence: nil))
+    @Test @MainActor func taskRowsUseTheReportedWordAndOmitIdleStatus() throws {
+        let rows = try JSONDecoder().decode([WorkExecution].self, from: loadFixtureData("contract_work_executions.json"))
+        let idle = try #require(rows.first { $0.status == .idle })
+        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(idle)).inspect()
+        #expect(try row.findAll(ViewType.Text.self).map { try $0.string() } == ["Draft"])
+        #expect(row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.isEmpty)
+
+        var failed = try #require(rows.first { $0.failed })
+        failed.statusWord = "Xyzzy"
+        let palette = LoopflowPalette.dark
+        let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
             .environment(\.palette, palette).inspect()
-        #expect(try row.find(text: "Idle").attributes().foregroundColor() == palette.textSecondary)
-        let dots = row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }
-        #expect(dots.isEmpty)
+        #expect(try failure.find(text: "Xyzzy").attributes().foregroundColor() == palette.failure)
     }
 
     @Test("Status chip colors follow the supplied palette, independently of native appearance")
@@ -189,7 +192,7 @@ struct WorkPaletteTests {
         #expect(palette.keyboardFocus != palette.selectionEdge)
         #expect(palette.keyboardFocus != palette.failure)
         for focused in [false, true] {
-            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(.waiting, sentence: nil))
+            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
                 .keyboardFocusRing(focused)
                 .modifier(AppAppearance(appearance: appearance))
             let inspected = try row.inspect()

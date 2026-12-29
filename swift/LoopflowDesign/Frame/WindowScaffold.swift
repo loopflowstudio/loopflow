@@ -7,7 +7,6 @@ public struct WindowScaffold<Header: View, SidebarHeader: View, Sidebar: View, C
     private let sidebar: Sidebar
     private let canvas: Canvas
     @Environment(\.windowMetrics) private var metrics
-    @Environment(\.palette) private var palette
 
     public init(sidebarVisible: Bool, header: Header,
                 @ViewBuilder sidebarHeader: () -> SidebarHeader,
@@ -35,7 +34,7 @@ public struct WindowScaffold<Header: View, SidebarHeader: View, Sidebar: View, C
                     .padding(.leading, sidebarVisible ? 0 : Spacing.gutter)
             }
         }
-        .background(palette.desk)
+        .ground(\.desk)
         .containerShape(UnevenRoundedRectangle(
             topLeadingRadius: 0, bottomLeadingRadius: metrics.bottomTrailingCornerRadius,
             bottomTrailingRadius: metrics.bottomTrailingCornerRadius, topTrailingRadius: 0))

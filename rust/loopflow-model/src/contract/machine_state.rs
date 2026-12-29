@@ -46,6 +46,8 @@ pub struct RepositoryRegistration {
     pub repository_id: WorkId,
     pub path: String,
     pub standing: RegistrationStanding,
+    /// Whether launch can use this registration at the time of the reading.
+    pub launchable: bool,
     /// Canonical checkouts whose Git locator matches this missing registration.
     pub found_at: Vec<String>,
     pub sentence: String,
@@ -122,6 +124,9 @@ pub struct WorkExecution {
     pub status: WorkExecutionStatus,
     /// A stopped Run failed or an active Workspace has a CI incident.
     pub failed: bool,
+    /// Display word for the Run status, null while idle.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub status_word: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
     /// The live agent running the primary Run's current step on this Machine while this Work is working.
@@ -158,6 +163,16 @@ pub enum WorkExecutionStatus {
 }
 
 impl WorkExecutionStatus {
+    pub const fn word(self, failed: bool) -> Option<&'static str> {
+        match self {
+            Self::Waiting => Some("Waiting"),
+            Self::Working => Some("Working"),
+            Self::Stopped if failed => Some("Failed"),
+            Self::Stopped => Some("Stopped"),
+            Self::Idle => None,
+        }
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Waiting => "waiting",

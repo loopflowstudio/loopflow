@@ -8,26 +8,6 @@ extension Work {
     }
 }
 
-extension WorkExecution {
-    var statusMark: StatusDot.Mark {
-        switch status {
-        case .waiting: .filled(.warning)
-        case .working: .hollow
-        case .stopped: failed ? .filled(.failure) : .muted
-        case .idle: .none
-        }
-    }
-
-    var statusWord: String? {
-        switch status {
-        case .waiting: "Waiting"
-        case .working: "Working"
-        case .stopped: failed ? "Failed" : "Stopped"
-        case .idle: nil
-        }
-    }
-}
-
 struct UnboundRow {
     let place: ViewAddress.Place
     let title: String
@@ -128,7 +108,7 @@ struct WorkOutlinerView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            InputField(WorkSearchIndex.placeholder, text: $window.portfolioSearch, leadingIcon: "magnifyingglass")
+            InputField.search(WorkSearchIndex.placeholder, text: $window.portfolioSearch)
                 .accessibilityIdentifier("work-tree-filter")
                 .frame(minWidth: 124, maxWidth: 320)
         }

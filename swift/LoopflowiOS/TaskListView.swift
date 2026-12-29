@@ -9,8 +9,9 @@ import LoopflowMobile
 @Observable
 final class TaskFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
-    private(set) var tasks: Reading<MobileWorkTree> = .loading {
+    private var tasks: Reading<MobileWorkTree> = .loading {
         didSet {
+            cachedTree = nil
             notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
         }
@@ -21,8 +22,27 @@ final class TaskFeed {
     /// The app's one Notice.
     let notices = NoticeCenter()
     let sessionChats: SessionChats
+    var reviewQueues: ReviewQueues { sessionChats.reviewQueues }
     let ready: MobileReadyFeed
-    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
+    private var readingLink: Int?
+    @ObservationIgnored private var cachedTree: MobileWorkTree?
+
+    var tree: MobileWorkTree? {
+        if let current = tasks.current, pendingChanges.isCurrent(readingLink) { return current }
+        if cachedTree == nil { cachedTree = tasks.value?.cached }
+        return cachedTree
+    }
+
+    var machines: [String: MachineReport] { tree?.machines ?? [:] }
+    var machineLabels: [String: String] { tree?.machineLabels ?? [:] }
+
+    var liveMachines: Set<String> {
+        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
+    }
+
+    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(
+        client: client, changes: pendingChanges, notices: notices
+    ) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
     var search = ""
@@ -42,7 +62,6 @@ final class TaskFeed {
     @ObservationIgnored private var waiting: Interaction?
     let client: RemoteMobileClient
     @ObservationIgnored private var observation: RemoteTaskObservation?
-    @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     private enum Lifetime { case active, replaced, forgetting, forgotten }
     @ObservationIgnored private var lifetime = Lifetime.active
@@ -55,8 +74,14 @@ final class TaskFeed {
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
-    var tree: MobileWorkTree? { tasks.value }
-    var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
+    func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
+        MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
+            self.tree?.destinations(on: self.client.machineID)
+        }, refresh: {
+            await self.refresh()
+            if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
+        })
+    }
 
     func workTitle(_ work: WorkId) -> String? {
         ready.titles[work] ?? tree?.rows[work]?.title
@@ -92,7 +117,7 @@ final class TaskFeed {
                 || row.identifier?.localizedStandardContains(term) == true
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
-        guard term.isEmpty, !failed, pendingChanges.link == .connected else { return ([], rows) }
+        guard term.isEmpty else { return ([], rows) }
         let agents = tree.agents(under: scope) { pendingChanges.apply(to: $0, readAt: tasks.readAt) }
         return (agents, rows)
     }
@@ -123,19 +148,15 @@ final class TaskFeed {
     }
 
     func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
-        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show) { [weak self] in
+        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show, inline: ready.refusals) { [weak self] in
             try? await self?.observation?.refresh()
         }
-    }
-
-    /// A read failed: the list keeps what it showed.
-    private func failed(_ message: String) {
-        tasks = tasks.failed(message)
     }
 
     func start() async {
         guard lifetime == .active else { return }
         client.reportControlLink(to: pendingChanges)
+        ready.checkPending()
         stop()
         let current = generation
         waiting = requested ?? Perf.begin("find_work", scenario: filter.rawValue)
@@ -154,23 +175,20 @@ final class TaskFeed {
             tasks = .loading
             receivedAt = nil
         }
-        let observation = InteractionTrace.$current.withValue(waiting) {
-            client.observeTasks()
-        }
-        self.observation = observation
-        submissions.reconcile()
-        reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
-            do {
-                for try await update in observation.readings {
-                    guard let self, current == self.generation else { return }
+        observation = InteractionTrace.$current.withValue(waiting) {
+            client.observeTasks { [weak self] result in
+                guard let self, current == self.generation else { return }
+                switch result {
+                case .success(let update):
                     self.pendingChanges.read("tasks", update)
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
-                        self.failed(reason)
-                        continue
+                        self.tasks = self.tasks.failed(reason)
+                        return
                     }
-                    guard self.tasks.yields(to: update) else { continue }
+                    guard self.tasks.yields(to: update) else { return }
+                    self.readingLink = self.pendingChanges.linkGeneration
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
                         self.submissions.observed(tree.rows)
@@ -178,15 +196,14 @@ final class TaskFeed {
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
                     self.reading += 1
+                case .failure(let error):
+                    self.waiting?.finish(.failed)
+                    self.stop()
+                    self.tasks = self.tasks.failed(machineConnectionMessage(error))
                 }
-                throw RegistryQueryError("Work updates ended.")
-            } catch {
-                guard let self, current == self.generation else { return }
-                self.waiting?.finish(.failed)
-                self.stop()
-                self.failed(machineConnectionMessage(error))
             }
-        } }
+        }
+        submissions.reconcile()
     }
 
     func project() { (requested ?? waiting)?.work.project() }
@@ -205,7 +222,7 @@ final class TaskFeed {
         submissions.reconcile()
         do { try await observation.refresh() } catch {
             guard self.observation === observation, !Task.isCancelled else { return }
-            failed(machineConnectionMessage(error))
+            tasks = tasks.failed(machineConnectionMessage(error))
         }
     }
 
@@ -213,10 +230,9 @@ final class TaskFeed {
         waiting?.finish(.cancelled)
         waiting = nil
         generation += 1
-        reader?.cancel()
-        reader = nil
         observation?.close()
         observation = nil
+        readingLink = nil
         pendingChanges.ended("tasks")
     }
 
@@ -256,14 +272,24 @@ extension MobileTaskRow {
     var noticeName: String { shortName ?? identifier ?? title }
 }
 
+struct MachineMenu {
+    let themeProblem: Notice.Action?
+    let changeAddress: () -> Void
+    let forget: () -> Void
+}
+
 struct TaskListView: View {
     let feed: TaskFeed
-    let onForget: () -> Void
-    let onChangeAddress: () -> Void
+    let machineMenu: MachineMenu
     let open: (MobileTask) -> Void
     let scope: WorkId?
     let active: String?
+    @Binding var agentsExpanded: Bool
+    var agentsJump = 0
     let stepIn: (WorkId) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var handledAgentsJump = 0
+    @State private var laidOutAgents = false
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
@@ -302,45 +328,60 @@ struct TaskListView: View {
         let (visible, quiet) = grouped(shown.rows)
         let current = self.current
         let title = current?.displayName ?? "All repositories"
-        return List {
-            if !shown.agents.isEmpty {
-                AgentsGrid(cards: AgentCard.cards(for: shown.agents, pairedMachine: feed.client.savedMachine.machineID,
-                                                  labels: feed.machineLabels),
-                           active: active, chats: feed.sessionChats, open: open)
-            }
-            if !pending.isEmpty {
-                Section {
-                    ForEach(pending) { pendingRow($0) }
+        let columns = typeSize.isAccessibilitySize ? 1 : 2
+        let showsTiles = agentsExpanded && !shown.agents.isEmpty
+        let jump = agentsExpanded ? agentsJump : 0
+        let target = shown.agents.isEmpty ? nil : shown.agents.agentJumpTarget(active: active, columns: columns)
+        let readyJump = laidOutAgents || target == nil ? jump : 0
+        return ScrollViewReader { scroll in
+            List {
+                if !shown.agents.isEmpty {
+                    AgentsGrid(agents: shown.agents, columns: columns, feed: feed,
+                               expanded: $agentsExpanded, active: active, open: open)
                 }
-            }
-            Section {
-                ForEach(visible) { link($0) }
-                if !quiet.isEmpty {
-                    DisclosureGroup("\(quiet.count) without a conversation") {
-                        ForEach(quiet) { link($0) }
+                if !pending.isEmpty {
+                    Section {
+                        ForEach(pending) { pendingRow($0) }
                     }
-                    .font(Typography.meta)
-                    .foregroundStyle(theme.palette.textSecondary)
-                    .listRowBackground(theme.palette.stage)
                 }
-                if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
-                    emptyState(title)
+                Section {
+                    ForEach(visible) { link($0) }
+                    if !quiet.isEmpty {
+                        DisclosureGroup("\(quiet.count) without a conversation") {
+                            ForEach(quiet) { link($0) }
+                        }
+                        .font(Typography.meta)
+                        .foregroundStyle(theme.palette.textSecondary)
                         .listRowBackground(theme.palette.stage)
-                        .listRowSeparator(.hidden)
+                    }
+                    if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
+                        emptyState(title)
+                            .listRowBackground(theme.palette.stage)
+                            .listRowSeparator(.hidden)
+                    }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
+            }
+            .refreshable { await feed.refresh() }
+            .onChange(of: showsTiles) {
+                if !showsTiles { laidOutAgents = false }
+            }
+            // A newly mounted List reports empty geometry before its rows lay out.
+            .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, height in
+                if showsTiles, !laidOutAgents, height > 0 { laidOutAgents = true }
+            }
+            .onChange(of: readyJump, initial: true) {
+                scrollToAgents(readyJump, target: target, in: scroll)
+            }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(theme.palette.stage)
-        .overlay {
-            if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
-        }
-        .refreshable { await feed.refresh() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $feed.search, prompt: "Search Work")
-        .textInputAutocapitalization(.never)
+        .modifier(MobileListSearch(prompt: "Search Work", text: $feed.search))
+        .ground(\.stage)
         .sheet(item: $creation, onDismiss: {
             if let created { open(created) }
             created = nil
@@ -387,6 +428,11 @@ struct TaskListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Text(feed.client.savedMachine.endpoint.host ?? "Machine")
+                    if let problem = machineMenu.themeProblem {
+                        Button(action: problem.perform) {
+                            Label(problem.title, systemImage: "exclamationmark.triangle")
+                        }
+                    }
                     Button(InteractionFrame.isEnabled ? "Stop visual timing" : "Start visual timing…") {
                         Task {
                             do {
@@ -395,26 +441,15 @@ struct TaskListView: View {
                             } catch { captureError = error.localizedDescription }
                         }
                     }
-                    Button("Change address", action: onChangeAddress)
-                    Button("Forget Machine", role: .destructive, action: onForget)
-                } label: { Image(systemName: "desktopcomputer") }
-                    .accessibilityLabel("Machine")
+                    Button("Change address", action: machineMenu.changeAddress)
+                    Button("Forget Machine", role: .destructive, action: machineMenu.forget)
+                } label: {
+                    Image(systemName: machineMenu.themeProblem == nil
+                        ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
+                }
+                .accessibilityLabel("Machine")
+                .accessibilityValue(machineMenu.themeProblem?.title ?? "")
             }
-        }
-        .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
-                ?? "Complete Work?",
-            isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
-            titleVisibility: .visible,
-            presenting: feed.completing
-        ) { task in
-            Button("Move Children Up") { feed.complete(task, children: .rehome) { open(MobileTask(task)) } }
-            Button("Abandon Children", role: .destructive) {
-                feed.complete(task, children: .abandon) { open(MobileTask(task)) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Move children up to keep them open, or abandon open children (merged ones are marked done).")
         }
         .alert("Visual timing unavailable", isPresented: Binding(get: { captureError != nil }, set: { if !$0 { captureError = nil } })) {
             Button("OK") { captureError = nil }
@@ -422,9 +457,18 @@ struct TaskListView: View {
         .tint(theme.palette.text)
     }
 
+    private func scrollToAgents(_ jump: Int, target: AgentGridRow?, in scroll: ScrollViewProxy) {
+        guard jump > handledAgentsJump else { return }
+        handledAgentsJump = jump
+        guard let target else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
+    }
+
     private func newTask() {
         created = nil
-        creation = MobileTaskCreation(submissions: feed.submissions, defaultRepository: current?.repository)
+        creation = feed.creation(defaultRepository: current?.repository)
     }
 
     @ViewBuilder private func emptyState(_ title: String) -> some View {
@@ -450,7 +494,7 @@ struct TaskListView: View {
         let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {
             if case .refused = item.state {
-                row.opening { creation = MobileTaskCreation(submissions: feed.submissions, retrying: request) }
+                row.opening { creation = feed.creation(retrying: request) }
                     .swipeActions {
                         Button("Delete", role: .destructive) { feed.submissions.discard(item.id) }
                     }
@@ -464,15 +508,18 @@ struct TaskListView: View {
 
     func link(_ task: MobileTaskRow) -> some View {
         let parent = feed.browsingTree ? feed.tree?.parentRollup(task.id) : nil
-        let status = parent?.strongest.map {
-            TaskRowStatus.execution($0.status, failed: $0.failed, sentence: $0.sentence)
-        } ?? task.status
+        let status = parent?.strongest.map(TaskRowStatus.init) ?? task.status
+        let context: String? = if case .unavailable(let reason) = status {
+            feed.submissions.note(for: task.id) ?? reason
+        } else if parent == nil {
+            task.context ?? feed.submissions.note(for: task.id)
+        } else { nil }
         let title = parent == nil ? task.title : task.displayName
         return Button {
             if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
         } label: {
             TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
-                    auto: task.auto, context: parent == nil ? (task.context ?? feed.submissions.note(for: task.id)) : nil,
+                    auto: task.auto, context: context,
                     openCount: parent?.open, selected: task.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)

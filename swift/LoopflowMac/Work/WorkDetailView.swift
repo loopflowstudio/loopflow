@@ -12,8 +12,7 @@ struct WorkDetailView: View {
     var sessionNotices: [String] = []
     /// Keyboard focus landed in Companion, so the Stage follows it here.
     var didFocus: () -> Void = {}
-    private var deck: WorkSessionDeckStore { window.deck }
-    private var query: RegistryQuery { deck.query }
+    private var query: RegistryQuery { window.deck.query }
     private var companion: WorkCompanionStore { window.companion(for: selection) }
     @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
@@ -28,14 +27,16 @@ struct WorkDetailView: View {
     }
 
     var body: some View {
+        let binding = window.store.projection.workID(for: selection)
+        let target = companion.shownTarget(for: binding)
         VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(label: companion.mode.rawValue, focused: focused, titleControl: AnyView(
+            PaneHeader(label: target.mode.label(for: binding), focused: focused, titleControl: AnyView(
                 HStack(spacing: Spacing.sm) {
                     destinationSwitcher
-                    ModeStrip(items: CompanionMode.items, selection: companion.mode, select: window.showCompanion)
+                    ModeStrip(items: CompanionMode.items(for: binding), selection: target.mode, select: window.showCompanion)
                 }
             )) {
-                if let work, companion.mode == .brief {
+                if let work, target.mode == .brief {
                     Group {
                         if window.store.isAttended(work.id) {
                             Button { window.store.setAttended(false, for: work.id, notices: window.notices) } label: {
@@ -64,21 +65,21 @@ struct WorkDetailView: View {
 
             let generation = window.navigationGeneration
             Group {
-                switch companion.target {
+                switch target {
                 case .brief: brief
                 case .workflow(let machine):
-                    if let id = window.store.projection.workID(for: selection) {
+                    if let id = binding {
                         WorkWorkflowView(window: window, query: query, work: id, machine: machine)
-                    } else { StateView("Workflow requires a bound Work") }
+                    }
                 case .changes(let machine, let turn):
-                    if let id = window.store.projection.workID(for: selection) {
+                    if let id = binding {
                         changes(id, machine: machine, turn: turn)
-                    } else { StateView("Changes requires a bound Work") }
+                    }
                 case .review, .page, .retainedPage, .landed:
-                    if let id = window.store.projection.workID(for: selection) {
-                        WorkReviewView(window: window, work: id, target: companion.target)
+                    if let id = binding {
+                        WorkReviewView(window: window, work: id, target: target)
                             .id(id)
-                    } else { StateView("Review requires a bound Work") }
+                    }
                 case .files, .file: filesMode
                 }
             }
@@ -111,8 +112,7 @@ struct WorkDetailView: View {
             case .chooseMachine: StateView("Select a Machine")
             case .ambiguous: StateView("Changes cannot distinguish multiple Workspaces on this Machine")
             case .checkout(let files):
-                WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn,
-                                query: query, comments: deck.reviewComments(for: work), focused: focused)
+                WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn, focused: focused)
                     .id(turn).id(files)
             }
         }
@@ -271,17 +271,18 @@ struct WorkDetailView: View {
         WorkFacet("Workflow") {
             Text(workEvidence(report)).metadataStyle(palette)
             Text(report.value.sentence)
-            Button("View Workflow") {
-                window.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
+            if CompanionMode.modes(for: report.value.workId).contains(.workflow) {
+                Button("View Workflow") {
+                    window.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
+                }
+                .buttonStyle(LoopflowButtonStyle(.quiet))
             }
-            .buttonStyle(LoopflowButtonStyle(.quiet))
             ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in
                 let stop = WaitingStop(machine: report.machine, work: report.value.workId, checkpoint: checkpoint)
-                if let path = checkpoint.pagePath, checkpoint.answer == nil {
+                if let (workspace, path) = report.value.reviewPage(for: checkpoint) {
                     Button("Open full page") {
-                        let active = report.value.workspaces.filter { $0.endedAt == nil }
                         window.navigate(to: .init(place: selection, target: .page(machineId: report.machine,
-                            workspace: active.count == 1 ? active.first?.id : nil, path: path)))
+                            workspace: workspace.id, path: path)))
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
                 if let answer = checkpoint.answer {
@@ -318,10 +319,11 @@ struct WorkDetailView: View {
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"
-                if let address = pr.url, let url = URL(string: address), ["http", "https"].contains(url.scheme ?? "") {
-                    Link("\(title) · \(pr.phase.rawValue)", destination: url)
+                let label = Text("\(title) · \(pr.phase.rawValue)")
+                if let url = TerminalHyperlink(target: pr.url).webURL {
+                    Link(destination: url) { label }
                 } else {
-                    Text("\(title) · \(pr.phase.rawValue)")
+                    label
                 }
             }
             if let landing = workspace.landing { Text(landing.sentence) }
@@ -487,7 +489,7 @@ struct WorkBindSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Bind to Work").font(Typography.lede)
-            InputField(WorkSearchIndex.placeholder, text: $query, leadingIcon: "magnifyingglass")
+            InputField.search(WorkSearchIndex.placeholder, text: $query)
             List(window.store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)

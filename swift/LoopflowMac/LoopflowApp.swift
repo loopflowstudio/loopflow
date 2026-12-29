@@ -18,9 +18,11 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     lazy var workStore = WorkStore(
         transport: LiveWorkTransport(),
         attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
+    private var selectionPainter: TextSelectionPainter?
     private var workObservation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        selectionPainter = TextSelectionPainter { AppearanceStore.shared.effectiveTheme.palette }
         guard !AppTestMode.shouldBypassRegistry else { return }
         if AppTestMode.current() == nil { SystemAttentionNotifications.center?.delegate = self }
         workObservation = Task { [workStore] in await workStore.observe() }
@@ -366,6 +368,27 @@ struct AppAppearance: ViewModifier {
     func body(content: Content) -> some View {
         let theme = appearance.effectiveTheme
         content
+            // Work and Repositories draw their window headers through the top safe area.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !appearance.editing, let notice = appearance.readFailure ?? appearance.failure ?? appearance.themeNotice?.summary {
+                    HStack {
+                        Text(verbatim: notice).font(Typography.meta).lineLimit(1)
+                        // After a failed read, choosing again would send the request that just failed.
+                        if appearance.readFailure == nil {
+                            Button("Choose Theme…") {
+                                selectAppearance()
+                                openSettings()
+                            }
+                            .fixedSize()
+                        }
+                    }
+                    .buttonStyle(LoopflowButtonStyle())
+                    .padding(Spacing.sm)
+                    .frame(maxWidth: .infinity)
+                    .ground(\.surface)
+                }
+            }
+            .ground(\.background)
             .preferredColorScheme(theme.colorScheme)
             .environment(\.colorScheme, theme.colorScheme)
             .environment(\.palette, theme.palette)
@@ -373,23 +396,6 @@ struct AppAppearance: ViewModifier {
             .persistedTypographyScale()
             .tint(theme.palette.accentInk)
             .foregroundStyle(theme.palette.text)
-            .background(theme.palette.background)
-            .safeAreaInset(edge: .top) {
-                if !appearance.editing, let notice = appearance.readFailure ?? appearance.notice {
-                    HStack {
-                        Text(notice).font(Typography.meta)
-                        // After a failed read, choosing again would send the request that just failed.
-                        if appearance.readFailure == nil {
-                            Button("Choose Theme…") {
-                                selectAppearance()
-                                openSettings()
-                            }
-                        }
-                    }
-                    .padding(Spacing.sm).foregroundStyle(theme.palette.text)
-                    .background(theme.palette.surface)
-                }
-            }
     }
 }
 

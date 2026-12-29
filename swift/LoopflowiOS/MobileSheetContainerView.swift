@@ -9,7 +9,6 @@ struct MobileSheetContainerView<Content: View>: View {
     let stack: MobileSheetStack
     var sessionModel: SessionChatModel? = nil
     @ViewBuilder let content: (MobileSheetStack.Page) -> Content
-    @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,11 +16,11 @@ struct MobileSheetContainerView<Content: View>: View {
                 header(page)
                 Divider()
                 content(page)
-                    .id(page)
+                    .id(page.withoutFragment)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(theme.palette.background)
+        .ground(\.background)
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled()
     }
@@ -67,8 +66,9 @@ struct MobileSheetContainerView<Content: View>: View {
 private extension MobileSheetStack.Page {
     var title: String {
         switch self {
-        case .fileReference(let path, _), .file(let path, _), .diff(let path, _),
-             .reviewPage(let path), .directory(let path):
+        case .fileReference(let reference): (reference.path as NSString).lastPathComponent
+        case .file(let path, _), .diff(let path, _),
+             .reviewPage(let path, _), .directory(let path):
             (path as NSString).lastPathComponent
         case .headlessSessions: "Headless Sessions"
         case .headlessSession(let session): session.title

@@ -2881,7 +2881,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
             .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
             row["pr"],
-            serde_json::json!({"number": 42, "url": url, "phase": phase}),
+            serde_json::json!({"number": 42, "url": url, "phase": phase, "merged_at": null}),
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
@@ -3012,7 +3012,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
             row["pr"],
             serde_json::json!({
                 "number": number, "url": format!("https://github.com/fixture/repo/pull/{number}"),
-                "phase": phase
+                "phase": phase, "merged_at": null
             }),
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #{number} {phase}")));
@@ -7374,9 +7374,10 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefa
     };
     assert_eq!(claude.models[1].id, "sonnet");
     assert_eq!(codex.models.len(), 1);
+    assert_eq!(codex.models[0].id, "gpt");
     assert!(codex.models[0].is_default);
     assert!(agy.installed);
-    assert_eq!(agy.models[0].label, "Example Model");
+    assert_eq!(agy.models[0].id, "example");
     assert_eq!(opencode.models.len(), 1);
     assert_eq!(opencode.models[0].id, "opencode/example");
     assert_eq!(
@@ -7443,8 +7444,14 @@ fn session_switch_routes_to_the_owning_machine() {
         before: None,
         machine: None,
     }));
-    assert_eq!(page["session"]["harness"], "pi");
-    assert_eq!(page["session"]["model"], "openai/next");
+    assert_eq!(page["session"]["agent"], result["agent"]);
+    assert_eq!(result["agent"]["harness"], "pi");
+    assert_eq!(result["agent"]["model"], "openai/next");
+    assert_eq!(result["agent"]["label"], "Pi · openai/next");
+    assert_eq!(
+        result["receipt"],
+        "Continues on Pi · openai/next at its next open"
+    );
     assert!(page["session"]["model_switch"].is_null());
     assert!(plan.remote.session_attachment(id).unwrap().is_none());
 }
@@ -7801,6 +7808,10 @@ read -r answer < /dev/tty
             .unwrap();
     assert_eq!(deferred.outcome, SessionSwitchOutcome::AfterTurn);
     assert_eq!(
+        deferred.receipt.as_deref(),
+        Some("Continues on Claude · opus after its turn")
+    );
+    assert_eq!(
         store.session_attachment(&id).unwrap(),
         Some(original.clone())
     );
@@ -7877,6 +7888,10 @@ read -r answer < /dev/tty
     )
     .unwrap();
     assert_eq!(cross.outcome, SessionSwitchOutcome::Restarted);
+    assert_eq!(
+        cross.receipt.as_deref(),
+        Some("Restarted on Pi · openai/gpt-5, transcript kept")
+    );
     let current = store.session(&id).unwrap().unwrap();
     assert_ne!(current.artifact_key, capture);
     assert_eq!(current.provider.as_deref(), Some("pi"));
@@ -8122,20 +8137,52 @@ fn assert_no_launch(home: &Path, repo: &Path) {
     );
 }
 
+fn live_machine_report(
+    client: &mut loopflow_execution::machine::client::Connection,
+    machine: &loopflow_model::durable::MachineId,
+) -> Value {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+
+    let fleet = client
+        .request(Operation::Read(Read::MachinesState { status: None }))
+        .unwrap()
+        .result;
+    let report = fleet["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["machine"] == machine.as_str())
+        .unwrap();
+    assert_eq!(report["reading"]["kind"], "live", "{report}");
+    report.clone()
+}
+
 #[test]
 fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
+    use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
-    use loopflow_execution::portfolio::PortfolioCommand;
+    use loopflow_execution::repository::selection::RepositoryChange;
     use loopflow_model::contract::{FlowSelector, RunAdmitRequest};
 
     let fixture = Machines::new();
     let home = fixture.root.path().join("local");
-    let repo = loopflow_test_support::TestRepo::new();
+    // A temporary checkout has standing "temporary" even after a move.
+    let Some(parent) = loopflow_storage::test_fixture::persistent_home() else {
+        return;
+    };
+    let root = parent.path().canonicalize().unwrap();
+    fs::write(
+        home.join("config.yaml"),
+        format!("repo_root: {}\n", root.display()),
+    )
+    .unwrap();
+    let repo = loopflow_test_support::TestRepo::new_in(&root);
     let path = repo.path().canonicalize().unwrap();
-    let moved = fixture.root.path().canonicalize().unwrap().join("moved");
+    let moved = root.join("moved");
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
     let origin = git(&path, &["remote", "get-url", "origin"]);
     let remote = "git@github.com:acme/payments.git";
@@ -8160,22 +8207,64 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
             approve: false,
         })
     };
-    let portfolio = |change| {
-        Operation::Write(Write::PortfolioSet {
+    let machine = store.saved_local_machine().unwrap().id;
+    let repositories = |change| {
+        Operation::Write(Write::RepositoriesSet {
             change,
-            machine: None,
+            machine: Some(machine.clone()),
         })
     };
     fs::rename(&path, &moved).unwrap();
     let output = fixture.run(&["run", task.as_str()]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert!(stderr.contains("Locate…"), "{stderr}");
+    let fix = format!("lf repo --relocate {repository}");
+    let sentence = format!(
+        "Checkout missing at {}. Found at {}.",
+        path.display(),
+        moved.display()
+    );
+    let guidance = format!(
+        "{sentence} Choose Reconnect in Repositories or run `{fix}` from {}.",
+        moved.display()
+    );
+    assert!(stderr.contains(&guidance), "{stderr}");
+    assert!(!stderr.contains("git clone"), "{stderr}");
+    let report = live_machine_report(&mut client, &machine);
+    let data = serde_json::json!({
+        "reason": "checkout_missing",
+        "repository_id": repository,
+        "machine_id": report["machine"],
+    });
+    let refusal = |client: &mut Connection, operation: Operation| {
+        let error = client
+            .request(operation)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
+        assert_eq!(error.data.as_ref(), Some(&data), "{error:?}");
+        error.message
+    };
+    let read = Operation::Read(Read::RepoPath {
+        id: repository.clone(),
+    });
+    assert_eq!(refusal(&mut client, read), guidance);
+    let row = report["reading"]["value"]["repositories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["repository_id"] == repository.as_str())
+        .unwrap();
+    assert_eq!(row["sentence"], sentence);
+    assert_eq!(row["found_at"], serde_json::json!([moved]));
     fs::create_dir(&path).unwrap();
     for removed in [false, true] {
         if removed {
             client
-                .request(portfolio(PortfolioCommand::Remove { path: path.clone() }))
+                .request(repositories(RepositoryChange::Remove {
+                    path: path.clone(),
+                }))
                 .unwrap();
         }
         for write in [
@@ -8204,26 +8293,19 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
                 run: true,
             },
         ] {
-            let error = client
-                .request(Operation::Write(write))
-                .unwrap_err()
-                .downcast::<Error>()
-                .unwrap();
-            assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
-            assert_eq!(
-                error.data,
-                Some(
-                    serde_json::json!({"reason": "checkout_missing", "repository_id": repository})
-                ),
-                "{error:?}"
-            );
-            for part in [
-                path.to_str().unwrap(),
-                if removed { "Add repo" } else { "Locate…" },
-                &format!("lf repo --relocate {repository}"),
-                &format!("git clone {remote}"),
-            ] {
-                assert!(error.message.contains(part), "{error}");
+            let message = refusal(&mut client, Operation::Write(write));
+            if removed {
+                for part in [
+                    path.to_str().unwrap(),
+                    "Add repo",
+                    &fix,
+                    &format!("git clone {remote}"),
+                ] {
+                    assert!(message.contains(part), "{message}");
+                }
+                assert!(!message.contains("Found at"), "{message}");
+            } else {
+                assert_eq!(message, guidance);
             }
         }
         assert_no_launch(&home, &moved);
@@ -8231,7 +8313,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
         assert!(store.task_auto(&task).unwrap().is_none());
     }
     client
-        .request(portfolio(PortfolioCommand::Relocate {
+        .request(repositories(RepositoryChange::Relocate {
             repository,
             path: moved.clone(),
         }))
@@ -8245,23 +8327,24 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
         assert!(std::time::Instant::now() < deadline, "Run did not park");
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    fs::rename(&moved, path.join("moved-again")).unwrap();
-    let answer = client
-        .request(Operation::Write(Write::RunAnswer {
-            work_id: Some(work_id.clone()),
-            machine: None,
-            reply: loopflow_model::contract::CheckpointReplyRequest {
-                run_step_id: stop.run_step_id.clone(),
-                generation: Some(stop.generation),
-                value: "continue".into(),
-            },
-            session_id: None,
-        }))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(answer.code, ErrorCode::NotFound, "{answer:?}");
-    assert_eq!(answer.data.unwrap()["reason"], "checkout_missing");
+    let again = root.join("moved-again");
+    fs::rename(&moved, &again).unwrap();
+    let answer = Operation::Write(Write::RunAnswer {
+        work_id: Some(work_id.clone()),
+        machine: None,
+        reply: loopflow_model::contract::CheckpointReplyRequest {
+            run_step_id: stop.run_step_id.clone(),
+            generation: Some(stop.generation),
+            value: "continue".into(),
+        },
+        session_id: None,
+    });
+    let message = refusal(&mut client, answer);
+    assert!(
+        message.contains(&format!("Found at {}. Choose Reconnect", again.display())),
+        "{message}"
+    );
+    assert!(!message.contains("git clone"));
     assert_eq!(
         store.waiting_checkpoints().unwrap()[0].run_step_id,
         stop.run_step_id
@@ -8419,9 +8502,15 @@ fn admission_refusals_survive_gateway_retries_only_while_reachable() {
         .downcast::<Error>()
         .unwrap();
     assert_eq!(missing.code, ErrorCode::NotFound, "{missing:?}");
+    let owner = plan.remote.saved_local_machine().unwrap().id;
+    let report = live_machine_report(&mut client, &owner);
     assert_eq!(
         missing.data,
-        Some(serde_json::json!({"reason": "checkout_missing", "repository_id": plan.repository}))
+        Some(serde_json::json!({
+            "reason": "checkout_missing",
+            "repository_id": plan.repository,
+            "machine_id": report["machine"],
+        }))
     );
     assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
     assert!(missing.message.contains("Locate…"));
@@ -8928,6 +9017,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
             session_id: session.clone(),
             work_id: None,
             seat: mac.clone(),
+            draft_id: Some("draft".into()),
             text: DraftText("Keep this on the owning Machine".into()),
             machine: Some(mini_id.clone()),
         })
@@ -8948,6 +9038,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
                 record_locator: "line:1".into(),
                 part_ordinal: 0,
             },
+            draft_id: Some("draft".into()),
             draft: Some(DraftText("Save both on the owning Machine".into())),
             expected_draft_revision: Some(saved["draft"]["revision"].as_str().unwrap().into()),
             machine: Some(mini_id.clone()),
@@ -8973,21 +9064,32 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut mini, &local), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &followed), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
+    let draft_id = claimed["continuity"]["draft"]["id"].as_str().unwrap();
+    assert_eq!(draft_id, "draft");
     let steer: SteerReceipt = serde_json::from_value(
         laptop
-            .request(Write::SteerSend {
-                target: loopflow_model::contract::SteerTarget::Session {
-                    session_id: session.to_string().into(),
+            .request_with_key(
+                Write::SteerSend {
+                    target: loopflow_model::contract::SteerTarget::Session {
+                        session_id: session.to_string().into(),
+                    },
+                    body: "Pin this steer to mini".into(),
+                    delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    machine: Some(mini_id.clone()),
                 },
-                body: "Pin this steer to mini".into(),
-                delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
-                work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
-                machine: Some(mini_id.clone()),
-            })
+                draft_id,
+            )
             .unwrap()
             .result,
     )
     .unwrap();
+    assert!(plan.remote.is_steer_admitted(draft_id).unwrap());
+    let cleared = reading(&mut mini, &local);
+    assert!(cleared["draft"].is_null());
+    assert_eq!(cleared["handoff"], claimed["continuity"]["handoff"]);
+    assert_eq!(reading(&mut laptop, &followed), cleared);
+    assert_eq!(reading(&mut laptop, &pinned), cleared);
     let read_steer = Read::SteerGet {
         steer_id: steer.steer_id.clone(),
         work_id: None,

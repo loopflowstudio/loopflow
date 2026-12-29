@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 39 adds work.review and requires follows on work.create.
-    public static let revision = 40
-    public static let minRevision = 40
+    /// Revision 53 requires footprint on machine.doctor reports.
+    public static let revision = 53
+    public static let minRevision = 53
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -126,11 +126,41 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
     }
 }
 
+/// The Machine that refused the action may be a peer of the connected server.
+public struct CheckoutRefusal: Sendable, Equatable {
+    public let machine: String?
+    public let repository: WorkId
+    public let message: String
+}
+
 extension ServerError {
+    /// An unfamiliar code cannot establish that the write was refused.
+    public var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
+
+    public var draftAlreadySent: Bool {
+        code == .conflict && data["reason"] == .string("draft_sent")
+    }
+
+    public var idempotencyConflict: Bool {
+        code == .invalid && data["reason"] == .string("idempotency_conflict")
+    }
+
+    public var chatSteerRejection: String {
+        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : message
+    }
+
     /// A Task with no checkout yet, wherever it runs: `not_found {reason: "not_started"}`.
     public var notStarted: Bool {
         guard code == .notFound, case .object(let fields) = data else { return false }
         return fields["reason"] == .string("not_started")
+    }
+
+    public var checkoutRefusal: CheckoutRefusal? {
+        guard code == .notFound, data["reason"] == .string("checkout_missing"),
+              case .string(let repository) = data["repository_id"] else { return nil }
+        // Older revision-49 peers omit machine_id. Keep their guidance without guessing a target.
+        let machine: String? = if case .string(let id) = data["machine_id"] { id } else { nil }
+        return CheckoutRefusal(machine: machine, repository: WorkId(repository), message: message)
     }
 
     public var needsAgentChoice: Bool {
@@ -226,10 +256,10 @@ public enum ServerOperation: Encodable, Sendable {
     case measuredWrite(ServedWrite)
     case command(ServedWrite)
     case config(ConfigOperation)
-    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
+    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
-                               machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
+                               machine: String? = nil, draft: String?, draftID: String?, expectedDraftRevision: String?)
     /// Continue a Session on `agent`; `creationID` names the request once.
     case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
                         creationID: String)
@@ -275,15 +305,17 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode("request.upload", forKey: .kind)
             try box.encode(bytes, forKey: .bytes)
         case .config(let operation): try operation.encode(to: encoder)
-        case .sessionDraftSet(let session, let task, let seat, let text, let machine):
-            try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat, "text": text])
+        case .sessionDraftSet(let session, let task, let seat, let text, let draftID, let machine):
+            try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
+                                                   "text": text, "draft_id": draftID])
                 .encode(to: encoder, tag: "kind")
         case .sessionDraftClaim(let session, let task, let seat, let machine):
             try TaggedFields("session.draft.claim", ["session_id": session, "work_id": task, "machine": machine, "seat": seat])
                 .encode(to: encoder, tag: "kind")
-        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let expectedRevision):
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let draftID, let expectedRevision):
             try TaggedFields("session.reading.handoff", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
-                                                        "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
+                                                        "last_read_key": lastReadKey, "draft": draft, "draft_id": draftID,
+                                                        "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
         case .sessionRestart(let session, let work, let machine, let agent, let confirmRestart, let creationID):
             try TaggedFields("session.restart", [

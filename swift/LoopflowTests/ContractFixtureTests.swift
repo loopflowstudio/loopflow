@@ -8,6 +8,7 @@ struct ContractFixtureTests {
     @Test func workPreservesItsTreeAndExplicitTombstones() throws {
         let work = try check(WorkFixture.self, "work", openObjects: ["/list/revisions"])
         let root = try #require(work.list.works.first)
+        #expect(work.list.works.map(\.kind) == [.personalRoot, .repository, .area, .task])
         #expect(root.title == "My Work")
         #expect(root.parentId == nil)
         #expect(work.list.works[1].repository?.remoteUrl == "https://example.com/studio.git")
@@ -29,10 +30,20 @@ struct ContractFixtureTests {
         #expect(spend.usage.costUsd == nil)
     }
 
+    @Test func workRejectsUnknownKind() throws {
+        let fixture = try loadFixture("contract_work.json")
+        let detail = try #require(fixture["detail"] as? [String: Any])
+        var work = try #require(detail["work"] as? [String: Any])
+        work["kind"] = "project"
+        let data = try JSONSerialization.data(withJSONObject: work)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(Work.self, from: data) }
+    }
+
     @Test func repositoryWorkDoesNotNeedARemote() throws {
         let work = try JSONDecoder().decode(Work.self, from: Data("""
         {
           "id": "repo_00000000000000000000000000000002",
+          "kind": "repository",
           "parent_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769",
           "short_name": null,
           "title": "local-only",
@@ -56,8 +67,19 @@ struct ContractFixtureTests {
         let prs = try check([LandedPr].self, "work_review_pr")
         #expect(prs.map(\.body) == [.available(text: "Summary"), .empty, .unavailable(reason: "Offline")])
         #expect(review.landedNext == review.landed.first?.workId)
+        #expect(review.landed.first?.open == false)
         #expect(review.landed.first?.body == nil)
         #expect(review.followUps.last?.pullRequest?.phase == .merged)
+        #expect(review.followUps.last?.pullRequest?.mergedAt?.rawValue == 1796507200)
+    }
+
+    @Test func publishedPRPreservesUnknownMergeTime() throws {
+        let data = Data(#"{"number":42,"url":"https://example.com/pull/42","phase":"merged","merged_at":null}"#.utf8)
+        let pr = try JSONDecoder().decode(PublishedPullRequest.self, from: data)
+        #expect(pr.mergedAt == nil)
+        let encoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pr))
+        let original = try JSONDecoder().decode(JSONValue.self, from: data)
+        #expect(encoded == original)
     }
 
     @Test func workspaceDistinguishesAReservationFromAnOpenPR() throws {
@@ -171,6 +193,11 @@ struct ContractFixtureTests {
         #expect(readings[3].subject == .unknown)
     }
 
+    @Test func failedAndIdleExecutionsRequireTheStatusWordKey() throws {
+        let rows = try check([WorkExecution].self, "work_executions")
+        #expect(rows.map(\.statusWord) == ["Failed", nil])
+    }
+
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)
@@ -184,6 +211,7 @@ struct ContractFixtureTests {
         #expect(overlay.unboundSessions.first?.state == .active)
         #expect(overlay.providerLimits.first?.provider == "claude")
         #expect(overlay.repositories.map(\.standing) == [.current, .earlierId, .notSelected, .checkoutMissing, .temporary])
+        #expect(overlay.repositories.map(\.launchable) == [true, true, true, false, true])
         #expect(overlay.repositories.map(\.foundAt) == [[], [], [], ["/src/new"], []])
         let current = try #require(overlay.repositories.first)
         #expect(current.repositoryId == WorkId("repo_00000000000000000000000000000002"))
@@ -288,11 +316,11 @@ struct ContractFixtureTests {
         }
     }
 
-    @Test func repositoryPortfolioPreservesExplicitMembershipAndErrors() throws {
-        let portfolio = try check(Portfolio.self, "portfolio", prefix: "")
-        #expect(portfolio.mode == .manual)
-        #expect(portfolio.repos.first?.explicitlyAdded == true)
-        #expect(portfolio.repos.last?.error == "Repository unavailable")
+    @Test func repositorySelectionPreservesExplicitMembershipAndErrors() throws {
+        let repositories = try check(Repositories.self, "repositories", prefix: "")
+        #expect(repositories.mode == .manual)
+        #expect(repositories.repos.first?.explicitlyAdded == true)
+        #expect(repositories.repos.last?.error == "Repository unavailable")
     }
 
     @Test func repositoryTrackerIncludesQueuedActionsAndHubDelivery() throws {

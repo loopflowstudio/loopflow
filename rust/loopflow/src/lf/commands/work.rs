@@ -1,4 +1,5 @@
 //! Commands that operate on Work planning independently of checkout and Graph state.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -10,7 +11,7 @@ use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
 use loopflow_model::contract::{
-    FleetState, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
+    FleetState, FollowUp, LandedRow, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
 };
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -143,20 +144,50 @@ pub fn show_review(
     for page in &review.pages {
         println!(
             "  {} · {} · {}",
-            page.path, page.work_title, page.workspace_branch
+            page_label(page.title.as_deref(), &page.path),
+            page.work_title,
+            page.workspace_branch
         );
     }
-    println!("Landed ({})", review.landed.len());
-    for row in &review.landed {
-        println!("  #{} {} · {}", row.number, row.title, row.url);
-        for page in &row.pages {
-            println!("    Page · {}", page.path);
+    let (open, landed) = review
+        .landed
+        .split_at(review.landed.partition_point(|row| row.open));
+    if !open.is_empty() {
+        println!("Open merged ({})", open.len());
+        print_landings(open, &review.follow_ups);
+    }
+    println!("Landed ({})", landed.len());
+    print_landings(landed, &review.follow_ups);
+    if let Some(next) = review.landed_next {
+        println!("Show earlier with --after {next}");
+    }
+    Ok(())
+}
+
+fn page_label(title: Option<&str>, path: &str) -> String {
+    match title {
+        Some(title) => format!("{title} · {path}"),
+        None => path.to_owned(),
+    }
+}
+
+fn print_landings(rows: &[LandedRow], follow_ups: &[FollowUp]) {
+    for row in rows {
+        if row.open {
+            println!(
+                "  #{} {} · {} · {}",
+                row.number, row.title, row.url, row.work_id
+            );
+        } else {
+            println!("  #{} {} · {}", row.number, row.title, row.url);
         }
-        for link in review
-            .follow_ups
-            .iter()
-            .filter(|link| link.follows == row.work_id)
-        {
+        for page in &row.pages {
+            println!(
+                "    Page · {}",
+                page_label(page.title.as_deref(), &page.path)
+            );
+        }
+        for link in follow_ups.iter().filter(|link| link.follows == row.work_id) {
             let kind = match link.kind {
                 loopflow_model::contract::FollowUpKind::Revert => "Revert",
                 _ => "Follow-up",
@@ -164,10 +195,13 @@ pub fn show_review(
             println!("    {kind} · {} · {}", link.title, link.work_id);
         }
     }
-    if let Some(next) = review.landed_next {
-        println!("Show earlier with --after {next}");
+}
+
+pub(super) fn execution_line(state: &WorkExecution) -> Cow<'_, str> {
+    match &state.agent {
+        Some(agent) => Cow::Owned(format!("{} · {}", state.sentence, agent.label)),
+        None => Cow::Borrowed(&state.sentence),
     }
-    Ok(())
 }
 
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
@@ -203,7 +237,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         .map(|auto| super::task_row::auto_phrase(&auto))
         .unwrap_or_default();
     if let Some(state) = detail.execution {
-        println!("{}{auto}", state.sentence);
+        println!("{}{auto}", execution_line(&state));
         if let Some(run) = state.primary_run {
             println!("  Run {}", run.id);
         }
@@ -394,7 +428,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
             )
         })
         .transpose()?;
-    let rows = work::inventory(
+    let mut rows = work::inventory(
         &repo,
         &loopflow_storage::sqlite::work_tree::WorkListQuery {
             closed: args.closed,
@@ -404,40 +438,36 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
             ..filters.as_query()
         },
     )?;
-    if args.closed {
-        let more = rows.len() > args.limit;
-        let tasks: Vec<_> = rows
-            .into_iter()
-            .take(args.limit)
-            .map(InventoryItem::from)
-            .collect();
-        let next = tasks
-            .last()
-            .filter(|_| more)
-            .map(|row| row.task.id.as_str());
-        if json {
+    let next = if args.closed && rows.len() > args.limit {
+        rows.truncate(args.limit);
+        rows.last().map(|row| row.planning.work.id.clone())
+    } else {
+        None
+    };
+    if json {
+        let tasks: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
+        if args.closed {
             println!(
                 "{}",
                 selected_answer(&json!({ "tasks": tasks, "next": next }))?
             );
         } else {
-            println!("{heading} · closed Work");
-            for row in &tasks {
-                let task = &row.task;
-                let ended = task
-                    .ended_at
-                    .map(loopflow_execution::output::format_time)
-                    .unwrap_or_else(|| "-".into());
-                let state = inventory_state(row.lifecycle, "");
-                println!("{}{state} · {ended} · {}", task.identifier, task.title);
-            }
-            if let Some(next) = next {
-                println!("more: lf work ls --closed --after {next} (keep the same filters)");
-            }
+            println!("{}", selected_answer(&tasks)?);
         }
-    } else if json {
-        let items: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
-        println!("{}", selected_answer(&items)?);
+    } else if args.closed {
+        println!("{heading} · closed Work");
+        for row in &rows {
+            let task = &row.planning.work;
+            let ended = task
+                .ended_at
+                .map(loopflow_execution::output::format_time)
+                .unwrap_or_else(|| "-".into());
+            let state = inventory_state(row.word, "");
+            println!("{}{state} · {ended} · {}", task.identifier, task.title);
+        }
+        if let Some(next) = next {
+            println!("more: lf work ls --closed --after {next} (keep the same filters)");
+        }
     } else {
         println!("{heading} · open Work");
         print_tree(&rows);
@@ -567,14 +597,10 @@ fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
     }
 }
 
-fn inventory_state(lifecycle: Option<&str>, detail: &str) -> String {
+fn inventory_state(word: Option<&str>, detail: &str) -> String {
     let mut output = String::new();
-    if let Some(word) = lifecycle {
-        let mut label = word.to_owned();
-        label[..1].make_ascii_uppercase();
-        if !detail.starts_with(&label) {
-            output = format!(" · {label}");
-        }
+    if let Some(label) = word.filter(|label| !detail.starts_with(label)) {
+        output = format!(" · {label}");
     }
     if !detail.is_empty() {
         output.push_str(" · ");
@@ -625,7 +651,7 @@ fn print_tree(rows: &[work::InventoryRow]) {
                 .filter(|_| row.section != loopflow_storage::execution::TaskSection::Area)
                 .map_or("", |state| state.sentence.as_str()),
         };
-        let state = inventory_state(row.lifecycle, detail);
+        let state = inventory_state(row.word, detail);
         let owner = row
             .planning
             .owner
@@ -993,8 +1019,17 @@ pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Resul
 }
 
 #[cfg(test)]
-mod spend_tests {
-    use super::spend_lines;
+mod tests {
+    use super::{inventory_state, spend_lines};
+
+    #[test]
+    fn inventory_state_joins_the_word_and_detail_once() {
+        assert_eq!(
+            inventory_state(Some("Waiting"), "Waiting for you"),
+            " · Waiting for you"
+        );
+        assert_eq!(inventory_state(None, ""), "");
+    }
 
     fn spend(machines: serde_json::Value) -> loopflow_model::contract::WorkSpend {
         serde_json::from_value(serde_json::json!({ "machines": machines })).expect("spend")

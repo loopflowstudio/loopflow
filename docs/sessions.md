@@ -272,7 +272,7 @@ next: lf session transcript session_675c · lf session steers session_675c
   live in the main store separately from `~/.lf/history.db`, so deleting or
   locking `history.db` degrades missing live usage to `null` (never `0`) without
   preventing Session resume, Run admission, checkpoint replies, or steers, and
-  recreating `history.db` starts a new generation so prior synced daily rollups
+  recreating `history.db` starts a new generation so prior synced hourly rollups
   stay intact instead of being retracted to zero. A saved conversation always
   resumes its thread; if the provider refuses, the Session stays as it was.
 
@@ -381,30 +381,29 @@ thread.
 
 ## Restart on a fresh thread or switch agents mid-conversation
 
-`lf restart` (`lf session restart`) handles both fresh seeded threads and
-switching an interactive Session's agent or model:
+`lf restart` (`lf session restart`) starts a fresh provider thread seeded from
+the conversation log and attaches to it. Pass `--prepare` to return the
+`SessionRecord` without attaching.
 
 ```bash
-lf restart -a claude                                             # fresh Claude thread for this scope, then attach
-lf restart LOO-12 -a codex                                       # fresh Codex thread for LOO-12, seeded from the conversation log
-lf -b restart <session> -a pi:anthropic/claude-sonnet-4-6        # live model switch on Pi without attaching
-lf -b restart <session> -a claude:sonnet                         # same harness, keeps native thread (restarts after turn)
-lf restart --on claude -a codex                                  # switch every open Claude Session in this repository (`--all` across repos)
+lf restart -a claude        # current scope
+lf restart LOO-12 -a codex  # Task LOO-12
 ```
+
+Use `--on <harness[:model]>` for background switches. For example,
+`lf restart --on claude -a codex` switches every open Claude Session in this
+repository to Codex. Add `--all` to include other repositories.
+The switch report (`MoveReport`) shows what happened to each Session.
 
 ```console
-$ lf -b restart session_21fe… -a pi:anthropic/claude-sonnet-4-6
-session_21fe…  Fix paging: switched live, same process
+$ lf restart --on pi -a pi:anthropic/claude-sonnet-4-6
+session_21fe…  Fix paging: Switched to Pi · anthropic/claude-sonnet-4-6, same process
 
-$ lf -b restart session_675c… -a claude:sonnet
-session_675c…  CI under five: continues on claude:sonnet after its turn
+$ lf restart --on claude -a claude:sonnet
+session_4a90…  Auth retry: Restarted on Claude · sonnet, transcript kept
+session_675c…  CI under five: Continues on Claude · sonnet after its turn
+session_8c12…  Docs cleanup: Already on Claude · sonnet (skipped)
 ```
-
-Single-target interactive calls (without `--on`, `--all`, or `-b`) start a
-fresh provider thread seeded from the conversation log and attach (pass
-`--prepare` to prepare and return `SessionRecord` without attaching). Calls
-with `-b` or `--on <harness>` switch the agent or model in the background and
-print a switch report (`MoveReport`):
 
 A model change keeps the native thread. On OpenCode and Pi, a process with a
 live model socket accepts a new `provider/model` even mid-turn. Older processes,

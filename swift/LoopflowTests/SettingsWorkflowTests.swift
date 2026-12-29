@@ -16,15 +16,27 @@ struct SettingsWorkflowTests {
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: appearance, checkout: nil)
-        let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
+        let sidebar = { try window.inspect().find(viewWithId: "settings-sidebar") }
+        let panes = try sidebar()
         for pane in SettingsPane.allCases {
-            _ = try sidebar.find(viewWithId: pane).find(text: pane.rawValue)
+            _ = try panes.find(viewWithId: pane).find(text: pane.rawValue)
         }
-        try sidebar.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
+        try panes.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
         #expect(navigation.pane == .agents)
 
+        navigation.search = "shortcuts"
+        let filtered = try sidebar()
+        #expect(filtered.findAll(RexIconButton.self).count == 1)
+        try filtered.find(InputField.self).find(RexIconButton.self).button().tap()
+        #expect(navigation.search.isEmpty)
+        _ = try sidebar().find(viewWithId: SettingsPane.appearance)
+
+        navigation.search = "theme"
+        try sidebar().find(InputField.self).callOnExitCommand()
+        #expect(navigation.search.isEmpty)
+
         navigation.search = "  CuTs "
-        let results = try window.inspect().find(viewWithId: "settings-sidebar")
+        let results = try sidebar()
         #expect(try results.find(text: "Shortcuts").string() == "Shortcuts")
         #expect(throws: (any Error).self) { try results.find(text: "Appearance") }
         try results.find(ViewType.TextField.self).callOnSubmit()
@@ -39,6 +51,93 @@ struct SettingsWorkflowTests {
         navigation.open(.appearance)
         #expect(navigation.search.isEmpty)
         _ = try window.inspect().find(ThemeChooser.self)
+    }
+
+    private func enableAutomaticSubstitutions() -> [String: Any] {
+        LoopflowDesign.bootstrapLoopflowApp()
+        let defaults = UserDefaults.standard
+        let domain = UserDefaults.argumentDomain
+        let previous = defaults.volatileDomain(forName: domain)
+        var enabled = previous
+        enabled["NSAutomaticQuoteSubstitutionEnabled"] = true
+        enabled["NSAutomaticDashSubstitutionEnabled"] = true
+        enabled["NSAutomaticTextReplacementEnabled"] = true
+        enabled["NSAutomaticSpellingCorrectionEnabled"] = true
+        defaults.setVolatileDomain(enabled, forName: domain)
+        return previous
+    }
+
+    @Test(arguments: [InputField.Lines.one, .growing(1...6)])
+    func fieldsKeepTypedTextVerbatimWhenFocused(lines: InputField.Lines) throws {
+        let previous = enableAutomaticSubstitutions()
+        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+
+        let (baseline, rawHost) = CompanionFixture.mount(TextField("Raw", text: .constant("")).textFieldStyle(.plain))
+        defer { baseline.contentView = nil }
+        rawHost.layoutSubtreeIfNeeded()
+        let raw = try #require(rawHost.firstDescendant(ofType: NSTextField.self))
+        // Another window may already have disabled replacement on the shared editor.
+        let shared = try #require(raw.cell?.fieldEditor(for: raw) as? NSTextView)
+        let replacement = shared.isAutomaticTextReplacementEnabled
+        defer { shared.isAutomaticTextReplacementEnabled = replacement }
+
+        shared.isAutomaticTextReplacementEnabled = true
+        try #require(baseline.makeFirstResponder(raw))
+        try #require(shared.isAutomaticTextReplacementEnabled)
+        try #require(shared.isAutomaticSpellingCorrectionEnabled)
+        let underlines = shared.isContinuousSpellCheckingEnabled
+        try #require(baseline.makeFirstResponder(nil))
+
+        var draft = ""
+        let field = InputField("Note", text: Binding(get: { draft }, set: { draft = $0 }), lines: lines)
+        let (window, host) = CompanionFixture.mount(field)
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let input = try #require(host.firstDescendant(ofType: NSTextField.self) { $0.isEditable })
+        try #require(window.makeFirstResponder(input))
+        let editor = try #require(input.currentEditor() as? NSTextView)
+        #expect(editor === shared)
+        #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
+        #expect(!editor.isAutomaticDashSubstitutionEnabled)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
+        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        #expect(editor.isContinuousSpellCheckingEnabled == underlines)
+
+        let note = #"omw "auth probe" --stack"#
+        editor.insertText(note, replacementRange: NSRange(location: 0, length: 0))
+        #expect(draft == note)
+    }
+
+    @Test func editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono() throws {
+        let previous = enableAutomaticSubstitutions()
+        defer { UserDefaults.standard.setVolatileDomain(previous, forName: UserDefaults.argumentDomain) }
+
+        var yaml = "agents:\n  - codex"
+        let fields = VStack(spacing: 0) {
+            TextEditor(text: .constant("Raw"))
+            InputField("Note", text: .constant("Prose"), lines: .editor)
+            InputField.code("Agents", text: Binding(get: { yaml }, set: { yaml = $0 }))
+        }
+        let host = OffscreenSnapshot.host(fields, size: CGSize(width: 320, height: 195), theme: .dark, density: .compact)
+        host.layoutSubtreeIfNeeded()
+
+        let raw = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Raw" })
+        let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Prose" })
+        let code = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == yaml })
+        for editor in [raw, prose, code] {
+            let usesDefaults = editor === raw
+            #expect(editor.isAutomaticQuoteSubstitutionEnabled == usesDefaults)
+            #expect(editor.isAutomaticDashSubstitutionEnabled == usesDefaults)
+            #expect(editor.isAutomaticTextReplacementEnabled == usesDefaults)
+            #expect(editor.isAutomaticSpellingCorrectionEnabled == usesDefaults)
+        }
+        #expect(prose.isContinuousSpellCheckingEnabled == raw.isContinuousSpellCheckingEnabled)
+        #expect(prose.font?.fontName != Typography.monoFace)
+        #expect(code.font?.fontName == Typography.monoFace)
+
+        let args = #"args: ["--fast"]"#
+        code.insertText(args, replacementRange: NSRange(location: 0, length: yaml.utf16.count))
+        #expect(yaml == args)
     }
 
     @Test func appSearchFindsLocalPreferencesWithoutWaitingForTheCatalog() throws {

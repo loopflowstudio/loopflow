@@ -65,7 +65,8 @@ private struct WorkMemorySheet: View {
 }
 
 struct WorkMemoryView: View {
-    private struct Draft {
+    @MainActor @Observable
+    fileprivate final class Draft {
         let entryID: String?
         var body: String
 
@@ -125,8 +126,8 @@ struct WorkMemoryView: View {
             }
             if let value = reading.value {
                 deliveryStatus(value)
-                if let editing = Binding($draft) { editor(editing, reading: value) }
-                InputField("Search notes", text: $filter, leadingIcon: "magnifyingglass")
+                if let draft { editor(draft, reading: value) }
+                InputField.search("Search notes", text: $filter)
                     .accessibilityIdentifier("work-memory-search")
                 ScrollView {
                     notes(value)
@@ -138,7 +139,7 @@ struct WorkMemoryView: View {
         }
         .padding(Spacing.xl)
         .frame(minWidth: 550, idealWidth: 620, minHeight: 460, idealHeight: 560)
-        .background(palette.background)
+        .ground(\.background)
         .foregroundStyle(palette.text)
         .overlay(alignment: .bottom) { NoticeView(center: notices) }
         .task(id: observation) { await observe() }
@@ -198,31 +199,21 @@ struct WorkMemoryView: View {
         return "Notes stay on this Machine and enter descendant agents’ prompts."
     }
 
-    private func editor(_ editing: Binding<Draft>, reading: WorkMemoryReading) -> some View {
+    private func editor(_ editing: Draft, reading: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            TextEditor(text: editing.body)
-                .font(Typography.text)
-                .scrollContentBackground(.hidden)
+            InputField("Note", text: Bindable(editing).body, lines: .editor)
                 .frame(height: 100)
-                .padding(Spacing.xs)
-                .background(fieldBackground)
-                .accessibilityLabel("Note")
             Text(sharing(reading) + " Keep secrets out of memory.")
                 .foregroundStyle(palette.textSecondary)
                 .font(Typography.meta)
             HStack {
                 Spacer()
                 Button("Cancel") { draft = nil }.buttonStyle(LoopflowButtonStyle())
-                Button("Save note") { submit(editing.wrappedValue) }
+                Button("Save note") { submit(editing) }
                     .buttonStyle(LoopflowButtonStyle(.accent))
-                    .disabled(!canWrite || editing.wrappedValue.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!canWrite || editing.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-    }
-
-    private var fieldBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
-        return shape.fill(palette.surface).overlay(shape.strokeBorder(palette.borderStrong))
     }
 
     @ViewBuilder private func notes(_ value: WorkMemoryReading) -> some View {

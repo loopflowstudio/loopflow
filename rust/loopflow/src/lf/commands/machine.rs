@@ -170,7 +170,10 @@ fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> 
         let label = &labels[&work.work_id];
         let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
-            println!("  {label}{attended}: {}", work.sentence);
+            println!(
+                "  {label}{attended}: {}",
+                super::work::execution_line(&work)
+            );
             continue;
         }
         for checkpoint in work
@@ -227,12 +230,11 @@ fn shell_word(label: &str) -> String {
 }
 
 pub fn disk(json: bool, apply: bool) -> anyhow::Result<()> {
-    use loopflow_execution::disk::{machine_disk, Outcome, Verdict};
+    use loopflow_execution::disk::{machine_disk, size, Outcome, Verdict};
     let report = machine_disk(apply)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        let size = |n: u64| format!("{:.1} MiB", n as f64 / 1048576.);
         let total = if apply {
             format!("removed about {}", size(report.reclaimable_allocated_bytes))
         } else {

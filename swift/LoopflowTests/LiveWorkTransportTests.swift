@@ -16,7 +16,7 @@ struct LiveWorkTransportTests {
             var sessions = transport.observeSession(record.id, on: machine).makeAsyncIterator()
             #expect(try await sessions.next()?.status.id == record.id)
             let key = SessionTranscriptKey(machineId: nil, sessionId: record.id, task: nil)
-            let chat = SessionTranscriptStore(key: key, query: lf.query(server))
+            let chat = await SessionTranscriptRegistry(directory: lf.cwd).open(key, query: lf.query(server))
             let host = UUID()
             chat.activate(host)
             defer { chat.deactivate(host) }
@@ -60,7 +60,7 @@ struct LiveWorkTransportTests {
                 window.setScope(store.projection.scopeParent(of: work))
                 window.reveal(work)
                 window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
-                await window.triage(.complete)
+                await window.triage(.complete, works: window.sidebarSelection)
                 try #require(window.canUndoTriage, "\(window.notices.current?.text ?? "Complete has no receipt")")
                 #expect(try await store.detail(for: work).work.ended?.reason == .completed)
                 await window.undoTriage()

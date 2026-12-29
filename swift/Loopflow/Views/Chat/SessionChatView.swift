@@ -31,14 +31,14 @@ public struct SessionChatActions {
     let loadMore: (ChatItemKey) -> Void
     let retry: () -> Void
     let openTerminal: (() -> Void)?
-    let openDeepLink: ((URL) -> Void)?
-    let reviewComments: ReviewComments?
+    let openLink: @MainActor (TerminalHyperlink) -> Void
     let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     let openChanges: ((String, String) -> Void)?
     let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
-    let openReference: (MarkdownReference) -> Void
+    let openTask: ((String) -> Void)?
+    let openPullRequest: (UInt64) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
     let completionCheckout: WorkspaceIdentity?
@@ -55,9 +55,9 @@ public struct SessionChatActions {
         loadMore: @escaping (ChatItemKey) -> Void,
         retry: @escaping () -> Void,
         openTerminal: (() -> Void)? = nil,
-        openReference: @escaping (MarkdownReference) -> Void,
-        openDeepLink: ((URL) -> Void)? = nil,
-        reviewComments: ReviewComments? = nil,
+        openTask: ((String) -> Void)? = nil,
+        openPullRequest: @escaping (UInt64) -> Void,
+        openLink: @escaping @MainActor (TerminalHyperlink) -> Void,
         readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
         openPage: ((String) -> Void)? = nil,
         openChanges: ((String, String) -> Void)? = nil,
@@ -78,9 +78,9 @@ public struct SessionChatActions {
         self.loadMore = loadMore
         self.retry = retry
         self.openTerminal = openTerminal
-        self.openReference = openReference
-        self.openDeepLink = openDeepLink
-        self.reviewComments = reviewComments
+        self.openTask = openTask
+        self.openPullRequest = openPullRequest
+        self.openLink = openLink
         self.readPage = readPage
         self.openChanges = openChanges
         self.openPage = openPage
@@ -165,7 +165,6 @@ public struct SessionChatView: View {
     @Environment(\.interfaceDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
-    @Environment(\.openURL) private var openURL
     @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
@@ -274,25 +273,31 @@ public struct SessionChatView: View {
             }
         }
         .foregroundStyle(palette.text)
-        .environment(\.openURL, OpenURLAction { url in
-            if url.scheme?.lowercased() == "loopflow", let route = actions.openDeepLink {
-                route(url)
-                return .handled
-            }
-            guard url.scheme?.lowercased() == MarkdownReference.scheme else {
-                openURL(url)
-                return .handled
-            }
-            guard let reference = MarkdownReference(url: url) else { return .discarded }
-            actions.openReference(reference)
-            return .handled
-        })
+        .environment(\.openURL, linkAction(before: nil))
         .environment(\.copyText, copyText ?? copyToPasteboard)
         .transaction {
             if reduceMotion || model.reading.failure != nil {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
+        }
+    }
+
+    private func linkAction(before key: ChatItemKey?) -> OpenURLAction {
+        OpenURLAction { url in
+            let directories = key.flatMap { model.reading.value?.toolWorkingDirectories(before: $0) } ?? []
+            if url.scheme?.lowercased() == MarkdownReference.scheme {
+                guard let reference = MarkdownReference(url: url) else { return .discarded }
+                switch reference {
+                case .file(let path, let line):
+                    actions.openLink(TerminalHyperlink(path: path, line: line, directories: directories))
+                case .task(let id): actions.openTask?(id)
+                case .pullRequest(let number): actions.openPullRequest(number)
+                }
+            } else {
+                actions.openLink(TerminalHyperlink(url: url, directories: directories))
+            }
+            return .handled
         }
     }
 
@@ -381,7 +386,7 @@ public struct SessionChatView: View {
     }
 
     private var pageCard: ((String) -> ChatPageCard)? {
-        guard let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage else { return nil }
+        guard let comments = model.review, let read = actions.readPage, let open = actions.openPage else { return nil }
         return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }
     }
 
@@ -418,13 +423,14 @@ public struct SessionChatView: View {
                                                     referencePrefixes: referencePrefixes, loadMore: loadMore,
                                                     willToggleDisclosure: willToggleDisclosure, model: model, hover: turnHover,
                                                     copyShortcut: copyShortcut, citeShortcut: citeShortcut,
-                                                    workItemVisibility: visible.updateWorkItemVisibility)
+                                                    workItemVisibility: visible.updateWorkItemVisibility,
+                                                    linkAction: linkAction)
                             }
                         case .page(let path):
                             pageCard?(path)
                         case .diff(let interval):
                             ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
-                                             fork: actions.forkTurn, comments: actions.reviewComments, model: model,
+                                             fork: actions.forkTurn, comments: model.review,
                                              canNote: showsComposer && session?.isEndedHeadless != true,
                                              willToggleDisclosure: willToggleDisclosure)
                         }
@@ -531,7 +537,7 @@ public struct SessionChatView: View {
                         .foregroundStyle(palette.actionInk)
                         .padding(.horizontal, Spacing.md)
                         .frame(minHeight: HitTarget.control)
-                        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+                        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.borderStrong) }
                         .contentShape(RoundedRectangle(cornerRadius: CornerRadius.control))
                 }
@@ -744,7 +750,7 @@ private struct ChatReadingOverlay: View {
         .padding(.horizontal, density.textInset)
         .readingColumn(density)
         .frame(minHeight: HitTarget.control)
-        .background(palette.stage)
+        .ground(\.stage)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
         .contentShape(Rectangle())
     }

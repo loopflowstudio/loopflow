@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
+use loopflow_execution::disk::Footprint;
 use loopflow_execution::installation::server::{start_mode, StartMode};
 use loopflow_execution::output::Colors;
 use loopflow_execution::process::diagnosis::{Check, Status};
@@ -18,6 +19,7 @@ use loopflow_model::contract::FileAccess;
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct DoctorReport {
     store: StoreReport,
+    footprint: Footprint,
     file_access: Option<FileAccess>,
     checks: Vec<Check>,
 }
@@ -133,8 +135,12 @@ fn report_with(
             None
         }
     };
+    // The footprint scan reads filesystem metadata only, including during verification.
+    let footprint = loopflow_execution::observe::footprint(&database_path);
+    checks.push(footprint.check());
     Ok(DoctorReport {
         store: store_report,
+        footprint,
         file_access,
         checks,
     })

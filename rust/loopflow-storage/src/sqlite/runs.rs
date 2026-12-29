@@ -186,6 +186,32 @@ impl SqliteStore {
         checkpoint_in(&conn, step, generation, work)
     }
 
+    /// Standalone Flows have no Workspace. Their attempt starts at the checkout root.
+    pub fn open_step_checkout(&self, process: &LfProcessId) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT CASE WHEN r.workspace_id IS NULL THEN a.cwd ELSE w.path END
+                 FROM run_steps s JOIN runs r USING(run_id)
+                 JOIN run_attempts a ON a.lf_process_id=s.graph_lf_process_id
+                 LEFT JOIN workspaces w ON w.id=r.workspace_id AND w.ended_at IS NULL
+                 WHERE s.lf_process_id=?1 AND s.ended_at IS NULL",
+                [process],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn record_step_page(&self, process: &LfProcessId, path: &str) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "UPDATE run_steps SET page_path=?2 WHERE lf_process_id=?1 AND ended_at IS NULL",
+            params![process.as_str(), path],
+        )?;
+        Ok(())
+    }
+
     /// Every unanswered checkpoint of a primary Run, oldest first,
     /// each addressed inside this one reading.
     pub fn waiting_checkpoints(&self) -> StoreResult<Vec<Checkpoint>> {
@@ -285,6 +311,10 @@ impl SqliteStore {
     }
 }
 
+// Reopening a checkpoint restores its cursor, including the original producer.
+const CHECKPOINT_PAGE: &str = "(SELECT p.page_path FROM run_steps p
+    WHERE p.lf_process_id=json_extract(s.stop_payload,'$.cursor.producer') AND p.run_id=s.run_id)";
+
 pub(super) fn waiting_checkpoints_in(
     conn: &Connection,
     run_ids: Option<&str>,
@@ -296,7 +326,7 @@ pub(super) fn waiting_checkpoints_in(
     // Stale statistics can make all standing Runs look cheaper than the
     // handful of open stops. Keep the stop index on the outside of the join.
     let mut query = conn.prepare_cached(&format!(
-        "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id
+        "SELECT s.id,s.stop_generation,r.task_id,r.step,s.run_id,{CHECKPOINT_PAGE}
          FROM run_steps s INDEXED BY run_steps_open_stops CROSS JOIN runs r USING(run_id)
          WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
            AND r.is_primary=1 AND r.replaced_at IS NULL {scope}
@@ -309,6 +339,7 @@ pub(super) fn waiting_checkpoints_in(
         let work_id =
             WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
         let checkpoint = RecordedCheckpoint {
+            page_path: row.get(5)?,
             generation: row.get(1)?,
             addressee: addressee_in(conn, &TaskId::from_raw(work))?,
             answer: None,
@@ -389,6 +420,7 @@ pub enum RecordedStop {
 /// A checkpoint as its step recorded it. The frozen Flow supplies its question.
 #[derive(Debug)]
 pub struct RecordedCheckpoint {
+    page_path: Option<String>,
     generation: u64,
     answer: Option<CheckpointAnswer>,
     addressee: CheckpointParty,
@@ -413,7 +445,7 @@ impl RecordedCheckpoint {
                 value: CONTINUE.into(),
                 label: "Continue".into(),
             }],
-            page_path: None,
+            page_path: self.page_path,
             answer: self.answer,
             addressee: self.addressee,
         }
@@ -666,12 +698,13 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
     let Some(header) = run_header_in(conn, run_id)? else {
         return Ok(None);
     };
-    let mut query = conn.prepare_cached(
+    let mut query = conn.prepare_cached(&format!(
         "SELECT id,node,session_id,ended_at,exit_code,error,
                 stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from,
-                answered_by_session,iterations
-         FROM run_steps WHERE run_id=?1 ORDER BY seq",
-    )?;
+                answered_by_session,iterations,
+                CASE WHEN stop_kind='checkpoint' THEN {CHECKPOINT_PAGE} END
+         FROM run_steps s WHERE run_id=?1 ORDER BY seq",
+    ))?;
     let mut rows = query.query([run_id.as_str()])?;
     let mut steps = Vec::new();
     while let Some(row) = rows.next()? {
@@ -687,6 +720,7 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
                 Some(RecordedStop::Checkpoint {
                     payload: row.get(7)?,
                     checkpoint: RecordedCheckpoint {
+                        page_path: row.get(14)?,
                         generation,
                         answer: answer_at(row, 9, (&id, generation))?,
                         addressee,
@@ -1279,9 +1313,51 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_keeps_only_its_producers_page_across_reopen() {
+        for expected in [Some("review.html"), None] {
+            let (_home, store, task) = test_fixture::unowned_task();
+            let attempt = LfProcessId::new();
+            let producer = LfProcessId::new();
+            {
+                let mut db = store.conn.lock().unwrap();
+                let tx = db.transaction().unwrap();
+                admit_in(&tx, &task, "{}", "review", false).unwrap();
+                tx.execute(
+                    "INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,cwd)
+                     SELECT ?1,run_id,'proof','{}',1,'/checkout' FROM primary_runs WHERE task_id=?2",
+                    params![attempt, task.as_str()],
+                )
+                .unwrap();
+                for (node, step, page) in [
+                    (0, LfProcessId::new(), Some("earlier.html")),
+                    (1, producer.clone(), expected),
+                ] {
+                    tx.execute(
+                        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,ended_at,page_path)
+                         SELECT run_id,?1,?2,?3,'[]',1,2,?4 FROM run_attempts WHERE lf_process_id=?1",
+                        params![attempt, step, node, page],
+                    ).unwrap();
+                }
+                let payload =
+                    serde_json::json!({"id": LfProcessId::new(), "cursor":{"producer":producer}});
+                park_in(&tx, &task, &payload.to_string()).unwrap();
+                tx.commit().unwrap();
+            }
+            assert_eq!(store.open_step_checkout(&producer).unwrap(), None);
+            store.record_step_page(&producer, "late.html").unwrap();
+            assert_eq!(
+                store.waiting_checkpoints().unwrap()[0].page_path.as_deref(),
+                expected
+            );
+            assert_eq!(reopen_review(&store, &task).page_path.as_deref(), expected);
+        }
+    }
+
+    #[test]
     fn repro_5e_a_reopened_checkpoint_keeps_run_generation_addresses_distinct() {
         let (_home, store, task) = test_fixture::unowned_task();
         let first = park_review(&store, &task, false);
+        assert_eq!(first.page_path, None);
         store.set_task_graph_step(&task, "next").unwrap();
         let second = park_review(&store, &task, false);
         let restored = reopen_review(&store, &task);

@@ -21,6 +21,7 @@ struct GhosttyTerminalView {
     var onSurfaceFailed: (String) -> Void = { _ in }
     var recoveryAction: (title: String, perform: () -> Void)?
     var onFocus: () -> Void = {}
+    var chatModel: SessionChatModel? = nil
     var onOpenLink: TerminalLinkAction = { _ in }
 
     #if GHOSTTY_ENABLED
@@ -99,6 +100,7 @@ extension GhosttyTerminalView: NSViewRepresentable {
             nsView.onSurfaceFailed = onSurfaceFailed
             nsView.recoveryAction = recoveryAction
             nsView.onFocus = onFocus
+            nsView.chatModel = chatModel
             nsView.onOpenLink = onOpenLink
             if case .failed(let reason) = manager.state { onSurfaceFailed(reason) }
             nsView.updateFocus(isFocused: isFocused, isEnabled: enabled)
@@ -217,7 +219,9 @@ final class GhosttySurfacePool {
     func insertText(_ text: String, terminal: TerminalIdentity, surface: String) throws {
         try validateDesktopLiteralText(text)
         let view = try inputView(terminal: terminal, surface: surface)
-        _ = view.insertTerminalText(text)
+        guard view.insertTerminalText(text) else {
+            throw RegistryQueryError("The terminal could not accept the paste.")
+        }
     }
 
     func sendKey(_ key: DesktopKey, terminal: TerminalIdentity, surface: String) throws {
@@ -438,11 +442,13 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     var workingDirectory: String = ""
+    var reportedDirectory: String?
     var command: String?
     let terminal: TerminalIdentity
     var onSurfaceCreated: () -> Void = {}
     var onSurfaceFailed: (String) -> Void = { _ in }
     var onFocus: () -> Void = {}
+    weak var chatModel: SessionChatModel?
     var onOpenLink: TerminalLinkAction = { _ in }
     private var hoveredLink: (target: String, refusal: String?)?
     var hoveredLinkFeedback: String? { hoveredLink?.refusal ?? hoveredLink?.target }
@@ -841,6 +847,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     func destroySurface() {
         detaching = true
+        reportedDirectory = nil
         recoveryAction = nil
         pendingChatPlace = nil
         scrollbar = nil
@@ -1495,6 +1502,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     // MARK: - Mouse Input
 
+    func hyperlink(_ target: String?) -> TerminalHyperlink {
+        TerminalHyperlink(target: target, transcript: chatModel?.reading.value, reportedDirectory: reportedDirectory)
+    }
+
     func openLink(_ link: TerminalHyperlink) async {
         guard window != nil, surface != nil else { return }
         clearLinkHover()
@@ -1509,7 +1520,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func showLinkTarget(_ target: String?) {
-        hoveredLink = target.map { ($0, TerminalHyperlink(target: $0).refusal) }
+        hoveredLink = target.map { ($0, hyperlink($0).refusal) }
         updateTerminalCursor()
     }
 

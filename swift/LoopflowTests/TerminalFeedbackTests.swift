@@ -85,11 +85,19 @@ struct TerminalFeedbackTests {
         #expect(view.hoveredLinkFeedback == "Invalid web link.")
         #expect(view.terminalCursor == .operationNotAllowed)
         view.showLinkTarget("https://example.com/%E2%80%AEtest")
-        #expect(view.hoveredLinkFeedback == "Invalid terminal link.")
+        #expect(view.hoveredLinkFeedback == "Invalid link.")
         view.showLinkTarget("")
-        #expect(view.hoveredLinkFeedback == "Invalid terminal link.")
+        #expect(view.hoveredLinkFeedback == "Invalid link.")
         #expect(view.terminalCursor == .operationNotAllowed)
         view.setMouseShape(GHOSTTY_MOUSE_SHAPE_TEXT)
+        view.showLinkTarget("../AGENTS.md:12")
+        #expect(view.terminalCursor == .operationNotAllowed)
+        let model = SessionChatModel()
+        view.chatModel = model
+        model.apply(.available(transcriptWithDirectories("swift")))
+        view.showLinkTarget("../AGENTS.md:12")
+        #expect(view.hoveredLinkFeedback == "../AGENTS.md:12")
+        #expect(view.terminalCursor == .pointingHand)
         view.showLinkTarget("/tmp/file#L12")
         #expect(view.hoveredLinkFeedback == "/tmp/file#L12")
         #expect(view.terminalCursor == .pointingHand)
@@ -168,12 +176,27 @@ struct TerminalFeedbackTests {
         view.onOpenLink = { opened = $0 }
         view.mouseDown(with: try mouse(.leftMouseDown, command))
         view.mouseUp(with: try mouse(.leftMouseUp, command))
-        let clickDeadline = ContinuousClock.now + .seconds(2)
-        while opened == nil {
-            try #require(ContinuousClock.now < clickDeadline, "Ghostty did not deliver the OSC 8 click.")
-            try await Task.sleep(for: .milliseconds(10))
+        try await eventually { opened != nil }
+        #expect(opened == .web(try #require(URL(string: "https://example.com"))))
+
+        // A prompt arriving between mouse-up and delivery cannot move the link.
+        func output(_ text: String) {
+            ghostty_surface_process_output(surface, text, UInt(text.utf8.count))
+            manager.tick()
         }
-        #expect(opened == .defaultApp(try #require(URL(string: "https://example.com"))))
+        opened = nil
+        let model = SessionChatModel()
+        view.chatModel = model
+        model.apply(.available(transcriptWithDirectories("swift")))
+        output("\u{1b}]7;file://remote.invalid/checkout/\u{7}\u{1b}[2J\u{1b}[HLoopflow/Foo.swift:42")
+        view.mouseMoved(with: try mouse(.mouseMoved, command))
+        view.mouseDown(with: try mouse(.leftMouseDown, command))
+        view.mouseUp(with: try mouse(.leftMouseUp, command))
+        model.apply(.available(transcriptWithDirectories("rust")))
+        output("\u{1b}]7;file://remote.invalid/checkout/rust/\u{7}")
+        #expect(view.reportedDirectory == "/checkout/rust/")
+        try await eventually { opened != nil }
+        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42", directories: ["swift", "/checkout/"]))
     }
 
     @Test("A mouse-reporting TUI still previews and opens OSC 8 links on bare ⌘", .requiresDisplay)
@@ -245,7 +268,7 @@ struct TerminalFeedbackTests {
             try #require(ContinuousClock.now < clickDeadline, "Ghostty did not deliver the OSC 8 click under mouse capture.")
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(opened == .defaultApp(try #require(URL(string: "https://github.com/loopflowstudio/loopflow/pull/2061"))))
+        #expect(opened == .web(try #require(URL(string: "https://github.com/loopflowstudio/loopflow/pull/2061"))))
     }
 
     @Test("Host Copy, Paste and Find do not consume modified TUI shortcuts")

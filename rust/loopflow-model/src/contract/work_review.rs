@@ -23,6 +23,8 @@ pub struct ReviewPageRow {
     pub workspace_id: WorkspaceId,
     pub workspace_branch: String,
     pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub title: Option<String>,
     pub modified_at: UnixSeconds,
 }
 
@@ -42,6 +44,7 @@ pub struct LandedRow {
     pub body: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub merge_commit: Option<String>,
+    pub open: bool,
     pub landed_at: UnixSeconds,
     pub pages: Vec<RetainedPageRow>,
 }
@@ -50,6 +53,8 @@ pub struct LandedRow {
 #[serde(deny_unknown_fields)]
 pub struct RetainedPageRow {
     pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub title: Option<String>,
     pub modified_at: UnixSeconds,
 }
 

@@ -81,6 +81,8 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
         }
         WorkValue::TaskPullRequest(pr)
             if pr.number == 0
+                || (pr.merged_at.is_some()
+                    && pr.phase != loopflow_model::plan::PublishedPrPhase::Merged)
                 || !(pr.url.starts_with("https://") || pr.url.starts_with("http://"))
                 || pr.url.chars().any(char::is_whitespace)
                 || pr.url.chars().any(char::is_control) =>

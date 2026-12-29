@@ -1,0 +1,54 @@
+import LoopflowDesign
+import SwiftUI
+
+extension PageReader {
+    public func withQueuedNotes(_ comments: ReviewComments, reviewing work: WorkId, owner: WorkId,
+                                title: String?, open: @escaping (WorkId) -> Void, showChat: (() -> Void)? = nil) -> some View {
+        let ownPage = owner == work
+        let action: (() -> Void)? = ownPage ? showChat : { open(owner) }
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            self
+            if let action {
+                QueuedNotesLine(title: ownPage ? "Chat" : "Open", message: {
+                    QueuedNotesLine.sentence(count: comments.queued(onPage: path), destination: ownPage ? nil : title)
+                }, action: action)
+            }
+        }
+    }
+}
+
+public struct QueuedNotesLine: View {
+    let title: String
+    let message: () -> String?
+    let action: () -> Void
+
+    public static func terminal(_ comments: ReviewComments, insert: @escaping () -> Void) -> some View {
+        QueuedNotesLine(title: "Insert", message: {
+            countLabel(comments.items.count).map { "\($0) ready for your next message" }
+        }, action: insert)
+    }
+
+    static func countLabel(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 note" : "\(count) notes"
+    }
+
+    public static func sentence(count: Int, destination: String?) -> String? {
+        guard let notes = countLabel(count) else { return nil }
+        let verb = count == 1 ? "goes" : "go"
+        let message = "\(notes) \(verb) with your next message"
+        guard let destination, !destination.isEmpty else { return message }
+        return "\(message) in \(destination)"
+    }
+
+    public var body: some View {
+        if let message = message() {
+            HStack(spacing: Spacing.xs) {
+                MetaText(message).monospacedDigit().lineLimit(2)
+                Button(title, action: action)
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .fixedSize()
+            }
+        }
+    }
+}

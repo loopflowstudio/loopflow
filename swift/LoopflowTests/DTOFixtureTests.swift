@@ -19,6 +19,13 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test func fileInventoryRequiresPathsAndTruncation() throws {
+        let files = try loadFixture("task_files.json")
+        let find = try #require(files["find"] as? [String: Any])
+        _ = try roundTrip(TaskFileInventory.self, find)
+        try requireKeys(TaskFileInventory.self, in: find, ["paths", "truncated"])
+    }
+
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
         let files = try loadFixture("task_files.json")
         let changes = try #require(files["changes"] as? [String: Any])
@@ -63,7 +70,7 @@ struct DTOFixtureTests {
     @Test func sessionContinuityRoundTripsAndRequiresNullableKeys() throws {
         let held = try loadFixture("session_continuity.json")
         let empty: [String: Any] = ["session_id": try #require(held["session_id"]), "draft": NSNull(),
-                                    "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
+                                    "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_id": NSNull()]
         try check(SessionContinuity.self, [held, empty], name: "continuity")
 
         let envelope = RawJSON(try serverFixture("session_draft_claim_answer"))
@@ -75,6 +82,22 @@ struct DTOFixtureTests {
         let fixture = try loadFixture("session_transcript.json")
         try check(SessionTranscriptPage.self, #require(fixture["pages"] as? [Any]), name: "pages")
         try check(TranscriptItemChunk.self, #require(fixture["chunks"] as? [Any]), name: "chunks")
+    }
+
+    @Test func catalogAndSwitchRequireEveryFieldEvenWhenNull() throws {
+        try check(HarnessCatalog.self, [loadFixture("harness_models.json")], name: "catalog")
+        let envelope = RawJSON(try serverFixture("session_restart_answer"))
+        let result = try #require(envelope.fields()["result"])
+        let switched = try #require(JSONSerialization.jsonObject(with: result.bytes) as? [String: Any])
+        var defaultAgent = try #require(switched["agent"] as? [String: Any])
+        defaultAgent["model"] = NSNull()
+        defaultAgent["label"] = defaultAgent["harness_label"]
+        try check(HarnessModel.self, [defaultAgent], name: "harness default")
+        var pending = switched
+        pending["outcome"] = "updated_for_next_start"
+        pending["agent"] = NSNull()
+        pending["receipt"] = NSNull()
+        try check(SessionSwitchResult.self, [switched, pending], name: "switch")
     }
 
     @Test func sessionTranscriptRejectsFieldsFromOtherContentKinds() throws {

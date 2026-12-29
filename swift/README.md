@@ -31,15 +31,16 @@ Each Page keeps its draft across navigation. A visible, editable Chat pane
 reserves the composer while its transcript opens; an active TUI pane keeps its
 slim model dock without mounting the bottom input line, which returns when a
 receipt is active or no live interactive Session pane is visible.
-`WorkSessionDeckStore` retains pane layouts, Chat/TUI mode, review
-comments, and Ghostty surfaces. Sessions open in Chat and attach a terminal
-on demand. `SessionTranscriptRegistry` shares transcripts across mounts.
-Executable Work pages read `work.proof` through `WorkTransport`.
+`WorkSessionDeckStore` retains pane layouts, Chat/TUI mode, and Ghostty
+surfaces. Sessions open in Chat and attach a terminal on demand.
+`SessionTranscriptRegistry` shares transcripts and per-Work Review queues
+across windows. Executable Work pages read `work.proof` through
+`WorkTransport`.
 Tests use `WorkFixtureTransport` for offline scenarios and offscreen snapshots.
 
 ```bash
 swift test --package-path swift \
-  --filter 'LiveWorkTransportTests|WorkStoreTests|WorkDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|OffscreenSnapshotHarnessTests'
+  --filter 'LiveWorkTransportTests|WorkStoreTests|WorkDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|DesignRatchetTests|OffscreenSnapshotHarnessTests'
 ```
 
 ## macOS & Swift traps
@@ -58,4 +59,6 @@ swift test --package-path swift \
 - Use `PendingChanges.make` for optimistic edits. Derive the preview from the same `ServedWrite` sent to the Machine.
 - **Confirmations are `.sheet`, not `.confirmationDialog`:** on macOS, `.confirmationDialog` with `.destructive` promotes Cancel to accented default, painting both red. Use a `.sheet` with `LoopflowButtonStyle` (at most one filled button, neutral Cancel, `.destructive` outline).
 - **Isolate modifier sheets & borderless menus:** wrap a `ViewModifier`'s `.sheet` in `.background { Color.clear.sheet(...) }` so sibling sheets do not swallow it; style icon-only `Menu` buttons with `.menuStyle(.borderlessButton)` + `HitTarget.control`.
-- **Loading stability & inputs:** hold counts still until loaded; one delayed spinner per empty pane (toolbar progress over content); give icon-only `.plain` buttons hover + tooltip + toggle state; frame borderless inputs (`SearchBox` or `palette.surface` + `palette.borderStrong`).
+- Keep counts stable while loading. Show one delayed spinner per empty pane or toolbar progress over content.
+- Give icon-only `.plain` buttons a hover state, tooltip and toggle state.
+- Use [`InputField`](../DESIGN.md) for SwiftUI text input, search (`InputField.search`), and mono editors (`InputField.code`). Use `.ground(_:)` or `.codeWell()` on the enclosing [surface](../DESIGN.md#surfaces-borders-radii--lift) so selection follows the background.

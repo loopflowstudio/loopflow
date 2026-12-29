@@ -735,7 +735,10 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
         assert!(frame["unavailable"].is_null(), "{stage}: {frame}");
         frame["body"]["session"].clone()
     };
-    assert!(read_session(&mut client, "before any agent")["harness"].is_null());
+    assert_eq!(
+        read_session(&mut client, "before any agent").get("agent"),
+        Some(&serde_json::Value::Null)
+    );
 
     let queued = client
         .request(ServerOperation::SessionRestart {
@@ -750,8 +753,15 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
         .unwrap();
     assert_eq!(queued.result["outcome"], "updated_for_next_start");
     let stopped = read_session(&mut client, "queued for next open");
-    assert_eq!(stopped["harness"], "claude");
-    assert_eq!(stopped["model"], "sonnet");
+    assert_eq!(
+        stopped["agent"],
+        json!({
+            "harness": "claude",
+            "model": "sonnet",
+            "harness_label": "Claude",
+            "label": "Claude · sonnet"
+        })
+    );
     assert!(stopped["model_switch"].is_null());
 
     let attachment =
@@ -781,8 +791,15 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
     while running["model_switch"].is_null() {
         running = read_session(&mut client, "agent started");
     }
-    assert_eq!(running["harness"], "pi");
-    assert_eq!(running["model"], "openai/old");
+    assert_eq!(
+        running["agent"],
+        json!({
+            "harness": "pi",
+            "model": "openai/old",
+            "harness_label": "Pi",
+            "label": "Pi · openai/old"
+        })
+    );
     assert_eq!(running["model_switch"], "restart_required");
 
     let socket = server
@@ -791,7 +808,7 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
     let listener = UnixListener::bind(&socket).unwrap();
     let live = read_session(&mut client, "model socket appeared");
     assert_eq!(live["model_switch"], "live_model_switch");
-    assert_eq!(live["model"], "openai/old");
+    assert_eq!(live["agent"], running["agent"]);
     drop(listener);
     fs::remove_file(socket).unwrap();
     assert_eq!(
@@ -898,10 +915,9 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
             .unwrap()
             .request_with_key(operation, "one")
             .unwrap_err();
-        assert_eq!(
-            err.downcast_ref::<Error>().unwrap().code,
-            ErrorCode::Invalid
-        );
+        let error = err.downcast::<Error>().unwrap();
+        assert_eq!(error.code, ErrorCode::Invalid);
+        assert_eq!(error.data.unwrap()["reason"], "idempotency_conflict");
     };
     replay_measured();
     replay_plain();
@@ -1135,7 +1151,7 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     assert_eq!(
         running["session"],
         serde_json::json!({"interactive": false, "title": "Retained", "skill": "implement", "ended_at": null,
-                           "harness": null, "model": null, "model_switch": null})
+                           "agent": null, "model_switch": null})
     );
     assert!(running["conversation"].is_null());
     let write = |message: &str| Write::SteerSend {
@@ -1809,11 +1825,11 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
 
 #[test]
 fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
-    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
-    use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+    use loopflow_model::contract::{ContinuitySeat, DraftText, SteerTarget, TranscriptItemKey};
     use loopflow_model::id::LfSessionId;
     use serde_json::json;
 
@@ -1831,7 +1847,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     rusqlite::Connection::open(&database)
         .unwrap()
         .execute(
-            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            "UPDATE agent_sessions SET interactive=0, skill='implement' WHERE id=?1",
             [session.as_str()],
         )
         .unwrap();
@@ -1855,7 +1871,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let mac_stream = mac.subscribe(query.clone()).unwrap();
     let reading =
         |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
-    let empty = json!({"session_id": session, "machine_id": store.saved_local_machine().unwrap().id, "draft": null, "handoff": null, "claimed_draft_revision": null});
+    let empty = json!({"session_id": session, "machine_id": store.saved_local_machine().unwrap().id, "draft": null, "handoff": null, "claimed_draft_id": null});
     assert_eq!(reading(&mut phone, &stream), empty);
     assert_eq!(reading(&mut mac, &mac_stream), empty);
     assert_eq!(mac.query(&query).unwrap().result, empty);
@@ -1873,6 +1889,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         session_id: session.clone(),
         work_id: None,
         seat: seat.clone(),
+        draft_id: (!text.is_empty()).then(|| "draft".into()),
         text: DraftText(text.into()),
         machine: None,
     };
@@ -1912,16 +1929,18 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         record_locator: "line:8".into(),
         part_ordinal: 2,
     };
-    let handoff = |session: LfSessionId| ServerOperation::SessionReadingHandoff {
-        session_id: session,
-        work_id: None,
-        seat: mac_seat.clone(),
-        last_read_key: anchor.clone(),
-        draft: None,
-        expected_draft_revision: None,
-        machine: None,
-    };
-    let stamped = mac.request(handoff(session.clone())).unwrap().result;
+    let handoff =
+        |session: LfSessionId, text: Option<&str>| ServerOperation::SessionReadingHandoff {
+            session_id: session,
+            work_id: None,
+            seat: mac_seat.clone(),
+            last_read_key: anchor.clone(),
+            draft_id: text.map(|_| "draft".into()),
+            draft: text.map(|text| DraftText(text.into())),
+            expected_draft_revision: None,
+            machine: None,
+        };
+    let stamped = mac.request(handoff(session.clone(), None)).unwrap().result;
     assert_eq!(reading(&mut phone, &stream), stamped);
     assert_eq!(reading(&mut mac, &mac_stream), stamped);
     assert_eq!(stamped["handoff"]["last_read_key"], json!(anchor));
@@ -1929,10 +1948,11 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 
     let claimed = phone.request(claim(&phone_seat)).unwrap().result;
     assert_eq!(claimed["text"], text);
+    assert_eq!(claimed["continuity"]["draft"]["id"], "draft");
     assert_eq!(claimed["continuity"]["handoff"], stamped["handoff"]);
     assert_eq!(
-        claimed["continuity"]["claimed_draft_revision"],
-        saved["draft"]["revision"]
+        claimed["continuity"]["claimed_draft_id"],
+        saved["draft"]["id"]
     );
     assert_eq!(
         reading(&mut mac, &mac_stream)["draft"]["holder"],
@@ -1946,10 +1966,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     );
     let cleared = phone.request(set(&phone_seat, "")).unwrap().result;
     assert!(cleared["draft"].is_null());
-    assert_eq!(
-        cleared["claimed_draft_revision"],
-        saved["draft"]["revision"]
-    );
+    assert_eq!(cleared["claimed_draft_id"], saved["draft"]["id"]);
     let reopened = mac.subscribe(&query).unwrap();
     assert_eq!(reading(&mut mac, &reopened), cleared);
     assert_eq!(
@@ -1972,7 +1989,10 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
             .code,
         ErrorCode::NotFound
     );
-    assert_eq!(error(mac.request(handoff(unknown))), ErrorCode::NotFound);
+    assert_eq!(
+        error(mac.request(handoff(unknown, None))),
+        ErrorCode::NotFound
+    );
     assert_eq!(store.revisions().unwrap(), revisions);
     assert!(store
         .command_answer("not-a-durable-write")
@@ -1982,12 +2002,60 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     drop(phone);
     drop(mac);
     drop(server);
-    let _restarted = Server::start(repo.path(), home.path());
+    let restarted = Server::start(repo.path(), home.path());
     let mut mac = connect();
     assert_eq!(mac.query(&query).unwrap().result, empty);
     assert_eq!(
         mac.request(set(&mac_seat, text)).unwrap().result["draft"]["holder"],
         json!(mac_seat)
+    );
+
+    let mut phone = connect();
+    let claimed = phone.request(claim(&phone_seat)).unwrap().result;
+    let stream = mac.subscribe(&query).unwrap();
+    assert_eq!(reading(&mut mac, &stream), claimed["continuity"]);
+    let send = Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.clone(),
+        },
+        body: text.into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: None,
+        machine: None,
+    };
+    let key = claimed["continuity"]["draft"]["id"].as_str().unwrap();
+    let receipt = phone.request_with_key(&send, key).unwrap().result;
+    let cleared = reading(&mut mac, &stream);
+    assert_eq!(cleared, empty);
+    let assert_sent = |mac: &mut Connection| {
+        let late = handoff(session.clone(), Some("late edit"));
+        for operation in [set(&mac_seat, text), late] {
+            let error = mac
+                .request(operation)
+                .unwrap_err()
+                .downcast::<Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::Conflict);
+            assert_eq!(error.data.unwrap()["reason"], "draft_sent");
+            assert_eq!(mac.query(&query).unwrap().result, empty);
+        }
+    };
+    assert_sent(&mut mac);
+
+    drop(phone);
+    drop(mac);
+    drop(restarted);
+    let _after_send = Server::start(repo.path(), home.path());
+    let mut mac = connect();
+    assert_sent(&mut mac);
+    assert_eq!(mac.request_with_key(&send, key).unwrap().result, receipt);
+    assert_eq!(
+        store
+            .session_steers(session.as_str(), 0, 10)
+            .unwrap()
+            .items
+            .len(),
+        1
     );
 }
 
@@ -2819,16 +2887,6 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     repo.create_file("ignored/build", "");
     repo.create_file(".lf/scratch/notes.md", "");
     repo.create_file(".lf/scratch/page.HTML", "");
-    let stamp = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(123);
-    for (name, modified) in [
-        ("notes.md", stamp),
-        ("page.HTML", stamp + Duration::from_secs(1)),
-    ] {
-        fs::File::open(repo.path().join(".lf/scratch").join(name))
-            .unwrap()
-            .set_modified(modified)
-            .unwrap();
-    }
     repo.create_file("z/nested/Reader.swift", "struct Reader {}");
     fs::remove_file(repo.path().join("deleted")).unwrap();
     fs::write(home.path().join("outside.txt"), "outside checkout").unwrap();
@@ -2855,17 +2913,13 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     };
     let inventory = find(None, Some(2_200));
     assert_eq!(inventory["truncated"], false);
-    assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/page.HTML");
-    assert_eq!(
-        inventory["scratch"],
-        serde_json::json!([".lf/scratch/notes.md", ".lf/scratch/page.HTML"])
-    );
     let paths = inventory["paths"].as_array().unwrap();
     for path in [
         "z/nested/Reader.swift",
         "ignored/tracked",
         "linked",
         ".lf/scratch/notes.md",
+        ".lf/scratch/page.HTML",
     ] {
         assert!(paths.contains(&Value::from(path)));
     }
@@ -3086,7 +3140,7 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
-        Read::PortfolioGet {} | Read::UsageRepositories { .. } => unreachable!("repository reads are exercised over the wire"),
+        Read::RepositoriesGet {} | Read::UsageRepositories { .. } => unreachable!("repository reads are exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
         Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
@@ -3262,7 +3316,7 @@ fn server_operations_match_their_lf_commands() {
         // repository and its remote; their spellings are compared below.
         | Write::FlowRun { .. }
         | Write::SkillRun { .. }// configuration_edits_use_the_server_without_work_processes covers settings.
-        | Write::PortfolioSet { .. }
+        | Write::RepositoriesSet { .. }
         | Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }
         | Write::ConfigPreview { .. }
@@ -3909,8 +3963,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             (path(directory), spelled)
         }
 
-        Write::PortfolioSet { .. } => {
-            unreachable!("portfolio membership is exercised over the wire")
+        Write::RepositoriesSet { .. } => {
+            unreachable!("repository membership is exercised over the wire")
         }
         Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }
@@ -4621,7 +4675,8 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         (abandoned.as_str(), 48, Some("started"), None),
     ] {
         let pr = serde_json::json!({
-            "number": number, "phase": "merged", "url": format!("https://example.com/pull/{number}")
+            "number": number, "phase": "merged", "url": format!("https://example.com/pull/{number}"),
+            "merged_at": match number { 44 => Some(100), 45 => Some(200), _ => None },
         });
         db.execute(
             "UPDATE tasks SET planning_pull_request=?2,planning_state=?3,planning_completed_at=?4 WHERE id=?1",
@@ -4642,8 +4697,19 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         [&root],
     )
     .unwrap();
-    repo.create_file(".lf/scratch/check/review.html", "<h1>Check</h1>");
-    repo.create_file(".lf/scratch/review.page.html", "Source");
+    for (name, body) in [
+        ("plan", "<h1>Review everywhere</h1>"),
+        ("notes", "<p>Notes</p>"),
+    ] {
+        let source = format!(".lf/scratch/{name}.page.html");
+        repo.create_file(&source, body);
+        read(
+            repo.path(),
+            home.path(),
+            &["page", "build", &source, "--base", "HEAD"],
+            None,
+        );
+    }
     repo.create_file(".lf/scratch/notes.md", "Notes");
     let _server = Server::start(repo.path(), home.path());
     let review = |after| -> WorkReview {
@@ -4656,13 +4722,22 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         .unwrap()
     };
     let first = review(None);
-    assert_eq!(first.pages.len(), 1);
-    assert_eq!(first.pages[0].path, ".lf/scratch/check/review.html");
+    let titles = first
+        .pages
+        .iter()
+        .map(|page| (page.path.as_str(), page.title.as_deref()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(titles[".lf/scratch/plan.html"], Some("Review everywhere"));
+    assert_eq!(titles[".lf/scratch/notes.html"], None);
+    assert_eq!(first.pages.len(), 2);
     let second = review(first.landed_next);
-    assert_eq!(first.landed[0].work_id.as_str(), open[0].as_str());
-    assert_eq!(second.landed[0].work_id.as_str(), open[1].as_str());
+    assert_eq!(first.landed[0].work_id.as_str(), open[1].as_str());
+    assert_eq!(second.landed[0].work_id.as_str(), open[0].as_str());
 
+    assert!(first.landed[0].open);
+    assert!(second.landed[0].open);
     let latest = review(second.landed_next.clone());
+    assert!(!latest.landed[0].open);
     assert_eq!(latest.landed.len(), 1);
     assert_eq!(latest.landed[0].number, 43);
     assert_eq!(latest.landed[0].brief.as_deref(), Some("Read the brief"));
@@ -4672,6 +4747,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let older = review(Some(cursor.clone()));
     assert_eq!(older.landed.len(), 1);
     assert_eq!(older.landed[0].work_id, root);
+    assert!(!older.landed[0].open);
     assert_eq!(older.landed[0].body.as_deref(), Some("Summary"));
     assert_eq!(older.landed[0].title, "Local detail");
     assert_eq!(older.landed[0].landed_at.0, 1767398400);
@@ -4680,6 +4756,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let mut undated = [0; 3];
     for number in &mut undated {
         let page = review(after);
+        assert!(!page.landed[0].open);
         *number = page.landed[0].number;
         after = page.landed_next;
     }
@@ -4703,6 +4780,30 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     ))
     .unwrap();
     assert_eq!(cli, older);
+
+    let text = read(
+        repo.path(),
+        home.path(),
+        &["work", "review", root.as_str()],
+        None,
+    );
+    assert!(
+        text.contains("  Review everywhere · .lf/scratch/plan.html · "),
+        "{text}"
+    );
+    assert!(text.contains("  .lf/scratch/notes.html · "), "{text}");
+    assert!(text.contains(&format!(
+        "Open merged (2)\n  #45 Synced only · https://example.com/pull/45 · {}\n  #44 Synced only · https://example.com/pull/44 · {}\nLanded (5)\n  #43 Synced only · https://example.com/pull/43\n",
+        open[1], open[0]
+    )), "{text}");
+    let earlier = read(
+        repo.path(),
+        home.path(),
+        &["work", "review", root.as_str(), "--after", cursor.as_str()],
+        None,
+    );
+    assert!(!earlier.contains("Open merged"), "{earlier}");
+    assert!(earlier.contains("Landed (4)"), "{earlier}");
 
     let follow = Write::WorkCreate {
         follows: Some(WorkFollows {
@@ -4766,7 +4867,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     db.execute("UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
         github_url='https://github.com/loopflowstudio/loopflow/pull/42',pr_title='Local detail',pr_body='Local summary',pr_copy_head_sha='def' WHERE task_id=?1",[&root]).unwrap();
     let path = ".lf/scratch/qa.html";
-    let html = r#"<img src="data:image/png;base64,aGVsbG8=">"#;
+    let html = r#"<title>QA &amp; checks</title><img src="data:image/png;base64,aGVsbG8=">"#;
     fs::create_dir_all(checkout.join(".lf/scratch")).unwrap();
     fs::write(checkout.join(path), html).unwrap();
     let origin = |url: &str| {
@@ -4795,7 +4896,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     fs::remove_file(&calls).unwrap();
     fs::write(&stub, gh).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    let _server = Server::start(repo.path(), home.path());
+    let server = Server::start(repo.path(), home.path());
     let list = |work_id: &WorkId| Read::WorkReview {
         work_id: work_id.clone(),
         machine: None,
@@ -4823,6 +4924,8 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     assert_eq!(live["landed"][0]["pages"], serde_json::json!([]), "{live}");
     assert_eq!(compare(pr(&root))["body"]["text"], "Local summary");
     fs::write(checkout.join(".lf/scratch/late.html"), "late").unwrap();
+    // Startup maintenance also prunes completed worktrees.
+    drop(server);
     // A merge alone leaves Work open. Pruning ends only completed placements.
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
     store.complete_task_now(&fixture.task, None, None).unwrap();
@@ -4845,11 +4948,24 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         fs::read_to_string(retained.with_file_name("late.html")).unwrap(),
         "late"
     );
+    let _server = Server::start(repo.path(), home.path());
     let landed = compare(list(&root));
     assert_eq!(landed["pages"], serde_json::json!([]));
     let pages = landed["landed"][0]["pages"].as_array().unwrap();
     assert_eq!(pages.len(), 2, "{landed}");
-    assert!(pages.iter().any(|page| page["path"] == path));
+    assert!(pages
+        .iter()
+        .any(|page| page["path"] == path && page["title"] == "QA & checks"));
+    let text = read(
+        repo.path(),
+        home.path(),
+        &["work", "review", root.as_str()],
+        None,
+    );
+    assert!(
+        text.contains("Page · QA & checks · .lf/scratch/qa.html"),
+        "{text}"
+    );
     let page = compare(Read::WorkReviewPage {
         work_id: root.clone(),
         path: path.into(),
@@ -4873,7 +4989,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .id;
     let remote = WorkId::parse(remote.as_str()).unwrap();
     let sync = |number: u32, url: &str| {
-        let pull = serde_json::json!({"number":number,"url":url,"phase":"merged"});
+        let pull = serde_json::json!({"number":number,"url":url,"phase":"merged","merged_at":null});
         db.execute(
             "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
             rusqlite::params![&remote, pull.to_string()],

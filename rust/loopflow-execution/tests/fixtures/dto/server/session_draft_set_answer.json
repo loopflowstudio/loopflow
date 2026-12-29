@@ -6,6 +6,7 @@
     "session_id": "session_00000000000000000000000000000001",
     "machine_id": "home_00000000000000000000000000000002",
     "draft": {
+      "id": "019a0000-0000-7000-8000-000000000001",
       "holder": {
         "id": "seat_mac_1",
         "device": "Mac"
@@ -15,7 +16,7 @@
       "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
     },
     "handoff": null,
-    "claimed_draft_revision": null
+    "claimed_draft_id": null
   },
   "revisions": null
 }

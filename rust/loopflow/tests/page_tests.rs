@@ -10,6 +10,7 @@ use loopflow::server::wire::{
     ClientIdentity, ClientMessage, Hello, ServerMessage, MIN_REVISION, REVISION,
 };
 use loopflow_definitions::builtins::PAGE_DEFAULT_THEME_CSS;
+use loopflow_model::id::LfProcessId;
 use loopflow_test_support::{MachineServer, TestRepo};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -270,6 +271,28 @@ fn capture_png() -> Vec<u8> {
 }
 
 #[test]
+fn page_build_escapes_the_heading_once_in_the_document_title() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.create_file(
+        "demo.page.html",
+        "<!-- <h1>Draft</h1> --><template><h1>Example</h1></template>
+<h1>A &amp;\n <em>B</em> &#x2192; &lt;/title&gt;</h1>",
+    );
+    let result = lf_cmd(repo.path(), home.path())
+        .args(["page", "build", "demo.page.html", "--base", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("demo.html")).unwrap();
+    assert!(html.contains("<title>A &amp; B → &lt;/title&gt;</title>"));
+}
+
+#[test]
 fn page_build_pins_images_and_rejects_unservable_sources() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
@@ -470,13 +493,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     // Headless `lf page show` (with LF_AGENT_CALLER and no viewer) prints the URL
     // without invoking the OS browser opener.
     let (test_path, opener_marker) = install_fake_browser_opener(home.path());
-    let caller = serde_json::to_string(&loopflow_storage::process::AgentCaller {
-        session_id: "session_headless_test".into(),
-        agent_process_id: None,
-        origin_lf_process_id: loopflow_model::id::LfProcessId::new(),
-        trace_id: None,
-    })
-    .unwrap();
+    let caller = agent_caller("session_headless_test", LfProcessId::new());
     let headless = lf_cmd(repo.path(), home.path())
         .env("LF_AGENT_CALLER", caller)
         .env("PATH", &test_path)
@@ -765,6 +782,16 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         }
         let _ = ws.close(None).await;
     });
+}
+
+#[test]
+fn page_runtime_preserves_active_panels_on_anchor_hashchange() {
+    let status = Command::new("node")
+        .arg("tests/fixtures/page_panels.mjs")
+        .arg("../loopflow-definitions/src/builtins/page/runtime.js")
+        .status()
+        .expect("run the Review page runtime in Node");
+    assert!(status.success());
 }
 
 #[test]
@@ -1150,7 +1177,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     // Add a repository theme and a custom component override.
     fs::create_dir_all(repo.path().join(".lf/components/callout")).unwrap();
-    let theme_override = ":root { --lf-accent: #123456; }\n";
+    let theme_override = ":root { --lf-text-selection-fill: #123456; }\n";
     fs::write(repo.path().join(".lf/theme.css"), theme_override).unwrap();
     fs::write(
         repo.path().join(".lf/components/callout/template.html"),
@@ -1284,6 +1311,9 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     );
 
     // Theme, component override, and builtin decision component.
+    assert!(html.contains(
+        "::selection {\n  background: var(--lf-text-selection-fill);\n  color: var(--lf-text-selection-ink);"
+    ));
     assert!(
         html.contains(&format!("{PAGE_DEFAULT_THEME_CSS}{theme_override}")),
         "expected .lf/theme.css after the built-in theme"
@@ -1468,10 +1498,14 @@ fn seed_session(
         None,
     )
     .unwrap();
+    agent_caller(id, LfProcessId::new())
+}
+
+fn agent_caller(id: &str, origin_lf_process_id: LfProcessId) -> String {
     serde_json::to_string(&loopflow_storage::process::AgentCaller {
         session_id: id.into(),
         agent_process_id: None,
-        origin_lf_process_id: loopflow_model::id::LfProcessId::new(),
+        origin_lf_process_id,
         trace_id: None,
     })
     .unwrap()
@@ -1551,4 +1585,73 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
             .trim(),
         interactive_url
     );
+}
+
+#[test]
+fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
+    use rusqlite::params;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let chat = seed_session(home.path(), repo.path(), "session_chat", true);
+    let step = LfProcessId::new();
+    let caller = agent_caller("session_review", step.clone());
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let graph = LfProcessId::new();
+    db.execute(
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd) VALUES(?1,'proof','{}',1,?2)",
+        params![graph, repo.path().to_str().unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
+         SELECT run_id,?1,?2,0,'[]',1 FROM run_attempts WHERE lf_process_id=?1",
+        params![graph, step],
+    )
+    .unwrap();
+
+    repo.create_file("review.html", "review");
+    repo.create_file("other.html", "other");
+    repo.create_file("notes.txt", "notes");
+    let outside = home.path().join("outside.html");
+    fs::write(&outside, "outside").unwrap();
+    symlink(outside, repo.path().join("escape.html")).unwrap();
+    let show = |page: &str, agent: Option<&str>| {
+        let mut cmd = lf_cmd(repo.path(), home.path());
+        if let Some(agent) = agent {
+            cmd.env("LF_AGENT_CALLER", agent);
+        }
+        let output = cmd
+            .args(["page", "show", page, "--print"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{page}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let recorded = || {
+        db.query_row(
+            "SELECT page_path FROM run_steps WHERE lf_process_id=?1",
+            [&step],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    show("other.html", Some(&caller));
+    assert_eq!(recorded(), "other.html");
+    show("review.html", Some(&caller));
+    show("other.html", None);
+    show("other.html", Some(&chat));
+    show("notes.txt", Some(&caller));
+    show("escape.html", Some(&caller));
+    db.execute(
+        "UPDATE run_steps SET ended_at=2 WHERE lf_process_id=?1",
+        [&step],
+    )
+    .unwrap();
+    show("other.html", Some(&caller));
+    assert_eq!(recorded(), "review.html");
 }

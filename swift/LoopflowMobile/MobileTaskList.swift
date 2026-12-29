@@ -47,15 +47,32 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         self.repository = repository
         self.openChildren = openChildren
         self.placements = placements.sorted { $0.machine == owner && $1.machine != owner }
-        if placements.allSatisfy({ $0.cachedAt != nil }), let date = placements.compactMap(\.cachedAt).max(by: { $0.rawValue < $1.rawValue }) {
-            self.unread = MachineReport.asOf(date)
-        } else {
-            self.unread = unread
-        }
         self.ended = ended
         self.owned = owned ?? (owner != nil)
         auto = placements.contains { $0.execution.auto }
         attended = placements.contains { $0.execution.attended }
+        self.unread = cachedTime ?? unread
+    }
+
+    fileprivate var livePlacements: some Collection<Placement> {
+        placements.lazy.filter { $0.cachedAt == nil }
+    }
+
+    private var cachedTime: String? {
+        guard livePlacements.isEmpty else { return nil }
+        return placements.compactMap(\.cachedAt).max { $0.rawValue < $1.rawValue }.map(MachineReport.asOf)
+    }
+
+    fileprivate func cached(on machines: [String: MachineReport]) -> Self {
+        guard !livePlacements.isEmpty else { return self }
+        var row = self
+        for (index, placement) in placements.enumerated() {
+            if let date = machines[placement.machine]?.cachedAt {
+                row.placements[index].cachedAt = date
+            }
+        }
+        row.unread = row.cachedTime
+        return row
     }
 
     fileprivate mutating func unassign() {
@@ -90,9 +107,9 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         return nil
     }
 
-    /// The primary Run and the Machine carrying it, the owner's first.
+    /// The last-read primary Run, owner first. Keep the open Workflow across link loss.
     public var primaryRun: (machine: String, status: RunStatus)? {
-        for placement in placements where placement.cachedAt == nil {
+        for placement in placements {
             if let status = placement.execution.primaryRun { return (placement.machine, status) }
         }
         return nil
@@ -100,15 +117,15 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     /// The Run to pause, while one is running and not already held.
     public var runningRun: (machine: String, status: RunStatus)? {
-        guard !ended, let run = primaryRun, run.status.state == .running,
-              placements.first(where: { $0.machine == run.machine })?.execution.status != .stopped
-        else { return nil }
-        return run
+        guard !ended, let placement = livePlacements.first(where: { $0.execution.primaryRun != nil }),
+              let run = placement.execution.primaryRun, run.state == .running,
+              placement.execution.status != .stopped else { return nil }
+        return (placement.machine, run)
     }
 
     /// The most pressing of the Machines' answers.
     fileprivate var execution: WorkExecution? {
-        placements.lazy.filter { $0.cachedAt == nil }.map(\.execution).max { $0.statusPriority < $1.statusPriority }
+        livePlacements.lazy.map(\.execution).max { $0.statusPriority < $1.statusPriority }
     }
 
     public var state: WorkExecutionStatus? { execution?.status }
@@ -125,10 +142,13 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         }
     }
 
+    var visibleExecution: WorkExecution? {
+        ended || unread != nil ? nil : execution
+    }
+
     public var status: TaskRowStatus? {
         if let unread { return .unavailable(unread) }
-        guard !ended, let execution else { return nil }
-        return .execution(execution.status, failed: execution.failed, sentence: execution.sentence)
+        return visibleExecution.flatMap(TaskRowStatus.init)
     }
 
     /// The Machine's sentence while something is happening or asked.
@@ -141,32 +161,16 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 /// Visible repository subtrees. Preorder makes each scope a contiguous slice,
 /// even when work.ls lists a child before its parent.
 public struct MobileWorkTree: Equatable, Sendable {
-    public struct Rollup: Equatable, Sendable {
-        public fileprivate(set) var open: Int
-        public fileprivate(set) var strongest: WorkExecution?
-        fileprivate let index: Int
-        fileprivate var count = 0
-
-        fileprivate var descendants: Range<Int> { (index + 1)..<(index + 1 + count) }
-
-        fileprivate mutating func include(_ child: Rollup) {
-            open += child.open
-            count += child.count + 1
-            if let execution = child.strongest, execution.statusPriority > (strongest?.statusPriority ?? -1) {
-                strongest = execution
-            }
-        }
-    }
+    public typealias Rollup = WorkScopes.Rollup<WorkExecution>
 
     public let scopes: WorkScopes
-    public let rows: [WorkId: MobileTaskRow]
+    public private(set) var rows: [WorkId: MobileTaskRow]
     public let repositories: [WorkId]
-    public let machineLabels: [String: String]
-    private let order: [WorkId]
-    private let activeIndices: [Int]
-    private let rollups: [WorkId: Rollup]
+    public private(set) var machines: [String: MachineReport]
+    public var machineLabels: [String: String] { machines.mapValues(\.label) }
+    private var summary: WorkScopes.Summary<WorkExecution>
 
-    init(works: [Work], fleet: FleetState, restored: Bool = false) {
+    init(works: [Work], fleet: FleetState) {
         let scopes = WorkScopes(works: works)
         self.scopes = scopes
         let hidden: Set<WorkId> = switch fleet.setAside {
@@ -179,64 +183,56 @@ public struct MobileWorkTree: Equatable, Sendable {
         }
         self.repositories = repositories
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
-        var unread: [String: String] = [:]
-        var labels: [String: String] = [:]
-        for machine in fleet.machines {
-            labels[machine.machine] = machine.label
-            let state: MachineState
-            let cachedAt: UnixSeconds?
-            switch machine.reading {
-            case .live(let value):
-                state = value
-                cachedAt = restored ? value.observedAt : nil
-            case .cached(let at, let value):
-                state = value
-                cachedAt = at
-            case .unreachable(_, let reason):
-                unread[machine.machine] = reason
-                continue
-            }
+        machines = MachineReport.merge(fleet.machines, holding: [:])
+        for reading in fleet.machines {
+            guard let report = machines[reading.machine], let state = report.state else { continue }
+            let cachedAt = report.cachedAt
             for execution in state.works {
-                placements[execution.workId, default: []].append(.init(machine: machine.machine, execution: execution, cachedAt: cachedAt))
+                placements[execution.workId, default: []].append(.init(machine: reading.machine, execution: execution, cachedAt: cachedAt))
             }
         }
-
-        machineLabels = labels
 
         var rows: [WorkId: MobileTaskRow] = [:]
-        var order: [WorkId] = []
-        var rollups: [WorkId: Rollup] = [:]
-        var activeIndices: [Int] = []
-        var stack = repositories.reversed().map { ($0, $0) }
-        while let (id, repository) = stack.popLast() {
-            guard rows[id] == nil, let work = scopes.works[id] else { continue }
-            let children = scopes.children[id] ?? []
-            let owner = work.owner?.machineId
-            let row = MobileTaskRow(
-                id: id, identifier: work.tracker?.identifier, title: work.title, owner: owner,
-                shortName: work.shortName, repository: repository,
-                openChildren: scopes.openChildCount(id), placements: placements[id] ?? [],
-                unread: placements[id] == nil ? owner.flatMap { unread[$0] } : nil,
-                ended: work.ended != nil, owned: work.owner != nil)
-            rows[id] = row
-            let execution = row.execution
-            if execution?.status.isAgent == true { activeIndices.append(order.count) }
-            rollups[id] = Rollup(open: row.openChildren, strongest: row.ended ? nil : execution, index: order.count)
-            order.append(id)
-            for child in children.reversed() { stack.append((child, repository)) }
+        for repository in repositories {
+            for node in scopes.subtree(of: repository) {
+                let id = node.id
+                guard let work = scopes.works[id] else { continue }
+                let owner = work.owner?.machineId
+                var unread: String?
+                if placements[id] == nil, let owner, case .unreachable(_, let reason) = machines[owner]?.stateReach {
+                    unread = reason
+                }
+                rows[id] = MobileTaskRow(
+                    id: id, identifier: work.tracker?.identifier, title: work.title, owner: owner,
+                    shortName: work.shortName, repository: repository,
+                    openChildren: scopes.openChildCount(id), placements: placements[id] ?? [],
+                    unread: unread, ended: work.ended != nil, owned: work.owner != nil)
+            }
         }
         self.rows = rows
-        self.order = order
-        self.activeIndices = activeIndices
-
-        for id in order.reversed() {
-            guard var branch = rollups[id] else { continue }
-            for child in scopes.children[id] ?? [] {
-                if let subtree = rollups[child] { branch.include(subtree) }
-            }
-            rollups[id] = branch
+        summary = scopes.summarize(under: repositories) { id in
+            rows[id]?.execution.map { .live($0) }
         }
-        self.rollups = rollups
+    }
+
+    /// Keep the last-read Work and Run identities, including placement order.
+    public var cached: Self {
+        guard machines.values.contains(where: \.stateReach.isLive) else { return self }
+        var tree = self
+        tree.machines = machines.mapValues(\.cached)
+        tree.rows = rows.mapValues { $0.cached(on: tree.machines) }
+        tree.summary = scopes.summarize(under: repositories) { _ in nil }
+        return tree
+    }
+
+    /// Set-aside repositories still have checkouts to explain or reconnect.
+    public func destinations(on machine: String) -> MobileDestinations? {
+        guard let report = machines[machine], let state = report.state else { return nil }
+        let repositories = state.repositories.compactMap { registration -> MobileRepository? in
+            guard let work = scopes.works[registration.repositoryId], work.isRepository, work.ended == nil else { return nil }
+            return MobileRepository(name: work.displayName, registration: registration)
+        }
+        return MobileDestinations(machineName: report.label, repositories: repositories, live: report.stateReach.isLive)
     }
 
     public func rows(in scope: WorkId?) -> [MobileTaskRow] {
@@ -244,18 +240,42 @@ public struct MobileWorkTree: Equatable, Sendable {
         return ids.compactMap { rows[$0] }
     }
 
-    private func descendantRange(of scope: WorkId?) -> Range<Int> {
-        guard let scope else { return order.indices }
-        return rollups[scope]?.descendants ?? 0..<0
+    public func descendants(of scope: WorkId?) -> [MobileTaskRow] {
+        if let scope {
+            guard rows[scope] != nil else { return [] }
+            return scopes.descendants(of: scope).compactMap { rows[$0.id] }
+        }
+        return repositories.flatMap { repository in
+            scopes.subtree(of: repository).compactMap { rows[$0.id] }
+        }
     }
 
-    public func descendants(of scope: WorkId?) -> [MobileTaskRow] {
-        order[descendantRange(of: scope)].compactMap { rows[$0] }
+    public func reviewOwner(of address: WorkspaceAddress, in root: WorkId) -> WorkId? {
+        for node in scopes.subtree(of: root) {
+            guard let row = rows[node.id] else { continue }
+            for placement in row.livePlacements where placement.machine == address.machine {
+                if placement.execution.workspaces.contains(where: { $0.id == address.workspace && $0.endedAt == nil }) {
+                    return row.id
+                }
+            }
+        }
+        return nil
+    }
+
+    public func reviewCheckpoints(in root: WorkId) -> ReviewCheckpoints {
+        var pointers = ReviewCheckpoints()
+        guard rows[root] != nil else { return pointers }
+        for node in scopes.subtree(of: root) {
+            guard let row = rows[node.id] else { continue }
+            for placement in row.livePlacements {
+                pointers.add(from: placement.execution, machine: placement.machine, title: row.title)
+            }
+        }
+        return pointers
     }
 
     public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {
-        let range = descendantRange(of: scope)
-        let candidates = activeIndices.compactMap { range.contains($0) ? rows[order[$0]] : nil }
+        let candidates = summary.agents(under: scope).compactMap { rows[$0.workId] }
         // A pending pause changes priority. Completion or unassign can remove a tile.
         return changes(candidates).compactMap { row -> (MobileTaskRow, Int)? in
             guard !row.ended, let execution = row.execution, execution.status.isAgent else { return nil }
@@ -264,7 +284,8 @@ public struct MobileWorkTree: Equatable, Sendable {
     }
 
     public func parentRollup(_ id: WorkId) -> Rollup? {
-        scopes.canScope(id) ? rollups[id] : nil
+        guard scopes.canScope(id), let row = rows[id] else { return nil }
+        return summary.rollups[id] ?? Rollup(including: row.execution)
     }
 }
 
@@ -286,6 +307,7 @@ extension PendingChanges {
                     for placement in rows[index].placements.indices {
                         rows[index].placements[placement].execution.status = .stopped
                         rows[index].placements[placement].execution.failed = false
+                        rows[index].placements[placement].execution.statusWord = "Stopped"
                     }
                 default: break
                 }

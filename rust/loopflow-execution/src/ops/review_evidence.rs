@@ -30,7 +30,7 @@ pub(super) fn retain_from_checkout(id: &TaskId, checkout: &Path) {
 }
 
 fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
-    let pages = scratch::compiled_pages(checkout)?;
+    let pages = scratch::compiled_page_paths(checkout)?;
     if pages.is_empty() {
         return Ok(());
     }
@@ -46,7 +46,7 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
     for path in existing {
         total += root.join(path).symlink_metadata()?.len();
     }
-    for (path, _) in pages {
+    for path in pages {
         let copy = || -> Result<u64> {
             let previous = match root.join(&path).symlink_metadata() {
                 Ok(meta) if meta.is_file() => meta.len(),
@@ -55,14 +55,11 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
                 Err(error) => return Err(error.into()),
             };
             let other = total.saturating_sub(previous);
-            let (html, modified) = scratch::read_compiled_page(
-                &source,
-                Path::new(&path),
-                WORK_BYTES.saturating_sub(other),
-            )?;
+            let (html, modified) =
+                scratch::read_compiled_page(&source, &path, WORK_BYTES.saturating_sub(other))?;
             files::publish_file(
                 &destination,
-                Path::new(&path),
+                &path,
                 html.as_bytes(),
                 files::Publish::Replace(modified),
             )?;
@@ -70,7 +67,9 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
         };
         match copy() {
             Ok(size) => total = size,
-            Err(error) => tracing::warn!(%id, %path, %error, "could not retain Review page"),
+            Err(error) => {
+                tracing::warn!(%id, path = %path.display(), %error, "could not retain Review page")
+            }
         }
     }
     crate::observe::invalidate_scratch_pages(&root);

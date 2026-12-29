@@ -334,9 +334,9 @@ struct WorkOutlinerRegressionTests {
             #expect(table.numberOfRows == broadWorkCount + broadUnboundCount)
             #expect(window.firstResponder === editor)
 
-            editor.selectAll(nil)
-            editor.deleteBackward(nil)
+            try await host.pressAX("Clear")
             flushLayout(window)
+            #expect(filter.stringValue.isEmpty)
             #expect(table.numberOfRows == allRows)
         }
     }
@@ -545,7 +545,7 @@ struct WorkOutlinerRegressionTests {
             paletteWindow.isReleasedWhenClosed = false
             defer { teardownWindow(paletteWindow) }
             workWindow.nsWindow = paletteWindow
-            let paletteQuery = RegistryQuery(serve: { _ in ReadOutput("{\"paths\":[],\"scratch\":[],\"latest_scratch_page\":null,\"truncated\":false}") })
+            let paletteQuery = RegistryQuery(serve: { _ in ReadOutput("{\"paths\":[],\"truncated\":false}") })
             let paletteHost = NSHostingView(rootView: WorkPaletteView(window: workWindow, query: paletteQuery)
                 .transaction { $0.disablesAnimations = true })
             paletteWindow.contentView = paletteHost
@@ -699,7 +699,7 @@ struct WorkOutlinerRegressionTests {
     }
 }
 
-private extension NSView {
+extension NSView {
     func firstDescendant<T: NSView>(ofType type: T.Type, where predicate: (T) -> Bool = { _ in true }) -> T? {
         if let match = self as? T, predicate(match) { return match }
         for child in subviews {
@@ -708,7 +708,7 @@ private extension NSView {
         return nil
     }
 
-    func countDescendants<T: NSView>(ofType type: T.Type) -> Int {
+    fileprivate func countDescendants<T: NSView>(ofType type: T.Type) -> Int {
         var total = self is T ? 1 : 0
         for child in subviews { total += child.countDescendants(ofType: type) }
         return total

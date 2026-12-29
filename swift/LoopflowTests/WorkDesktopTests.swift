@@ -9,6 +9,18 @@ import ViewInspector
 @MainActor
 struct WorkDesktopTests {
 
+    @Test(arguments: [("HTTPS://github.com/team/repo/pull/43", true), ("https://user@example.com", false)])
+    func workspaceFacetLinksOnlyValidWebAddresses(address: String, valid: Bool) async throws {
+        try await withFixture(WorkFixtureTransport(studioPullRequestURL: address)) { window, _ in
+            let workspaces = window.store.projection.unboundWorkspaces
+            let studio = try #require(workspaces.first { $0.value.pullRequest != nil })
+            let place = ViewAddress.Place.workspace(machineId: studio.machine, id: studio.value.id)
+            let label = try WorkDetailView(window: window, selection: place).inspect().find(text: "PR #43 · open")
+            let link = try? label.find(ViewType.Link.self, relation: .parent)
+            #expect(try link?.url().absoluteString == (valid ? address : nil))
+        }
+    }
+
     @Test func commandWClosesTheWindowWithoutChangingAttendance() async throws {
         final class CloseObserver: NSObject, NSWindowDelegate {
             var closed = false
@@ -378,27 +390,38 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unknown_code"])
-    func unconfirmedSteerLeavesTheNextDropInItsDraft(failure: String) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: ["unavailable", "outcome_unknown", "unknown_code"])
+    func failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure: String) async throws {
         try await withLiveFixture { workWindow, fixture in
-            let work = try #require(workWindow.store.projection.waiting.first?.work)
+            let projection = workWindow.store.projection
+            let work = try #require(projection.catalog.first { $0.work.shortName == "delivery" }?.id)
+            #expect(projection.chatSessions(for: .work(work)).isEmpty)
             let composer = workWindow.composer(for: .work(work))
-            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
-            composer.edit("Check the second case", to: target)
+            try await workWindow.stageDrop(.text("Check the second case"), onto: work)
+            let target = try #require(composer.draftTarget)
+            let comments = workWindow.deck.transcripts.reviewQueues[work]
+            let range = ReviewSelection(path: "main.swift", side: .new, revision: "head", first: 2, last: 2)
+            comments.items = [ReviewComment(selection: range, text: "Check the retry", anchor: ["retry()"])]
+            let body = composer.draft + "\n\n" + ReviewComment.message(comments.items)
             await fixture.beforeSteerReply {
                 #expect(composer.busy)
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
                 throw ServerError(code: failure, message: "Unknown outcome", data: .null)
             }
-            await composer.submit(to: workWindow, delivery: .afterTurn)
-            guard case .unconfirmed(let text) = composer.receipt else {
-                Issue.record("Expected the saved steer to remain unconfirmed")
-                return
-            }
-            #expect(text == "Check the second case")
+            await composer.submit(to: workWindow, target: target, delivery: .afterTurn)
             #expect(!composer.busy && composer.draftTarget == target)
-            #expect(composer.draft == "Next, check the third case")
-            #expect(composer.pendingDrop?.text == composer.draft)
+            #expect(comments.items.isEmpty && comments.deliveries.isEmpty)
+            if failure == "unavailable" {
+                #expect(composer.receipt == nil)
+                #expect(composer.draft == body + "\n\nNext, check the third case")
+            } else {
+                guard case .unconfirmed(let text) = composer.receipt else {
+                    Issue.record("Expected the saved steer to remain unconfirmed")
+                    return
+                }
+                #expect(text == body)
+                #expect(composer.draft == "Next, check the third case")
+            }
         }
     }
 
@@ -413,7 +436,7 @@ struct WorkDesktopTests {
                 composer.edit(replacement, to: target)
                 throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
             }
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == replacement && composer.draftTarget == target)
         }
     }
@@ -422,9 +445,9 @@ struct WorkDesktopTests {
     func refusedSteerKeepsItsDraftAndTarget() async throws {
         try await withLiveFixture { workWindow, _ in
             let target = WorkSteerTarget(.session(sessionId: "gone"), title: "Gone", machine: "offline")
-            let composer = WorkComposer()
+            let composer = workWindow.composer(for: .session(machineId: "offline", id: "gone"))
             composer.edit("Keep this draft", to: target)
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == "Keep this draft" && composer.draftTarget == target)
             #expect(!composer.busy && composer.receipt == nil)
             #expect(workWindow.notices.current?.text == "No live Sessions match this Steer target.")
@@ -439,9 +462,10 @@ struct WorkDesktopTests {
             let line = WorkSessionComposerView(window: workWindow, selection: .work(area.id))
             _ = try line.inspect().find(text: "Steer Delivery")
             _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
-            let composer = WorkComposer()
-            composer.edit("Summarize the checked head.", to: WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil))
-            await composer.submit(to: workWindow)
+            let composer = workWindow.composer(for: .work(area.id))
+            let target = WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil)
+            composer.edit("Summarize the checked head.", to: target)
+            await composer.submit(to: workWindow, target: target)
             let id = try #require(composer.steerID)
             let observer = Task { await composer.trackSteer(id, from: workWindow) }
             defer { observer.cancel() }
@@ -648,7 +672,7 @@ struct WorkDesktopTests {
             guard case .sessionTranscript(let id, _, _, _) = read else { throw RegistryQueryError("No fixture for \(read)") }
             return ReadOutput(#"""
                 {"session_id":"\#(id)","session":{"interactive":true,"title":"Review","skill":null,
-                "ended_at":null,"harness":null,"model":null,"model_switch":null},"conversation":null}
+                "ended_at":null,"agent":null,"model_switch":null},"conversation":null}
                 """#)
         })
         try await withLiveFixture(query: query) { workWindow, fixture in
@@ -822,6 +846,12 @@ struct WorkDesktopTests {
     }
 }
 
+extension WorkStore {
+    func fixtureWindow(for id: WorkWindowID? = nil, query: RegistryQuery) -> WorkWindow {
+        window(for: id, deck: WorkSessionDeckStore(query: query, transcripts: transcripts))
+    }
+}
+
 @MainActor
 func withLiveFixture(
     query: RegistryQuery = RegistryQueryLocal.shared,
@@ -842,16 +872,17 @@ func withLiveFixture(
 }
 
 @MainActor
-private func withFixture(
+func withFixture(
+    _ fixture: WorkFixtureTransport? = nil,
     query: RegistryQuery = RegistryQueryLocal.shared,
     _ test: @MainActor (WorkWindow, WorkFixtureTransport) async throws -> Void
 ) async throws {
-    let fixture = try WorkFixtureTransport()
+    let fixture = try fixture ?? WorkFixtureTransport()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     try seedWorkCache(await fixture.snapshot(), in: directory)
-    let deck = WorkSessionDeckStore(query: query, transcripts: SessionTranscriptRegistry(directory: directory))
-    let workWindow = WorkStore(transport: fixture, directory: directory).window(deck: deck)
+    let store = WorkStore(transport: fixture, directory: directory)
+    let workWindow = store.fixtureWindow(query: query)
     #expect(await fixture.callCount == 0)
     try await test(workWindow, fixture)
 }

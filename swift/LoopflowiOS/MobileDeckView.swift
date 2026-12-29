@@ -9,9 +9,13 @@ enum MobileCompanion: Hashable {
     case mode(CompanionMode)
     case shell
 
-    @MainActor static let items: [ModeStrip<Self>.Item] = CompanionMode.allCases.map {
-        ModeStrip<Self>.Item(.mode($0), $0.rawValue, symbol: $0.symbol)
-    } + [.init(.shell, "Shell", symbol: "terminal")]
+    @MainActor static func items(for work: WorkId) -> [ModeStrip<Self>.Item] {
+        var items = CompanionMode.modes(for: work).map {
+            ModeStrip<Self>.Item(.mode($0), $0.label(for: work), symbol: $0.symbol)
+        }
+        if !work.isRepository { items.append(.init(.shell, "Shell", symbol: "terminal")) }
+        return items
+    }
 
     @MainActor init(_ mode: CompanionMode, terminal: MobileTerminal) {
         self = terminal.link?.target == .shell ? .shell : .mode(mode)
@@ -23,8 +27,7 @@ enum MobileCompanion: Hashable {
 struct MobileDeckView: View {
     let feed: TaskFeed
     private var client: RemoteMobileClient { feed.client }
-    let onForget: () -> Void
-    let onChangeAddress: () -> Void
+    let machineMenu: MachineMenu
     private var ready: MobileReadyFeed { feed.ready }
     @State private(set) var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
@@ -50,13 +53,17 @@ struct MobileDeckView: View {
         }
         nonmutating set {
             feed.search = ""
+            deck.foldAgents(outside: newValue)
             awaitingScope = false
             savedScope = newValue?.rawValue ?? ""
         }
     }
 
     private var path: Binding<[WorkId]> {
-        Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { scope = $0.last })
+        let revision = deck.workNavigationRevision
+        return Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { path in
+            if revision == deck.workNavigationRevision, path.last != scope { scope = path.last }
+        })
     }
 
     private var followsReady: Bool {
@@ -80,7 +87,8 @@ struct MobileDeckView: View {
             }
             if let task = deck.task {
                 if deck.resting == .companion {
-                    ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
+                    ModeStrip(items: MobileCompanion.items(for: WorkId(task.id)),
+                              selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
                         switch destination {
                         case .shell:
                             if terminal.link == nil { terminal.open(.shell, client: client, task: task) }
@@ -96,13 +104,28 @@ struct MobileDeckView: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .background(theme.palette.stage)
+        .ground(\.stage)
         .tint(theme.palette.text)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
             panelAsOf = asOf
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let connectionLine { connectionStatus(connectionLine) }
+        }
+        .confirmationDialog(
+            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
+                ?? "Complete Work?",
+            isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
+            titleVisibility: .visible,
+            presenting: feed.completing
+        ) { task in
+            Button("Move Children Up") { feed.complete(task, children: .rehome) { open(MobileTask(task)) } }
+            Button("Abandon Children", role: .destructive) {
+                feed.complete(task, children: .abandon) { open(MobileTask(task)) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Move children up to keep them open, or abandon open children (merged ones are marked done).")
         }
         .background { shortcuts }
         .onChange(of: activity?.workLink, initial: true) { _, url in
@@ -126,10 +149,7 @@ struct MobileDeckView: View {
             if presented { terminal.close() }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active {
-                feed.sessionChats.setForeground(true)
-                if !followsReady { ready.checkPending() }
-            }
+            if phase == .active { feed.sessionChats.setForeground(true) }
             if phase == .background {
                 terminal.close()
                 feed.sessionChats.setForeground(false)
@@ -140,12 +160,6 @@ struct MobileDeckView: View {
         }
         .task(id: followsReady ? connectionRetry : nil) {
             if followsReady { await ready.follow(client) }
-        }
-        .onChange(of: feed.pendingChanges.link) { _, link in
-            if link == .connected {
-                ready.checkPending()
-                feed.submissions.reconcile()
-            } else { ready.markCached() }
         }
         .onDisappear {
             terminal.close()
@@ -171,14 +185,14 @@ struct MobileDeckView: View {
         let pinch = MobileAgentsPinch(admits: { view in
             deck.resting == .chat && !deck.isDragging
                 && terminal.link == nil && sheet.top == nil && !ChatTranscriptSelection.isActive(in: view.window)
-        }, open: { show(scope: nil) })
+        }, open: showAgents)
         return ZStack {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
                 TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest,
-                                  showAgents: { show(scope: nil) },
+                                  showAgents: showAgents, openWork: open,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
                     .id(task.id)
@@ -192,8 +206,12 @@ struct MobileDeckView: View {
     }
 
     private func workList(_ level: WorkId?) -> some View {
-        TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,
-                     scope: level, active: deck.task?.id, stepIn: { scope = $0 })
+        TaskListView(feed: feed, machineMenu: machineMenu, open: open,
+                     scope: level, active: deck.task?.id,
+                     agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },
+                                             set: { deck.setAgentsExpanded($0, at: level) }),
+                     agentsJump: level == nil ? deck.agentsJump : 0,
+                     stepIn: { scope = $0 })
     }
 
     private var home: some View {
@@ -204,12 +222,13 @@ struct MobileDeckView: View {
                     workList(nil)
                         .navigationDestination(for: WorkId.self) { workList($0) }
                 }
+                .id(deck.workNavigationRevision)
                 .opacity(deck.homePage == .work ? 1 : 0)
                 .allowsHitTesting(deck.homePage == .work)
                 .accessibilityHidden(deck.homePage != .work)
                 if deck.homePage == .waiting {
                     MobileReadyView(feed: feed, visible: deck.allowsHitTesting(.list) && sheet.top == nil,
-                                    retry: { connectionRetry += 1 }, open: open)
+                                    retry: { connectionRetry += 1 }, open: open, openDeepLink: requestDeepLink)
                 }
             }
         }
@@ -219,10 +238,10 @@ struct MobileDeckView: View {
         if keyboardConnected && deck.task != nil && sheet.top == nil {
             Group {
                 Button("Agents") {
-                    if deck.resting == .list && deck.homePage == .work && scope == nil {
+                    if deck.resting == .list && deck.homePage == .work && deck.agentsExpanded(at: nil) {
                         rest(.chat)
                     } else {
-                        show(scope: nil)
+                        showAgents()
                     }
                 }.keyboardShortcut("o")
                 Button("Previous panel") { step(-1) }.keyboardShortcut("[")
@@ -295,7 +314,8 @@ struct MobileDeckView: View {
             } else if target.session == nil, target.path == nil {
                 let id = try await target.workID(using: client.query)
                 guard !Task.isCancelled else { return }
-                show(scope: id)
+                prepareWorkList(scope: id)
+                rest(.list)
             } else {
                 throw RegistryQueryError("This link needs a Workspace or conversation on iPhone.")
             }
@@ -307,12 +327,25 @@ struct MobileDeckView: View {
         }
     }
 
-    private func show(scope: WorkId?) {
+    private func showAgents() {
+        let wasScoped = scope != nil
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            prepareWorkList(scope: nil)
+            let agents = feed.shown(in: nil).agents
+            let hasActiveTile = agents.contains { $0.id.rawValue == deck.task?.id }
+            // A fresh root avoids a pop restoring its offset and puts the heading at the top.
+            deck.jumpToAgents(replacingWorkNavigation: !agents.isEmpty && (wasScoped || !hasActiveTile))
+        }
+        rest(.list)
+    }
+
+    private func prepareWorkList(scope: WorkId?) {
         terminal.close()
         sheet.dismissAll()
         deck.homePage = .work
         self.scope = scope
-        rest(.list)
     }
 
     private func open(_ task: MobileTask) {

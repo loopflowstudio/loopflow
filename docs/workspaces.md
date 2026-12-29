@@ -118,7 +118,8 @@ each Mac independently.
 ```text
 LOO-12 Add tab naming · Working · Implement        # Task with an active Run
 LOO-12 Add tab naming · Available · Waiting · After-explore  # Task waiting at a breakpoint
-LOO-12 Add tab naming · Stopped · Gate             # held, failed, or interrupted Run
+LOO-12 Add tab naming · Stopped · Gate             # held or interrupted Run
+LOO-12 Add tab naming · Failed · Gate              # failed Run or CI incident
 loopflow/platform                                  # Wave conversation
 loopflow · Available                               # repository conversation ready for input
 Resume repair                                      # unbound chat Session
@@ -127,9 +128,9 @@ Resume repair                                      # unbound chat Session
 Interactive Sessions update their terminal title live as the Session title,
 availability, or Run state changes. Task tabs pair the Task identifier and
 short Session purpose with `Available` (when the conversation is ready for
-input), the Work execution status (`Working`, `Waiting`, `Stopped` — matching
-the Work list and Desktop; `Idle` is silent), and the current step or
-breakpoint when one is known.
+input), the Work execution status word (`Working`, `Waiting`, `Stopped`, or
+`Failed` — matching Desktop and Mobile; `Idle` is silent), and the current
+step or breakpoint when one is known.
 
 In Rex, cmux, and tmux, Loopflow updates the host's native tab or window label
 alongside standard OSC sequences. Inside Rex, `lf` updates the tab's window

@@ -4,9 +4,11 @@ import LoopflowDesign
 import Observation
 
 extension CompanionMode {
-    @MainActor static var items: [ModeStrip<Self>.Item] {
-        zip(allCases, WorkAction.modes).map { mode, action in
-            .init(mode, mode.rawValue, symbol: mode.symbol, shortcut: action.key.display)
+    @MainActor static func items(for work: WorkId?) -> [ModeStrip<Self>.Item] {
+        let allowed = modes(for: work)
+        return WorkAction.modes.compactMap { action in
+            guard let mode = action.companionMode, allowed.contains(mode) else { return nil }
+            return .init(mode, mode.label(for: work), symbol: mode.symbol, shortcut: action.key.display)
         }
     }
 }
@@ -74,12 +76,17 @@ extension WorkStore {
 /// Remember lightweight selections across visits. The visible readers own their snapshots.
 @MainActor @Observable
 final class WorkCompanionStore {
-    private(set) var mode: CompanionMode = .brief
+    private var mode: CompanionMode = .brief
     var target: ViewAddress.Target { destination(mode) }
     private var last: [CompanionMode: ViewAddress.Target] = [:]
     var checkout: WorkspaceAddress?
     var diff = DiffPosition()
     var searchRequest = 0
+
+    // A restored Workspace may have no binding until the first Machine reading.
+    func shownTarget(for work: WorkId?) -> ViewAddress.Target {
+        CompanionMode.modes(for: work).contains(mode) ? target : .brief
+    }
 
     func select(_ target: ViewAddress.Target) {
         if case .changes = target, target != last[.changes] { diff = DiffPosition() }

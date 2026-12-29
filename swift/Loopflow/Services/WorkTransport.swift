@@ -18,9 +18,8 @@ public protocol WorkTransport: Sendable {
     /// Attends or unattends Work on the Machine that runs it.
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt
     func pauseWork(_ work: WorkId, run: RunId) async throws
-    func completeWork(_ work: WorkId) async throws
-    func reopenWork(_ work: WorkId) async throws
-    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws
+    func completeWork(_ work: WorkId) async throws -> Revisions?
+    func reopenWork(_ work: WorkId) async throws -> Revisions?
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage
     func workReviewPr(_ work: WorkId, on machine: String?) async throws -> LandedPr
@@ -32,8 +31,8 @@ public protocol WorkTransport: Sendable {
     /// nil means no usage report is available, not that this scope had zero usage.
     func usage(for work: WorkId) async throws -> UsageReport?
     func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries
-    func portfolio() async throws -> Portfolio
-    func changePortfolio(_ change: PortfolioChange, on machine: String?) async throws -> Portfolio
+    func repositories() async throws -> Repositories
+    func changeRepositories(_ change: RepositoryChange, on machine: String?) async throws -> Repositories
     func continueRun(_ work: WorkId, on machine: String) async throws
     func harnessCatalog() async throws -> HarnessCatalog
     func trackerStatus(at directory: String) async throws -> RepoTrackerStatus

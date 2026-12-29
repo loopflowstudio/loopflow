@@ -11,12 +11,12 @@ struct SessionChatViewTests {
     @Test func interactiveComposerShowsTheAgentAndDisablesThePickerOffline() throws {
         let model = SessionChatModel()
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in },
                                          modelSwitcher: ("mac", { _ in throw CancellationError() },
                                                           { _, _ in throw CancellationError() }))
         let identifier = "harness-model-switcher"
         let interactive = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
-                                            harness: "pi", model: "anthropic/opus", modelSwitch: .liveModelSwitch)
+                                            agent: .piOpus, modelSwitch: .liveModelSwitch)
         let connected = try SessionChatView(model: model, actions: actions, session: interactive).inspect()
         let control = try connected.find(viewWithAccessibilityIdentifier: identifier)
         _ = try control.find(text: "anthropic/opus")
@@ -24,7 +24,7 @@ struct SessionChatViewTests {
         let offline = try SessionChatView(model: model, actions: actions, session: interactive, link: .away).inspect()
         #expect(try offline.find(viewWithAccessibilityIdentifier: identifier).isDisabled())
         let headless = TranscriptSession(interactive: false, title: "", skill: nil, endedAt: nil,
-            harness: nil, model: nil, modelSwitch: nil)
+            agent: nil, modelSwitch: nil)
         let worker = try SessionChatView(model: model, actions: actions, session: headless).inspect()
         #expect(throws: InspectionError.self) { try worker.find(viewWithAccessibilityIdentifier: identifier) }
     }
@@ -40,7 +40,7 @@ struct SessionChatViewTests {
     @Test func sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() throws {
         let model = SessionChatModel()
         let session = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
-            harness: nil, model: nil, modelSwitch: nil)
+            agent: nil, modelSwitch: nil)
         let reply = item(1, .message(body: ChatText("Committed prose")))
         let reading = Reading.available(ChatTranscript(source: .read, session: session, turns: [turn([reply], state: .running)]))
         model.apply(reading)
@@ -354,11 +354,11 @@ struct SessionChatViewTests {
                 #expect(body == "Use the smaller diff")
                 return receipt
             }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil,
-                harness: nil, model: nil, modelSwitch: nil),
+                agent: nil, modelSwitch: nil),
             waitingInTerminal: "A terminal prompt from the host"
         )
         let running = TranscriptSession(interactive: false, title: "Step title", skill: "implement", endedAt: nil,
-            harness: nil, model: nil, modelSwitch: nil)
+            agent: nil, modelSwitch: nil)
         model.apply(.available(ChatTranscript(source: .noConversation, session: running)))
         model.draft = "Use the smaller diff"
         let live = try view.inspect()
@@ -375,7 +375,7 @@ struct SessionChatViewTests {
         model.draft = "Keep this unsent draft"
         model.restoreSubmission(id: "unknown", body: "Earlier steer", state: .unconfirmed(reason: "Connection lost"))
         let ended = TranscriptSession(interactive: false, title: running.title, skill: running.skill, endedAt: UnixSeconds(rawValue: 1_000),
-            harness: nil, model: nil, modelSwitch: nil)
+            agent: nil, modelSwitch: nil)
         model.apply(.available(ChatTranscript(source: .unreadable(reason: "Provider busy"), session: ended)))
         let unreadable = try view.inspect()
         _ = try unreadable.find(text: "Ended · read-only")
@@ -769,7 +769,7 @@ struct SessionChatViewTests {
     }
 
     @Test(arguments: [false, true])
-    func toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web: Bool) async throws {
+    func toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web: Bool) throws {
         let model = SessionChatModel()
         model.activity = .full
         let target = web ? "https://example.com/retry" : "src/parser.rs"
@@ -779,24 +779,22 @@ struct SessionChatViewTests {
         let call = item(1, .tool(name: name, effect: .reads, status: .completed,
                                  subject: .init(kind: web ? .url : .file, text: target),
                                  input: ChatText(input), output: ChatText("contents"), duration: .milliseconds(18)))
-        model.apply(.available(ChatTranscript(source: .read, turns: [turn([call])])))
-        var references: [MarkdownReference] = []
-        var externalURLs: [String] = []
-        let chat = SessionChatView(model: model, actions: actions(openReference: { references.append($0) }))
-        let window = host(chat.environment(\.openURL, OpenURLAction {
-            externalURLs.append($0.absoluteString)
-            return .handled
-        }))
-        defer { window.contentView = nil }
-        try await settle(window, "subject chip beside the tool disclosure") {
-            element(target, in: window) != nil && element(title, in: window) != nil
-        }
+        let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
+                                input: nil, output: nil, duration: nil, workingDirectory: "swift"))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([run, call])])))
+        var links: [TerminalHyperlink] = []
+        let chat = SessionChatView(model: model, actions: actions(openLink: { links.append($0) }))
+            .environment(\.openURL, OpenURLAction {
+                Issue.record("Tool chip escaped Chat: \($0)")
+                return .handled
+            })
+        let chip = try chat.inspect().find(text: target).find(ViewType.Link.self, relation: .parent)
+        let open = try chip.environment(\.openURL)
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: input) }
-        try press(target, in: window)
-        #expect(references == (web ? [] : [.file(path: target, line: nil)]))
-        #expect(externalURLs == (web ? [target] : []))
+        open(try chip.url())
+        #expect(links == [TerminalHyperlink(target: target, directories: ["swift"])])
         #expect(!model.isExpanded(call.key))
-        try press(title, in: window)
+        try chat.inspect().find(button: title).tap()
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: name) }
         _ = try chat.inspect().find(text: input)
         _ = try chat.inspect().find(text: "contents")
@@ -1034,13 +1032,15 @@ struct SessionChatViewTests {
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
                                  output: ChatText("The requested line"), duration: nil))
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([read])])))
-        let view = SessionChatView(model: model, actions: actions())
+        let palette = LoopflowPalette.dark
+        let view = SessionChatView(model: model, actions: actions()).environment(\.palette, palette)
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
         model.openFind()
         model.queryFind("requested")
         await model.refreshFind(referencePrefixes: [])
         _ = try view.inspect().find(text: "1 of 1")
-        _ = try view.inspect().find(text: "The requested line")
+        let output = try view.inspect().find(text: "The requested line")
+        try expectHighlights(output, [("requested", palette.keyboardFocus.opacity(0.45))])
         model.closeFind()
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
     }
@@ -1085,28 +1085,43 @@ struct SessionChatViewTests {
         let reply = item(2, .message(body: ChatText("""
             See `README.md:8` for LOO-12.
 
+            [docs](slack://channel) [notes](file:///Applications/Calculator.app) [books](https://bücher.example/a) [invalid](https://user@example.com) [parser](src/parser.rs:12) [work](loopflow://open/task/LOO-1)
+
             ~~~sh
             cat README.md
             ~~~
             """)))
-        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt, reply])])))
-        var references: [MarkdownReference] = []
+        let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
+                                input: nil, output: nil, duration: nil, workingDirectory: "swift"))
+        let later = item(3, .tool(name: "bash", effect: .runs, status: .completed,
+                                  input: nil, output: nil, duration: nil, workingDirectory: "rust"))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([run, prompt, reply]), turn([later])])))
+        var tasks: [String] = []
         var opened: [URL] = []
+        var links: [TerminalHyperlink] = []
         var copied: [String] = []
-        let view = SessionChatView(
-            model: model, actions: actions(openReference: { references.append($0) }), referencePrefixes: ["LOO"]
-        )
+        let view = SessionChatView(model: model, actions: actions(
+            openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
         let chat = try view.inspect().find(ViewType.VStack.self)
-        let action = try chat.environment(\.openURL)
-        let prose = try chat.find(text: "See README.md:8 for LOO-12.").attributedString()
-        for url in prose.runs.compactMap(\.link) { action(url) }
-        let web = try #require(URL(string: "https://example.com"))
-        action(web)
+        let prose = try chat.find(text: "See README.md:8 for LOO-12.")
+        let action = try prose.environment(\.openURL)
+        for url in try prose.attributedString().runs.compactMap(\.link) { action(url) }
+        let markdown = try chat.find(text: "docs notes books invalid parser work").attributedString()
+        for url in markdown.runs.compactMap(\.link) { action(url) }
         action(try #require(URL(string: "loopflow-ref://pr?number=0")))
-        #expect(references == [.file(path: "README.md", line: 8), .task("LOO-12")])
-        #expect(opened == [web])
+        #expect(tasks == ["LOO-12"])
+        #expect(links == [
+            .file(.init(path: "README.md", host: nil, line: 8, directories: ["swift"])),
+            .externalScheme(URL(string: "slack://channel")!),
+            .file(.init(path: "/Applications/Calculator.app", host: nil, line: nil)),
+            .web(URL(string: "https://xn--bcher-kva.example/a")!),
+            .refused("Invalid web link."),
+            .file(.init(path: "src/parser.rs", host: nil, line: 12, directories: ["swift"])),
+            .work(URL(string: "loopflow://open/task/LOO-1")!),
+        ])
+        #expect(opened.isEmpty)
         try chat.find(button: "Copy code").tap()
         #expect(copied == ["cat README.md"])
     }
@@ -1576,7 +1591,9 @@ struct SessionChatViewTests {
 
     private var endedSession: TranscriptSession {
         TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: .init(rawValue: 100),
-                          harness: "codex", model: nil, modelSwitch: nil)
+                          agent: .init(harness: "codex", model: nil,
+                                       harnessLabel: "Codex", label: "Codex"),
+                          modelSwitch: nil)
     }
 
     private func actions(
@@ -1586,7 +1603,8 @@ struct SessionChatViewTests {
         loadMore: @escaping (ChatItemKey) -> Void = { _ in },
         retry: @escaping () -> Void = {},
         openTerminal: @escaping () -> Void = {},
-        openReference: @escaping (MarkdownReference) -> Void = { _ in },
+        openTask: @escaping (String) -> Void = { _ in },
+        openLink: @escaping @MainActor (TerminalHyperlink) -> Void = { _ in },
         steer: @escaping SessionChatModel.Steer = { _, _, _ in
             Issue.record("Unexpected steer")
             throw CancellationError()
@@ -1597,7 +1615,7 @@ struct SessionChatViewTests {
     ) -> SessionChatActions {
         SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
-                           openTerminal: openTerminal, openReference: openReference,
+                           openTerminal: openTerminal, openTask: openTask, openPullRequest: { _ in }, openLink: openLink,
                            readTurnDiffs: readTurnDiffs, readPatch: readPatch,
                            completions: completions, attachImage: attachImage, runShell: runShell)
     }

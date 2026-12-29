@@ -7,8 +7,7 @@
         "title": "Retained",
         "skill": null,
         "ended_at": null,
-        "harness": null,
-        "model": null,
+        "agent": null,
         "model_switch": null
       },
       "conversation": null
@@ -20,8 +19,12 @@
         "title": "Retained",
         "skill": null,
         "ended_at": null,
-        "harness": "claude",
-        "model": "opus",
+        "agent": {
+          "harness": "claude",
+          "model": "opus",
+          "harness_label": "Claude",
+          "label": "Claude · opus"
+        },
         "model_switch": "restart_required"
       },
       "conversation": {
@@ -99,6 +102,7 @@
                     "kind": "tool",
                     "name": "shell",
                     "status": "running",
+                    "working_directory": null,
                     "subject": {
                       "kind": "command",
                       "text": "printf \"ok\""
@@ -187,6 +191,7 @@
                     "kind": "tool",
                     "name": "shell",
                     "status": "completed",
+                    "working_directory": "/repo/swift",
                     "subject": {"kind": "command", "text": "cargo test"},
                     "input": {"text": "{\"command\":\"cargo test\"}", "total_bytes": 24, "more": null},
                     "output": {
@@ -211,6 +216,7 @@
                     "kind": "tool",
                     "name": "WebFetch",
                     "status": "completed",
+                    "working_directory": null,
                     "subject": {"kind": "url", "text": "https://example.com/retry"},
                     "input": {"text": "{\"url\":\"https://example.com/retry\"}", "total_bytes": 35, "more": null},
                     "output": null,
@@ -232,8 +238,12 @@
         "title": "Retained",
         "skill": null,
         "ended_at": null,
-        "harness": "pi",
-        "model": "openai/gpt-6",
+        "agent": {
+          "harness": "pi",
+          "model": "openai/gpt-6",
+          "harness_label": "Pi",
+          "label": "Pi · openai/gpt-6"
+        },
         "model_switch": "live_model_switch"
       },
       "conversation": {
@@ -274,8 +284,12 @@
         "title": "Retained",
         "skill": null,
         "ended_at": null,
-        "harness": "codex",
-        "model": "gpt-6",
+        "agent": {
+          "harness": "codex",
+          "model": "gpt-6",
+          "harness_label": "Codex",
+          "label": "Codex · gpt-6"
+        },
         "model_switch": null
       },
       "conversation": {
@@ -316,8 +330,7 @@
         "title": "Retained",
         "skill": null,
         "ended_at": null,
-        "harness": null,
-        "model": null,
+        "agent": null,
         "model_switch": null
       },
       "conversation": {
@@ -358,8 +371,12 @@
         "title": "LOO-12 implement",
         "skill": "implement",
         "ended_at": null,
-        "harness": "claude",
-        "model": "opus",
+        "agent": {
+          "harness": "claude",
+          "model": "opus",
+          "harness_label": "Claude",
+          "label": "Claude · opus"
+        },
         "model_switch": null
       },
       "conversation": null
@@ -371,8 +388,12 @@
         "title": "LOO-12 implement",
         "skill": "implement",
         "ended_at": 1796508100,
-        "harness": "claude",
-        "model": "opus",
+        "agent": {
+          "harness": "claude",
+          "model": "opus",
+          "harness_label": "Claude",
+          "label": "Claude · opus"
+        },
         "model_switch": null
       },
       "conversation": {

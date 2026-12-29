@@ -75,7 +75,7 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
         .padding(.leading, navigation?.sidebarCollapsed != false && metrics.isMergedTitleBar
                  ? max(Spacing.sm, metrics.leadingControlsMaxX + Spacing.sm) : Spacing.sm)
         .frame(height: metrics.topInset)
-        .background(palette.desk)
+        .ground(\.desk)
         .frameAnchor(.header)
     }
 

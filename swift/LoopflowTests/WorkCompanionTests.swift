@@ -5,6 +5,7 @@ import Foundation
 import Testing
 import LoopflowDesign
 import ViewInspector
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -15,9 +16,39 @@ struct WorkCompanionTests {
 
     private func companionWindow(_ fixture: WorkWindowSnapshotFixture, query: RegistryQuery) throws -> WorkWindow {
         let source = try #require(fixture.page)
-        let window = source.store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+        let window = source.store.fixtureWindow(for: WorkWindowID(), query: query)
         window.navigate(to: .init(place: source.canvas))
         return window
+    }
+
+    @Test func restoredChangesReturnWhenTheWorkspaceBindingArrives() async throws {
+        let transport = try WorkFixtureTransport()
+        let snapshot = await transport.snapshot()
+        let (machine, report) = try #require(snapshot.machines.first { entry in
+            entry.value.state?.works.contains { !$0.workspaces.isEmpty } == true
+        })
+        let workspace = try #require(report.state?.works.flatMap(\.workspaces).first)
+        let place = ViewAddress.Place.workspace(machineId: machine, id: workspace.id)
+        let changes = ViewAddress.Target.changes(machineId: machine, turn: .init(before: "a", after: "b"))
+        var state = WorkWindowState()
+        state.visits.record(WorkVisit(canvas: place, target: changes))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: transport, directory: directory, snapshot: nil)
+        let window = WorkWindow(store: store, state: state, deck: WorkSessionDeckStore(transcripts: store.transcripts))
+        let companion = window.companion(for: place)
+        #expect(companion.shownTarget(for: window.companionWork) == .brief)
+        #expect(CompanionMode.items(for: window.companionWork).map(\.id) == [.brief, .files])
+        #expect(!WorkAction.modes[1].perform(window))
+        #expect(window.restoringVisit.target == changes)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { window.companionWork != nil }
+            #expect(companion.shownTarget(for: window.companionWork) == changes)
+            #expect(CompanionMode.items(for: window.companionWork).map(\.id) == CompanionMode.allCases)
+        }
     }
 
     @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
@@ -261,7 +292,7 @@ struct WorkCompanionTests {
                 VStack {
                     Button("Reload") { attempt += 1 }
                     PageReader(query: query, address: files, path: ".lf/scratch/review.html", attempt: $attempt) { _, html in
-                        Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
+                        Text(html.contains("<h1>Reconnect review</h1>") ? "Rendered review" : "Unexpected page")
                     }
                 }
             }
@@ -278,6 +309,78 @@ struct WorkCompanionTests {
         try await eventually("page recovers") {
             window.layoutIfNeeded()
             return host.axElement("Page unavailable") == nil && host.axElement("Rendered review") != nil
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func pageRecoversWithoutARetry(startsAway: Bool) async throws {
+        func reader(_ page: String?) -> PageReader<Text> {
+            PageReader(path: "review.html", attempt: .constant(0), away: page == nil ? .machine("Mini") : nil, load: {
+                guard let page else { throw RegistryQueryError("Offline") }
+                return page
+            }) { _, html in Text(html) }
+        }
+        let (window, host) = Fixture.mount(reader(startsAway ? nil : "First read"))
+        defer { window.contentView = nil }
+        let notice = "Mini is away; showing what was last read"
+        if startsAway {
+            try await host.waitForAX("Mini is away. This page opens when it reconnects.")
+            #expect(host.axElement("Page unavailable") != nil)
+        } else {
+            try await host.waitForAX("First read")
+            host.rootView = reader(nil)
+            try await host.waitForAX(notice)
+            #expect(host.axElement("First read") != nil)
+            #expect(host.axElement("Page unavailable") == nil)
+        }
+        #expect(host.axElement("Retry") != nil)
+        #expect(host.axElement("Offline") == nil)
+        host.rootView = reader("New read")
+        try await host.waitForAX("New read")
+        #expect(host.axElement(notice) == nil)
+        #expect(host.axElement("Page unavailable") == nil)
+    }
+
+    @Test func wideReviewKeepsTheAutomaticallyShownPageWhenItsMachineGoesAway() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let peer = try await PeerReview(fixture)
+            peer.window.navigate(to: .init(place: peer.window.canvas, target: .review))
+            let view = WorkDetailView(window: peer.window, selection: peer.window.canvas, zoomed: true)
+            let (window, host) = Fixture.mount(view, width: 960)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage()
+            try await peer.disconnect()
+            try await host.waitForAX("Review unavailable on \(peer.name)")
+            try await host.waitForAX(peer.notice)
+            #expect(host.axElement("Review everywhere") != nil)
+            #expect(try await host.waitForReviewPage() === web)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func reviewKeepsThePageWhenItsMachineGoesAway(retained: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let peer = try await PeerReview(fixture, retained: retained)
+            let view = WorkDetailView(window: peer.window, selection: peer.window.canvas)
+            let (window, host) = Fixture.mount(view)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage()
+            _ = try await web.evaluateJavaScript("document.body.style.height = '3000px'; scrollTo(0, 400)")
+            try await peer.disconnect()
+            try await host.waitForAX(peer.notice)
+            #expect(host.axElement("Page unavailable") == nil)
+            #expect(host.axElement("Review unavailable on \(peer.name)") == nil)
+            #expect(try await host.waitForReviewPage() === web)
+            let offset = try await web.evaluateJavaScript("scrollY")
+            #expect(offset as? Int == 400)
+            try await peer.reconnect()
+            try await eventually("Review recovers without Retry") {
+                window.layoutIfNeeded()
+                return host.axElement(peer.notice) == nil && host.axElement("Page unavailable") == nil
+            }
+            #expect(try await host.waitForReviewPage() === web)
+            let restored = try await web.evaluateJavaScript("scrollY")
+            #expect(restored as? Int == 400)
         }
     }
 
@@ -320,6 +423,40 @@ struct WorkCompanionTests {
         #expect(host.axElement("Show more") == nil)
     }
 
+    @Test func changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() async throws {
+        let prefix = String(repeating: "x", count: 1_200)
+        let diff = try Fixture.diff(path: "data", base: "abc", head: "def", patch: """
+            diff --git a/data b/data
+            --- a/data
+            +++ b/data
+            @@ -1 +1 @@
+            -\(prefix) old
+            +\(prefix) new
+
+            """)
+        let patch = try CompanionPatch(diff.decode(TaskDiffSnapshot.self))
+        let palette = LoopflowPalette.dark
+        let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, cursor: nil, selected: []) { _ in }
+            .environment(\.palette, palette)
+        let view = try surface.inspect()
+        for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
+            let code = try view.find(text: "\(prefix) \(word)")
+            try expectHighlights(code, [(word, fill)])
+        }
+
+        var width: CGFloat = 0
+        let measured = surface.onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, value in
+            width = value
+        }
+        let (window, host) = Fixture.mount(measured, width: 600, height: 108)
+        defer { window.contentView = nil }
+        try await host.waitForAX("\(prefix) new")
+        try await eventually {
+            window.layoutIfNeeded()
+            return width > host.bounds.width
+        }
+    }
+
     @Test func notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() async throws {
         let snapshot = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
                                                          head: "def", machine: files.machine)
@@ -328,7 +465,7 @@ struct WorkCompanionTests {
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
         let added = removed + 1
         #expect(patch.anchor(at: 0) == nil)
-        comments.select(path: "other.swift", source: .diff(side: .new, revision: "def"), line: 4, extend: false)
+        comments.select(path: "other.swift", side: .new, revision: "def", line: 4, extend: false)
         #expect(patch.selected(by: comments).isEmpty)
         patch.anchor(at: removed - 1)?.select(in: comments, extend: false)
         patch.anchor(at: added + 1)?.select(in: comments, extend: true)
@@ -344,21 +481,140 @@ struct WorkCompanionTests {
             let row = try code.find(ViewType.HStack.self, relation: .parent)
             let fill = try row.background().color().value()
             #expect(fill == (noted ? palette.keyboardFocus.opacity(0.24) : palette.selectionFill))
-            let text = try code.attributedString()
-            let changed = text.runs.filter { $0.backgroundColor == palette.diffAdded.word }
-            #expect(changed.map { String(text.characters[$0.range]) } == ["let connection = "])
-            #expect(text.runs.allSatisfy { $0.foregroundColor == nil })
+            try expectHighlights(code, [("let connection = ", palette.diffAdded.word)])
         }
 
-        let selection = try #require(comments.selection)
+        let file = try #require(patch.file)
         comments.draft = "Check both awaits."
-        comments.add(anchor: selection.excerpt(in: try #require(patch.file)))
+        comments.pin(in: file)
         #expect(comments.selection == nil)
         #expect(patch.selected(by: comments) == selected)
         patch.anchor(at: removed)?.select(in: comments, extend: false)
         #expect(patch.selected(by: comments) == selected.union([removed]))
-        comments.selection = nil
-        #expect(patch.selected(by: comments) == selected)
+        comments.draft = "Keep this call."
+        comments.pin(in: file)
+        comments.insert(route: .terminal) { _ in true }
+        #expect(comments.items.isEmpty)
+        #expect(patch.selected(by: comments) == selected.union([removed]))
+        let otherBase = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "other",
+                                                           head: "def", machine: files.machine)
+        #expect(CompanionPatch(otherBase).selected(by: comments) == selected)
+    }
+
+    private func workingPatch(_ lines: [String]) throws -> CompanionPatch {
+        let patch = """
+            diff --git a/data b/data
+            --- a/data
+            +++ b/data
+            @@ -0,0 +1,\(lines.count) @@
+            \(lines.map { "+" + $0 }.joined(separator: "\n"))
+
+            """
+        let diff = try Fixture.diff(path: "data", base: "abc", head: nil, patch: patch)
+        return try CompanionPatch(diff.decode(TaskDiffSnapshot.self))
+    }
+
+    @Test func sentNotesFollowTheirLinesInChangesUntilDismissed() async throws {
+        let patch = try workingPatch(["connect", "handshake", "resume"])
+        let shifted = try workingPatch(["wake", "connect", "handshake", "resume"])
+        let rewritten = try workingPatch(["connect", "retry", "resume"])
+        let comments = ReviewComments()
+        patch.anchor(at: 1)?.select(in: comments, extend: false)
+        patch.anchor(at: 3)?.select(in: comments, extend: true)
+        comments.draft = "Wait for the handshake."
+        comments.pin(in: try #require(patch.file))
+        #expect(patch.selected(by: comments) == [1, 2, 3])
+        #expect(shifted.selected(by: comments) == [2, 3, 4])
+        #expect(rewritten.selected(by: comments).isEmpty)
+        comments.reconcile(path: "data", revision: shifted.after, file: shifted.file)
+        #expect(ReviewComment.message(comments.items).contains("data:L2-4"))
+
+        let chat = SessionChatModel(review: comments)
+        chat.apply(.available(ChatTranscript(source: .read)))
+        await chat.submit { _, _, _ in throw URLError(.networkConnectionLost) }
+        #expect(comments.items.isEmpty)
+        let request = try #require(chat.submissions.last)
+        guard case .unconfirmed = request.state else { Issue.record("Expected unconfirmed delivery"); return }
+        #expect(patch.selected(by: comments).isEmpty)
+        chat.apply(.init(steerID: "stored", sentence: "Saved"), forRequest: request.id)
+        #expect(patch.selected(by: comments) == [1, 2, 3])
+        #expect(shifted.selected(by: comments) == [2, 3, 4])
+        #expect(rewritten.selected(by: comments).isEmpty)
+        chat.dismiss(request.id)
+        #expect(patch.selected(by: comments).isEmpty)
+    }
+
+    @Test func repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() throws {
+        let patch = try workingPatch(["}", "}"])
+        let moved = try workingPatch(["else", "}", "}"])
+        let comments = ReviewComments()
+        patch.anchor(at: 1)?.select(in: comments, extend: false)
+        comments.draft = "Close this block."
+        comments.pin(in: try #require(patch.file))
+        comments.reconcile(path: "data", revision: patch.after, file: patch.file)
+        #expect(!ReviewComment.message(comments.items).contains("lines since changed"))
+        #expect(patch.selected(by: comments) == [1])
+        comments.reconcile(path: "data", revision: moved.after, file: moved.file)
+        #expect(ReviewComment.message(comments.items).contains("`data:L1` (after, working tree) · lines since changed"))
+        #expect(moved.selected(by: comments).isEmpty)
+    }
+
+    @Test func windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() async throws {
+        try await withLiveFixture { first, _ in
+            let store = first.store
+            let work = try #require(store.projection.waiting.first?.work)
+            let place = ViewAddress.Place.work(work)
+            let second = store.window(for: WorkWindowID())
+            for window in [first, second] { window.navigate(to: .init(place: place)) }
+            let address = try #require(store.projection.chatSessions(for: place).first)
+            let key = second.deck.transcriptKey(for: address, in: store.projection)
+            let chat = await second.deck.transcripts.open(key, query: second.deck.query).model
+            chat.apply(.available(ChatTranscript(source: .read)))
+            let a = try #require(first.reviewComments(for: place))
+            let b = try #require(second.reviewComments(for: place))
+            let patch = try workingPatch(["first", "second"])
+            patch.anchor(at: 2)?.select(in: a, extend: false)
+            a.draft = "Check this"
+            #expect(b.draft == "Check this")
+            a.pin(in: try #require(patch.file))
+
+            #expect(patch.selected(by: b) == [2])
+            #expect(second.composer(for: place).canSubmit(in: second))
+            let field = WorkSessionComposerView(window: second, selection: place)
+            _ = try field.inspect().find(text: "1 note goes with your next message")
+            let message = ReviewComment.message(a.items)
+            let actions = SessionChatActions(steer: { body, id, _ in
+                #expect(body == message)
+                #expect(a.items.isEmpty && b.items.isEmpty)
+                #expect(patch.selected(by: a).isEmpty && patch.selected(by: b).isEmpty)
+                return .init(steerID: id, sentence: "Saved")
+            }, loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
+            let composer = ChatComposerView(model: chat, session: nil, actions: actions, jumpToQuote: { _ in })
+            _ = try composer.inspect().find(text: message)
+            await chat.submit(using: actions.steer)
+            #expect(!first.composer(for: place).canSubmit(in: first))
+            #expect(patch.selected(by: a) == [2] && patch.selected(by: b) == [2])
+            store.close(second)
+            #expect(a.sent.count == 1)
+            chat.dismiss(try #require(chat.submissions.first?.id))
+            #expect(patch.selected(by: a).isEmpty)
+        }
+    }
+
+    @Test func reviewQueuesAreIsolatedByStoreDirectoryAndWork() async throws {
+        try await withFixture { window, transport in
+            let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let other = WorkStore(transport: transport, directory: directory, snapshot: nil)
+            let place = ViewAddress.Place.work(Fixture.work)
+            let notes = try #require(window.reviewComments(for: place))
+            notes.items = [ReviewComment(pagePath: "plan.html", reference: "Check retry")]
+            #expect(other.window().reviewComments(for: place)?.items.isEmpty == true)
+            #expect(window.reviewComments(for: .work(WorkId("other")))?.items.isEmpty == true)
+            let key = SessionTranscriptKey(machineId: nil, sessionId: "unbound", task: nil)
+            let unbound = await window.deck.transcripts.open(key, query: window.deck.query)
+            #expect(unbound.model.review == nil)
+        }
     }
 
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
@@ -386,18 +642,76 @@ struct WorkCompanionTests {
         let selection = try #require(comments.selection)
         #expect(selection.last == selection.first + 1)
         comments.draft = "Check both awaits."
-        comments.add(anchor: selection.excerpt(in: try #require(patch.file)))
+        comments.pin(in: try #require(patch.file))
         comments.reconcile(path: Fixture.path, revision: "def", file: nil)
-        #expect(comments.items.first?.detached == true)
+        #expect(ReviewComment.message(comments.items).contains("lines since changed"))
         comments.reconcile(path: Fixture.path, revision: "def", file: patch.file)
-        #expect(comments.items.first?.detached == false)
+        #expect(!ReviewComment.message(comments.items).contains("lines since changed"))
     }
 
-    @Test func compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() {
+    @Test func compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() {
         let path = ".lf/scratch/review.html"
-        #expect(TaskFileInventory.compiledPages([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
+        #expect(ReviewPageItem.isCompiledPath(path))
+        for invalid in ["plan.md", "raw.page.html", "../outside.html", "/absolute.html"] {
+            #expect(!ReviewPageItem.isCompiledPath(invalid))
+        }
         #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
         #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+    }
+}
+
+@MainActor
+struct PeerReview {
+    let window: WorkWindow
+    private let transport: WorkFixtureTransport
+    private let machine: String
+    private let state: MachineState
+    let name: String
+    private let outage: CheckoutOutage
+
+    init(_ fixture: WorkWindowSnapshotFixture, retained: Bool = false) async throws {
+        let store = try #require(fixture.page?.store)
+        let transport = try #require(store.transport as? WorkFixtureTransport)
+        let local = try #require(store.localMachineId)
+        let peer = try #require(store.machines.keys.first { $0 != local })
+        let sample = try WorkFixtureTransport.reviewWindow()
+        let row = try #require(sample.landed.first)
+        let wave = try #require(row.parentId)
+        let target: ViewAddress.Target
+        if retained {
+            target = .retainedPage(machineId: peer, work: row.workId, path: try #require(row.pages.first?.path))
+        } else {
+            let page = try #require(sample.pages.first)
+            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
+            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
+            target = .page(machineId: peer, workspace: page.workspaceId, path: page.path)
+        }
+        let localReview = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+        await transport.onReview { _, _, machine in machine == peer ? sample : localReview }
+        let outage = CheckoutOutage()
+        let query = CompanionFixture.query { try await outage.read($0) }
+        window = store.fixtureWindow(for: WorkWindowID(), query: query)
+        window.navigate(to: .init(place: .work(wave), target: target))
+        self.transport = transport
+        self.outage = outage
+        machine = peer
+        state = try #require(store.machines[peer]?.state)
+        name = store.machineName(peer)
+    }
+
+    var notice: String { "\(name) is away; showing what was last read" }
+
+    func disconnect() async throws {
+        await outage.fail(.file)
+        await transport.disconnect(machine)
+        try await awaitWorkChange { !window.store.isLive(machine) }
+    }
+
+    func reconnect(fileFails: Bool = false) async throws {
+        if !fileFails { await outage.fail(nil) }
+        await transport.publishState(.live(value: state), to: machine)
+        try await awaitWorkChange { window.store.isLive(machine) }
     }
 }
 
@@ -421,7 +735,8 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
-    @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+    @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
+                                                height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -446,6 +761,14 @@ enum CompanionFixture {
             return try await connection.handshake()
         }
         """
+
+    static func diff(path: String?, base: String, head: String?, patch: String) throws -> ReadOutput {
+        let diff: [String: Any] = [
+            "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
+            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch, "binary": false, "truncated": false
+        ]
+        return ReadOutput(try JSONSerialization.data(withJSONObject: diff))
+    }
 
     static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
@@ -479,9 +802,11 @@ enum CompanionFixture {
             case .workspaceFileRead(_, _, let path, _, _) where path.hasSuffix(".html"):
                 let html = """
                     <!doctype html><title>Reconnect review</title>
+                    \(ReviewPageBridge.stamp){}</script>
+                    <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
                     <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
                     h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>
-                    <h1>Resume after sleep</h1>
+                    <h1>Reconnect review</h1>
                     <p>The laptop now waits for the server to acknowledge the conversation before sending its saved draft.</p>
                     <h2>Interrupted handshake</h2>
                     <p>Put the laptop offline while the second Mac stays connected. Wake it twice. The draft stays in the composer until the handshake completes.</p>
@@ -525,11 +850,7 @@ enum CompanionFixture {
                     +    return try await connection.handshake()
                      }
                     """
-                let diff: [String: Any] = [
-                    "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
-                    "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch, "binary": false, "truncated": false
-                ]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: diff), as: UTF8.self))
+                return try diff(path: path, base: base, head: head, patch: patch)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

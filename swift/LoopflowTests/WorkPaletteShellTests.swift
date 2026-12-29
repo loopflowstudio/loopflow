@@ -47,11 +47,39 @@ struct WorkPaletteShellTests {
         }
     }
 
+    @Test func repositoryOffersOverviewAndReviewWithTheirOriginalShortcuts() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let window = try #require(fixture.page)
+            let repository = WorkId("repo_cold")
+            let place = ViewAddress.Place.work(repository)
+            window.navigate(to: .init(place: place, target: .files))
+            #expect(window.companion(for: place).shownTarget(for: window.companionWork) == .brief)
+            #expect(!WorkAction.openFile.perform(window))
+            #expect(!WorkAction.modes[1...3].contains { $0.perform(window) })
+            #expect(CompanionMode.items(for: repository).map(\.help) == ["Overview (⌥⌘1)", "Review (⌥⌘5)"])
+            #expect(WorkAction.modes[4].perform(window))
+            #expect(window.restoringVisit.target == .review)
+            WorkAction.search.perform(window)
+            window.switcher.text = "companion"
+            let commands = window.switcher.results.filter {
+                if case .command = $0.destination { return true }
+                return false
+            }
+            #expect(commands.map(\.row.title) == ["Overview", "Review"])
+            #expect(commands.first?.row.symbol == CompanionMode.brief.symbol)
+            window.switcher.text = "companion overview"
+            window.switcher.commit(in: window)
+            #expect(window.restoringVisit.target == .brief)
+        }
+    }
+
     @Test func unboundWorkspaceOffersNoFileOpenResults() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
             let report = try #require(workWindow.store.projection.unboundWorkspaces.first)
             workWindow.navigate(to: .init(place: .workspace(machineId: report.machine, id: report.value.id)))
+            #expect(WorkAction.modes.filter { $0.enabled(workWindow) }.map(\.title) == ["Brief", "Files"])
+            #expect(WorkAction.openFile.enabled(workWindow))
             WorkAction.search.perform(workWindow)
             workWindow.switcher.text = "Transport.swift"
             await workWindow.switcher.findFiles(using: RegistryQuery(serve: { _ in
@@ -78,7 +106,7 @@ struct WorkPaletteShellTests {
                 #expect(workspace == checkout.workspace && machine == checkout.machine && limit == 20)
                 if term == "stale" { await MainActor.run { palette.text = "Transport.swift" } }
                 return ReadOutput("""
-                    {"paths":["Sources/Transport.swift"],"scratch":[],"latest_scratch_page":null,"truncated":false}
+                    {"paths":["Sources/Transport.swift"],"truncated":false}
                     """)
             })
             palette.text = "stale"

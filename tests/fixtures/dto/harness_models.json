@@ -8,7 +8,6 @@
       "models": [
         {
           "id": "sonnet",
-          "label": "sonnet",
           "monospace": false,
           "is_default": false
         }
@@ -23,7 +22,6 @@
       "models": [
         {
           "id": "gpt-6",
-          "label": "GPT-6",
           "monospace": false,
           "is_default": true
         }
@@ -54,7 +52,6 @@
       "models": [
         {
           "id": "openai/gpt-6",
-          "label": "openai/gpt-6",
           "monospace": true,
           "is_default": false
         }

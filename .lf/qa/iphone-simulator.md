@@ -2,22 +2,15 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 
 # Fixture screens on a disposable iPhone
 
-For synthetic captures without pairing a Machine, run the native snapshot
-test and export its PNG attachments. Use a fresh result path each time.
+For synthetic captures without pairing a Machine, run the native snapshot test
+with `--screenshots`. It runs headlessly on a disposable Simulator and writes
+the PNGs into `.lf/scratch/screenshots/` (override with `--output`).
 
 ```sh
-mkdir -p .lf/scratch
-capture=$(mktemp -d "$PWD/.lf/scratch/iphone.XXXXXX")
-uv run python scripts/test_ios.py \
+uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
-  -only-testing:LoopflowiOSTests/SessionChatTests/testMobilePagesScreenshot \
-  -resultBundlePath "$capture/screens.xcresult"
-xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
-  --output-path "$capture/screens"
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens
 ```
-
-Match the scene names to PNGs in `screens/manifest.json`. The runner creates
-and deletes its own Simulator.
 
 To capture recovery, add another SessionChatTests selector. Find the current
 methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
@@ -35,7 +28,7 @@ Adjacent panels stay mounted.
 Choose one [server binary](mobile.md#phone-access-against-the-macs-real-tailscale)
 for all commands. Clone under `$HOME/src/<name>` with `insteadOf` pointing at
 the local origin. For repos elsewhere, use
-`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global`.
+`lf config set repositories '{mode: manual, paths: [<repo>]}' --global`.
 
 1. In the private clone, seed the Machine with `lf work create 'Check the harvest'`.
    With several harnesses, set `lf config set default_agent <harness> --global`
@@ -78,7 +71,7 @@ dark` and `xcrun simctl ui "$U" content_size accessibility-large`.
 ## Disposable Tasks on the live Machine
 
 Give the clone a local bare origin and Git identity. New Work lists the
-Machine’s configured Repositories (`lf config get portfolio --json`). In folder
+Machine’s configured Repositories (`lf config get repositories --json`). In folder
 mode, put the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
 and use a Flow with no agent steps.
 

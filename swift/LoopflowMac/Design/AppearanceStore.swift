@@ -55,15 +55,24 @@ final class AppearanceStore {
                                         publish: { try GhosttyManager.shared.applyTheme($0, retaining: $1) })
     let paths: ThemePaths
     private(set) var selection = AppearanceSelection()
-    private(set) var library = ThemeLibrary()
+    private(set) var library: ThemeLibrary
+    private var resolved: ThemeChoice.Resolved
     private var declaration: [ConfigurationEntry]? = []
     private var draft: ThemeDraft?
     private(set) var previewSide: AppearanceMode = .light
     private(set) var effectiveTheme = ThemeDefinition.light
     private(set) var systemDark: Bool
     var diagnostics: [String] { draft?.diagnostics ?? [] }
-    /// What Choose Theme can fix: an unknown name, an unreadable theme file.
-    var notice: String?
+    var places: ThemeNotice.Places {
+        .onMachine(config: configPath ?? "~/.lf/config.yaml", themes: paths.themes.path, ghostty: paths.ghostty?.path)
+    }
+    var themeNotice: ThemeNotice? { ThemeNotice(resolved.problems, places: places) }
+    var otherUnparsed: [ThemeLibrary.Unparsed] {
+        library.unparsed.filter { !resolved.problems.contains(.unparsed($0)) }
+    }
+    private var actionFailure: String?
+    private var migrationFailure: String?
+    var failure: String? { actionFailure ?? migrationFailure }
     /// The server couldn't read or write `theme:`; choosing again sends the same request.
     private(set) var readFailure: String?
     @ObservationIgnored private let location: ServerLocation
@@ -82,11 +91,13 @@ final class AppearanceStore {
         self.paths = paths
         self.publish = publish
         self.systemDark = systemDark ?? (NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-        library = ThemeLibrary.load(paths)
-        notice = library.problems.isEmpty ? nil : library.problems.joined(separator: "\n")
-        effectiveTheme = resolved(selection, in: library)
+        let (library, migrationFailure) = Self.loadLibrary(paths)
+        self.library = library
+        self.migrationFailure = migrationFailure
+        resolved = ThemeChoice.resolve(nil, in: library)
+        effectiveTheme = resolved.theme(dark: self.systemDark)
         previewSide = self.systemDark ? .dark : .light
-        do { try publish(effectiveTheme, effectiveTheme.id) } catch { notice = error.localizedDescription }
+        do { try publish(effectiveTheme, effectiveTheme.id) } catch { actionFailure = error.localizedDescription }
         if systemDark == nil {
             observation = NSApplication.shared.observe(\.effectiveAppearance) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
@@ -108,18 +119,28 @@ final class AppearanceStore {
     private var currentLibrary: ThemeLibrary {
         guard let draft else { return library }
         var result = library
-        result.yours[draft.name] = draft.theme
+        result[draft.name, from: .personal] = draft.theme
         return result
     }
     var removingTheme: String? { draft.flatMap { $0.theme == nil ? $0.name : nil } }
     var editing: Bool { draft != nil }
     var selectedName: String { current.name(dark: previewSide == .dark) }
-    var selectedTheme: ThemeDefinition { theme(selectedName, dark: previewSide == .dark, in: currentLibrary) }
-    var selectedSource: ThemeEntry.Source? { currentLibrary.source(of: selectedName) }
-    func entries(for side: AppearanceMode) -> (builtins: [ThemeEntry], yours: [ThemeEntry]) {
-        currentLibrary.entries(dark: side == .dark)
+    var selectedTheme: ThemeDefinition {
+        let library = currentLibrary
+        return library.resolve(selectedName) ?? ThemeChoice.resolve(nil, in: library).theme(dark: previewSide == .dark)
     }
-    var canDelete: Bool { selectedSource == .yours }
+    func entries(for side: AppearanceMode) -> (builtins: [ThemeDefinition], yours: [ThemeDefinition]) {
+        let library = currentLibrary
+        let dark = side == .dark
+        // Overrides keep the bundled theme’s position and side in the chooser.
+        let builtins = ThemeDefinition.builtins.filter { $0.isDark == dark }.map {
+            library[$0.name, from: .personal] ?? $0
+        }
+        let others = library.fileNames.subtracting(ThemeDefinition.builtins.map(\.name))
+        let yours = others.compactMap(library.resolve).filter { $0.isDark == dark }.sorted { $0.name < $1.name }
+        return (builtins, yours)
+    }
+    var canDelete: Bool { currentLibrary[selectedName, from: .personal] != nil }
     var deleteRevertsToBuiltin: Bool { canDelete && currentLibrary.isBuiltin(selectedName) }
     var draftErrors: [String] {
         guard let theme = draft?.theme else { return [] }
@@ -128,21 +149,20 @@ final class AppearanceStore {
     var canApply: Bool { editing && !saving && draftErrors.isEmpty }
     func themeName(for side: AppearanceMode) -> String { current.name(dark: side == .dark) }
 
-    private func theme(_ name: String, dark: Bool, in library: ThemeLibrary) -> ThemeDefinition {
-        library.resolve(name) ?? (dark ? .dark : .light)
-    }
-    private func resolved(_ choice: AppearanceSelection, in library: ThemeLibrary) -> ThemeDefinition {
-        let dark = choice.isDark(systemDark: systemDark)
-        return theme(choice.name(dark: dark), dark: dark, in: library)
+    private static func loadLibrary(_ paths: ThemePaths) -> (ThemeLibrary, String?) {
+        var failure: String?
+        do { _ = try ThemeFile.migrateRetiredRoles(in: paths.themes) }
+        catch { failure = "\(paths.themes.path): \(error.localizedDescription)" }
+        var library = ThemeLibrary()
+        library.read(paths.themes, from: .personal)
+        if let ghostty = paths.ghostty { library.read(ghostty, from: .ghostty) }
+        return (library, failure)
     }
 
-    /// Read your files and `theme:` again. An unknown name keeps the last good choice.
     func reload() async {
         let generation = UUID()
         reading = generation
         let observedFiles = currentFingerprint()
-        library = ThemeLibrary.load(paths)
-        var problems = library.problems
         let answer: ThemeDeclaration
         do {
             answer = try await ServerClient.configuration(.configTheme(value: nil), location: location).decode(ThemeDeclaration.self)
@@ -151,43 +171,29 @@ final class AppearanceStore {
             return
         }
         guard reading == generation else { return }
+        fingerprint = observedFiles
+        (library, migrationFailure) = Self.loadLibrary(paths)
+        apply(answer)
+    }
+
+    func apply(_ answer: ThemeDeclaration) {
         readFailure = nil
         configPath = answer.file.path
         let previous = selection
         declaration = answer.entries
-        fingerprint = observedFiles
-        switch selection(from: answer.file.text) {
-        case let .success(choice): selection = choice
-        case let .failure(error): problems.insert(error.message, at: 0)
+        resolved = ThemeChoice.resolve(answer.file.text, in: library)
+        switch resolved.selection {
+        case .system(let light, let dark):
+            selection = AppearanceSelection(light: light, dark: dark)
+        case .pinned(let name, let dark):
+            // A single name leaves the other side in session memory.
+            selection.mode = dark ? .dark : .light
+            selection.setName(name, dark: dark)
         }
-        notice = problems.isEmpty ? nil : problems.joined(separator: "\n")
         if draft == nil {
             if selection != previous { previewSide = selection.isDark(systemDark: systemDark) ? .dark : .light }
-            update(resolved(selection, in: library), keepingNotice: true)
+            update()
         }
-    }
-
-    private func selection(from raw: String?) -> Result<AppearanceSelection, ThemeError> {
-        guard let raw, let value = ThemeChoice.parse(raw) else { return .success(AppearanceSelection()) }
-        let config = configPath ?? "~/.lf/config.yaml"
-        func unknown(_ name: String) -> ThemeError {
-            ThemeError("No theme named “\(name)”: keeping \(effectiveTheme.name). Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).")
-        }
-        var choice = selection
-        switch value {
-        case let .single(name):
-            guard let theme = library.resolve(name) else { return .failure(unknown(name)) }
-            choice.mode = theme.isDark ? .dark : .light
-            choice.setName(name, dark: theme.isDark)
-        case let .pair(light, dark):
-            for name in [light, dark].compactMap({ $0 }) where library.resolve(name) == nil {
-                return .failure(unknown(name))
-            }
-            choice.mode = .system
-            choice.light = light ?? ThemeDefinition.light.name
-            choice.dark = dark ?? ThemeDefinition.dark.name
-        }
-        return .success(choice)
     }
 
     private func currentFingerprint() -> [String] {
@@ -215,15 +221,16 @@ final class AppearanceStore {
         systemDark = dark
         if draft == nil {
             previewSide = selection.isDark(systemDark: dark) ? .dark : .light
-            update(resolved(selection, in: library))
+            update()
         }
     }
 
-    func customize() {
+    func customize(side: AppearanceMode? = nil) {
         guard !editing else { return }
+        if let side { previewSide = side }
         let theme = selectedTheme
         draft = ThemeDraft(name: theme.name, theme: theme, selection: selection, original: declaration)
-        update(theme)
+        update()
     }
 
     func editTheme(_ edit: (inout PaletteDefinition, inout TerminalPalette) -> Void) {
@@ -232,9 +239,8 @@ final class AppearanceStore {
         var palette = theme.palette.definition
         var terminal = theme.terminal
         edit(&palette, &terminal)
-        let edited = ThemeDefinition(name: theme.name, palette: LoopflowPalette(palette), terminal: terminal)
-        draft?.theme = edited
-        update(edited)
+        draft?.theme = ThemeDefinition(name: theme.name, palette: LoopflowPalette(palette), terminal: terminal)
+        update()
     }
 
     /// Removing a personal override reveals its built-in. Other names return to the default for that side.
@@ -247,7 +253,7 @@ final class AppearanceStore {
             let dark = previewSide == .dark
             draft?.selection.setName((dark ? ThemeDefinition.dark : .light).name, dark: dark)
         }
-        update(selectedTheme)
+        update()
     }
 
     func importTheme(_ url: URL) {
@@ -260,8 +266,8 @@ final class AppearanceStore {
             choice.setName(theme.name, dark: theme.isDark)
             draft = ThemeDraft(name: theme.name, theme: theme, selection: choice, original: declaration,
                                diagnostics: file.diagnostics)
-            update(theme)
-        } catch { notice = error.localizedDescription }
+            update()
+        } catch { actionFailure = error.localizedDescription }
     }
 
     // MARK: Writing
@@ -273,8 +279,8 @@ final class AppearanceStore {
     }
 
     func selectTheme(_ name: String, notices: NoticeCenter, manager: UndoManager?) async {
-        guard let theme = library.resolve(name) else { notice = "No theme named “\(name)”."; return }
-        guard theme.readabilityErrors.isEmpty else { notice = theme.readabilityErrors.joined(separator: "\n"); return }
+        guard let theme = library.resolve(name) else { actionFailure = "No theme named “\(name)”."; return }
+        guard theme.readabilityErrors.isEmpty else { actionFailure = theme.readabilityErrors.joined(separator: "\n"); return }
         let side: AppearanceMode = theme.isDark ? .dark : .light
         var choice = selection
         if choice.mode != .system { choice.mode = side }
@@ -289,10 +295,8 @@ final class AppearanceStore {
         defer { saving = false }
         do {
             let receipt = try await save(choice, original: declaration)
-            selection = choice
             previewSide = side
-            readFailure = nil
-            update(resolved(choice, in: library))
+            didSave(choice)
             guard receipt.before != receipt.after else { return }
             let undo = Notice.Action.undo("Change Theme", manager: manager, target: self) { [weak notices] store in
                 Task {
@@ -347,32 +351,39 @@ final class AppearanceStore {
         } catch {
             await reload()
             if readFailure == nil { self.draft?.original = declaration }
-            notice = error.localizedDescription
+            actionFailure = error.localizedDescription
             return
         }
-        selection = draft.selection
         self.draft = nil
+        (library, migrationFailure) = Self.loadLibrary(paths)
+        didSave(draft.selection)
+    }
+
+    private func didSave(_ choice: AppearanceSelection) {
         readFailure = nil
-        library = ThemeLibrary.load(paths)
-        notice = library.problems.isEmpty ? nil : library.problems.joined(separator: "\n")
-        update(resolved(selection, in: library), keepingNotice: true)
+        selection = choice
+        resolved = ThemeChoice.resolve(choice.configValue, in: library)
+        update()
     }
 
     func cancel() {
         draft = nil
         previewSide = selection.isDark(systemDark: systemDark) ? .dark : .light
-        update(resolved(selection, in: library))
+        update()
     }
 
-    private func update(_ theme: ThemeDefinition, keepingNotice: Bool = false) {
+    private func update() {
+        let saved = resolved.theme(dark: systemDark)
+        var theme = saved
+        if let draft {
+            theme = draft.theme ?? selectedTheme
+            guard theme.readabilityErrors.isEmpty else { return }
+        }
+        if AppTestMode.forcesLightAppearance { theme = .light }
         do {
-            guard theme.readabilityErrors.isEmpty else { throw ThemeError(theme.readabilityErrors.joined(separator: "\n")) }
-            let theme = AppTestMode.forcesLightAppearance ? ThemeDefinition.light : theme
-            if effectiveTheme.id != theme.id || effectiveTheme.terminal != theme.terminal || effectiveTheme.palette.definition != theme.palette.definition {
-                try publish(theme, resolved(selection, in: library).id)
-            }
+            if effectiveTheme != theme { try publish(theme, saved.id) }
             effectiveTheme = theme
-            if !keepingNotice { notice = nil }
-        } catch { notice = error.localizedDescription }
+            actionFailure = nil
+        } catch { actionFailure = error.localizedDescription }
     }
 }

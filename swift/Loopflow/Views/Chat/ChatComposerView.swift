@@ -40,7 +40,8 @@ struct ChatComposerView: View {
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
         let hasContent = isReadOnly || model.remoteDraft != nil || !model.submissions.isEmpty
-            || openCheckpoint != nil || hasComposerAnnex
+            || openCheckpoint != nil || model.review?.items.isEmpty == false
+            || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
         if hasContent {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if !isReadOnly, let draft = model.remoteDraft {
@@ -90,15 +91,9 @@ struct ChatComposerView: View {
         ))
     }
 
-    private var hasComposerAnnex: Bool {
-        guard !isReadOnly, openCheckpoint == nil else { return false }
-        return !(actions.reviewComments?.items.isEmpty ?? true)
-            || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
-    }
-
     /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.
     @ViewBuilder private var composerAnnex: some View {
-        if let comments = actions.reviewComments, !comments.items.isEmpty {
+        if let comments = model.review, !comments.items.isEmpty {
             Text(verbatim: ReviewComment.message(comments.items))
                 .lineLimit(2)
                 .font(Typography.meta)
@@ -106,7 +101,7 @@ struct ChatComposerView: View {
                 .accessibilityLabel("Goes with your next message")
                 .padding(.horizontal, Spacing.sm)
         }
-        let composites = actions.reviewComments?.composites ?? []
+        let composites = model.review?.composites ?? []
         if !model.composerDraft.attachments.isEmpty || !composites.isEmpty {
             attachments(composites)
         }
@@ -305,7 +300,7 @@ struct ChatComposerCard<Input: View>: View {
             .padding(.horizontal, Spacing.xs)
         }
         .padding(.vertical, Spacing.xs)
-        .background(palette.stage, in: outline)
+        .ground(\.stage, in: outline)
         .overlay {
             outline.strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
                 .allowsHitTesting(false)
@@ -478,7 +473,7 @@ private struct ChatAttachmentChip: View {
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.sm)
         .frame(maxWidth: 240, minHeight: HitTarget.control)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 }

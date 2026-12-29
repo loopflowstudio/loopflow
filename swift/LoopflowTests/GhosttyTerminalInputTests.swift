@@ -453,6 +453,37 @@ struct GhosttyShellBlockTests {
 struct GhosttyTerminalInputTests {
     // SwiftPM links GhosttyKit; the Xcode compile-check target builds the fallback.
 #if canImport(GhosttyKit)
+    @Test("Local and remote prompts report the directory for relative terminal links")
+    @MainActor
+    func terminalLinkDirectory() throws {
+        _ = NSApplication.shared
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let view = GhosttyMetalView(terminal: .session("pwd", machineId: fixtureMachineId),
+                                    frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        view.workingDirectory = NSTemporaryDirectory()
+        view.command = "/bin/cat"
+        view.createSurface(manager: manager)
+        defer {
+            view.destroySurface()
+            #expect(view.reportedDirectory == nil)
+        }
+        let surface = try #require(view.surface)
+        func report(_ uri: String) {
+            let escape = "\u{1b}]7;\(uri)\u{7}"
+            ghostty_surface_process_output(surface, escape, UInt(escape.utf8.count))
+            manager.tick()
+        }
+        report("file://localhost/checkout/swift")
+        #expect(view.reportedDirectory == "/checkout/swift")
+        report("file://remote.invalid/checkout/My%20App/")
+        #expect(view.reportedDirectory == "/checkout/My App/")
+        report("")
+        #expect(view.reportedDirectory == nil)
+        report("kitty-shell-cwd://remote.invalid/checkout/My App")
+        #expect(view.reportedDirectory == "/checkout/My App")
+    }
+
     @Test("Off-window retained terminals report invisibility and keep their children alive")
     @MainActor
     func retainedTerminalVisibility() async throws {
@@ -649,6 +680,10 @@ struct GhosttyTerminalInputTests {
         #expect(view.acceptsFirstResponder && !view.connectionAcceptsInput)
         #expect(view.connectionLabel.stringValue == "Terminal disconnected.")
         #expect(terminalViewport(view).contains("Error: owned opening failed"))
+        let incarnation = try #require(pool.surfaceIncarnation(for: identity))
+        #expect(throws: RegistryQueryError.self) {
+            try pool.insertText("review ", terminal: identity, surface: incarnation)
+        }
     }
 
     @Test("releasing a retained terminal affects only its owning window")

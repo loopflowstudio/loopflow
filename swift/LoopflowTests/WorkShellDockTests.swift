@@ -173,7 +173,7 @@ struct WorkShellDockTests {
             let dock = try #require(workWindow.shellDock)
             let tab = dock.selected
             let id = dock.terminal(tab)
-            let pool = fixture.deck.surfaces
+            let pool = workWindow.deck.surfaces
             let view = pool.view(for: id)
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 720),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
@@ -255,7 +255,7 @@ struct WorkShellDockTests {
             WorkAction.shell.perform(workWindow)
             let dock = try #require(workWindow.shellDock)
             let id = dock.terminal(dock.selected)
-            let view = fixture.deck.surfaces.view(for: id)
+            let view = workWindow.deck.surfaces.view(for: id)
             try await eventually {
                 host.layoutSubtreeIfNeeded()
                 return view.surface != nil && view.frame.height > 400
@@ -281,7 +281,7 @@ struct WorkShellDockTests {
             }
             #expect(view.superview === mount)
             #expect(await transport.shellStarts == [dock.selected])
-            fixture.deck.surfaces.release(id)
+            workWindow.deck.surfaces.release(id)
         }
     }
     #endif

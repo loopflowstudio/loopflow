@@ -4,26 +4,21 @@ import Loopflow
 import SwiftUI
 import WebKit
 
-/// Connects an interactive review page (`TaskFileReadingView`) to Swift's
-/// `ReviewComments` store and `ServerClient` without exposing any bridge to
-/// read-only Diff views (`ReviewRenderedView`).
+/// Only live, compiled pages receive the comments and operations bridge.
 @MainActor
 struct TaskHTMLBridge {
     let comments: ReviewComments
-    let path: String
     let readImage: ReviewPageBridge.ReadImage
     let localDirectoryOverride: @MainActor () async throws -> String?
-
-    var savedState: JSONValue? { comments.savedPageState(path: path) }
 }
 
 @MainActor
 private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
-    let page: ReviewPageBridge
+    let document: ReviewPageBridge
     let localDirectoryOverride: @MainActor () async throws -> String?
 
-    init(bridge: TaskHTMLBridge, html: String) {
-        page = ReviewPageBridge(comments: bridge.comments, path: bridge.path, html: html, readImage: bridge.readImage)
+    init(bridge: TaskHTMLBridge, path: String, html: String) {
+        document = ReviewPageBridge(comments: bridge.comments, path: path, html: html, readImage: bridge.readImage)
         localDirectoryOverride = bridge.localDirectoryOverride
     }
 
@@ -38,7 +33,7 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
         }
         switch type {
         case "ready", "sync", "image":
-            return (await page.reply(to: payload), nil)
+            return (await document.reply(to: payload), nil)
 
         case "operation":
             guard let rawOperation = payload["operation"],
@@ -101,53 +96,61 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
     }
 }
 
-/// Pages run their scripts but never reach the network; links open in the browser.
+/// Pages run their scripts offline. Only in-page anchors stay in WebKit.
 /// A rewrite reloads in place at the same scroll position.
 struct TaskHTMLView: View {
+    let path: String
     let html: String
     let baseURL: URL?
+    var fragment: String? = nil
     var bridge: TaskHTMLBridge? = nil
-    var onOpenDeepLink: (@MainActor (URL) -> Void)?
+    var fragmentChanged: @MainActor (String?) -> Void = { _ in }
+    let openLink: @MainActor (TerminalHyperlink) -> Void
 
+    @State private var displayedHTML: String?
     @State private var page: WebPage?
+    @State private var document: ReviewPageBridge?
+    @State private var links: ReviewPageLinks?
     @State private var rulesUnavailable = false
-    @State private var position = ScrollPosition()
-    @State private var offset = CGPoint.zero
-    /// Offsets during a load are the page settling, not the person scrolling.
-    @State private var loading = false
-    @State private var loadToken = 0
 
     var body: some View {
         Group {
             if let page {
                 WebView(page)
-                    .webViewScrollPosition($position)
-                    .webViewOnScrollGeometryChange(for: CGPoint.self, of: \.contentOffset) { _, new in
-                        if !loading { offset = new }
-                    }
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
             } else {
                 Color.clear
             }
         }
-        .task(id: html) { await show() }
-        .onChange(of: bridge?.savedState) { _, state in
-            guard let page, bridge != nil else { return }
+        // A rewrite must not cancel the visible page's arrival while it
+        // can still receive clicks during the debounce.
+        .task(id: html) {
+            if displayedHTML != nil {
+                do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+            }
+            displayedHTML = html
+        }
+        .task(id: displayedHTML) {
+            if let displayedHTML { await show(displayedHTML) }
+        }
+        .onChange(of: fragment) { links?.show(fragment) }
+        .onChange(of: page?.url) {
+            links?.observe(page?.url, report: fragmentChanged)
+        }
+        .onChange(of: bridge?.comments.savedPageState(path: path)) {
+            guard let page, let document else { return }
             Task {
-                _ = try? await page.callJavaScript(
-                    ReviewPageBridge.applyState,
-                    arguments: ["state": ReviewPageBridge.foundationState(state)], contentWorld: .page)
+                guard let arguments = document.takePendingState() else { return }
+                _ = try? await page.callJavaScript(ReviewPageBridge.applyState, arguments: arguments, contentWorld: .page)
             }
         }
     }
 
-    private func show() async {
-        loadToken += 1
-        let token = loadToken
-        if page != nil {
-            do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
-        }
+    private func show(_ html: String) async {
+        let links = links ?? ReviewPageLinks(path: path, baseURL: baseURL, fragment: fragment, openLink: openLink)
+        self.links = links
+        links.openLink = openLink
         // A rewritten document gets its own handler and image manifest.
         guard let rules = await ReviewPageRules.offline() else {
             rulesUnavailable = true
@@ -157,26 +160,39 @@ struct TaskHTMLView: View {
         let configuration = WebPage.Configuration()
         configuration.userContentController.add(rules)
         configuration.userContentController.keepEmbeddedPageFocusLocal()
-        if let bridge {
+        links.install(in: configuration.userContentController)
+        let handler = bridge.map { LoopflowScriptMessageHandler(bridge: $0, path: path, html: html) }
+        if let handler {
             configuration.userContentController.addScriptMessageHandler(
-                LoopflowScriptMessageHandler(bridge: bridge, html: html), contentWorld: .page, name: ReviewPageBridge.handlerName)
+                handler, contentWorld: .page, name: ReviewPageBridge.handlerName)
         }
-        let page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
+        // Read once at rewrite time. An offscreen page can scroll without
+        // publishing any scroll geometry changes to SwiftUI.
+        let offset = try? await page?.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
+        guard !Task.isCancelled else { return }
+        let page = WebPage(configuration: configuration, navigationDecider: links)
+        links.depart(baseURL: baseURL)
         self.page = page
-        let restore = offset
-        loading = true
-        defer { if loadToken == token { loading = false } }
-        guard await Self.load(page, html: html, baseURL: baseURL), !Task.isCancelled else { return }
-        position.scrollTo(point: restore)
-    }
-
-    /// Whether the page finished loading; a superseded or failed load reports false.
-    @discardableResult
-    private static func load(_ page: WebPage, html: String, baseURL: URL?) async -> Bool {
+        document = handler?.document
         do {
-            for try await _ in page.load(html: html, baseURL: baseURL ?? URL(string: "about:blank")!) {}
-            return true
-        } catch { return false }
+            // Offscreen WebKit can omit the final navigation event. Wait for
+            // the document's scripts after commit, independent of painting.
+            for try await event in page.load(html: html, baseURL: links.document) {
+                if event == .committed { break }
+            }
+            try Task.checkCancellation()
+            _ = try await page.callJavaScript("""
+                if (document.readyState === "loading") {
+                    await new Promise(resolve => document.addEventListener("DOMContentLoaded", () => resolve(), {once: true}));
+                }
+                """, contentWorld: .defaultClient)
+            try Task.checkCancellation()
+            await links.arrive(in: page)
+            if let offset, !Task.isCancelled {
+                _ = try await page.callJavaScript("scrollTo(...offset)", arguments: ["offset": offset],
+                                                  contentWorld: .defaultClient)
+            }
+        } catch { return }
     }
 }
 
@@ -217,23 +233,6 @@ private extension WKUserContentController {
             window.addEventListener("pointerdown", release, {capture: true});
         })();
         """#, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-    }
-}
-
-/// Links leave the page for the browser; everything else loads in place.
-private struct TaskHTMLLinks: WebPage.NavigationDeciding {
-    let openDeepLink: (@MainActor (URL) -> Void)?
-
-    func decidePolicy(for action: WebPage.NavigationAction,
-                      preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
-        guard action.navigationType == .linkActivated, let url = action.request.url,
-              ["http", "https", "mailto", "loopflow"].contains(url.scheme?.lowercased() ?? "") else { return .allow }
-        if url.scheme?.lowercased() == "loopflow", let openDeepLink {
-            openDeepLink(url)
-        } else {
-            NSWorkspace.shared.open(url)
-        }
-        return .cancel
     }
 }
 

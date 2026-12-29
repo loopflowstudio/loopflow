@@ -1,5 +1,43 @@
 import SwiftUI
 
+public extension MetaLine.Fact {
+    static func agentStatus(waiting: Int, working: Int, stopped: Int, failed: Int) -> [Self] {
+        var facts: [Self] = []
+        if waiting > 0 { facts.append(.init("\(waiting) waiting", tone: .warning)) }
+        if failed > 0 { facts.append(.init("\(failed) failed", tone: .failure)) }
+        if working > 0 { facts.append(.init("\(working) working")) }
+        if stopped > failed { facts.append(.init("\(stopped - failed) stopped")) }
+        return facts
+    }
+}
+
+public struct AgentsHeading: View {
+    let facts: [MetaLine.Fact]
+    let expanded: Bool
+    @Environment(\.palette) private var palette
+
+    public init(facts: [MetaLine.Fact], expanded: Bool) {
+        self.facts = facts
+        self.expanded = expanded
+    }
+
+    public var body: some View {
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .frame(width: Spacing.md)
+                .accessibilityHidden(true)
+            Text("Agents").font(Typography.textStrong).foregroundStyle(palette.text)
+                .fixedSize()
+            MetaLine(facts)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Agents")
+        .accessibilityValue(([expanded ? "Expanded" : "Collapsed"] + facts.map(\.text)).joined(separator: ", "))
+    }
+}
+
 public struct AgentsDrawer<Member, ID: Hashable>: View {
     let members: [Member]
     let id: KeyPath<Member, ID>
@@ -23,20 +61,9 @@ public struct AgentsDrawer<Member, ID: Hashable>: View {
             VStack(spacing: 0) {
                 palette.border.frame(height: Mark.hairline)
                 RowChrome(select: { expanded.toggle() }) {
-                    HStack(spacing: Spacing.sm) {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
-                            .frame(width: Spacing.md)
-                            .accessibilityHidden(true)
-                        Text("Agents").font(Typography.textStrong).foregroundStyle(palette.text)
-                            .fixedSize()
-                        MetaLine(facts)
-                    }
+                    AgentsHeading(facts: facts, expanded: expanded)
                 }
                 .padding(.horizontal, Spacing.paneInset)
-                .accessibilityLabel("Agents")
-                .accessibilityValue(([expanded ? "Expanded" : "Collapsed"] + facts.map(\.text)).joined(separator: ", "))
                 if expanded {
                     ScrollView {
                         LazyVStack(spacing: 0) {
@@ -73,15 +100,17 @@ public struct AgentRow: View {
 
     public var body: some View {
         RowChrome(select: select) {
+            let details = MetaLine.plainText([sentence, harness, machine])
             ViewThatFits(in: .horizontal) {
                 if let harness { line(harness: harness) }
                 line(harness: nil)
             }
             .lineLimit(1)
-            .help(MetaLine.plainText([title, sentence, harness, machine]))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(details)
+            .help(MetaLine.plainText([title, details]))
         }
-        .accessibilityLabel(title)
-        .accessibilityValue(MetaLine.plainText([sentence, harness, machine]))
     }
 
     private func line(harness: String?) -> some View {

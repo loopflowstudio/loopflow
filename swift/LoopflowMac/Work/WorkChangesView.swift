@@ -52,8 +52,22 @@ struct CompanionPatch: Sendable {
         DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: snapshot.baseCommit, after: after)
     }
 
+    func contains(_ range: ReviewSelection) -> Bool {
+        switch range.side {
+        case .new: range.path == path && range.revision == after
+        case .old: range.path == (file?.oldPath ?? path) && range.revision == snapshot.baseCommit
+        }
+    }
+
     @MainActor func selected(by comments: ReviewComments) -> Set<Int> {
-        let ranges = comments.noteRanges
+        var numbered: [ReviewSelection.Side: [Int: String]] = [:]
+        var ranges = (comments.items + comments.sent.map(\.note)).compactMap { note -> ReviewSelection? in
+            guard let range = note.original, contains(range), let file else { return nil }
+            let lines = numbered[range.side] ?? range.numbered(in: file)
+            numbered[range.side] = lines
+            return note.anchored(in: lines)
+        }
+        if let selection = comments.selection, contains(selection) { ranges.append(selection) }
         guard !ranges.isEmpty else { return [] }
         return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })
     }
@@ -65,9 +79,9 @@ struct WorkChangesView: View {
     let files: WorkspaceAddress
     let work: WorkId
     let turn: ViewAddress.Turn?
-    let query: RegistryQuery
-    let comments: ReviewComments
     let focused: Bool
+    private var query: RegistryQuery { window.deck.query }
+    private var comments: ReviewComments { window.deck.transcripts.reviewQueues[work] }
     @State private var changes: Reading<TaskChangesSnapshot> = .loading
     @State private var patch: Reading<CompanionPatch> = .loading
     @State private var attempt = 0
@@ -96,7 +110,7 @@ struct WorkChangesView: View {
                 else {
                     toolbar(snapshot.files)
                     if let path = companion.diff.path {
-                        preview(path)
+                        preview()
                             .task(id: attempt) { await load(path) }
                             .id(path)
                     }
@@ -153,7 +167,7 @@ struct WorkChangesView: View {
         .buttonStyle(LoopflowButtonStyle(.quiet))
     }
 
-    @ViewBuilder private func preview(_ path: String) -> some View {
+    @ViewBuilder private func preview() -> some View {
         ReadingView(selectedPatch, loading: "Reading diff…", unavailable: "Diff unavailable",
                     retry: { attempt += 1 }) { value in
             if companion.diff.whole {
@@ -177,13 +191,11 @@ struct WorkChangesView: View {
                     .focused($navigating)
                     .onChange(of: focused, initial: true) { _, value in navigating = value }
                     .help("Previous or next hunk (p / n). Shift-click to extend a note.")
-                    if let selection = comments.selection, let file = value.file,
-                       selection.path == path || selection.path == file.oldPath,
-                       selection.source.revision == value.after || selection.source.revision == value.snapshot.baseCommit {
+                    if let selection = comments.selection, value.contains(selection), let file = value.file {
                         @Bindable var comments = comments
                         HStack {
                             InputField("Note on \(selection.range)", text: $comments.draft)
-                            Button("Pin note") { comments.add(anchor: selection.excerpt(in: file)) }
+                            Button("Pin note") { comments.pin(in: file) }
                                 .disabled(comments.draft.allSatisfy(\.isWhitespace))
                             RexIconButton("xmark", "Cancel note") { comments.selection = nil }
                         }

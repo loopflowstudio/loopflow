@@ -92,8 +92,8 @@ Update scripts and habits for the core noun grammar:
     after upgrading.
 - **Desktop:** The old window and pane commands retire with the repository
   windows. Use `lf open --work <WORK> --host desktop` to open a Work Page and
-  its **Files** or **Changes** action to inspect the checkout. Portfolio
-  selection is configured through `lf config` (`portfolio` and `repo_root`).
+  its **Files** or **Changes** action to inspect the checkout. Use `lf config`
+  to set `repositories` and `repo_root`.
 - **`lf server`, `lf config`, and `lf repo`:** `lf server status --diagnostics`
   replaces `lf server diagnostics`. `lf repo [--bind <ID> | --relocate <ID>]`
   replaces `lf config repo`. `lf config import`, `retained`, `migrate`, `repo`,

@@ -8,6 +8,10 @@ import Loopflow
 public final class MobilePanelDeck {
     public enum HomePage { case waiting, work }
     public var homePage = HomePage.waiting
+    // The outer nil folds every level. The inner nil identifies the root.
+    private var agentsLevel: WorkId??
+    public private(set) var agentsJump = 0
+    public private(set) var workNavigationRevision = 0
 
     public enum Panel: Int {
         case list = -1, chat = 0, companion = 1
@@ -21,13 +25,36 @@ public final class MobilePanelDeck {
     private var modes: [String: CompanionMode] = [:]
 
     public var mode: CompanionMode {
-        get { task.flatMap { modes[$0.id] } ?? .brief }
+        get {
+            guard let task, let saved = modes[task.id],
+                  CompanionMode.modes(for: WorkId(task.id)).contains(saved) else { return .brief }
+            return saved
+        }
         set { if let task { modes[task.id] = newValue } }
     }
 
     public init() {}
 
+    public func agentsExpanded(at level: WorkId?) -> Bool {
+        agentsLevel == .some(level)
+    }
+
+    public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?) {
+        agentsLevel = expanded ? .some(level) : nil
+    }
+
+    public func foldAgents(outside scope: WorkId?) {
+        if !agentsExpanded(at: scope) { agentsLevel = nil }
+    }
+
+    public func jumpToAgents(replacingWorkNavigation: Bool = false) {
+        agentsLevel = .some(nil)
+        agentsJump += 1
+        if replacingWorkNavigation { workNavigationRevision = agentsJump }
+    }
+
     public func select(_ task: MobileTask) {
+        agentsLevel = nil
         homePage = .work
         self.task = task
         rest(on: task.primarySession == nil ? .companion : .chat)

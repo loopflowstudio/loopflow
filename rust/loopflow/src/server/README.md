@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 40 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 51 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -64,6 +64,9 @@ accept explicit nulls and reject missing keys for `files[].old_path` and
 `work.create` returns `CreationAnswer<CreationTask>` so clients can open the
 Session before the planning subscription lists the new Work.
 
+`workspace.files.find` returns `TaskFileInventory` with two required fields,
+`paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
+
 Work operations use typed IDs. `run.show`, `steer.get`, `steer.retract`, and
 Session-addressed operations carry their ID alongside required-nullable
 `work_id` and `machine`. `run.pause`, `run.continue`, and `run.answer` use
@@ -77,8 +80,10 @@ Session-addressed operations carry their ID alongside required-nullable
 supports live subscriptions (`Watch::Planning`). `root: null` starts at
 `My Work`. Depth counts levels below the root, defaults to 64, and is capped
 at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
-Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
-`chat`) plus `ended`, `rank`, and `owner`.
+Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`,
+or `task`, with `kind == "repository"` agreeing with `repository != null`),
+optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and
+`ended`, `rank`, and `owner`.
 
 ```json
 {"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"}}
@@ -95,7 +100,7 @@ all input tokens (uncached, cache reads, and cache writes); `cached_input_tokens
 is the cache-read share. It sums attributed turns for this Work and its
 descendants using live local history (`synced_at: null`, combined with any
 preserved prior-generation local rollups after a `history.db` recreate) on the
-answering Machine and cached daily rollups from the Personal channel for other
+answering Machine and cached hourly rollups from the Personal channel for other
 Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
 its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.
@@ -240,15 +245,21 @@ operations return `not_found` for an unknown Session.
 
 | Operation | Behavior |
 |---|---|
-| `session.continuity` | Read or subscribe to the reporting `machine_id`, draft metadata, the last claimed revision, and the reading handoff. The last three are null for an untouched Session. |
+| `session.continuity` | Read or subscribe to the reporting `machine_id`, draft metadata, `claimed_draft_id`, and the reading handoff. The last three are null for an untouched Session. |
 | `session.draft.set` | Save text under the install’s seat ID, or clear it with `""`. A draft held by another seat returns `conflict`. Each nonempty save gets a new revision. |
 | `session.draft.claim` | Transfer ownership and return the text to the caller. Claiming as the holder returns the same draft and revision. An empty draft returns `not_found`. |
 | `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. To save a draft in the same update, send `draft` with `expected_draft_revision` (null means no draft). Send the reporting `machine` to refuse a moved Work (`session.draft.set` and `session.draft.claim` take the same pin). A conflict saves neither change. |
 
-On transfer, the Machine publishes the outgoing revision as
-`claimed_draft_revision` and assigns the new holder a fresh revision. The marker
-survives clearing the draft. A returning client clears its local copy only when
-the marker matches its confirmed edit. A server restart clears the draft, handoff, and claim marker.
+Send `draft_id` on both saves and handoffs. It is a stable 1–128 byte ID
+for nonempty text and null when clearing or omitting the draft. A transfer
+preserves the ID, records it in `claimed_draft_id`, and assigns a fresh
+revision. Clearing the text with `session.draft.set` leaves the marker intact.
+
+Use the draft ID as the `steer.send` idempotency key. A successful send
+clears the live draft and the marker independently when each matches that ID.
+A restart clears the draft, handoff, and marker. The send receipt survives,
+so later saves under that ID return `conflict` with reason `draft_sent`.
+
 Draft text stays out of broadcasts, logs, SQLite, and the journal.
 [Example claim response](../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json).
 

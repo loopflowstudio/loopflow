@@ -60,9 +60,9 @@ fn only_the_target_steer_contract_rejects_extra_delivery_fields() {
     );
 }
 
-fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
+fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) -> T {
     let parsed: T = serde_json::from_value(wire.clone()).unwrap();
-    assert_eq!(serde_json::to_value(parsed).unwrap(), *wire);
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), *wire);
 
     // Omit one field at a time, keeping the rest of its actual response in place
     // so this also exercises enum variants and nulls deep inside array entries.
@@ -103,14 +103,17 @@ fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
             std::any::type_name::<T>()
         );
     }
+    parsed
 }
 
 #[test]
 fn contract_work_round_trips_and_requires_keys() {
     let fixture = fixture("work");
+    let mut work = fixture["detail"]["work"].clone();
+    work["kind"] = json!("unknown");
+    assert!(serde_json::from_value::<Work>(work).is_err());
     assert_contract::<WorkList>(&fixture["list"]);
-    assert_contract::<WorkDetail>(&fixture["detail"]);
-    let detail: WorkDetail = serde_json::from_value(fixture["detail"].clone()).unwrap();
+    let detail = assert_contract::<WorkDetail>(&fixture["detail"]);
     assert_eq!(detail.lineage.last(), Some(&detail.work));
 }
 
@@ -175,6 +178,9 @@ fn contract_session_round_trips_and_requires_keys() {
 fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
     assert_contract::<WorkAttendance>(&fixture("work_attendance"));
+    for row in assert_contract::<Vec<WorkExecution>>(&fixture("work_executions")) {
+        assert_eq!(row.status_word.as_deref(), row.status.word(row.failed));
+    }
 }
 
 #[test]
@@ -217,22 +223,15 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
 
 #[test]
 fn continuity_timestamps_round_trip_as_unix_milliseconds() {
-    assert_contract::<SessionContinuity>(&json!({
-        "session_id": "session_00000000000000000000000000000001",
-        "machine_id": null,
-        "draft": {
-            "holder": {"id": "desktop", "device": "Mac"},
-            "char_count": 4,
-            "updated_at": 1796507000123_i64,
-            "revision": "draft-1"
-        },
-        "handoff": {
-            "from": {"id": "phone", "device": "iPhone"},
-            "last_read_key": {"source_gen": "source", "record_locator": "10", "part_ordinal": 0},
-            "handed_off_at": 1796507000789_i64
-        },
-        "claimed_draft_revision": null
-    }));
+    let mut wire: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/dto/session_continuity.json"
+    ))
+    .unwrap();
+    assert_contract::<SessionContinuity>(&wire);
+    wire["machine_id"] = Value::Null;
+    wire["draft"]["updated_at"] = json!(1796507000123_i64);
+    wire["handoff"]["handed_off_at"] = json!(1796507000789_i64);
+    assert_contract::<SessionContinuity>(&wire);
 }
 
 #[test]
@@ -280,7 +279,7 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
 
     assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
     assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
-    for key in ["harness", "model", "model_switch"] {
+    for key in ["agent", "model_switch"] {
         let mut page = wire["pages"][0].clone();
         page["session"].as_object_mut().unwrap().remove(key);
         assert!(
@@ -302,7 +301,7 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
         .clone();
     tool["subject"] = Value::Null;
     assert_exact::<TranscriptItemContent>(&tool);
-    for key in ["subject", "exit_code"] {
+    for key in ["subject", "working_directory", "exit_code"] {
         let mut missing = tool.clone();
         missing.as_object_mut().unwrap().remove(key);
         assert!(serde_json::from_value::<TranscriptItemContent>(missing).is_err());

@@ -1,4 +1,5 @@
 //! The transactional planning writer for local edits, tracker facts and hub exchange.
+use super::work_detail::work_kind_sql;
 use crate::planning_sync::TrackerKind;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
@@ -27,11 +28,13 @@ pub(crate) const WORK_TABLES: [&str; 5] = [
     "work_memories",
 ];
 
-// Released tracker adapters project the area separately from Task parentage.
-const TASK_PARENT: &str = "CASE WHEN t.parent_task_id<>t.repository_id AND NOT EXISTS(
-    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id
-        AND parent.short_name IS NOT NULL AND parent.external_issue_id IS NULL)
-    THEN t.parent_task_id END";
+// Tracker adapters carry the project separately from Task parentage.
+pub(super) fn task_parent_sql(id: &str) -> String {
+    format!(
+        "SELECT CASE WHEN {kind}='task' THEN parent.id END FROM tasks parent WHERE parent.id={id}",
+        kind = work_kind_sql("parent")
+    )
+}
 
 // SQL ownership is private to the writer. Callers address fields by their
 // typed variant and target, without another public object/kind model.
@@ -145,7 +148,14 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         WorkValue::ProjectTeams(serde_json::from_str(&row.get::<_, String>(9)?)?),
                     ])
         }),
-        "tasks" => read_record(conn, &format!("SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,{TASK_PARENT},planning_pull_request FROM tasks t WHERE id=?1"), id, |row| {
+        "tasks" => read_record(conn, &format!(
+            "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,
+                    planning_rank,planning_assignee,planning_due_date,planning_deleted_at,
+                    planning_url,planning_branch_name,planning_team_id,planning_state,
+                    planning_state IS 'completed',planning_completed_at,
+                    ({parent}),planning_pull_request FROM tasks t WHERE id=?1",
+            parent = task_parent_sql("t.parent_task_id")
+        ), id, |row| {
                     let mut fields = vec![
                         WorkValue::TaskProject(row.get(0)?),
                         WorkValue::TaskLinearId(row.get(1)?),
@@ -221,11 +231,17 @@ fn write_record(
     created: bool,
 ) -> StoreResult<bool> {
     let before = read(conn, table, id)?;
+    let publication = before.iter().find_map(|field| match field {
+        WorkValue::TaskPullRequest(pr) => Some(pr),
+        _ => None,
+    });
     let mut columns = BTreeMap::new();
     let mut changes = Vec::new();
     for &edit in fields {
         crate::work::edit::validate(edit)?;
-        if before.contains(edit) {
+        if before.contains(edit)
+            || matches!(edit, WorkValue::TaskPullRequest(pr) if pr.loses_merge_time_from(publication))
+        {
             continue;
         }
         if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
@@ -370,13 +386,13 @@ fn write_record(
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), WorkValue::TaskPullRequest(pr))
                 if origin == WriteOrigin::Local
                     || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
-                    || before.iter().any(|field| matches!(field, WorkValue::TaskPullRequest(old) if old.url == pr.url)) =>
+                    || publication.is_some_and(|old| old.url == pr.url) =>
             {
                 let tracker = match origin {
                     WriteOrigin::Spoke(tracker) => tracker,
                     _ => None,
                 };
-                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
+                super::tracker_actions::queue_pr_link(conn, id, pr, publication, tracker)?;
             }
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
                 super::tracker_actions::enqueue_change(conn, table, id, change)?;
@@ -1059,5 +1075,43 @@ mod tests {
             a.project(project.as_ref().unwrap()).unwrap().unwrap(),
             saved
         );
+    }
+
+    #[test]
+    fn task_parent_sql_returns_only_task_parents() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/saved/repository");
+        let wave = Wave::new(WaveId::new(), "delivery".into(), "/saved/repository".into());
+        crate::test_fixture::wave(&store, &wave);
+        let task = TaskId::new();
+        store
+            .create_task(&NewTask {
+                parent_task_id: None,
+                repository_id: repo.clone(),
+                id: task.clone(),
+                project_id: None,
+                title: "Parent task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let conn = store.conn.lock().unwrap();
+        let read_parent = |parent_id: &str| -> Option<String> {
+            conn.query_row(
+                &format!("SELECT ({})", super::task_parent_sql("?1")),
+                [parent_id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            read_parent(loopflow_model::id::WorkId::PERSONAL_ROOT_ID),
+            None
+        );
+        assert_eq!(read_parent(repo.as_str()), None);
+        assert_eq!(read_parent(wave.id().as_str()), None);
+        assert_eq!(read_parent("missing-parent-id"), None);
+        assert_eq!(read_parent(task.as_str()).as_deref(), Some(task.as_str()));
     }
 }

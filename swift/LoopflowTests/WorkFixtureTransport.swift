@@ -6,9 +6,11 @@ import Loopflow
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
     private var workListFailure: String?
-    private let list: WorkList
-    private let listIncludingEnded: WorkList
-    private let works: [WorkId: Work]
+    private let workOrder: [WorkId]
+    private var works: [WorkId: Work]
+    private var workRevisions: Revisions
+    private typealias WorkFeed = AsyncThrowingStream<Reading<WorkList>, any Error>
+    private var workFeeds: [UUID: (includeEnded: Bool, stream: WorkFeed.Continuation)] = [:]
     private let fixtureDetail: WorkDetail
     private let emptyProof: WorkProof
     private var workProofs: [WorkId: WorkProof]
@@ -16,9 +18,10 @@ actor WorkFixtureTransport: WorkTransport {
     private let fixtureUsage: UsageReport
     private var usageRead: (@Sendable () async throws -> RepositoryUsageSeries)?
     private(set) var usageReadCount = 0
-    private var membership: Portfolio?
-    private(set) var portfolioChanges: [(change: PortfolioChange, machine: String?)] = []
-    private var portfolioWrite: (@Sendable () throws -> Portfolio)?
+    private var membership: Repositories?
+    private(set) var repositoryChanges: [(change: RepositoryChange, machine: String?)] = []
+    private var repositoryWrite: (@Sendable () throws -> Repositories)?
+    private var continueFailure: ServerError?
     private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
@@ -29,9 +32,8 @@ actor WorkFixtureTransport: WorkTransport {
     private var setAside: SetAside = .known(repositories: [])
     private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
-    private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
+    private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
-    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
@@ -59,7 +61,8 @@ actor WorkFixtureTransport: WorkTransport {
         providerLimited: Bool = true,
         workCount: Int = 250,
         nestedTail: Bool = false,
-        branchSize: Int = 0
+        branchSize: Int = 0,
+        studioPullRequestURL: String = "https://example.com/studio/pull/43"
     ) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
@@ -79,9 +82,6 @@ actor WorkFixtureTransport: WorkTransport {
             }
             nodes.append(sibling)
         }
-        listObject["works"] = nodes
-        let workList: WorkList = try Self.decode(listObject)
-        list = workList
         var ended = task
         ended["id"] = String(format: "00000000-0000-4000-8000-%012d", total + 1)
         ended["short_name"] = "retired-fixture"
@@ -89,7 +89,8 @@ actor WorkFixtureTransport: WorkTransport {
         ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
         listObject["works"] = nodes + [ended]
         let archived: WorkList = try Self.decode(listObject)
-        listIncludingEnded = archived
+        workOrder = archived.works.map(\.id)
+        workRevisions = archived.revisions
         works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
@@ -148,7 +149,7 @@ actor WorkFixtureTransport: WorkTransport {
             "state": "running",
             "current_step_id": "step_work_fixture",
         ]
-        running["status"] = "working"
+        running.setExecutionStatus(.working)
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
@@ -165,7 +166,7 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "failed": false,
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
             "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
@@ -182,7 +183,7 @@ actor WorkFixtureTransport: WorkTransport {
         let head: String = try Self.cast(landing["requested_head_sha"])
         workspace["pull_request"] = [
             "id": "pr_work_fixture", "phase": "open", "number": 43,
-            "url": "https://example.com/studio/pull/43", "head_sha": head,
+            "url": studioPullRequestURL, "head_sha": head,
         ]
         second["unbound_workspaces"] = [workspace]
         let studio: MachineState = try Self.decode(second)
@@ -236,8 +237,8 @@ actor WorkFixtureTransport: WorkTransport {
         stage.populate(&nodes)
         tree["works"] = nodes
         let all: WorkList = try Self.decode(tree)
-        list = all
-        listIncludingEnded = all
+        workOrder = all.works.map(\.id)
+        workRevisions = all.revisions
         works = Dictionary(uniqueKeysWithValues: all.works.map { ($0.id, $0) })
         let lineage = nodes.prefix(4)
         var detail: Fields = try Self.cast(work["detail"])
@@ -311,22 +312,34 @@ actor WorkFixtureTransport: WorkTransport {
         readings = [laptop: .init(label: "MacBook", state: state)]
     }
 
+    private func workList(includeEnded: Bool) -> WorkList {
+        let rows = workOrder.compactMap { works[$0] }
+        return WorkList(works: includeEnded ? rows : rows.filter { $0.ended == nil }, revisions: workRevisions)
+    }
+
     /// Bare fixtures for preparing a demo cache without first opening feeds.
     func snapshot() -> DesktopSnapshotCache.Snapshot {
-        .init(work: list, machines: readings, setAside: setAside)
+        .init(work: workList(includeEnded: false), machines: readings, setAside: setAside)
     }
 
     func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
         workTreeScopes.append(includeEnded)
-        return AsyncThrowingStream { continuation in
-            if let workListFailure {
-                continuation.finish(throwing: RegistryQueryError(workListFailure))
-            } else {
-                continuation.yield(.available(includeEnded ? listIncludingEnded : list))
-            }
+        let (stream, continuation) = WorkFeed.makeStream(bufferingPolicy: .bufferingNewest(1))
+        if let workListFailure {
+            continuation.finish(throwing: RegistryQueryError(workListFailure))
+            return stream
         }
+        let token = UUID()
+        workFeeds[token] = (includeEnded, continuation)
+        continuation.yield(.available(workList(includeEnded: includeEnded)))
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeWorkFeed(token) }
+        }
+        return stream
     }
+
+    private func removeWorkFeed(_ token: UUID) { workFeeds[token] = nil }
 
     func localMachine() -> String { localMachineId }
 
@@ -334,25 +347,39 @@ actor WorkFixtureTransport: WorkTransport {
         attendWrite = write
     }
 
-    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) throws -> Void) {
+    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) async throws -> Void) {
         triageWrite = write
     }
 
-    func pauseWork(_ work: WorkId, run: RunId) throws { try recordTriage("pause", work) }
-    func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
-    func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
+    func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
 
-    private func recordTriage(_ action: String, _ work: WorkId) throws {
-        try triageWrite?(action, work)
+    func completeWork(_ work: WorkId) async throws -> Revisions? {
+        try await recordTriage("complete", work)
+        return try setWorkEnded(work, ended: true)
+    }
+
+    func reopenWork(_ work: WorkId) async throws -> Revisions? {
+        try await recordTriage("reopen", work)
+        return try setWorkEnded(work, ended: false)
+    }
+
+    @discardableResult
+    func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        var fields = try Self.fields(node)
+        fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
+        works[work] = try Self.decode(fields) as Work
+        workRevisions.domains["planning", default: 0] += 1
+        for feed in workFeeds.values {
+            feed.stream.yield(.available(workList(includeEnded: feed.includeEnded)))
+        }
+        return workRevisions
+    }
+
+    private func recordTriage(_ action: String, _ work: WorkId) async throws {
+        try await triageWrite?(action, work)
         triageWrites.append((action, work))
     }
-
-    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
-        guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
-        draftUpdates.continuation.yield((session, text, seat))
-    }
-
-    func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
 
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
         callCount += 1
@@ -401,8 +428,25 @@ actor WorkFixtureTransport: WorkTransport {
         reviewRead = read
     }
 
+    static func openMerge(from row: [String: Any]) -> [String: Any] {
+        row.merging([
+            "work_id": "00000000-0000-4000-8000-000000000006", "title": "Pair a second Mac",
+            "number": 44, "url": "https://example.com/studio/pull/44", "open": true,
+            "body": "Both Macs can now share a Work list.", "landed_at": 1796507200, "pages": [],
+        ]) { _, value in value }
+    }
+
     static func reviewWindow(_ edit: (inout [String: Any]) throws -> Void = { _ in }) throws -> WorkReview {
         var fields = try loadFixture("contract_work_review.json")
+        // The contract's closed Work 5 collides with an open sibling in both generated trees.
+        let closed = "00000000-0000-4000-8000-999999999999"
+        var rows: [[String: Any]] = try cast(fields["landed"])
+        var links: [[String: Any]] = try cast(fields["follow_ups"])
+        rows[0]["work_id"] = closed
+        for index in links.indices { links[index]["follows"] = closed }
+        fields["landed"] = rows
+        fields["landed_next"] = closed
+        fields["follow_ups"] = links
         try edit(&fields)
         return try decode(fields)
     }
@@ -416,6 +460,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     func workReviewPage(_ work: WorkId, path: String, on machine: String) throws -> RetainedReviewPage {
         reviewReads.append(.workReviewPage(work: work, path: path, machine: machine))
+        guard isAvailable(machine) else { throw FixtureError.offline }
         return try Self.decode(loadFixture("contract_work_review_page.json"))
     }
 
@@ -517,7 +562,7 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "failed": false, "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false, "primary_run": NSNull(),
             "agent": NSNull(), "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
             "sentence": "No Run reported.",
         ])
@@ -726,7 +771,7 @@ extension WorkFixtureTransport {
             machine.stateReach = .live
             return machine
         }
-        let projection = WorkTreeProjection(works: list.works,
+        let projection = WorkTreeProjection(works: workList(includeEnded: false).works,
             machines: reachable)
         let ids: [String]
         switch target {
@@ -903,9 +948,9 @@ extension WorkFixtureTransport {
         return fixtureUsage
     }
 
-    func reportUsage(_ series: RepositoryUsageSeries, portfolio: Portfolio? = nil) {
+    func reportUsage(_ series: RepositoryUsageSeries, repositories: Repositories? = nil) {
         usageRead = { series }
-        membership = portfolio
+        membership = repositories
     }
 
     func handleUsageReads(_ read: @escaping @Sendable () async throws -> RepositoryUsageSeries) {
@@ -919,24 +964,30 @@ extension WorkFixtureTransport {
         return try Self.decode(loadFixture("contract_repository_usage.json"))
     }
 
-    func portfolio() throws -> Portfolio {
+    func repositories() throws -> Repositories {
         callCount += 1
         if let membership { return membership }
-        return try Self.decode(loadFixture("portfolio.json"))
+        return try Self.decode(loadFixture("repositories.json"))
     }
 
-    func onPortfolioWrite(_ write: @escaping @Sendable () throws -> Portfolio) {
-        portfolioWrite = write
+    func onRepositoryWrite(_ write: @escaping @Sendable () throws -> Repositories) {
+        repositoryWrite = write
     }
 
-    func changePortfolio(_ change: PortfolioChange, on machine: String?) throws -> Portfolio {
-        portfolioChanges.append((change, machine))
-        if let portfolioWrite { return try portfolioWrite() }
-        return try portfolio()
+    func changeRepositories(_ change: RepositoryChange, on machine: String?) throws -> Repositories {
+        repositoryChanges.append((change, machine))
+        if let repositoryWrite { return try repositoryWrite() }
+        return try repositories()
     }
 
-    func continueRun(_ work: WorkId, on machine: String) {
+    func failNextContinue(_ error: ServerError) { continueFailure = error }
+
+    func continueRun(_ work: WorkId, on machine: String) throws {
         continuedRuns.append((work, machine))
+        if let failure = continueFailure {
+            continueFailure = nil
+            throw failure
+        }
     }
 
     func harnessCatalog() throws -> HarnessCatalog {
@@ -1084,23 +1135,28 @@ extension WorkFixtureTransport {
     private static func refreshExecutionStatus(_ fields: inout [String: Any]) throws {
         let row: WorkExecution = try decode(fields)
         let workspaces = row.workspaces.filter { $0.endedAt == nil }
-        let status: WorkExecutionStatus
-        let failed: Bool
         if row.status == .stopped, row.sentence == "Held here." {
-            (status, failed) = (.stopped, false)
+            fields.setExecutionStatus(.stopped)
         } else if row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person })
                     || workspaces.contains(where: { $0.landing?.state == .blocked }) {
-            (status, failed) = (.waiting, false)
+            fields.setExecutionStatus(.waiting)
         } else if row.primaryRun?.state == .running || row.primaryRun?.state == .waiting {
-            (status, failed) = (.working, false)
+            fields.setExecutionStatus(.working)
         } else if row.primaryRun?.state == .failed || workspaces.contains(where: { $0.ciIncident != nil }) {
-            (status, failed) = (.stopped, true)
+            fields.setExecutionStatus(.stopped, failed: true)
         } else if row.primaryRun?.state == .interrupted {
-            (status, failed) = (.stopped, false)
+            fields.setExecutionStatus(.stopped)
         } else {
-            (status, failed) = (.idle, false)
+            fields.setExecutionStatus(.idle)
         }
-        fields["status"] = status.rawValue
-        fields["failed"] = failed
+    }
+}
+
+extension Dictionary where Key == String, Value == Any {
+    mutating func setExecutionStatus(_ status: WorkExecutionStatus, failed: Bool = false) {
+        self["status"] = status.rawValue
+        self["failed"] = failed
+        let word = failed ? "Failed" : status.rawValue.capitalized
+        self["status_word"] = status == .idle ? NSNull() : word
     }
 }

@@ -2551,12 +2551,16 @@
             }
           ]
         },
+        "footprint": {
+          "$ref": "#/$defs/Footprint"
+        },
         "store": {
           "$ref": "#/$defs/StoreReport"
         }
       },
       "required": [
         "store",
+        "footprint",
         "file_access",
         "checks"
       ],
@@ -2909,6 +2913,65 @@
         "revert"
       ],
       "type": "string"
+    },
+    "Footprint": {
+      "properties": {
+        "binaries_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "captures_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "migration_backups_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "store_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "unreadable_paths": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wal_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warning_threshold_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "store_bytes",
+        "wal_bytes",
+        "migration_backups_bytes",
+        "captures_bytes",
+        "binaries_bytes",
+        "total_bytes",
+        "warning_threshold_bytes",
+        "truncated",
+        "unreadable_paths"
+      ],
+      "type": "object"
     },
     "FullDiskAccess": {
       "enum": [
@@ -3271,6 +3334,33 @@
       ],
       "type": "object"
     },
+    "HarnessModel": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "harness_label": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "harness",
+        "model",
+        "harness_label",
+        "label"
+      ],
+      "type": "object"
+    },
     "HarnessModelOption": {
       "additionalProperties": false,
       "properties": {
@@ -3280,16 +3370,12 @@
         "is_default": {
           "type": "boolean"
         },
-        "label": {
-          "type": "string"
-        },
         "monospace": {
           "type": "boolean"
         }
       },
       "required": [
         "id",
-        "label",
         "monospace",
         "is_default"
       ],
@@ -3583,6 +3669,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "open": {
+          "type": "boolean"
+        },
         "pages": {
           "items": {
             "$ref": "#/$defs/RetainedPageRow"
@@ -3622,6 +3711,7 @@
         "brief",
         "body",
         "merge_commit",
+        "open",
         "landed_at",
         "pages"
       ],
@@ -4967,6 +5057,22 @@
         {
           "properties": {
             "field": {
+              "const": "follows",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkFollows"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
               "const": "pull_request",
               "type": "string"
             },
@@ -5022,22 +5128,6 @@
               "type": "string"
             },
             "value": true
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "usage_rollup",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/UsageRollupState"
-            }
           },
           "required": [
             "field",
@@ -5340,7 +5430,6 @@
         "work_setting",
         "work_memory",
         "comment",
-        "usage_daily_rollup",
         "usage_hourly_rollup"
       ],
       "type": "string"
@@ -5523,171 +5612,6 @@
         "referenced_assets"
       ],
       "type": "string"
-    },
-    "Portfolio": {
-      "additionalProperties": false,
-      "properties": {
-        "configured": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "mode": {
-          "$ref": "#/$defs/PortfolioMode"
-        },
-        "repos": {
-          "items": {
-            "$ref": "#/$defs/PortfolioRepo"
-          },
-          "type": "array"
-        },
-        "root": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "configured",
-        "mode",
-        "root",
-        "repos",
-        "error"
-      ],
-      "type": "object"
-    },
-    "PortfolioCommand": {
-      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected`.\nServed as the `portfolio.set` write's `change`, tagged by `action`.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "Discover immediate main checkouts in a folder (defaults to the saved folder)",
-          "properties": {
-            "action": {
-              "const": "folder",
-              "type": "string"
-            },
-            "path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "action",
-            "path"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Use only explicitly selected repositories",
-          "properties": {
-            "action": {
-              "const": "manual",
-              "type": "string"
-            }
-          },
-          "required": [
-            "action"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Add repositories to the saved selection",
-          "properties": {
-            "action": {
-              "const": "add",
-              "type": "string"
-            },
-            "paths": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "action",
-            "paths"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Drop explicit membership and forget a missing checkout on this Machine",
-          "properties": {
-            "action": {
-              "const": "remove",
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "action",
-            "path"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Reconnect retained Work to a checkout on this Machine",
-          "properties": {
-            "action": {
-              "const": "relocate",
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "repository": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "action",
-            "repository",
-            "path"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "PortfolioMode": {
-      "enum": [
-        "folder",
-        "manual"
-      ],
-      "type": "string"
-    },
-    "PortfolioRepo": {
-      "additionalProperties": false,
-      "properties": {
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "explicitly_added": {
-          "type": "boolean"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "explicitly_added",
-        "error"
-      ],
-      "type": "object"
     },
     "PrBody": {
       "oneOf": [
@@ -6006,6 +5930,13 @@
       "additionalProperties": false,
       "description": "The Task's current published pull request.",
       "properties": {
+        "merged_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "number": {
           "format": "uint32",
           "minimum": 0,
@@ -6021,7 +5952,8 @@
       "required": [
         "number",
         "url",
-        "phase"
+        "phase",
+        "merged_at"
       ],
       "type": "object"
     },
@@ -6127,7 +6059,6 @@
                   {
                     "id": "sonnet",
                     "is_default": false,
-                    "label": "sonnet",
                     "monospace": false
                   }
                 ],
@@ -6142,7 +6073,6 @@
                   {
                     "id": "gpt-6",
                     "is_default": true,
-                    "label": "GPT-6",
                     "monospace": false
                   }
                 ],
@@ -6173,7 +6103,6 @@
                   {
                     "id": "openai/gpt-6",
                     "is_default": false,
-                    "label": "openai/gpt-6",
                     "monospace": true
                   }
                 ],
@@ -6357,7 +6286,8 @@
                           "subject": {
                             "kind": "command",
                             "text": "cargo test"
-                          }
+                          },
+                          "working_directory": "/repo/swift"
                         },
                         "key": {
                           "part_ordinal": 0,
@@ -6384,7 +6314,8 @@
                           "subject": {
                             "kind": "url",
                             "text": "https://example.com/retry"
-                          }
+                          },
+                          "working_directory": null
                         },
                         "key": {
                           "part_ordinal": 0,
@@ -6435,10 +6366,14 @@
               }
             },
             "session": {
+              "agent": {
+                "harness": "claude",
+                "harness_label": "Claude",
+                "label": "Claude · opus",
+                "model": "opus"
+              },
               "ended_at": null,
-              "harness": "claude",
               "interactive": true,
-              "model": "opus",
               "model_switch": "restart_required",
               "skill": null,
               "title": "Retained"
@@ -6891,13 +6826,14 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
-            "claimed_draft_revision": null,
+            "claimed_draft_id": null,
             "draft": {
               "char_count": 38,
               "holder": {
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "id": "019a0000-0000-7000-8000-000000000001",
               "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
@@ -6977,7 +6913,7 @@
               "  └ Still running"
             ],
             "session_id": "session_00000000000000000000000000000001",
-            "transcript_anchor": "3993f982750c36a7baf26ad8e9e96579ec86839dd3f9235828bca4d1e1ec3424"
+            "transcript_anchor": "5c63fa0a59c7fc174f3f6745f3a84290cd444119089af2818e6a6d3be7aa027a"
           },
           "x-runs": "on_machine_or_work",
           "x-subscribable": true
@@ -7331,6 +7267,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "repo_00000000000000000000000000000002",
+                "kind": "repository",
                 "owner": null,
                 "parent_id": null,
                 "rank": 0,
@@ -7346,6 +7283,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "00000000-0000-4000-8000-000000000004",
+                "kind": "area",
                 "owner": null,
                 "parent_id": "repo_00000000000000000000000000000002",
                 "rank": 0,
@@ -7391,6 +7329,7 @@
               "doc": null,
               "ended": null,
               "id": "00000000-0000-4000-8000-000000000004",
+              "kind": "area",
               "owner": null,
               "parent_id": "repo_00000000000000000000000000000002",
               "rank": 0,
@@ -7467,6 +7406,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "repo_00000000000000000000000000000002",
+                "kind": "repository",
                 "owner": null,
                 "parent_id": null,
                 "rank": 0,
@@ -7482,6 +7422,7 @@
                 "doc": null,
                 "ended": null,
                 "id": "00000000-0000-4000-8000-000000000004",
+                "kind": "area",
                 "owner": null,
                 "parent_id": "repo_00000000000000000000000000000002",
                 "rank": 0,
@@ -7708,6 +7649,7 @@
             "repositories": [
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000002",
                 "sentence": "Checkout at /src/app.",
@@ -7715,6 +7657,7 @@
               },
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000003",
                 "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002.",
@@ -7722,6 +7665,7 @@
               },
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/src/other",
                 "repository_id": "repo_00000000000000000000000000000004",
                 "sentence": "Not in the manual list (/src/other).",
@@ -7731,6 +7675,7 @@
                 "found_at": [
                   "/src/new"
                 ],
+                "launchable": false,
                 "path": "/src/old",
                 "repository_id": "repo_00000000000000000000000000000005",
                 "sentence": "Checkout missing at /src/old. Found at /src/new.",
@@ -7738,6 +7683,7 @@
               },
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/tmp/demo",
                 "repository_id": "repo_00000000000000000000000000000006",
                 "sentence": "Temporary checkout at /tmp/demo.",
@@ -7823,6 +7769,7 @@
                   }
                 ],
                 "status": "waiting",
+                "status_word": "Waiting",
                 "work_id": "00000000-0000-4000-8000-000000000004",
                 "workspaces": [
                   {
@@ -9042,12 +8989,12 @@
           "description": "Machine-local repository membership and folder discovery errors.",
           "examples": [
             {
-              "kind": "portfolio.get"
+              "kind": "repositories.get"
             }
           ],
           "properties": {
             "kind": {
-              "const": "portfolio.get",
+              "const": "repositories.get",
               "type": "string"
             }
           },
@@ -9062,7 +9009,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/Portfolio"
+            "$ref": "#/$defs/Repositories"
           },
           "x-result-example": {
             "configured": false,
@@ -10346,6 +10293,40 @@
       ],
       "type": "object"
     },
+    "Repositories": {
+      "additionalProperties": false,
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/RepositoryMode"
+        },
+        "repos": {
+          "items": {
+            "$ref": "#/$defs/SelectedRepository"
+          },
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configured",
+        "mode",
+        "root",
+        "repos",
+        "error"
+      ],
+      "type": "object"
+    },
     "Repository": {
       "additionalProperties": false,
       "properties": {
@@ -10361,6 +10342,114 @@
       ],
       "type": "object"
     },
+    "RepositoryChange": {
+      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected` unless missing.\nServed as the `repositories.set` write's `change`, tagged by `action`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Discover immediate main checkouts in a folder (defaults to the saved folder)",
+          "properties": {
+            "action": {
+              "const": "folder",
+              "type": "string"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use only explicitly selected repositories",
+          "properties": {
+            "action": {
+              "const": "manual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add repositories to the saved selection",
+          "properties": {
+            "action": {
+              "const": "add",
+              "type": "string"
+            },
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "action",
+            "paths"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Drop explicit membership and forget a missing checkout on this Machine",
+          "properties": {
+            "action": {
+              "const": "remove",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reconnect retained Work to a checkout on this Machine",
+          "properties": {
+            "action": {
+              "const": "relocate",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "repository",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RepositoryMode": {
+      "enum": [
+        "folder",
+        "manual"
+      ],
+      "type": "string"
+    },
     "RepositoryRegistration": {
       "additionalProperties": false,
       "properties": {
@@ -10370,6 +10459,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "launchable": {
+          "description": "Whether launch can use this registration at the time of the reading.",
+          "type": "boolean"
         },
         "path": {
           "type": "string"
@@ -10388,6 +10481,7 @@
         "repository_id",
         "path",
         "standing",
+        "launchable",
         "found_at",
         "sentence"
       ],
@@ -10464,10 +10558,17 @@
         },
         "path": {
           "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "path",
+        "title",
         "modified_at"
       ],
       "type": "object"
@@ -10530,6 +10631,12 @@
         "path": {
           "type": "string"
         },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "work_id": {
           "$ref": "#/$defs/WorkId"
         },
@@ -10549,6 +10656,7 @@
         "workspace_id",
         "workspace_branch",
         "path",
+        "title",
         "modified_at"
       ],
       "type": "object"
@@ -10887,6 +10995,29 @@
         "type": "string"
       },
       "description": "Values by environment variable name; never logged.",
+      "type": "object"
+    },
+    "SelectedRepository": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "explicitly_added": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "explicitly_added",
+        "error"
+      ],
       "type": "object"
     },
     "Selection": {
@@ -11572,10 +11703,14 @@
             "$ref": "#/$defs/SessionSwitchResult"
           },
           "x-result-example": {
-            "harness": "claude",
-            "model": "sonnet",
+            "agent": {
+              "harness": "claude",
+              "harness_label": "Claude",
+              "label": "Claude · sonnet",
+              "model": "sonnet"
+            },
             "outcome": "restarted",
-            "receipt": "restarted on claude:sonnet",
+            "receipt": "Restarted on Claude · sonnet, transcript kept",
             "session_id": "session_00000000000000000000000000000001"
           },
           "x-runs": "on_session",
@@ -12148,6 +12283,7 @@
           "description": "Save or clear the draft held by this install. No text in the answer.",
           "examples": [
             {
+              "draft_id": "019a0000-0000-7000-8000-000000000001",
               "kind": "session.draft.set",
               "machine": null,
               "seat": {
@@ -12160,6 +12296,12 @@
             }
           ],
           "properties": {
+            "draft_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "kind": {
               "const": "session.draft.set",
               "type": "string"
@@ -12196,6 +12338,7 @@
             "work_id",
             "seat",
             "text",
+            "draft_id",
             "machine"
           ],
           "type": "object",
@@ -12209,13 +12352,14 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
-            "claimed_draft_revision": null,
+            "claimed_draft_id": null,
             "draft": {
               "char_count": 38,
               "holder": {
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "id": "019a0000-0000-7000-8000-000000000001",
               "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
@@ -12288,13 +12432,14 @@
           },
           "x-result-example": {
             "continuity": {
-              "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
+              "claimed_draft_id": "019a0000-0000-7000-8000-000000000001",
               "draft": {
                 "char_count": 38,
                 "holder": {
                   "device": "iPhone",
                   "id": "seat_iphone_1"
                 },
+                "id": "019a0000-0000-7000-8000-000000000001",
                 "revision": "8cb6221f-b8f1-4592-8641-06d956cad713",
                 "updated_at": 1796507012000
               },
@@ -12324,6 +12469,7 @@
           "examples": [
             {
               "draft": "Check the retry budget before landing.",
+              "draft_id": "019a0000-0000-7000-8000-000000000001",
               "expected_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "kind": "session.reading.handoff",
               "last_read_key": {
@@ -12349,6 +12495,12 @@
                 {
                   "type": "null"
                 }
+              ]
+            },
+            "draft_id": {
+              "type": [
+                "string",
+                "null"
               ]
             },
             "expected_draft_revision": {
@@ -12394,6 +12546,7 @@
             "seat",
             "last_read_key",
             "draft",
+            "draft_id",
             "expected_draft_revision",
             "machine"
           ],
@@ -12408,13 +12561,14 @@
             "$ref": "#/$defs/SessionContinuity"
           },
           "x-result-example": {
-            "claimed_draft_revision": null,
+            "claimed_draft_id": null,
             "draft": {
               "char_count": 38,
               "holder": {
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "id": "019a0000-0000-7000-8000-000000000001",
               "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
@@ -12611,7 +12765,7 @@
           "examples": [
             {
               "kind": "plan.apply",
-              "protocol_version": 5,
+              "protocol_version": 7,
               "records": [],
               "scope": {
                 "kind": "repository",
@@ -12676,7 +12830,7 @@
           "examples": [
             {
               "kind": "plan.changes",
-              "protocol_version": 5,
+              "protocol_version": 7,
               "scope": {
                 "kind": "repository",
                 "work_id": "repo_11111111111111111111111111111111"
@@ -12814,7 +12968,7 @@
               },
               "hub": "home_11111111111111111111111111111111",
               "kind": "plan.replica",
-              "protocol_version": 5
+              "protocol_version": 7
             }
           ],
           "properties": {
@@ -13395,8 +13549,8 @@
     "SessionContinuity": {
       "additionalProperties": false,
       "properties": {
-        "claimed_draft_revision": {
-          "description": "The outgoing draft revision from the most recent ownership transfer.",
+        "claimed_draft_id": {
+          "description": "The most recently transferred draft ID, cleared when that draft is sent.",
           "type": [
             "string",
             "null"
@@ -13437,7 +13591,7 @@
         "machine_id",
         "draft",
         "handoff",
-        "claimed_draft_revision"
+        "claimed_draft_id"
       ],
       "type": "object"
     },
@@ -13468,6 +13622,10 @@
         "holder": {
           "$ref": "#/$defs/ContinuitySeat"
         },
+        "id": {
+          "description": "Stable across edits and claims. The sending seat uses this as its steer key.",
+          "type": "string"
+        },
         "revision": {
           "description": "Opaque identity of this saved draft at this holder.",
           "type": "string"
@@ -13479,6 +13637,7 @@
         }
       },
       "required": [
+        "id",
         "holder",
         "char_count",
         "updated_at",
@@ -14240,13 +14399,14 @@
     "SessionSwitchResult": {
       "additionalProperties": false,
       "properties": {
-        "harness": {
-          "type": "string"
-        },
-        "model": {
-          "type": [
-            "string",
-            "null"
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessModel"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "outcome": {
@@ -14265,8 +14425,7 @@
       "required": [
         "session_id",
         "outcome",
-        "harness",
-        "model",
+        "agent",
         "receipt"
       ],
       "type": "object"
@@ -16241,19 +16400,7 @@
     },
     "TaskFileInventory": {
       "properties": {
-        "latest_scratch_page": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "paths": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "scratch": {
           "items": {
             "type": "string"
           },
@@ -16265,8 +16412,6 @@
       },
       "required": [
         "paths",
-        "scratch",
-        "latest_scratch_page",
         "truncated"
       ],
       "type": "object"
@@ -17473,6 +17618,12 @@
                   "type": "null"
                 }
               ]
+            },
+            "working_directory": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -17480,6 +17631,7 @@
             "name",
             "status",
             "subject",
+            "working_directory",
             "input",
             "output",
             "effect",
@@ -17615,6 +17767,16 @@
     "TranscriptSession": {
       "additionalProperties": false,
       "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessModel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ended_at": {
           "description": "Recorded Session completion, else the agent's recorded exit.",
           "format": "int64",
@@ -17623,20 +17785,8 @@
             "null"
           ]
         },
-        "harness": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "interactive": {
           "type": "boolean"
-        },
-        "model": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "model_switch": {
           "anyOf": [
@@ -17664,8 +17814,7 @@
         "title",
         "skill",
         "ended_at",
-        "harness",
-        "model",
+        "agent",
         "model_switch"
       ],
       "type": "object"
@@ -18246,7 +18395,7 @@
     },
     "UsageRollupState": {
       "additionalProperties": false,
-      "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
+      "description": "One Machine's measurement for a UTC hour, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
       "properties": {
         "cache_write_tokens": {
           "format": "int64",
@@ -18264,7 +18413,6 @@
           ]
         },
         "fallback_turns": {
-          "default": 0,
           "format": "int64",
           "type": "integer"
         },
@@ -18289,7 +18437,6 @@
           "type": "integer"
         },
         "routed_turns": {
-          "default": 0,
           "format": "int64",
           "type": "integer"
         },
@@ -18434,7 +18581,6 @@
     },
     "Work": {
       "additionalProperties": false,
-      "description": "Planning only. A Workspace or Run can make a node a Task in a client\nwithout changing the node itself.",
       "properties": {
         "chat": {
           "anyOf": [
@@ -18468,6 +18614,9 @@
         },
         "id": {
           "$ref": "#/$defs/WorkId"
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
         },
         "owner": {
           "anyOf": [
@@ -18525,6 +18674,7 @@
         }
       },
       "required": [
+        "kind",
         "id",
         "parent_id",
         "short_name",
@@ -18903,6 +19053,13 @@
         "status": {
           "$ref": "#/$defs/WorkExecutionStatus"
         },
+        "status_word": {
+          "description": "Display word for the Run status, null while idle.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "work_id": {
           "$ref": "#/$defs/WorkId"
         },
@@ -18919,6 +19076,7 @@
         "auto",
         "status",
         "failed",
+        "status_word",
         "primary_run",
         "agent",
         "checkpoints",
@@ -18955,6 +19113,15 @@
       "type": "object"
     },
     "WorkId": {
+      "type": "string"
+    },
+    "WorkKind": {
+      "enum": [
+        "personal_root",
+        "repository",
+        "area",
+        "task"
+      ],
       "type": "string"
     },
     "WorkLink": {
@@ -20528,6 +20695,7 @@
               "sentence": "Watching here with nothing running.",
               "sessions": [],
               "status": "idle",
+              "status_word": null,
               "work_id": "task_00000000000040008000000000000001",
               "workspaces": []
             },
@@ -20609,6 +20777,7 @@
               "sentence": "Nothing running.",
               "sessions": [],
               "status": "idle",
+              "status_word": null,
               "work_id": "task_00000000000040008000000000000001",
               "workspaces": []
             },
@@ -21618,7 +21787,7 @@
                   "/Volumes/work/payments"
                 ]
               },
-              "kind": "portfolio.set",
+              "kind": "repositories.set",
               "machine": null
             },
             {
@@ -21627,16 +21796,16 @@
                 "path": "/Users/you/work/payments",
                 "repository": "repo_30115cfb3a8ecb51494082029703a1fa"
               },
-              "kind": "portfolio.set",
+              "kind": "repositories.set",
               "machine": "home_00000000000000000000000000000002"
             }
           ],
           "properties": {
             "change": {
-              "$ref": "#/$defs/PortfolioCommand"
+              "$ref": "#/$defs/RepositoryChange"
             },
             "kind": {
-              "const": "portfolio.set",
+              "const": "repositories.set",
               "type": "string"
             },
             "machine": {
@@ -21659,7 +21828,7 @@
           "x-effect": "write",
           "x-replay": "idempotency_key",
           "x-result": {
-            "$ref": "#/$defs/Portfolio"
+            "$ref": "#/$defs/Repositories"
           },
           "x-result-example": {
             "configured": true,
@@ -22001,8 +22170,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 40,
-  "x-revision": 40,
+  "x-min-revision": 53,
+  "x-revision": 53,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

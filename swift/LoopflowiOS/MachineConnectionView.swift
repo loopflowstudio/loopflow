@@ -8,21 +8,39 @@ import LoopflowMobile
 @Observable
 final class MachineConnection {
     private(set) var feed: TaskFeed?
-    private var themes: (light: ThemeDefinition, dark: ThemeDefinition) = (.light, .dark)
+    private var machineTheme = MachineTheme.defaults
 
-    func theme(dark: Bool) -> ThemeDefinition { dark ? themes.dark : themes.light }
+    var themeNotice: ThemeNotice? { machineTheme.notice }
+    func theme(dark: Bool) -> ThemeDefinition { machineTheme.resolved.theme(dark: dark) }
 
     func connect(_ client: RemoteMobileClient) {
         feed?.invalidate()
         let cached = UserDefaults.standard.data(forKey: client.themeKey)
-        themes = cached.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self).resolved() } ?? (.light, .dark)
+        machineTheme = cached.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self).read() } ?? .defaults
         feed = TaskFeed(client: client)
     }
 
-    func rememberTheme(_ raw: RawJSON, from client: RemoteMobileClient) {
-        guard feed?.client === client, let answer = try? raw.decode(MachineThemeAnswer.self) else { return }
+    func refreshTheme() async -> String? {
+        guard let client = feed?.client else { return nil }
+        do {
+            let raw = try await client.machineTheme()
+            guard !Task.isCancelled else { return nil }
+            return rememberTheme(raw, from: client)
+        } catch {
+            guard feed?.client === client, !Task.isCancelled else { return nil }
+            return machineConnectionMessage(error)
+        }
+    }
+
+    @discardableResult
+    func rememberTheme(_ raw: RawJSON, from client: RemoteMobileClient) -> String? {
+        guard feed?.client === client else { return nil }
+        guard let answer = try? raw.decode(MachineThemeAnswer.self) else {
+            return "Update lf on your Machine to check theme files."
+        }
         UserDefaults.standard.set(raw.bytes, forKey: client.themeKey)
-        themes = answer.resolved()
+        machineTheme = answer.read()
+        return nil
     }
 
     func restore() throws {
@@ -36,7 +54,7 @@ final class MachineConnection {
         try current.forget()
         try MachineKeychain.forget()
         UserDefaults.standard.removeObject(forKey: current.client.themeKey)
-        themes = (.light, .dark)
+        machineTheme = .defaults
         feed = nil
     }
 }
@@ -48,6 +66,7 @@ private extension RemoteMobileClient {
 /// The app's root: the paired Machine's Tasks in that Machine's theme, or pairing in Loopflow's.
 struct MachineConnectionView: View {
     @State private(set) var connection = MachineConnection()
+    @State private var showingTheme = false
     @State private var changingAddress = false
     @State private var error: String?
     @State private var keyboard = HardwareKeyboardObserver()
@@ -58,18 +77,23 @@ struct MachineConnectionView: View {
         let theme = connection.theme(dark: colorScheme == .dark)
         Group {
             if let feed = connection.feed {
-                MobileDeckView(feed: feed, onForget: {
-                    do { try connection.forget(feed) }
-                    catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
-                }, onChangeAddress: { changingAddress = true })
-                .task(id: scenePhase == .active) {
-                    guard scenePhase == .active, let raw = try? await feed.client.machineTheme(), !Task.isCancelled else { return }
-                    connection.rememberTheme(raw, from: feed.client)
-                }
-                .id(ObjectIdentifier(feed))
+                MobileDeckView(feed: feed, machineMenu: machineMenu(for: feed))
+                    .task(id: scenePhase == .active) {
+                        if scenePhase == .active { _ = await connection.refreshTheme() }
+                    }
+                    .id(ObjectIdentifier(feed))
             } else {
                 MachineAddressView(replacing: nil) { connection.connect(RemoteMobileClient(savedMachine: $0)) }
             }
+        }
+        .sheet(isPresented: $showingTheme) {
+            if let notice = connection.themeNotice {
+                MachineThemeNoticeView(notice: notice, check: connection.refreshTheme)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .onChange(of: connection.themeNotice == nil) { _, clean in
+            if clean { showingTheme = false }
         }
         .sheet(isPresented: $changingAddress) {
             if let savedMachine = connection.feed?.client.savedMachine {
@@ -93,6 +117,19 @@ struct MachineConnectionView: View {
         .environment(\.palette, theme.palette)
         .environment(\.hardwareKeyboardConnected, keyboard.connected)
         .environment(\.colorScheme, theme.colorScheme)
+    }
+
+    private func machineMenu(for feed: TaskFeed) -> MachineMenu {
+        MachineMenu(
+            themeProblem: connection.themeNotice.map { notice in
+                Notice.Action(notice.title) { showingTheme = connection.themeNotice != nil }
+            },
+            changeAddress: { changingAddress = true },
+            forget: {
+                do { try connection.forget(feed) }
+                catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
+            }
+        )
     }
 }
 
@@ -164,20 +201,15 @@ struct MachineAddressView: View {
                             .buttonStyle(LoopflowButtonStyle(.accent))
                         }
                         if enteringAddress {
-                            TextField("machine.tailnet.ts.net", text: $address)
-                                .textContentType(.URL)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .font(Typography.text)
-                                .padding(.horizontal, Spacing.md)
-                                .frame(minHeight: HitTarget.touch)
-                                .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
-                                .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
-                                .focused($addressFocused)
-                                .submitLabel(.continue)
-                                .onSubmit { accept(address) }
-                                .accessibilityLabel("Machine address")
+                            InputField("machine.tailnet.ts.net", text: $address, focus: $addressFocused) {
+                                accept(address)
+                            }
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.continue)
+                            .accessibilityLabel("Machine address")
                         } else {
                             Button("Enter address") {
                                 address = endpoint?.absoluteString ?? address
@@ -200,7 +232,7 @@ struct MachineAddressView: View {
                     }
                     .padding(Spacing.xxl)
                 }
-                .background(theme.palette.background)
+                .ground(\.background)
                 .safeAreaInset(edge: .bottom) {
                     if enteringAddress {
                         VStack(spacing: Spacing.sm) {
@@ -213,7 +245,7 @@ struct MachineAddressView: View {
                                 .disabled(connecting)
                         }
                         .padding(Spacing.lg)
-                        .background(theme.palette.background)
+                        .ground(\.background)
                     }
                 }
                 .onChange(of: error) { _, value in

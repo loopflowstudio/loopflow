@@ -47,7 +47,7 @@ public struct HarnessModelSwitcherView: View {
     private var catalog: Reading<HarnessCatalog> { store.readings[switcher.machine] ?? .loading }
 
     private func trigger(minHeight: CGFloat, showsHarness: Bool) -> some View {
-        let title = active.agentTitle(in: catalog.value)
+        let agent = active.agent
         return Button {
             selection = HarnessModelSelection()
             presented = true
@@ -59,27 +59,27 @@ public struct HarnessModelSwitcherView: View {
                     .frame(width: HitTarget.minimum, height: HitTarget.minimum)
                     .contentShape(Rectangle())
             } else {
-                modelLabel(title, minHeight: minHeight, showsHarness: showsHarness)
+                modelLabel(agent, minHeight: minHeight, showsHarness: showsHarness)
             }
         }
         .buttonStyle(.plain)
         .disabled(!available || model.switchingAgent)
         .help(available ? "Harness & Model" : "Offline")
         .accessibilityLabel("Harness & Model")
-        .accessibilityValue(title.full)
+        .accessibilityValue(agent?.label ?? "")
         .accessibilityHint(available ? "" : "Offline")
         .accessibilityIdentifier("harness-model-switcher")
         .onChange(of: available) { _, available in if !available { presented = false } }
         .onChange(of: switcher.machine) { presented = false }
     }
 
-    private func modelLabel(_ title: (harness: String?, model: String?, full: String), minHeight: CGFloat, showsHarness: Bool) -> some View {
+    private func modelLabel(_ agent: HarnessModel?, minHeight: CGFloat, showsHarness: Bool) -> some View {
         HStack(spacing: Spacing.xs) {
-            if showsHarness, let harness = title.harness, title.model != nil {
-                Text(verbatim: harness).foregroundStyle(palette.textSecondary)
+            if showsHarness, let agent, agent.model != nil {
+                Text(verbatim: agent.harnessLabel).foregroundStyle(palette.textSecondary)
                 Text("·").foregroundStyle(palette.textSecondary)
             }
-            Text(verbatim: title.model ?? title.harness ?? "Choose harness & model")
+            Text(verbatim: agent?.model ?? agent?.harnessLabel ?? "Choose harness & model")
                 .foregroundStyle(available ? palette.text : palette.textSecondary)
             Image(systemName: "chevron.down")
                 .foregroundStyle(palette.textSecondary)
@@ -102,7 +102,7 @@ public struct HarnessModelSwitcherView: View {
                                let shown = active
                                presented = false
                                Task {
-                                   await model.switchAgent(choice.id, label: choice.label, confirmed: confirmed,
+                                   await model.switchAgent(choice.id, confirmed: confirmed,
                                                            session: shown, using: switcher.switchAgent)
                                }
                            })
@@ -158,10 +158,10 @@ struct HarnessModelChoice: Identifiable, Equatable {
     let model: HarnessModelOption?
 
     var id: String { model.map { "\(harness):\($0.id)" } ?? harness }
-    var label: String { model?.label ?? harnessLabel }
+    var label: String { model?.id ?? "Use \(harnessLabel)" }
 
     func isCurrent(in session: TranscriptSession) -> Bool {
-        harness == session.harness && model?.id == session.model
+        harness == session.agent?.harness && model?.id == session.agent?.model
     }
 }
 
@@ -172,23 +172,14 @@ extension HarnessDetail {
             ? [HarnessModelChoice(harness: harness, harnessLabel: label, model: nil)]
             : models.map { HarnessModelChoice(harness: harness, harnessLabel: label, model: $0) }
         guard !query.isEmpty, !label.localizedCaseInsensitiveContains(query) else { return choices }
-        return choices.filter {
-            $0.label.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query)
-        }
+        return choices.filter { $0.id.localizedCaseInsensitiveContains(query) }
     }
 }
 
 extension TranscriptSession {
     func switchCapability(for harness: String) -> ModelSwitchCapability? {
         guard let modelSwitch else { return nil }
-        return self.harness == harness ? modelSwitch : .restartRequired
-    }
-
-    func agentTitle(in catalog: HarnessCatalog?) -> (harness: String?, model: String?, full: String) {
-        let entry = catalog?.harnesses.first { $0.harness == self.harness }
-        let harness = entry?.label ?? self.harness
-        let model = entry?.models.first { $0.id == self.model }?.label ?? self.model
-        return (harness, model, [harness, model].compactMap { $0 }.joined(separator: " · "))
+        return agent?.harness == harness ? modelSwitch : .restartRequired
     }
 }
 
@@ -206,9 +197,8 @@ struct HarnessModelPicker: View {
     @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var keyboard
     @State private var filter = ""
-    @FocusState private var focus: Focus?
-
-    private enum Focus { case filter, list }
+    @FocusState private var filterFocused: Bool
+    @FocusState private var listFocused: Bool
 
     private var harnesses: [HarnessDetail] { catalog.value?.harnesses ?? [] }
     private var hasFilter: Bool { harnesses.reduce(0) { $0 + $1.models.count } > 16 }
@@ -219,14 +209,9 @@ struct HarnessModelPicker: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             header
             if hasFilter {
-                TextField("Filter models", text: $filter)
-                    .textFieldStyle(.plain)
-                    .padding(Spacing.sm)
-                    .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                    .focused($focus, equals: .filter)
+                InputField.search("Filter models", text: $filter, focus: $filterFocused, onSubmit: selectHighlighted)
                     .disabled(selection.confirming != nil)
                     .onKeyPress(keys: [.upArrow, .downArrow, .escape], action: key)
-                    .onSubmit(selectHighlighted)
                     .onChange(of: filter) { selection.highlighted = rows.first?.id }
             }
             if let confirming = selection.confirming { confirmation(confirming) }
@@ -240,7 +225,7 @@ struct HarnessModelPicker: View {
         .font(Typography.meta)
         .foregroundStyle(palette.text)
         .padding(Spacing.md)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay {
             RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong)
                 .allowsHitTesting(false)
@@ -252,8 +237,7 @@ struct HarnessModelPicker: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                let title = session.agentTitle(in: catalog.value).full
-                Text(verbatim: title.isEmpty ? "Harness & Model" : title).font(Typography.textStrong)
+                Text(verbatim: session.agent?.label ?? "Harness & Model").font(Typography.textStrong)
                 Text(session.modelSwitch == nil ? "Applies at next start" : busy ? "Turn running" : "Session held")
                     .foregroundStyle(palette.textSecondary)
             }
@@ -278,7 +262,7 @@ struct HarnessModelPicker: View {
                 }
             }
             .focusable()
-            .focused($focus, equals: .list)
+            .focused($listFocused)
             .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape], action: key)
             .onChange(of: selection.highlighted) { if let id = selection.highlighted { scroll.scrollTo(id) } }
         }
@@ -304,7 +288,7 @@ struct HarnessModelPicker: View {
         guard entry.installed else { return "Not installed" }
         switch session.switchCapability(for: entry.harness) {
         case .liveModelSwitch: return "live · same process"
-        case .restartRequired: return entry.harness == session.harness ? "model change restarts" : "restarts process"
+        case .restartRequired: return entry.harness == session.agent?.harness ? "model change restarts" : "restarts process"
         case nil: return nil
         }
     }
@@ -313,7 +297,7 @@ struct HarnessModelPicker: View {
         let current = choice.isCurrent(in: session)
         return Button { select(choice) } label: {
             HStack(spacing: Spacing.sm) {
-                Text(verbatim: choice.model?.label ?? "Use \(choice.harnessLabel)")
+                Text(verbatim: choice.label)
                     .font(choice.model?.monospace == true ? Typography.mono : Typography.meta)
                 Spacer(minLength: Spacing.xs)
                 if current { Text("current").foregroundStyle(palette.textSecondary) }
@@ -340,7 +324,7 @@ struct HarnessModelPicker: View {
 
     private func confirmation(_ choice: HarnessModelChoice) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: [choice.harnessLabel, choice.model?.label].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: [choice.harnessLabel, choice.model?.id].compactMap { $0 }.joined(separator: " · "))
                 .font(Typography.textStrong)
             Text(busy ? "Switches when this turn ends · keeps transcript & draft"
                       : "Restarts process · keeps transcript & draft")
@@ -357,8 +341,7 @@ struct HarnessModelPicker: View {
     private func confirmationButtons(_ choice: HarnessModelChoice) -> some View {
         Button(busy ? "Switch after turn" : "Restart with \(choice.harnessLabel)") { pick(choice, true) }
             .buttonStyle(LoopflowButtonStyle(.accent))
-        let current = session.agentTitle(in: catalog.value)
-        Button(current.harness.map { "Keep \($0)" } ?? "Keep current", action: keep)
+        Button(session.agent.map { "Keep \($0.harnessLabel)" } ?? "Keep current", action: keep)
             .buttonStyle(LoopflowButtonStyle())
     }
 
@@ -367,7 +350,10 @@ struct HarnessModelPicker: View {
     }
 
     private func focusPicker() {
-        if keyboard { focus = hasFilter && selection.confirming == nil ? .filter : .list }
+        guard keyboard else { return }
+        let focusFilter = hasFilter && selection.confirming == nil
+        filterFocused = focusFilter
+        listFocused = !focusFilter
     }
 
     private func select(_ choice: HarnessModelChoice) {

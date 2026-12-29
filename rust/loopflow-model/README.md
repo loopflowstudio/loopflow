@@ -18,7 +18,7 @@ Machine placement, Task execution state, and compiled Graph views.
 `contract::` defines target client DTOs under a 4-suffix grammar: bare nouns
 (`Work`, `Workspace`, `Run`, `RunStep`, `Session`, `Steer`, `PullRequest`,
 `Landing`, `CiIncident`, `Viewers`, `Usage`, `Checkpoint`, `MemoryNote`,
-`Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `WorkAgent`, `WorkExecution`,
+`Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `HarnessModel`, `WorkAgent`, `WorkExecution`,
 `WorkAttendance`, `ProviderLimit`, `DiskNotice`, `RepositoryRegistration`,
 `RegistrationStanding`, `FleetState`, `SetAside`), `*Status` (`RunStatus`, `SessionStatus`, `SyncStatus`,
 `WorkExecutionStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`,
@@ -41,11 +41,17 @@ attention, or `null` when healthy, and `repositories: Vec<RepositoryRegistration
 reporting each registered checkout's `repository_id`, `path`, `standing`, and
 verbatim `sentence`). Each `WorkExecution`
 carries `attended`, one canonical Rust-derived `status: WorkExecutionStatus`
-(`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
+(`waiting`, `working`, `stopped`, `idle`), a separate `failed` bit, and a
+required `status_word` for display. `WorkExecutionStatus::word` returns
+`"Failed"` for a failed stop and `None` (JSON `null`) while idle. `waiting`
 covers unanswered checkpoints addressed to a person and blocked PR landings
 on the Work's live Workspaces. `agent` identifies the live agent running the
 primary Run's current step on this Machine while the Work is `working`, or is
-`null` otherwise.
+`null` otherwise. `HarnessModel` (`harness`, required-nullable `model`,
+`harness_label`, `label`) is the shared wire value for a Session's formatted
+agent on `TranscriptSession.agent` and `SessionSwitchResult.agent`; `WorkAgent`
+keeps its flat shape (`session_id`, `harness`, `model`, `label`) using the same
+canonical `label` format.
 `WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the
 owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries (`machine`, `label`,
@@ -61,9 +67,10 @@ owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machi
 }
 ```
 
-`work.ls`, `work.show`, `work.attend`, `machine.state`, `machines.state`, and
-`run.admit` produce these target shapes (`Work`, `WorkList`, `WorkDetail`,
-`WorkAgent`, `WorkExecution`, `WorkAttendance`, `MachineState`, `MachineReading<T>`,
+`work.ls`, `work.show`, `work.attend`, `machine.state`, `machines.state`,
+`run.admit`, `session.transcript`, and `session.restart` produce these target
+shapes (`Work`, `WorkList`, `WorkDetail`,
+`HarnessModel`, `WorkAgent`, `WorkExecution`, `WorkAttendance`, `MachineState`, `MachineReading<T>`,
 `FleetState`, `SetAside`, `RepositoryRegistration`, `RegistrationStanding`,
 `ProviderLimit`, `DiskNotice`, `DiskCondition`, `WorkSpend`, `MachineSpend`,
 `Workspace`, `RunAdmitRequest`, `RunAdmitResult`).

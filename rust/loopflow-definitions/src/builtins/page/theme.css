@@ -2,6 +2,8 @@
  * Override individual properties in .lf/theme.css. */
 :root {
   --lf-bg: #ffffff;
+  --lf-text-selection-fill: rgba(16, 16, 0, 0.184314);
+  --lf-text-selection-ink: #171615;
   --lf-surface: #ffffff;
   --lf-surface-muted: #f3f3f1;
   --lf-surface-element: #e9e9e6;
@@ -35,6 +37,8 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --lf-bg: #2b2d30;
+    --lf-text-selection-fill: rgba(253, 255, 251, 0.137931);
+    --lf-text-selection-ink: #f5f1ea;
     --lf-surface: #323437;
     --lf-surface-muted: #383a3d;
     --lf-surface-element: #3e4144;

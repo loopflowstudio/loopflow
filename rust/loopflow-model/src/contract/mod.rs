@@ -21,7 +21,7 @@ mod workspace;
 
 pub use file_access::{FileAccess, FileAccessSubject, FullDiskAccess};
 pub use harness_models::{
-    HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
+    HarnessCatalog, HarnessDetail, HarnessModel, HarnessModelOption, ModelSwitchCapability,
 };
 pub use machine_state::{
     DiskCondition, DiskNotice, FleetState, MachineState, ProviderLimit, RegistrationStanding,
@@ -62,8 +62,8 @@ pub use usage::{
 };
 pub use work::{
     ChatBinding, Comment, DocBinding, MachineSpend, MemoryNote, Repository, Setting,
-    SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,
-    WorkOwner, WorkSpend,
+    SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkKind,
+    WorkList, WorkOwner, WorkSpend,
 };
 pub use work_proof::{ProofAvailability, ProofOutcome, ProofReceipt, WorkProof};
 pub use work_review::{

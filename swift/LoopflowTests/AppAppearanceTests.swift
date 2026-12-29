@@ -60,7 +60,7 @@ struct AppAppearanceTests {
         await server.stop()
         await appearance.reload()
         #expect(appearance.effectiveTheme.name == "Loopflow Dark")
-        #expect(appearance.notice == nil)
+        #expect(appearance.themeNotice == nil)
         let failure = try #require(appearance.readFailure)
         let window = Text("Work").modifier(AppAppearance(appearance: appearance))
         #expect(try window.inspect().find(text: failure).string() == failure)

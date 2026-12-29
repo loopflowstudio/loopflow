@@ -20,11 +20,11 @@ struct MobileSheetStackTests {
 
     @Test func aResolvedReferenceReplacesItsPageWithoutAddingABackStep() {
         let stack = MobileSheetStack()
-        let reference = MobileSheetStack.Page.fileReference(path: "README.md", line: 12)
+        let reference = MobileSheetStack.Page.fileReference(.init(path: "README.md", line: 12))
         let diff = MobileSheetStack.Page.diff(path: "README.md", line: 12)
         let file = MobileSheetStack.Page.file(path: "README.md", line: 12)
         stack.present(reference)
-        stack.replace(.fileReference(path: "README.md", line: 1), with: .diff(path: "README.md", line: 1))
+        stack.replace(.fileReference(.init(path: "README.md", line: 1)), with: .diff(path: "README.md", line: 1))
         #expect(stack.top == reference)
         stack.replace(reference, with: diff)
         #expect(stack.pages == [diff])
@@ -44,7 +44,7 @@ struct MobileSheetStackTests {
         stack.present(.headlessSessions)
         stack.push(.headlessSession(child))
         #expect(stack.shownSession == child)
-        stack.push(.fileReference(path: "README.md"))
+        stack.push(.fileReference(.init(path: "README.md")))
         #expect(stack.shownSession == nil)
         stack.pop()
         #expect(stack.shownSession == child)

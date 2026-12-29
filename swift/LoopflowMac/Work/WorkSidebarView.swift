@@ -24,17 +24,15 @@ struct WorkSidebarView: View {
                 .padding(.horizontal, Spacing.xs)
                 .padding(.bottom, Spacing.xs)
 
-            InputField.trigger("Search", leadingIcon: "magnifyingglass", shortcut: WorkAction.search.key.display) {
+            InputField.trigger("Search", shortcut: WorkAction.search.key.display) {
                 WorkAction.search.perform(window)
             }
-                .padding(.horizontal, Spacing.sm)
-                .padding(.bottom, Spacing.xs)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.bottom, Spacing.xs)
 
             if window.scope != nil {
-                SidebarRow(title: WorkAction.portfolio.title, selected: window.canvas == .portfolio) {
-                    WorkAction.portfolio.perform(window)
-                } trailing: {
-                    Keycap(WorkAction.portfolio.key.display)
+                RowChrome(selected: window.canvas == .portfolio, select: { WorkAction.portfolio.perform(window) }) {
+                    RowLabel(WorkAction.portfolio.title, trailing: { Keycap(WorkAction.portfolio.key.display) })
                 }
                 .padding(.horizontal, Spacing.xs)
                 .padding(.bottom, Spacing.xs)
@@ -79,11 +77,11 @@ struct WorkSidebarView: View {
 
             tree(entries, ids: ids)
 
-            if !selection.isEmpty || window.triaging {
+            if !selection.isEmpty {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
                 HStack(spacing: Spacing.xxs) {
                     ForEach(WorkTriageAction.allCases, id: \.self) { action in
-                        Button(action.rawValue) { Task { await window.triage(action) } }
+                        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                             .disabled(!window.canTriage(action, selection: selection))
                     }
@@ -122,7 +120,7 @@ struct WorkSidebarView: View {
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.xs)
         }
-        .background(palette.desk)
+        .ground(\.desk)
         .task(id: window.scope == nil) {
             if window.scope == nil { await window.store.observeRepositoryUsage() }
         }
@@ -427,9 +425,9 @@ private struct WorkSidebarRow: View {
     }
 }
 
-@MainActor @ViewBuilder private func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
-    if let report, report.value.status != .idle {
-        let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
+@MainActor @ViewBuilder func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
+    if let report, let word = report.value.statusWord {
+        let sentence = "\(word) · \(report.value.sentence) · \(workEvidence(report))"
         StatusDot(report.value.statusMark)
             .help(sentence)
             .accessibilityLabel(sentence)

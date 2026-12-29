@@ -12,6 +12,11 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background: var(--lf-text-selection-fill);
+  color: var(--lf-text-selection-ink);
+}
+
 main.lf-page {
   max-width: 860px;
   margin: 0 auto;

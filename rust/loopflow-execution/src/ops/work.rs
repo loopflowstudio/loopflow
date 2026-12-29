@@ -50,9 +50,10 @@ pub fn review(
         let root = super::review_evidence::work_dir(&home, row.work_id.as_str())?;
         row.pages = crate::observe::scratch_pages(&root)?
             .into_iter()
-            .map(|(path, modified)| RetainedPageRow {
-                path,
-                modified_at: UnixSeconds(modified),
+            .map(|page| RetainedPageRow {
+                path: page.path,
+                title: page.title,
+                modified_at: UnixSeconds(page.modified),
             })
             .collect();
         row.pages.sort_by(|a, b| {
@@ -62,14 +63,15 @@ pub fn review(
         });
     }
     for workspace in workspaces {
-        for (path, modified) in crate::observe::scratch_pages(&workspace.path)? {
+        for page in crate::observe::scratch_pages(&workspace.path)? {
             review.pages.push(ReviewPageRow {
                 work_id: workspace.work_id.clone(),
                 work_title: workspace.title.clone(),
                 workspace_id: workspace.workspace_id.clone(),
                 workspace_branch: workspace.branch.clone(),
-                path,
-                modified_at: UnixSeconds(modified),
+                path: page.path,
+                title: page.title,
+                modified_at: UnixSeconds(page.modified),
             });
         }
     }
@@ -284,6 +286,7 @@ pub struct InventoryRow {
     pub planning: ListedWork,
     pub execution: Option<WorkExecution>,
     pub lifecycle: Option<&'static str>,
+    pub word: Option<&'static str>,
     pub section: TaskSection,
     pub moving: Option<String>,
 }
@@ -323,7 +326,7 @@ pub fn inventory_in(
         let execution = states.remove(&planning.work.id);
         let remote = planning.runs_on.is_some();
         let local = if planning.held {
-            Some(WorkExecutionStatus::Stopped)
+            Some((WorkExecutionStatus::Stopped, false))
         } else {
             execution
                 .as_ref()
@@ -333,12 +336,16 @@ pub fn inventory_in(
                         || state.primary_run.is_some()
                         || !state.checkpoints.is_empty()
                 })
-                .map(|state| state.status)
+                .map(|state| (state.status, state.failed))
         };
-        let lifecycle = match planning.closed {
-            Some(closed) => Some(closed.label()),
-            None if remote => None,
-            None => Some(local.map_or(TaskState::Unstarted.label(), WorkExecutionStatus::label)),
+        let (lifecycle, word) = match (planning.closed, remote, local) {
+            (Some(TaskState::Done), _, _) => (Some(TaskState::Done.label()), Some("Done")),
+            (Some(TaskState::Abandoned), _, _) => {
+                (Some(TaskState::Abandoned.label()), Some("Abandoned"))
+            }
+            (_, true, _) => (None, None),
+            (_, _, Some((status, failed))) => (Some(status.label()), status.word(failed)),
+            _ => (Some(TaskState::Unstarted.label()), Some("Unstarted")),
         };
         if query.state.is_some_and(|state| lifecycle != Some(state)) {
             continue;
@@ -368,6 +375,7 @@ pub fn inventory_in(
             planning,
             execution,
             lifecycle,
+            word,
             section,
             moving,
         });

@@ -1871,6 +1871,7 @@ mod tests {
                 next,
             )
             .unwrap();
+            assert_eq!(report.total_cost_usd, series.days_30.totals.cost_usd);
             let [first] = report.top_works.as_slice() else {
                 panic!("one priced task: {report:?}")
             };

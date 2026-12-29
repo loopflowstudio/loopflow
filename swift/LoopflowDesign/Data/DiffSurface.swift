@@ -18,18 +18,14 @@ public struct DiffSurface: View {
             self.spans = spans
         }
 
-        fileprivate func code(wordFill: Color?) -> Text {
-            guard let wordFill, spans.contains(where: \.changed) else {
-                let value = text
-                return Text(verbatim: value.isEmpty ? " " : value)
-            }
+        fileprivate func code(wordFill: Color?) -> AttributedString {
             var value = AttributedString()
             for span in spans {
                 var part = AttributedString(span.text)
                 if span.changed { part.backgroundColor = wordFill }
                 value.append(part)
             }
-            return Text(value)
+            return value.characters.isEmpty ? AttributedString(" ") : value
         }
     }
 
@@ -39,6 +35,15 @@ public struct DiffSurface: View {
     let selected: Set<Int>
     let select: (Int) -> Void
     @Environment(\.palette) private var palette
+    @State private var contentWidth: CGFloat = 0
+
+    // LazyVStack takes its width from the first row, usually a short hunk header.
+    private struct LineWidth: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            value = max(value, nextValue())
+        }
+    }
 
     public init(rows: [Row], maximum: Int, cursor: Int?, selected: Set<Int>, select: @escaping (Int) -> Void) {
         self.rows = rows
@@ -51,16 +56,18 @@ public struct DiffSurface: View {
     public var body: some View {
         let metrics = CodeMetrics(maximum: maximum)
         GeometryReader { viewport in
+            let width = max(viewport.size.width, contentWidth)
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows.indices, id: \.self) { index in
-                            line(at: index, metrics: metrics, width: viewport.size.width)
+                            line(at: index, metrics: metrics, width: width)
                                 .contentShape(Rectangle())
                                 .onTapGesture { select(index) }
                         }
                     }
                     .font(Typography.mono)
+                    .onPreferenceChange(LineWidth.self) { contentWidth = $0 }
                 }
                 .defaultScrollAnchor(.topLeading, for: .alignment)
                 .onChange(of: cursor, initial: true) { _, index in
@@ -79,12 +86,18 @@ public struct DiffSurface: View {
                 metrics.number(row.new)
                 Text(verbatim: paint.marker + " ")
             }
-            paint.code
+            HighlightedText(paint.code)
                 .textSelection(.enabled)
                 .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
         }
         .foregroundStyle(paint.gutter)
         .fixedSize()
+        .overlay {
+            GeometryReader { proxy in
+                Color.clear.preference(key: LineWidth.self, value: proxy.size.width)
+            }
+            .allowsHitTesting(false)
+        }
         .frame(minWidth: width, alignment: .leading)
         .padding(.vertical, Spacing.xxs)
         .background(paint.fill)
@@ -93,7 +106,7 @@ public struct DiffSurface: View {
 
 public extension LoopflowPalette {
     func diffLine(_ row: DiffSurface.Row, selected: Bool, cursor: Bool = false)
-        -> (marker: String, code: Text, fill: Color, gutter: Color) {
+        -> (marker: String, code: AttributedString, fill: Color, gutter: Color) {
         let (marker, highlight): (String, DiffHighlight?) = switch (row.old, row.new) {
         case (nil, .some): ("+", diffAdded)
         case (.some, nil): ("−", diffRemoved)

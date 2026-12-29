@@ -1,10 +1,14 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
 import SwiftUI
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
+
+extension MachineMenu {
+    static var fixture: Self { Self(themeProblem: nil, changeAddress: {}, forget: {}) }
+}
 
 /// A Machine that speaks the server protocol from memory: it welcomes the phone,
 /// reports `LOO-1`…`LOO-3` plus `LOO-4` in a set-aside repository, and holds
@@ -13,13 +17,37 @@ actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private var works: [[String: Any]]
     private var executions: [[String: Any]]
+    private enum Peer {
+        case online([String: Any])
+        case offline
+    }
+    private var peer: Peer?
     private var answered = false
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
     private var transcripts: [String: SessionTranscriptPage] = [:]
+    private var theme: RawJSON?
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
-    private(set) var fileReads: [String] = []
+    private(set) var requestCounts: [String: Int] = [:]
+    private(set) var reviewReads: [JSONValue] = []
+    private var archivePaths: [String] = []
+    private var archiveSource: ArchiveSource = .live
+
+    enum ArchiveSource { case live, cached, peer, unavailable }
+
+    func showArchive(foundAt: [String], source: ArchiveSource) {
+        archivePaths = foundAt
+        archiveSource = source
+    }
+
+    func setPeerOnline(_ online: Bool) {
+        peer = online ? .online(executions[0]) : .offline
+        for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
+    }
+
+    private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
+
     private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
@@ -39,6 +67,7 @@ actor HeldServer: ServerCarrier {
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
     private var refusal: String?
+    private var missingCheckout: String?
     private var unconfirmed: UUID?
 
     func inspectCreation(_ id: UUID) { unconfirmed = id }
@@ -54,11 +83,11 @@ actor HeldServer: ServerCarrier {
     /// Machine and checkout running `LOO-1`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
          placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false,
-         run: String? = nil, attended: Bool = false,
+         run: String? = nil, attended: Bool = false, pullRequest: String? = nil,
          leadingRepository: (name: String, titles: [String])? = nil) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
-        var works = [Self.work(Self.repository, parent: nil, title: "fixture", repository: true)]
+        var works = [Self.work(Self.repository, parent: nil, title: "fixture", kind: .repository)]
         var executions: [[String: Any]] = []
         for (index, title) in ["Session input study", "Review a change", "Session unavailable"].enumerated() {
             let number = index + 1
@@ -66,12 +95,13 @@ actor HeldServer: ServerCarrier {
                                    owner: number == 1 ? placement?.machine ?? machineID : machineID))
             for child in 0..<(openChildren[index] ?? 0) {
                 works.append(Self.work("task_child_\(number)_\(child)", parent: Self.task(number), title: "Child",
-                                       kind: "project"))
+                                       kind: .area))
             }
             executions.append(Self.execution(
                 number, status: paused ? "stopped" : number == 1 ? "working" : "idle",
                 session: number < 3 ? "session_fixture_\(number)" : nil,
-                workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)", sentence: number == 1 ? "review" : "Idle."))
+                workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)",
+                sentence: number == 1 ? "review" : "Idle.", pullRequest: number == 1 ? pullRequest : nil))
             if number == 1 { executions[0]["attended"] = attended }
             if number == 1, let run {
                 executions[0]["primary_run"] = ["id": Self.run, "state": run, "current_step_id": NSNull()]
@@ -79,16 +109,17 @@ actor HeldServer: ServerCarrier {
         }
         if run == "waiting" {
             executions[0]["status"] = "waiting"
+            executions[0]["status_word"] = "Waiting"
             executions[0]["sentence"] = "Waiting for review before publishing."
             executions[0]["checkpoints"] = [Self.checkpoint]
         }
-        works.append(Self.work(Self.archive, parent: nil, title: "archive", repository: true))
+        works.append(Self.work(Self.archive, parent: nil, title: "archive", kind: .repository))
         works.append(Self.work(Self.task(4), parent: Self.archive, title: "Archived study", identifier: "LOO-4"))
         if let leadingRepository {
             let repository = "repo_leading"
             let project = "project_delivery"
-            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true),
-                         Self.work(project, parent: repository, title: "Delivery", kind: "project")]
+            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, kind: .repository),
+                         Self.work(project, parent: repository, title: "Delivery", kind: .area)]
             for (index, title) in leadingRepository.titles.enumerated() {
                 let number = index + 5 // Tasks 1–4 belong to fixture and archive.
                 group.append(Self.work(Self.task(number), parent: project, title: title, owner: machineID))
@@ -101,41 +132,76 @@ actor HeldServer: ServerCarrier {
         self.executions = executions
     }
 
+    func addTasks(_ count: Int, working: Bool = true) {
+        for _ in 0..<count {
+            let number = works.count + 1
+            works.append(Self.work(Self.task(number), parent: Self.repository, title: "Review change \(number)",
+                                   owner: machineID))
+            executions.append(Self.execution(number, status: working ? "working" : "idle",
+                                             session: "session_fixture_\(number)", workspace: nil,
+                                             sentence: working ? "Running checks." : "Idle."))
+        }
+    }
+
     func nestWork(quiet: Bool = false) {
         let project = "project_flow"
         let parent = Self.task(5)
         works[0]["title"] = "loopflow"
         for index in 1...3 { works[index]["parent_id"] = parent }
-        works.append(Self.work(project, parent: Self.repository, title: "flow", kind: "project"))
+        works.append(Self.work(project, parent: Self.repository, title: "flow", kind: .area))
         works.append(Self.work(parent, parent: project, title: "LOO-1270"))
         if quiet {
             executions[0]["status"] = "idle"
+            executions[0]["status_word"] = NSNull()
             executions[0]["sentence"] = "Idle."
         } else {
             executions[2]["status"] = "stopped"
-            executions[2]["sentence"] = "Stopped at review."
+            executions[2]["failed"] = true
+            executions[2]["status_word"] = "Failed"
+            executions[2]["sentence"] = "Review failed."
             executions.append(Self.execution(5, status: "waiting", session: nil, workspace: nil,
                                              sentence: "Waiting for approval."))
         }
+    }
+
+    func showLocalAndRemoteAgents() {
+        executions[0]["agent"] = ["session_id": "session_step_1", "harness": "codex",
+                                  "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"]
+        works.append(Self.work(Self.task(7), parent: Self.repository, title: "Update the guide", owner: machineID))
+        executions.append(Self.execution(7, status: "stopped", session: nil, workspace: nil, sentence: "Paused."))
+        works.append(Self.work(Self.task(6), parent: Self.repository, title: "Check the release", owner: "mini"))
+        var remote = Self.execution(6, status: "working", session: nil, workspace: "/checkout/release",
+                                    sentence: "Running checks.")
+        remote["agent"] = ["session_id": "session_step_6", "harness": "claude",
+                           "model": NSNull(), "label": "Claude"] as [String: Any]
+        peer = .online(remote)
     }
 
     func recordAnswer(reopenOn number: Int? = nil) {
         answered = true
         for index in executions.indices where executions[index]["status"] as? String == "waiting" {
             executions[index]["status"] = "working"
+            executions[index]["status_word"] = "Working"
             executions[index]["checkpoints"] = []
         }
         if let number { showQuestion(on: number, generation: 3) }
         else { publishWaiting() }
     }
 
-    func showQuestion(on number: Int, generation: Int = 2) {
+    func showQuestion(on number: Int, generation: Int = 2, pagePath: String? = nil) {
+        let index = number - 1
         var question = Self.checkpoint
         question["work_id"] = Self.task(number)
         question["generation"] = generation
+        if let pagePath { question["page_path"] = pagePath }
         if generation == 3 { question["question"] = "Publish the revised changes?" }
-        executions[number - 1]["status"] = "waiting"
-        executions[number - 1]["checkpoints"] = [question]
+        if var workspaces = executions[index]["workspaces"] as? [[String: Any]], workspaces.count == 1 {
+            workspaces[0]["primary_run_id"] = Self.run
+            executions[index]["workspaces"] = workspaces
+        }
+        executions[index]["status"] = "waiting"
+        executions[index]["status_word"] = "Waiting"
+        executions[index]["checkpoints"] = [question]
         publishWaiting()
     }
 
@@ -152,28 +218,35 @@ actor HeldServer: ServerCarrier {
     }
 
     private static func work(_ id: String, parent: String?, title: String, identifier: String? = nil,
-                             kind: String = "issue", owner: String? = nil, repository: Bool = false) -> [String: Any] {
-        let tracker: Any = repository ? NSNull() : ["provider": "linear", "kind": kind, "external_id": id,
-                                                    "identifier": identifier as Any? ?? NSNull(), "url": NSNull()]
+                             kind: WorkKind = .task, owner: String? = nil) -> [String: Any] {
+        let tracker: Any = kind == .repository ? NSNull() : [
+            "provider": "linear", "kind": kind == .area ? "project" : "issue", "external_id": id,
+            "identifier": identifier as Any? ?? NSNull(), "url": NSNull()
+        ]
         let owned: Any = owner.map { ["person": NSNull(), "person_key": NSNull(), "person_id": NSNull(),
                                       "machine_id": $0] as [String: Any] } ?? NSNull()
-        return ["id": id, "parent_id": parent as Any? ?? NSNull(), "short_name": NSNull(), "title": title,
-                "repository": repository ? ["remote_url": NSNull()] as Any : NSNull(), "tracker": tracker,
+        return ["id": id, "kind": kind.rawValue, "parent_id": parent as Any? ?? NSNull(), "title": title,
+                "short_name": kind == .area ? title as Any : NSNull(),
+                "repository": kind == .repository ? ["remote_url": NSNull()] as Any : NSNull(), "tracker": tracker,
                 "doc": NSNull(), "chat": NSNull(), "ended": NSNull(), "rank": 0, "owner": owned]
     }
 
     static func execution(_ number: Int, status: String, session: String?, workspace: String?,
-                          sentence: String) -> [String: Any] {
+                          sentence: String, pullRequest: String? = nil) -> [String: Any] {
         let sessions: [[String: Any]] = session.map {
             [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull()]]
         } ?? []
+        let pr = pullRequest.map { url in
+            ["id": "pr_fixture", "phase": "open", "number": 1, "url": url, "head_sha": NSNull()] as [String: Any]
+        }
         let workspaces: [[String: Any]] = workspace.map {
             [["id": "ws_0000000000000000000000000000000\(number)", "work_id": task(number), "repository": repository,
               "path": $0, "branch": "task-\(number)", "base_commit": String(repeating: "b", count: 40),
-              "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": NSNull(),
+              "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": pr ?? NSNull(),
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
+                "status_word": status == "idle" ? NSNull() : status.capitalized,
                 "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
                 "primary_session_id": NSNull(), "sentence": sentence]
     }
@@ -181,23 +254,57 @@ actor HeldServer: ServerCarrier {
     private func listBody(_ kind: String) -> Any {
         if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
         let rows = kind == "waiting" ? executions.filter { $0["status"] as? String == "waiting" } : executions
+        var sentence = "Checkout missing at /src/archive."
+        if !archivePaths.isEmpty { sentence += " Found at " + archivePaths.joined(separator: " and ") + "." }
         let state: [String: Any] = [
             "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
-            "repositories": [["repository_id": Self.archive, "path": "/src/archive",
-                              "found_at": [], "standing": "checkout_missing", "sentence": "Checkout missing at /src/archive."]],
+            "repositories": [
+                ["repository_id": Self.repository, "path": "/src/fixture", "launchable": true,
+                 "found_at": [String](), "standing": "temporary", "sentence": "Temporary checkout at /src/fixture."],
+                ["repository_id": Self.archive, "path": "/src/archive", "launchable": false,
+                 "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence],
+            ],
             "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
             "provider_limits": [Any](), "disk": NSNull(),
         ]
-        let machine: [String: Any] = ["machine": machineID, "label": "studio",
-                                      "reading": ["kind": "live", "value": state] as [String: Any]]
+        let reading: [String: Any] = archiveSource == .cached
+            ? ["kind": "cached", "at": 1_796_507_000, "value": state]
+            : ["kind": "live", "value": state]
+        let machine: [String: Any] = ["machine": archiveSource == .peer ? "mini" : machineID,
+                                      "label": "studio", "reading": reading]
         let setAside: [String: Any] = ["state": "known", "repositories": [Self.archive]]
-        return ["machines": [machine], "set_aside": setAside] as [String: Any]
+        var machines = [machine]
+        if case .online(let peerExecution) = peer, kind == "machines.state" {
+            var peer = state
+            peer["works"] = [peerExecution]
+            peer["repositories"] = []
+            machines.append(["machine": "mini", "label": "Mini",
+                             "reading": ["kind": "live", "value": peer] as [String: Any]])
+        }
+        if case .offline = peer {
+            machines.append(["machine": "mini", "label": "Mini",
+                             "reading": ["kind": "unreachable", "last_seen_at": NSNull(), "reason": "Offline"] as [String: Any]])
+        }
+        return ["machines": machines, "set_aside": setAside] as [String: Any]
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
+        let unavailable = kind == "machines.state" && archiveSource == .unavailable
         deliver(["type": "reading", "id": id, "resume": "fixture",
-                 "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": listBody(kind),
+                 "frame": ["answers": answers ?? NSNull(), "unavailable": unavailable ? "Fleet unavailable" : NSNull() as Any,
+                           "body": unavailable ? NSNull() : listBody(kind),
                            "read_at": ["planning": 4]] as [String: Any]])
+    }
+
+    func refuseNextLaunch(on machine: String) { missingCheckout = machine }
+
+    private func refuseMissingCheckout(_ id: String?) -> Bool {
+        guard let machine = missingCheckout else { return false }
+        missingCheckout = nil
+        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "Checkout missing at /src/archive.",
+                 "data": ["reason": "checkout_missing", "repository_id": Self.archive, "machine_id": machine],
+                 "revisions": NSNull()])
+        return true
     }
 
     func refuse(_ message: String) { refusal = message }
@@ -206,6 +313,7 @@ actor HeldServer: ServerCarrier {
         heldWrites.removeFirst()
         answer(id, result: NSNull())
     }
+    func showTheme(_ answer: RawJSON) { theme = answer }
     func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
@@ -236,13 +344,23 @@ actor HeldServer: ServerCarrier {
             endpoint: endpoint, openTerminal: openTerminal)
     }
 
+    private(set) var messages = 0
+
     func send(_ message: Data) async throws {
+        messages += 1
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: message) as? [String: Any])
         let id = json["id"] as? String
         let operation = json["operation"] as? [String: Any]
         let kind = operation?["kind"] as? String ?? ""
         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
+        }
+        if json["type"] as? String == "request" {
+            requestCounts[kind, default: 0] += 1
+            if case .offline = peer, operation?["machine"] as? String == "mini",
+               kind == "workspace.file.read" || kind == "work.review.page" {
+                return notFound(id)
+            }
         }
         switch json["type"] as? String {
         case "hello":
@@ -288,6 +406,9 @@ actor HeldServer: ServerCarrier {
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
             if let id, let kind = listReaders[id] { listReading(id, kind: kind, answers: json["mark"]) }
+        case "request" where kind == "config.theme":
+            guard let theme else { return notFound(id) }
+            answer(id, result: try JSONSerialization.jsonObject(with: theme.bytes))
         case "request" where kind == "creation.get":
             guard let unconfirmed, operation?["creation_id"] as? String == unconfirmed.uuidString.lowercased() else {
                 notFound(id)
@@ -299,10 +420,19 @@ actor HeldServer: ServerCarrier {
                 "task_id": Self.task(3), "session_id": NSNull(), "artifact_key": NSNull(),
                 "result": NSNull(), "launch": NSNull(), "created_at": 1, "updated_at": 1
             ] as [String: Any])
+        case "request" where kind == "work.create" && operation?["follows"] is [String: Any]:
+            XCTAssertTrue(json["idempotency_key"] is NSNull)
+            commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            answer(id, result: [
+                "task": ["id": Self.task(3), "identifier": "LOO-3", "title": "Check offline recovery",
+                         "short_name": NSNull(), "parent_id": Self.repository] as [String: Any],
+                "graph": NSNull(), "session_id": NSNull(), "milestone": "created",
+            ] as [String: Any])
         case "request" where kind == "work.create":
             heldWrites.append(try XCTUnwrap(id))
         case "request" where kind == "run.answer":
             checkpointWrites += 1
+            if refuseMissingCheckout(id) { return }
             XCTAssertTrue(json["idempotency_key"] is NSNull)
             answer(id, result: NSNull()) // The phone cannot decode the outcome.
         case "request" where kind == "checkpoint.get":
@@ -333,6 +463,7 @@ actor HeldServer: ServerCarrier {
             writes.append(try XCTUnwrap(json["idempotency_key"] as? String))
             commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             children.append(operation?["children"] as? String ?? "null")
+            if refuseMissingCheckout(id) { return }
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
                          "data": NSNull(), "revisions": NSNull()])
@@ -361,9 +492,41 @@ actor HeldServer: ServerCarrier {
             steps[3]["stop"] = Self.checkpoint.merging(["kind": "checkpoint"]) { _, kind in kind }
             run["steps"] = steps
             answer(id, result: run)
-        case "request" where kind == "workspace.files.find":
-            answer(id, result: ["paths": [], "scratch": ["notes.md", "study.page.html", "study.html"],
-                                "latest_scratch_page": "study.html", "truncated": false])
+        case "request" where kind == "work.review":
+            reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let page: [String: Any] = ["work_id": Self.task(1), "work_title": "Session input study",
+                                       "workspace_id": "ws_00000000000000000000000000000001",
+                                       "workspace_branch": "task-1", "path": "study.html",
+                                       "title": "Draft recovery", "modified_at": 1796507100]
+            let landed: [String: Any] = [
+                "work_id": "merged", "repository_id": Self.repository, "parent_id": Self.repository,
+                "number": 42, "url": "https://example.org/pull/42", "title": "Restore replies after reconnect",
+                "brief": NSNull(), "merge_commit": "abc",
+                "body": """
+                    Keep drafts until the Machine confirms delivery.
+
+                    [Retry tests](notes.txt) · [Delivery notes](https://github.com/team/repo/pull/42)
+                    """,
+                "open": false, "landed_at": 1796506900,
+                "pages": [["path": "qa.html", "title": "Retained QA", "modified_at": 1796506800] as [String: Any]]
+            ]
+            var open = landed
+            open["work_id"] = Self.task(2)
+            open["title"] = "Review a change"
+            open["number"] = 43
+            open["open"] = true
+            open["pages"] = []
+            answer(id, result: ["pages": [page], "landed": [open, landed], "landed_next": "merged",
+                                "follow_ups": [Any]()] as [String: Any])
+        case "request" where kind == "work.review.page":
+            reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            answer(id, result: ["work_id": "merged", "path": "qa.html", "modified_at": 1796506800,
+                                "html": """
+                                    <meta name="viewport" content="width=device-width,initial-scale=1">
+                                    <h1>Retained QA</h1>
+                                    <p>Confirmed one reply after reconnecting.</p>
+                                    \(ReviewPageBridge.stamp){}</script>
+                                    """] as [String: Any])
         case "request" where kind == "work.show":
             let id = try XCTUnwrap(operation?["work_id"] as? String)
             let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
@@ -371,8 +534,10 @@ actor HeldServer: ServerCarrier {
                 "work": work, "lineage": [work], "brief": "Keep the original draft when a connection drops.\n\n## Verify on iPhone\n\n- Disconnect during a reply.\n- Reconnect and check the draft before sending.",
                 "memory": [Any](), "settings": [Any](),
                 "comments": [Any](), "spend": ["machines": [Any]()], "execution": NSNull()])
-        case "request" where kind == "machines.state":
-            answer(json["id"] as? String, result: listBody(kind))
+        case "request" where kind == "work.ls" || kind == "machines.state":
+            answer(id, result: listBody(kind))
+        case "request" where kind == "repo.path":
+            answer(id, result: "/src/fixture")
         case "request" where kind == "workspace.ls":
             let work = operation?["work_id"] as? String
             let workspaces = executions.filter { $0["work_id"] as? String == work }
@@ -380,7 +545,8 @@ actor HeldServer: ServerCarrier {
             answer(json["id"] as? String, result: ["workspaces": workspaces])
         case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
-            fileReads.append(path)
+            let maxBytes = operation?["max_bytes"] as? Int
+            fileReads.append((path, maxBytes))
             let content = switch path {
             case Self.changedPath:
                 (["// Reconnect", "enum Step {", "    case start"] + Self.changedLines + ["}"]).joined(separator: "\n")
@@ -404,14 +570,27 @@ actor HeldServer: ServerCarrier {
                 """
                 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>body{font:17px/1.5 system-ui;margin:16px;color:#282422;background:#fffdfa}h1{font-size:21px}</style>
+                \(ReviewPageBridge.stamp){}</script>
                 <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
+                <a href="https://github.com/team/repo/pull/42">Delivery notes</a>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
+                """
+            case "sibling.html": // Linked from a page, absent from work.review.
+                """
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>body{font:17px/1.5 system-ui;margin:16px}h1{font-size:21px}</style>
+                \(ReviewPageBridge.stamp){}</script>
+                <h1 id="heading">Delivery checks</h1>
+                \((1...20).map { "<p id='check\($0)'>Reply \($0) arrived once after the phone reconnected.</p>" }.joined())
                 """
             default: "First line\nRequested line\nThird line"
             }
+            let missing = path == "swift/\(Self.changedPath)"
+            let state: TaskFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
-                "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,
+                "state": state.rawValue, "content": state == .text ? content as Any : NSNull(),
+                "revision": "revision", "size_bytes": missing ? 0 : content.utf8.count,
                 "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),
             ])
         case "request" where kind == "session.turn_diffs":
@@ -453,7 +632,7 @@ actor HeldServer: ServerCarrier {
 
     private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
         ["session_id": try XCTUnwrap(operation?["session_id"] as? String),
-         "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
+         "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_id": NSNull()]
     }
 
     private func answer(_ id: String?, result: Any) {
@@ -520,11 +699,13 @@ final class TaskFeedTests: XCTestCase {
         feed.notices.current?.action?.perform()
         try await until { await server.writes.count == 1 }
         chat.model.draft = "draft"
+        feed.reviewQueues[WorkId(work)].items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
         chat.suspend()
         XCTAssertTrue(replies.submit("unconfirmed", to: address) { _ in })
         feed.stop()
         XCTAssertEqual(feed.pendingChanges.changes.count, 2)
         XCTAssertEqual(chat.model.draft, "draft")
+        XCTAssertEqual(feed.reviewQueues[WorkId(work)].queued(onPage: "study.html"), 1)
         replies.edit("next", for: address)
 
         let link = try await client.connection()
@@ -532,7 +713,7 @@ final class TaskFeedTests: XCTestCase {
         let staleMenu = try root.inspect().find(TaskListView.self).actualView()
         root.connection.connect(replacement)
         let reopened = try root.inspect().find(MobileDeckView.self).actualView().feed
-        staleMenu.onForget()
+        try staleMenu.inspect().find(button: "Forget Machine").tap()
         try root.connection.restore()
         XCTAssertTrue(root.connection.feed === reopened)
         XCTAssertTrue(reopened.client === replacement)
@@ -540,6 +721,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
         XCTAssertFalse(feed.pendingChanges.acceptsChanges)
         XCTAssertTrue(chat.model.draft.isEmpty)
+        XCTAssertTrue(feed.reviewQueues[WorkId(work)].items.isEmpty)
         XCTAssertEqual(replies.draft(for: address), "")
         let current = reopened.sessionChats.stream(for: "session", task: work)
         let restored = replacement.terminalReplies(for: work)
@@ -561,7 +743,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(feed.loaded)
         XCTAssertThrowsError(try feed.forget(), "A retired feed no longer owns these files")
         let cache = SessionTranscriptCache(machineID: id)
-        XCTAssertEqual(try cache.loadDraft("session").text, "new chat")
+        XCTAssertEqual(try cache.load(SavedChatDraft.self, file: .chat("session"))?.text, "new chat")
         XCTAssertEqual(TerminalReplies(cache: cache, task: work).draft(for: address), "new terminal")
         let writes = await server.writes
         XCTAssertEqual(writes.count, 1)
@@ -575,9 +757,10 @@ final class TaskFeedTests: XCTestCase {
         let client = server.client()
         let root = MachineConnectionView()
         root.connection.connect(client)
-        let theme = RawJSON(Data(#"{"path":"/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read","themes":[]}"#.utf8))
+        let theme = RawJSON(Data(#"{"path":"/config.yaml","key":"theme","value":"light:Fig,dark:Onxy","lifecycle":"next_read","themes":[]}"#.utf8))
         root.connection.rememberTheme(theme, from: client)
         XCTAssertEqual(root.connection.theme(dark: false).name, "Fig")
+        XCTAssertNotNil(root.connection.themeNotice)
         let deck = try root.inspect().find(MobileDeckView.self).actualView()
         let feed = deck.feed
         let cache = SessionTranscriptCache(machineID: id)
@@ -618,6 +801,7 @@ final class TaskFeedTests: XCTestCase {
         root.connection.rememberTheme(theme, from: client)
         XCTAssertNil(UserDefaults.standard.object(forKey: "theme-\(id)"))
         XCTAssertEqual(root.connection.theme(dark: false).name, "Loopflow Light")
+        XCTAssertNil(root.connection.themeNotice)
         XCTAssertFalse(files.fileExists(atPath: directory.path))
         XCTAssertEqual(other.load(.works), Data("keep".utf8))
 
@@ -663,11 +847,34 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
         #endif
         feed.invalidate()
-        let reopened = TaskFeed(client: server.client())
-        XCTAssertEqual(reopened.ready.receipt(for: target)?.state, .unconfirmed("continue"))
+        let returned = try HeldServer(machineID: id)
+        await returned.recordAnswer()
+        let reopened = TaskFeed(client: returned.client())
+        let receipt = try XCTUnwrap(reopened.ready.receipt(for: target))
+        XCTAssertEqual(receipt.state, .unconfirmed("continue"))
+        await reopened.start()
+        try await until { !receipt.isPending }
+        guard case .recorded(let answer) = receipt.state else { return XCTFail("Expected the recorded answer") }
+        XCTAssertEqual(answer.answeredValue, "hold")
+        let writes = await returned.checkpointWrites
+        XCTAssertEqual(writes, 0)
         try reopened.forget()
         XCTAssertTrue(reopened.ready.receipts.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    func testPendingPauseReplacesTheWorkingWord() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", run: "running")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let work = WorkId(HeldServer.task(1))
+        let row = try XCTUnwrap(feed.row(work))
+        let run = try XCTUnwrap(row.runningRun)
+        XCTAssertEqual(row.status?.word, "Working")
+        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), issue: row.issue, verb: "paused")
+        XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows.first?.status?.word, "Stopped")
     }
 
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
@@ -693,12 +900,179 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
+    func testWorkAndReviewWaitForAReadingOnTheNewLinkEvenWhenNothingChanged() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
+        await server.showQuestion(on: 2, pagePath: "study.html")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        let repo = WorkId(HeldServer.repository)
+        let work = WorkId(HeldServer.task(1))
+        await feed.start()
+        try await until { !feed.liveMachines.isEmpty }
+        let live = try XCTUnwrap(feed.tree)
+        let checkpoints = live.reviewCheckpoints(in: repo)
+        let checkpoint = try XCTUnwrap(checkpoints.pages.first)
+        XCTAssertEqual(checkpoints.waiting, [checkpoint.id])
+        XCTAssertEqual(live.reviewOwner(of: checkpoint.address, in: repo), checkpoint.work)
+        XCTAssertEqual(feed.row(work)?.status?.word, "Working")
+        XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
+
+        feed.pendingChanges.linkLost()
+        let cached = try XCTUnwrap(feed.tree)
+        XCTAssertEqual(cached, live.cached)
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        let offline = cached.reviewCheckpoints(in: repo)
+        XCTAssertTrue(offline.pages.isEmpty)
+        XCTAssertTrue(offline.waiting.isEmpty)
+        XCTAssertNil(cached.reviewOwner(of: checkpoint.address, in: repo))
+        XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
+        XCTAssertEqual(feed.row(work)?.status?.word, "Unavailable")
+        for filter in [WorkStatusFilter.waiting, .working, .stopped, .idle] {
+            feed.filter = filter
+            XCTAssertTrue(feed.shown(in: repo).rows.isEmpty)
+        }
+        feed.filter = .all
+
+        feed.pendingChanges.linkReturned()
+        XCTAssertEqual(feed.tree, cached)
+        XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
+        await feed.refresh()
+        XCTAssertEqual(feed.tree, live)
+        XCTAssertEqual(feed.row(work)?.status?.word, "Working")
+        XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
+    }
+
+    func testLinkLossKeepsTheReviewPageButClearsLiveCheckpoints() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
+        await server.showQuestion(on: 1, pagePath: "study.html")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { !feed.liveMachines.isEmpty }
+        let repo = WorkId(HeldServer.repository)
+        let query = feed.client.query
+        func load() async -> ReviewContents {
+            await ReviewContents.load(machines: feed.machines,
+                                      local: feed.client.machineID, checkpoints: feed.tree?.reviewCheckpoints(in: repo).pages ?? [],
+                                      parentName: { _ in nil }) { machine in
+                try await query.workReview(repo, after: nil, on: machine)
+            }
+        }
+
+        var review = await load()
+        let page = try XCTUnwrap(review.pages.first)
+        let live = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
+        XCTAssertEqual(live.pages.map(\.id), [page.id])
+        XCTAssertEqual(live.waiting, [page.id])
+
+        await server.setPeerOnline(true)
+        try await until { feed.liveMachines.contains("mini") }
+        review.apply(await load(), appending: false)
+        let pages = review.pages.map(\.id)
+        XCTAssertEqual(review.pages.map(\.address.machine), [feed.client.machineID, "mini"])
+
+        await server.setPeerOnline(false)
+        try await until { feed.liveMachines == [feed.client.machineID] }
+        review.apply(await load(), appending: false)
+        XCTAssertEqual(review.unavailable, [.init(machine: "mini", name: "Mini", failed: false)])
+        XCTAssertEqual(review.pages.map(\.id), pages)
+
+        feed.pendingChanges.linkLost()
+        review.apply(await load(), appending: false)
+        XCTAssertEqual(review.unavailable.map(\.machine), [feed.client.machineID, "mini"])
+        XCTAssertEqual(ReviewUnavailableCallout(review.unavailable) {}.tone, .stopped)
+        XCTAssertEqual(review.pages.map(\.id), pages)
+        XCTAssertEqual(review.pages.map(\.title), ["Draft recovery", "Draft recovery"])
+        let offline = try XCTUnwrap(feed.tree).reviewCheckpoints(in: repo)
+        XCTAssertTrue(offline.pages.isEmpty)
+        XCTAssertTrue(offline.waiting.isEmpty)
+    }
+
+    func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        let machine = feed.client.machineID
+        await feed.start()
+        try await until { feed.liveMachines == [machine] }
+        let tree = try XCTUnwrap(feed.tree)
+
+        await server.showArchive(foundAt: [], source: .unavailable)
+        await feed.refresh()
+        try await until { feed.failed }
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.tree, tree.cached)
+        XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
+
+        await server.showArchive(foundAt: ["/src/moved"], source: .cached)
+        await feed.refresh()
+        try await until { !feed.failed }
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
+
+        await server.showArchive(foundAt: ["/src/moved"], source: .live)
+        await feed.refresh()
+        try await until { feed.liveMachines == [machine] }
+        XCTAssertFalse(feed.shown(in: nil).agents.isEmpty)
+        feed.pendingChanges.linkLost()
+        XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
+    }
+
+    func testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
+        await server.showArchive(foundAt: ["/src/moved"], source: .peer)
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let work = WorkId(HeldServer.task(4))
+        await server.refuseNextLaunch(on: "mini")
+        feed.change(.runContinue(work: work), issue: "LOO-4", verb: "started")
+        try await until { !feed.pendingChanges.hasPendingRunControl(for: work) }
+        XCTAssertNil(feed.notices.current)
+
+        func callout() throws -> MissingCheckoutCallout { try XCTUnwrap(feed.checkoutCallout(for: work)) }
+        let live = try callout().inspect().find(button: "Reconnect")
+        XCTAssertFalse(live.isDisabled())
+        let peer = try XCTUnwrap(feed.machines["mini"])
+        XCTAssertEqual(feed.liveMachines, ["mini"])
+        feed.pendingChanges.linkLost()
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
+        feed.pendingChanges.linkReturned()
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines["mini"], peer.cached)
+        XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
+        let paths = ["/src/copy", "/src/renamed"]
+        let archive = WorkId(HeldServer.archive)
+        await server.showArchive(foundAt: paths, source: .peer)
+        await feed.refresh()
+        try await until {
+            feed.liveMachines == ["mini"] && feed.machines["mini"]?.registration(archive)?.foundAt == paths
+        }
+        try live.tap()
+        let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
+        XCTAssertEqual(choices.count, paths.count)
+        try XCTUnwrap(choices.dropFirst().first).tap()
+        try await until { await server.heldWrites.count == 1 }
+        try await server.acceptNextWrite()
+        try await until { feed.checkoutCallout(for: work) == nil }
+        XCTAssertEqual(feed.notices.current?.text, "Reconnected archive")
+        let commands = await server.commands
+        XCTAssertEqual(commands.count, 2)
+        XCTAssertEqual(commands.last, .object([
+            "kind": .string("repositories.set"), "machine": .string("mini"),
+            "change": .object(["action": .string("relocate"), "repository": .string(HeldServer.archive),
+                               "path": .string("/src/renamed")])
+        ]))
+    }
+
     func testOpeningAPausedTaskShowsChatWithoutATerminal() async throws {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
         let feed = TaskFeed(client: client)
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
@@ -706,7 +1080,7 @@ final class TaskFeedTests: XCTestCase {
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.repository)])
         XCTAssertTrue(feed.shown(in: WorkId("other-repository")).rows.isEmpty)
-        try root.inspect().find(button: row.title).tap()
+        root.deck.select(MobileTask(row))
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
@@ -782,9 +1156,21 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, scope: nil, active: nil, stepIn: { _ in })
+        let list = TaskListView(feed: feed, machineMenu: .fixture,
+                                open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
+        let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        XCTAssertEqual(idle.state, .idle)
+        XCTAssertNil(idle.status)
+
+        feed.pendingChanges.linkLost()
+        let cached = try XCTUnwrap(feed.row(task.id))
+        let timestamp = try XCTUnwrap(cached.unread)
+        XCTAssertTrue(timestamp.hasPrefix("as of "))
+        let row = try list.link(cached).inspect()
+        _ = try row.find(text: "Unavailable")
+        _ = try row.find(text: timestamp)
+        XCTAssertThrowsError(try row.find(text: "review"))
     }
 
     func testParentRowOmitsOwnSentenceWhenRollingUpDescendantStatus() async throws {
@@ -797,8 +1183,9 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.loaded }
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, scope: WorkId("project_flow"), active: nil, stepIn: { _ in })
+        let list = TaskListView(feed: feed, machineMenu: .fixture,
+                                open: { _ in }, scope: WorkId("project_flow"), active: nil,
+                                agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
         XCTAssertThrowsError(try list.link(parent).inspect().find(text: "Waiting for approval."))
     }
@@ -849,7 +1236,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(unasked, [], "nothing is written before the answer")
 
         feed.completing = nil
-        let deck = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
         deck.deck.select(MobileTask(parent))
         try deck.inspect().find(TaskWorkspaceView.self).find(button: "Complete Work").tap()
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")

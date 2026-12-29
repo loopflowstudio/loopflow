@@ -25,6 +25,7 @@ public struct InlineCallout<Actions: View>: View {
                 .foregroundStyle(tone.ink(in: palette))
             if let detail {
                 Text(verbatim: detail).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                    .textSelection(.enabled)
             }
             if let machine {
                 Text(verbatim: machine).font(Typography.mono)
@@ -36,7 +37,7 @@ public struct InlineCallout<Actions: View>: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: shape)
+        .ground(\.surface, in: shape)
         .overlay { shape.strokeBorder(palette.border, lineWidth: Mark.hairline).allowsHitTesting(false) }
     }
 }

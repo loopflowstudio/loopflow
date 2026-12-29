@@ -2,7 +2,7 @@
 
 UI architecture for **Loopflow Desktop** (macOS 26) and **Loopflow Mobile** (iOS 18).
 
-The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold` with an identity-preserving flat canvas (`WorkCanvasHost`) pairing Conversation panes with a five-mode **Companion** (`Brief · Changes · Files · Workflow · Review`) and an on-demand **Shell** dock (`⌘J`). Loopflow Mobile uses `MobileDeckView` to host **Work**, **Chat**, and **Companion** on one shared vocabulary.
+The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold` with an identity-preserving flat canvas (`WorkCanvasHost`) pairing Conversation panes with **Companion** and an on-demand **Shell** dock (`⌘J`). Loopflow Mobile uses `MobileDeckView` to host **Work**, **Chat**, and **Companion** on one shared vocabulary.
 
 ## A scoped Work window with two low-disk Machines
 
@@ -18,7 +18,7 @@ The design assigns every surface to one of five roles. Place, Pane, Mode, Layer 
    ● Wire server       └──────────────────────────────┘  └─────────────────────────────┘
 ```
 
-Each Work window pairs a **scope** (`All repositories`, a single `Repository`, or any parent `Work` with open children) with its active **Place** (`ViewAddress.Place.work` above). Its **Panes** show one primary Session at rest beside **Companion** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching the Session's **Mode** between Chat and TUI—or Companion's **Mode** across `Brief`, `Changes`, `Files`, `Workflow`, and `Review`—keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries across the fleet; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. Pressing `⌘J` docks a full-width **Shell** beneath the canvas; pressing `⌘K` (or holding `⌃Tab`) opens `PaletteShell`. The sidebar's `ScopeHeader` and top-row panes share their top edge in both healthy and degraded windows.
+Each Work window pairs a **scope** (`All repositories`, a single `Repository`, or any parent `Work` with open children) with its active **Place** (`ViewAddress.Place.work` above). Its **Panes** show one primary Session at rest beside **Companion** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching **Mode** in Session or Companion keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries across the fleet; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. Pressing `⌘J` docks a full-width **Shell** beneath the canvas; pressing `⌘K` (or holding `⌃Tab`) opens `PaletteShell`. The sidebar's `ScopeHeader` and top-row panes share their top edge in both healthy and degraded windows.
 
 ## 1. The five typed kinds and fixed frame parts
 
@@ -28,7 +28,7 @@ Each surface has one role.
 |---|---|---|---|
 | **Place** | Where a window or scene is. Holds a `ViewAddress.Place` (paired with `scope: WorkId?` in each Desktop visit) and joins Back/Forward history when navigable. | One active scope and Place per Work window. `lf open` or a `loopflow://` URL routes to a matching window. | **All repositories** / **All Work**, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
 | **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Parked offscreen panes stay mounted with `isVisible: false` so they publish no ghost stage anchors. Desktop presents panes inline; Mobile may host nested readers in a detented sheet. | Session, Companion, Shell |
-| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session; Brief, Changes, Files, Workflow, and Review in Companion (plus Shell in Mobile Companion) |
+| **Mode** | Local view state inside a Pane. | Switching modes keeps the history entry. Companion remembers the target per Place and shows Brief (Overview on repositories) when the saved mode is unavailable. | Session has Chat and TUI. Companion shows Overview and Review on repositories, Brief and Files on unbound Desktop Workspaces and Sessions, and all modes on other Work. |
 | **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot` |
 
@@ -70,20 +70,25 @@ For example, an empty pane can say “No conversation yet.”
 | Entry Place | **All repositories** (at root) / **All Work** (inside a scope) | ~~Portfolio~~, ~~Ready~~ |
 | Checkpoint routing / Attendance | **Attend** / **Unattend** | ~~Pin~~, ~~Watch~~, ~~Follow~~, ~~Started~~ |
 | Session modes | **Chat · TUI** | ~~Terminal~~ (collides with Shell) |
-| Companion modes | **Brief · Changes · Files · Workflow · Review** | ~~Pages~~ (replaced by unified Review), ~~Page~~ (collides with Place and `lf page`) |
+| Companion modes | **Brief · Changes · Files · Workflow · Review** plus **Shell** on Mobile | ~~Pages~~ (replaced by unified Review), ~~Page~~ (collides with Place and `lf page`) |
 | On-demand workspace shell | **Shell** | ~~Console~~, ~~Terminal drawer~~ |
 | Open action | **Open** | ~~Page~~ (as row button) |
 
 Each row or tile in **Agents** represents one Work ID. Runs and Sessions
 belong to that Work. In Settings and Skill routing, **Agents** lists
 the harness and model choices for a Skill. **Review** opens compiled `lf page`
-output on both platforms and includes landed Work on Desktop.
+output and landed Work on both Desktop and Mobile.
 
-Desktop keeps `Portfolio` in internal type names. The `portfolio` configuration
-key and `portfolio.get` / `portfolio.set` refer to Machine-local checkout
-selection, labeled **Repository selection** in Settings.
+Desktop keeps `Portfolio` only in internal type names for the root Work view.
+Machine-local checkout selection uses the `repositories` configuration key and
+`repositories.get` / `repositories.set`, labeled **Repository selection** in
+Settings.
 
-Cross-platform state predicates belong in Rust on the wire so CLI, Desktop, and Mobile agree on Waiting, Working, Stopped (distinguishing failure from normal stop), Held, non-person waits, and unreachable/unknown Machines. Unknown reach is never evidence of `Idle`.
+Rust reports the Run state and display word together on `WorkExecution`.
+Desktop, Mobile, terminal titles, and `lf work ls` use `status_word` for
+Run labels and omit the label when it is `null`.
+[Machine routing](server.md#machine-routing) covers holds, non-person waits,
+failures, and unreachable Machines.
 
 ---
 
@@ -143,6 +148,7 @@ Desktop keeps checkpoint replies in `WorkStore`. Mobile uses `CheckpointReply` i
 
 - `CheckpointCard(.interactive)` docks directly above the scoped `Composer` in the owning Work's Session pane with a clean top hairline and zero left stripe. A Work with zero Sessions and an active checkpoint mounts that same framed Session pane beside `Brief`.
 - `CheckpointCard(.pointer)` renders the compact one-row jump affordance in `WaitingPopover`, `Brief`, `Workflow`, and the TUI footer (clicking switches TUI → Chat and focuses the answering card).
+- In TUI, `QueuedNotesLine` sits above `CheckpointCard(.pointer)` and `AgentsDrawer`. A terminal prompt disables **Insert**. Save and paste failures appear at the top of the pane.
 - The scoped `Composer` (`72–76 pt` resting height) mounts in the Session pane's footer while Chat is visible, unmounts under TUI (moving the model switcher into the Session header/menu), and is dedicated to steering (for an Area with children and zero Sessions, it docks in the `Brief` pane footer for subtree Steer).
 - `AgentsDrawer` docks below the active Session’s composer or TUI. Each open descendant contributes at most one row, using its most urgent live report (Waiting, failed Stopped, Working, then other Stopped). Idle and cached reports contribute no rows.
 
@@ -157,8 +163,9 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 | **Window stream fault** (`workListError`, `fleetError`) | `WindowHeader.alert` (replaces **only the title/crumb slot**, exact same `metrics.topInset` height) | Connection status line in the top `safeAreaInset` of `MobileDeckView` | Desktop keeps navigation, `● N`, and Machine health visible. The message fits one line, opens in full in a popover, and offers **Retry** to restart fleet and work-list observation. |
 | **Machine notice** (disk warning/unknown, cached, unreachable) | Trailing warning icon + count in `WindowHeader` → `MachineHealthPopover` | Planned connection chip in `MobileHeader` → sheet | Tone is `.warning` for disk warning or unreachable Machines and `.neutral` for cached or disk unknown. Popover lists each affected Machine by name with its verbatim sentence (`DiskNotice.sentence` or reachability freshness), `as of` timestamp, and **Retry** (`store.retryFleet()`). Never merges cached with unreachable. |
 | **Pane read failure** (diff, file, run, or transcript read error) | Top of pane body inside stage (`InlineCallout` when prior reading is retained, `StateView` when empty) | Top of panel body / `StateView` | Three-part error anatomy (sentence + optional selectable verbatim mono machine error + optional action), zero left stripe, kept inside the pane. |
+| **Queued Review notes** | Count in `ReviewList`, `QueuedNotesLine` below descendant pages (**Open**) and in the TUI footer (**Insert**), `MetaText` above the Steer input | Count in `ReviewList` and `QueuedNotesLine` below own (**Chat**) and descendant (**Open**) pages | Hide empty counts and footers. Page counts cover one page. **Open** goes to its Work. **Chat** closes any raw terminal. **Insert** and **Steer** use the whole Work queue. Steer shows the count even when no live Session can receive it. `ReviewComments` keeps pending and sent notes per Work across Desktop windows or within a Mobile pairing. |
 | **Item failure** (failed Run step, tool call, unreadable file) | Failure-tone ink + verbatim mono message on that item (no edge bar) | Same | Distinguishes genuine failure from normal stopped-without-error. |
-| **Transient event** (`Work completed · Undo`, pinned line note) | Floating bottom overlay (`NoticeView`) | Floating bottom overlay (`NoticeView`) | Auto-expires, zero layout shift, neutral text ink on Undo. |
+| **Transient event** (`Work completed · Undo`) | Floating bottom overlay (`NoticeView`) | Floating bottom overlay (`NoticeView`) | Auto-expires, zero layout shift, neutral text ink on Undo. |
 
 ---
 
@@ -167,8 +174,8 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 `ViewAddress` pairs a Desktop Place (**All repositories** / **All Work**, Work, Workspace, or Session) with
 an optional Companion target. A file target identifies its Machine and
 Workspace. A review target addresses either a compiled page (`machine`,
-`workspace`, `path`) or a landed Work (`work`). A turn comparison keeps the
-original before and after revisions.
+`workspace`, `path`, and optional `fragment`) or a landed Work (`work`).
+A turn comparison keeps the original before and after revisions.
 Each `WorkVisit` pairs that Place with a scope. An open Work keeps its existing
 window scope when its last child ends. If the scope itself ends or disappears,
 resolve to the nearest eligible Work on the Place's path or **All repositories**,
@@ -210,16 +217,16 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 
 | Area | Server response | Guardrail (Do Not Invent) |
 |---|---|---|
-| **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
-| **Set-aside repositories** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, `found_at`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`). Desktop Repositories/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
+| **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `status_word: string \| null`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
+| **Set-aside repositories** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, `launchable`, `found_at`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`). Desktop Repositories/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
 | **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `harness.catalog`, `repo.tracker`. | Use repository rows from **All repositories → Repositories** (`WorkTreeProjection.portfolioRows`). Shared `WorkStore.repositoryUsage` feeds both the Repositories window and `RepositoryRow` sparklines; unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar, and `RepositoryRow` leaves the sparkline empty while loading, failed, or all-zero. |
-| **Checkout membership** | `portfolio.get`, `portfolio.set` (required `machine`, null for local, and `change`). | Send `add` for displayed local checkouts before `manual`. Offer **Remove from this Mac** only for live local `explicitly_added` checkouts in manual mode. When the fleet conclusion is known, preview removal using the remaining current checkouts and reported subtree execution. Keep peer responses out of the local portfolio cache. |
-| **Missing checkouts** | `MachineState.repositories` (`found_at`, verbatim `sentence`), `portfolio.set` with `relocate` or `remove`. | Show one row per reporting Machine in **Setup → Checkouts**, this Mac first. For set-aside repositories, group only `checkout_missing` by Machine in the footer. **Fix or remove** reveals four rows at a time. Offer **Reconnect** (`relocate`) for each path in `found_at`. Exclude local matches from untracked folders. Exclude forgotten (`not_selected`) and deleted temporary (`temporary`) checkouts. Disable **Reconnect**, **Locate…**, and **Remove** on cached rows. |
+| **Checkout membership** | `repositories.get`, `repositories.set` (required `machine`, null for local, and `change`). | Send `add` for displayed local checkouts before `manual`. Offer **Remove from this Mac** only for live local `explicitly_added` checkouts in manual mode. When the fleet conclusion is known, preview removal using the remaining current checkouts and reported subtree execution. Keep peer responses out of the local repositories cache. |
+| **Missing checkouts** | `MachineState.repositories` (`launchable`, `found_at`, verbatim `sentence`), `checkout_missing` refusal (`data.repository_id`, `data.machine_id`), `repositories.set` with `relocate` or `remove`. | Show one row per reporting Machine in **Setup → Checkouts**, this Mac first. Offer **Show in Finder** only for local checkouts with a live `launchable` report. Show the bare path for live, launchable `current` rows and the server `sentence` otherwise. For set-aside repositories, group only `checkout_missing` by Machine in the footer. **Fix or remove** reveals four rows at a time. Offer **Reconnect** (`relocate`) for each path in `found_at`. Exclude local matches from untracked folders. Exclude forgotten (`not_selected`) and deleted temporary (`temporary`) checkouts. Disable **Reconnect**, **Locate…**, and **Remove** on cached rows. For existing Tasks, show refusals inline on [Desktop](surfaces.md#fix-or-remove-a-missing-checkout) and [Mobile](surfaces.md#loopflow-mobile). A live `launchable` registration hides the warning. Match only by the refusal’s Machine and repository IDs. Without a Machine ID, show the refusal and **Dismiss**. **Reconnect** requires a live match and clears all refusals for that pair. **Dismiss** clears one Task. Mobile waits for a fresh Task reading after link loss. Mobile’s **New Work** picker and destination card read paired-Machine registrations from the Task list’s fleet reading and offer **Reconnect** only for live matches on the paired Machine. Submit or retry in a separate tap. |
 | **Checkpoints** | `question`, ordered `value`/`label` options, `page_path`, `addressee`, `generation`, `answer`; `run.answer` (`accepted`/`already_answered`) and `checkpoint.get` (`waiting`/`answered`/`stale`/`not_found`). | The protocol has no `default_option`, no expiry, and no checkpoint Undo RPC. Ship neutral ordered options (never accent index `0`) and a winner receipt; keep `steer.retract` strictly for steers. |
 | **Machine health** | `DiskNotice` (`condition`, verbatim `sentence`), provider limits, `stateReach`, `observed_at`. | No structured free/total bytes or cleaner last-success timestamps. Render the supplied sentence and `as of` time verbatim. Never classify auth/protocol causes from untyped error strings. |
 | **Run** | `run.show` (Flow name, ordered executed steps, execution ordinal, current step, exit/error, stop, optional Session), `run.ls`, `session.turn_diffs`. | No universal future branching step rail, per-step duration, or unbounded per-step stdout reader. Render ordered executed attempts, exit/error, and links to Session/checkpoint. |
 | **Files & Changes** | Per-directory `workspace.files.ls`/`.find`/`.grep`/`.symbols`/`.watch`, `workspace.file.read`/`save` over read revision (file snapshots, saves and watches require a bound Work); Work diff (`base`/`head`, staged/unstaged/untracked, nullable line counts, raw patch, binary/truncated flags) and `session.turn_diffs`. | `null` line count is unknown, not `0`. Highlight locally; cache per `Machine + Workspace + path`; qualify or refuse ambiguous checkouts rather than showing another Workspace's diff. |
-| **Shell, Review, Bind, Land** | `work.review` (subtree live scratch pages, synced merged Work with post-prune retained `pages`, Machine-local follow-ups; zero GitHub calls), `work.review.page` (retained compiled HTML), `work.review.pr` (on-demand local-or-GitHub PR body and `merge_commit`), `work.create` (`follows`), `work.proof` (optional `machine`); `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | Fan out `work.review` across live Machines for pages and local PR details while any one Machine answers the complete synced landed list; list each page once (live `pages` while a Workspace exists, `landed[].pages` after pruning); fetch remote PR summaries only on demand when opening a landed PR whose local `body` is absent; opening a row mutates nothing (zero acknowledge/triage chrome). No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
+| **Shell, Review, Bind, Land** | `work.review` (live and retained pages, synced landings and follow-ups), `work.review.page` (retained HTML), `work.review.pr` (PR body and merge commit), `work.create` with `follows`, `work.proof` by Machine, `workspace.shell.start`/`attach`/`close`. | `ReviewContents` combines pages and local PR details from live Machines using one Machine’s synced landing order. It includes pages named by live unanswered checkpoints, even outside the scratch walk. `ReviewList` shows each page once by title or filename and marks only pages named by live `WorkExecution.waitingStops(on:)` entries as Waiting. **Open merged** requires explicit **Complete**. Opening a row never marks it read. Opening `LandedDetail` fetches a missing PR summary on demand. The list never calls GitHub. Retained pages open without a JS bridge. Remote pages never use local file URLs. Persist Shell tab IDs client-side and reconcile attach failures. Gate confirmed-head landing and remote Session bind until routed operations exist. |
 
 ---
 
@@ -246,16 +253,30 @@ and a parent shows its children.
   open the parent.
 - **Filter or search.** `TaskFeed` lists matching descendants. All results open
   directly, without counts or chevrons.
-- **Agents.** `AgentsGrid` shows live descendants above the list, most pressing
-  first. The root includes live repositories. Hide the grid and heading during
-  search or when no tiles qualify. Status filters leave the grid visible.
+- **Agents.** `AgentsGrid` starts folded to one `AgentsHeading` at every level.
+  Tap the heading to show live descendants in place, most pressing first,
+  including live repositories at the root. Changing scope or opening Work folds
+  the grid. The switcher opens it at the root and centers the selected tile
+  or shows `AgentsHeading` if there’s no tile. Hide **Agents** during search
+  or when empty. Status filters keep it visible.
 
 Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
 with a neutral selection underline. The scrollable Companion `ModeStrip` sits
-above the tabs. **Shell** follows the live terminal and stays out of saved
-reading modes. Nested readers use `MobileSheetContainerView`. Failed reads
-show dated cached content or a `StateView` with recovery actions. See
-[Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
+above the tabs, narrowing to `Overview · Review` (no **Shell**) on repositories.
+**Shell** follows the live terminal on bound Work and stays out of saved
+reading modes. **Review** (`MobileReviewView`) hosts the shared `ReviewList`
+and `LandedDetail` with in-panel back navigation (`‹ All N` / `Back to landed
+Work`). Nested readers use `MobileSheetContainerView`.
+
+On link loss or a failed read, each feed shows its last data until it gets
+a reading on the current link. `TaskFeed.tree` uses the same cached tree as
+an offline launch. Live row status, **Agents**, Run controls, **Review**, and
+**Reconnect** wait for the tree to refresh. The last Run identity keeps
+**Brief** and **Workflow** open. **Waiting** shows the last report from
+`MobileReadyFeed.reports` with an **as of** time. Checkpoint replies require
+a live Machine report. Other failed reads show dated cached content or a
+`StateView` with recovery actions.
+See [Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
 Runs. Each app supplies the current Run and its own checkpoint navigation.
@@ -283,7 +304,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `OpenSourceLicenses.swift` | Auxiliary scene (licenses text reader) | `not yet` |
 | `SessionChatCompletions.swift` | Transient input completion service | `non-view` |
 | `SessionChatStateStore.swift` | Per-Session Chat/TUI viewport & draft store | `non-view` |
-| `SessionTranscriptStore.swift` | Shared Session transcript store | `non-view` |
+| `SessionTranscriptStore.swift` | Shared Session transcript store and process-wide Review queues | `non-view` |
 | `Design/AppearanceStore.swift` | Theme & density preference store | `non-view` |
 | `Design/GhosttyThemeConfiguration.swift` | Ghostty terminal palette bridge | `non-view` |
 | `Design/NativeTextPalette.swift` | AppKit text palette bridge | `non-view` |
@@ -350,16 +371,16 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkOutlinerView.swift` | Place (**All repositories** / **All Work** outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
-| `Work/WorkReview.swift` | Merge Machine replies, checkpoint links and paged landings by Work ID | `non-view` |
-| `Work/WorkReviewView.swift` | Subtree review pages, landed Work detail, and follow-up/revert actions | `framed` |
+| `Work/WorkReview.swift` | Supply fleet and checkpoint data to `ReviewContents` | `non-view` |
+| `Work/WorkReviewView.swift` | Subtree review pages, open merged inline completion, landed Work detail, and follow-up/revert actions | `framed` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |
 | `Work/WorkShellDock.swift` | Workspace shell tabs and their mounted Ghostty views | `framed` |
-| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `SidebarRow`, and `InputField.trigger` | `framed` |
+| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `RowChrome`/`RowLabel`, and `InputField.trigger` | `framed` |
 | `Work/WorkStore.swift` | App-wide Work tree, Machine reports, shared `repositoryUsage`, `CheckpointReply`, shared shell tabs & open-window routing store | `non-view` |
 | `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter with scope-aware crumb folding, `WaitingPopover`, `MachineHealthPopover`, `.alert`) | `framed` |
-| `Work/WorkTreeProjection.swift` | Shared project tree, structural `hasOpenChildren` scoping (`canScope`, `scopeParent`, `scopePath`, `resolvedScope`, `scopeChoices`), per-scope sidebar rows, set-aside projection, subtree rollups (`failed` included), active agents projection (`agents(under:)`), attendance, and scoped waiting/working projection | `non-view` |
+| `Work/WorkTreeProjection.swift` | Desktop sidebar rows, set-aside records, attendance, and Waiting and Working counts. Desktop and Mobile share tree order, scope navigation, branch rollups, and live Agent lists through `Loopflow/Models/WorkScopes.swift`. | `non-view` |
 | `Work/WorkVisitLog.swift` | Per-window scope + Place Back/Forward & MRU history store | `non-view` |
 | `Work/WorkWindow.swift` | Per-window scope, history, sidebar state, split ratios, terminal deck, composers & notices | `non-view` |
 | `Work/WorkWindowView.swift` | Primary frame host (`WindowScaffold`, `.measuredWindowMetrics()`) | `framed` |
@@ -370,7 +391,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
-| `AgentsGrid.swift` | Embedded live **Agents** tile grid in the Work list (`AgentsGrid`, `AgentTile`) | `not yet` |
+| `AgentsGrid.swift` | Collapsible live **Agents** summary row and tile grid in the Work list (`AgentsHeading`, `BorderedSurface`) | `framed` |
 | `GhosttySurface.swift` | Native iOS Ghostty renderer bridge | `non-view` |
 | `InputApplication.swift` | Hardware keyboard `UIApplication` subclass | `non-view` |
 | `InteractionFrame.swift` | Interaction frame-timing instrumentation | `non-view` |
@@ -384,7 +405,8 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MobileNewTaskView.swift` | Layer (sheet for New Work creation) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
-| `MobileReviewPage.swift` | Mode / Layer (interactive review page & bridge) | `not yet` |
+| `MobileReviewPage.swift` | Mode / Layer (interactive review page & optional bridge; read-only when retained) | `not yet` |
+| `MobileReviewView.swift` | Mode (shared `ReviewList`, `LandedDetail`, and `MobileReviewPage` host) | `framed` |
 | `MobileSheetContainerView.swift` | Layer (detented nested reader sheet stack) | `not yet` |
 | `MobileWorkflowView.swift` | Mode (executed steps and earlier workflows) | `framed` |
 | `Perf.swift` | Performance signposts | `non-view` |

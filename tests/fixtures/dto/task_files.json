@@ -40,8 +40,6 @@
   },
   "find": {
     "paths": [".lf/scratch/notes.md", "src/nested/Reader.swift"],
-    "scratch": [".lf/scratch/notes.md"],
-    "latest_scratch_page": ".lf/scratch/notes.md",
     "truncated": false
   },
   "changes": {

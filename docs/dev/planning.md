@@ -69,7 +69,7 @@ action. Tracker confirmation comes later.
 
 The [Hub protocol](../../rust/loopflow-model/src/plan.rs) carries `Work`,
 `WorkLink`, `WorkSetting`, `WorkMemory`, and `Comment` records. The Personal
-channel also carries `UsageDailyRollup`. Each record has a `kind`, an `id`,
+channel also carries `UsageHourlyRollup`. Each record has a `kind`, an `id`,
 and typed `fields`. Ingress validates every record before applying the page.
 A mismatched ID or field kind, an empty field list, or a repeated field
 rejects the page with the offending kind and ID. Stateful conflicts such as
@@ -78,7 +78,8 @@ accept UUIDs and decimal Asana story IDs.
 Parent and memory owner fields carry Work IDs, including the root ID for
 repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new
-one. Work carries the planned branch and last published pull request. Checkout
+one. Work carries the planned branch, last published pull request (including
+`merged_at` when merged), and optional follow-up or revert link (`follows`). Checkout
 paths, checked-out branches, pins, and pending completion requests stay on the
 Machine that holds them.
 

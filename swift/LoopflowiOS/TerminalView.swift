@@ -51,9 +51,9 @@ final class MobileTerminal {
 /// One terminal of a Task, its Session or its shell: the live terminal, and a
 /// reply field under your thumb.
 struct TerminalView: View {
-    @Environment(\.theme) private var theme
     let link: TerminalLink
     let replyTitle: (TerminalAddress) -> MetaText
+    var chatModel: SessionChatModel? = nil
     let openLink: (TerminalHyperlink) -> Void
     let showChanges: () -> Void
     @State private var actions = TerminalActions()
@@ -67,7 +67,7 @@ struct TerminalView: View {
                     Button("Changes", action: showChanges).buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {
-                SessionTerminal(link: link, actions: actions, openLink: openLink)
+                SessionTerminal(link: link, actions: actions, chatModel: chatModel, openLink: openLink)
                     .overlay { notice }
             }
             TerminalRecoveryView(replies: link.replies, title: replyTitle, showAttempts: link.state != .live)
@@ -78,7 +78,7 @@ struct TerminalView: View {
                     .id(address)
             }
         }
-        .background(theme.palette.background)
+        .ground(\.background)
     }
 
     /// Shown only when the terminal is not live here; a healthy terminal has no status chrome.
@@ -111,7 +111,7 @@ struct TerminalView: View {
         StateView(title, sentence: sentence) {
             Button(action, action: perform).buttonStyle(LoopflowButtonStyle(.accent))
         }
-        .background(theme.palette.background)
+        .ground(\.background)
     }
 
     private var keys: some View {
@@ -135,15 +135,7 @@ struct TerminalView: View {
                     .frame(width: HitTarget.touch, height: HitTarget.touch)
             }
             .accessibilityLabel(showingKeys ? "Hide keys" : "Arrow and menu keys")
-            TextField("Reply", text: draft, axis: .vertical)
-                .lineLimit(1...6)
-                .font(Typography.text)
-                .focused($replying)
-                .padding(.horizontal, Spacing.md)
-                .padding(.vertical, Spacing.sm)
-                .frame(minHeight: HitTarget.touch)
-                .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
-                .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
+            InputField("Reply", text: draft, lines: .growing(1...6), focus: $replying)
             Button {
                 guard link.address == address else { return }
                 if !actions.reply(draft.wrappedValue) { replying = true }

@@ -59,15 +59,14 @@ struct ChatFindBar: View {
                                                             in: viewport, rightToLeft: rightToLeft)
                         }
                     })
-            TextField("Find in transcript", text: query)
-            .textFieldStyle(.plain)
-            .focused($focused)
+            InputField("Find in transcript", text: query, style: .bare, focus: $focused) {
+                model.stepFind(1)
+            }
             .onKeyPress(keys: [.return]) { key in
                 guard hardwareKeyboardConnected else { return .ignored }
                 model.stepFind(key.modifiers.contains(.shift) ? -1 : 1)
                 return .handled
             }
-            .onSubmit { model.stepFind(1) }
             .onKeyPress(.escape) {
                 hardwareKeyboardConnected && model.dismissReadingLayer() ? .handled : .ignored
             }
@@ -97,7 +96,7 @@ struct ChatFindBar: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
         .frame(maxWidth: 320)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong, lineWidth: Mark.hairline) }
         .onGeometryChange(for: CGSize.self, of: \.size) { pillSize = $0 }
         .offset(x: moved.x - center.x, y: moved.y - center.y)
@@ -129,18 +128,15 @@ struct ChatCommandList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            TextField("Find a Chat command", text: $query)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .onChange(of: query) { _, _ in index = 0 }
-                .onSubmit {
-                    let matches = filtered
-                    if matches.indices.contains(index) { run(matches[index]) }
-                }
-                .onKeyPress(.upArrow) { keyCommand { move(-1) } }
-                .onKeyPress(.downArrow) { keyCommand { move(1) } }
-                .onKeyPress(.escape) { keyCommand(close) }
-                .padding(Spacing.sm)
+            InputField("Find a Chat command", text: $query, style: .bare, focus: $focused) {
+                let matches = filtered
+                if matches.indices.contains(index) { run(matches[index]) }
+            }
+            .onChange(of: query) { _, _ in index = 0 }
+            .onKeyPress(.upArrow) { keyCommand { move(-1) } }
+            .onKeyPress(.downArrow) { keyCommand { move(1) } }
+            .onKeyPress(.escape) { keyCommand(close) }
+            .padding(Spacing.sm)
             Divider()
             if filtered.isEmpty {
                 Text("No commands match")
@@ -178,7 +174,7 @@ struct ChatCommandList: View {
         .font(Typography.text)
         .padding(Spacing.sm)
         .frame(maxWidth: 360, maxHeight: 320)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong) }
         .accessibilityAddTraits(.isModal)
         .task { if enabled { focused = true } }

@@ -180,7 +180,7 @@ struct ScopedSettingRow: View {
             }
         case .yaml:
             DisclosureGroup(definition.title) {
-                TextEditor(text: input).font(Typography.mono).frame(minHeight: 65)
+                InputField.code(definition.title, text: input).frame(minHeight: 65)
                 HStack {
                     Button("Cancel") { draft = nil }
                     Button("Apply") { commitText() }.disabled(preview.current == nil)

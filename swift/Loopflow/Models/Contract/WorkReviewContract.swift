@@ -43,6 +43,7 @@ public struct ReviewPageRow: Codable, Equatable, Sendable {
     public let workspaceId: WorkspaceId
     public let workspaceBranch: String
     public let path: String
+    public let title: String?
     public let modifiedAt: UnixSeconds
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -50,7 +51,7 @@ public struct ReviewPageRow: Codable, Equatable, Sendable {
         case workTitle = "work_title"
         case workspaceId = "workspace_id"
         case workspaceBranch = "workspace_branch"
-        case path
+        case path, title
         case modifiedAt = "modified_at"
     }
 
@@ -61,7 +62,19 @@ public struct ReviewPageRow: Codable, Equatable, Sendable {
         workspaceId = try fields.decode(WorkspaceId.self, forKey: .workspaceId)
         workspaceBranch = try fields.decode(String.self, forKey: .workspaceBranch)
         path = try fields.decode(String.self, forKey: .path)
+        title = try fields.decode(String?.self, forKey: .title)
         modifiedAt = try fields.decode(UnixSeconds.self, forKey: .modifiedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(workId, forKey: .workId)
+        try fields.encode(workTitle, forKey: .workTitle)
+        try fields.encode(workspaceId, forKey: .workspaceId)
+        try fields.encode(workspaceBranch, forKey: .workspaceBranch)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(modifiedAt, forKey: .modifiedAt)
     }
 }
 
@@ -71,12 +84,22 @@ public struct LandedRow: Codable, Equatable, Sendable {
     public let parentId: WorkId?
     public let number: UInt32
     public let url: String
-    public let title: String
+    public private(set) var title: String
     public let brief: String?
-    public let body: String?
-    public let mergeCommit: String?
+    public private(set) var body: String?
+    public private(set) var mergeCommit: String?
+    public let open: Bool
     public let landedAt: UnixSeconds
-    public let pages: [RetainedPageRow]
+    public private(set) var pages: [RetainedPageRow]
+
+    public init(synced: Self, detail: Self?) {
+        self = synced
+        guard let detail else { return }
+        title = detail.title
+        body = detail.body
+        mergeCommit = detail.mergeCommit
+        pages = detail.pages
+    }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workId = "work_id"
@@ -88,6 +111,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         case brief
         case body
         case mergeCommit = "merge_commit"
+        case open
         case landedAt = "landed_at"
         case pages
     }
@@ -103,6 +127,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         brief = try fields.decode(String?.self, forKey: .brief)
         body = try fields.decode(String?.self, forKey: .body)
         mergeCommit = try fields.decode(String?.self, forKey: .mergeCommit)
+        open = try fields.decode(Bool.self, forKey: .open)
         landedAt = try fields.decode(UnixSeconds.self, forKey: .landedAt)
         pages = try fields.decode([RetainedPageRow].self, forKey: .pages)
     }
@@ -118,6 +143,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         try fields.encode(brief, forKey: .brief)
         try fields.encode(body, forKey: .body)
         try fields.encode(mergeCommit, forKey: .mergeCommit)
+        try fields.encode(open, forKey: .open)
         try fields.encode(landedAt, forKey: .landedAt)
         try fields.encode(pages, forKey: .pages)
     }
@@ -125,17 +151,26 @@ public struct LandedRow: Codable, Equatable, Sendable {
 
 public struct RetainedPageRow: Codable, Equatable, Sendable {
     public let path: String
+    public let title: String?
     public let modifiedAt: UnixSeconds
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case path
+        case path, title
         case modifiedAt = "modified_at"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         path = try fields.decode(String.self, forKey: .path)
+        title = try fields.decode(String?.self, forKey: .title)
         modifiedAt = try fields.decode(UnixSeconds.self, forKey: .modifiedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(modifiedAt, forKey: .modifiedAt)
     }
 }
 
@@ -288,11 +323,13 @@ public struct PublishedPullRequest: Codable, Equatable, Sendable {
     public let number: UInt32
     public let url: String
     public let phase: PublishedPrPhase
+    public let mergedAt: UnixSeconds?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case number
         case url
         case phase
+        case mergedAt = "merged_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -300,5 +337,14 @@ public struct PublishedPullRequest: Codable, Equatable, Sendable {
         number = try fields.decode(UInt32.self, forKey: .number)
         url = try fields.decode(String.self, forKey: .url)
         phase = try fields.decode(PublishedPrPhase.self, forKey: .phase)
+        mergedAt = try fields.decode(UnixSeconds?.self, forKey: .mergedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(number, forKey: .number)
+        try fields.encode(url, forKey: .url)
+        try fields.encode(phase, forKey: .phase)
+        try fields.encode(mergedAt, forKey: .mergedAt)
     }
 }

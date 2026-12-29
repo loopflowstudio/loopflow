@@ -34,12 +34,11 @@ struct WorkDesktopNavigationTests {
         run["state"] = "failed"
         execution["primary_run"] = run
         execution["sentence"] = "Implement exited with status 1."
-        execution["status"] = "stopped"
-        execution["failed"] = true
+        execution.setExecutionStatus(.stopped, failed: true)
         var interrupted = execution
         run["state"] = "interrupted"
         interrupted["primary_run"] = run
-        interrupted["failed"] = false
+        interrupted.setExecutionStatus(.stopped)
         interrupted["work_id"] = works[5].id.rawValue
         interrupted["sentence"] = "Implement was interrupted."
         body["works"] = [execution, interrupted]
@@ -99,7 +98,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "running"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "working"
+        executions[0].setExecutionStatus(.working)
         executions[0]["sessions"] = []
         executions[0]["workspaces"] = []
         body["works"] = executions
@@ -128,7 +127,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "interrupted"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "stopped"
+        executions[0].setExecutionStatus(.stopped)
         executions[0]["sentence"] = "Held here."
         body["works"] = executions
         let state: MachineState = try decode(body)
@@ -148,7 +147,7 @@ struct WorkDesktopNavigationTests {
 
     @Test("A checkpoint a parent's Session answers is Working")
     func parentAnsweredCheckpointAsksNothing() async throws {
-        let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
+        let (projection, work) = try await laptopProjection(status: .working, run: "waiting")
         #expect(projection.waitingItems(for: work).isEmpty)
         #expect(projection.portfolioRows(.init(filter: .working)).last?.id == work)
         #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
@@ -156,7 +155,7 @@ struct WorkDesktopNavigationTests {
 
     @Test("A running Run with a blocked landing is Waiting")
     func runningWorkThatAsksIsNotWorking() async throws {
-        let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
+        let (projection, work) = try await laptopProjection(status: .waiting, run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
         #expect(projection.activity(in: nil).working == 0)
         #expect(projection.portfolioRows(.init(filter: .waiting))
@@ -165,7 +164,7 @@ struct WorkDesktopNavigationTests {
     }
 
     /// One live Laptop execution with the given Work and Run states.
-    private func laptopProjection(status: String, run state: String,
+    private func laptopProjection(status: WorkExecutionStatus, run state: String,
                                   keepingIncident: Bool = false) async throws -> (WorkTreeProjection, WorkId) {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)
@@ -176,7 +175,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = state
         executions[0]["primary_run"] = run
-        executions[0]["status"] = status
+        executions[0].setExecutionStatus(status)
         executions[0]["checkpoints"] = []
         if !keepingIncident { executions[0]["workspaces"] = [] }
         body["works"] = executions
@@ -319,7 +318,7 @@ struct WorkDesktopNavigationTests {
                                                 path: remote.value.path + "/README.md", line: 7)
             #expect(address.target == .file(machineId: remote.machine, workspace: remote.value.id,
                                             path: "README.md", line: 7, revision: nil))
-            for path in ["../escape", "/outside", "./", "src/../outside"] {
+            for path in ["../escape", "/outside", "./", "src/../../escape"] {
                 #expect(throws: RegistryQueryError.self) {
                     try workWindow.store.fileAddress(in: place, machine: remote.machine, checkout: remote.value, path: path, line: nil)
                 }
@@ -327,7 +326,7 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func terminalPathsOpenTheSameLineOnTheSessionsMachine() async throws {
+    @Test func chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
             let checkouts = workWindow.store.projection.unboundWorkspaces
@@ -336,11 +335,15 @@ struct WorkDesktopNavigationTests {
             let path = "swift/Loopflow/Models/TerminalHyperlink.swift"
             for checkout in [local, remote] {
                 let place = ViewAddress.Place.workspace(machineId: checkout.machine, id: checkout.value.id)
-                for target in [path + ":42", checkout.value.path + "/" + path + ":42:10",
-                               "file://" + checkout.value.path + "/" + path + "#L42"] {
+                for link in [
+                    TerminalHyperlink(path: path, line: 42),
+                    TerminalHyperlink(target: path + ":42"),
+                    TerminalHyperlink(target: checkout.value.path + "/" + path + ":42:10"),
+                    TerminalHyperlink(target: "file://" + checkout.value.path + "/" + path + "#L42"),
+                ] {
                     workWindow.navigate(to: .init(place: place, target: .brief))
-                    workWindow.openTerminalLink(.init(target: target), in: place, machine: checkout.machine,
-                                           workspace: checkout.value.id, query: fixture.deck.query)
+                    workWindow.openLink(link, files: .workspace(place: place, machine: checkout.machine,
+                                                                workspace: checkout.value.id))
                     #expect(workWindow.visitFocus == .companion)
                     #expect(workWindow.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
                                                                 path: path, line: 42, revision: nil))
@@ -349,25 +352,84 @@ struct WorkDesktopNavigationTests {
 
             let generation = workWindow.navigationGeneration
             let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
-            workWindow.openTerminalLink(.init(target: foreign), in: workWindow.canvas, machine: local.machine,
-                                   workspace: local.value.id, query: fixture.deck.query)
+            workWindow.openLink(.init(target: foreign),
+                                files: .workspace(place: workWindow.canvas, machine: local.machine, workspace: local.value.id))
             #expect(workWindow.notices.current?.text == "File is on another Machine.")
-            workWindow.openTerminalLink(.init(target: "/outside/file"), in: workWindow.canvas, machine: remote.machine,
-                                   workspace: remote.value.id, query: fixture.deck.query)
+            workWindow.openLink(.init(target: "/outside/file"),
+                                files: .workspace(place: workWindow.canvas, machine: remote.machine, workspace: remote.value.id))
             #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
-            workWindow.openTerminalLink(.init(target: "./AGENTS.md:12"), in: workWindow.canvas, machine: local.machine,
-                                   workspace: nil, query: fixture.deck.query)
+            workWindow.openLink(.init(target: "./AGENTS.md:12"),
+                                files: .workspace(place: workWindow.canvas, machine: local.machine, workspace: nil))
             #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
             #expect(workWindow.navigationGeneration == generation)
         }
     }
 
-    @Test func terminalRevealsLocalFoldersAndOutsideFilesWithoutLeavingThePage() async throws {
+    @Test func terminalLinksProbeTheSessionsMachineAndKeepTheLine() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let page = try #require(fixture.page)
+            let store = page.store
+            let work = try #require(store.projection.workID(for: page.canvas))
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
+            let workspace = remote.value.id
+            let machine = remote.machine
+            try await transport.reportWorkspace(remote.value, on: machine, for: work)
+            try await eventually { store.activeCheckout(machine: machine, workspace: workspace)?.workId == work }
+            let query = RegistryQuery(serve: { read in
+                guard case .workspaceFileRead(_, _, let path, _, _) = read else {
+                    throw RegistryQueryError("Unexpected read")
+                }
+                #expect(read == .workspaceFileRead(workspace, machine: machine, path: path, at: nil, maxBytes: 0))
+                let state: TaskFileState
+                switch path {
+                case "swift/Loopflow/Foo.swift", "swift/README.md", "swift/Package.swift", "rust/Cargo.toml":
+                    state = .truncated
+                case "swift/rust/loopflow/src/main.rs", "rust/rust/loopflow/src/main.rs", "swift/Cargo.toml":
+                    state = .missing
+                case "swift/offline.txt": throw RegistryQueryError("Machine unavailable")
+                default: throw RegistryQueryError("Unexpected path \(path)")
+                }
+                return ReadOutput("""
+                    {"path":"\(path)","issue_identifier":"Review","task_id":"work_review","state":"\(state.rawValue)",
+                     "recoveries":[],"size_bytes":0}
+                    """)
+            })
+            let window = store.fixtureWindow(for: WorkWindowID(), query: query)
+            @MainActor func click(_ target: String) {
+                let link = TerminalHyperlink(target: target, transcript: transcriptWithDirectories("rust", "swift"),
+                                             reportedDirectory: remote.value.path)
+                window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
+            }
+            for (target, path) in [("../AGENTS.md:42", "AGENTS.md"),
+                                   ("./README.md:42", "swift/README.md"),
+                                   ("./Package.swift:42", "swift/Package.swift"),
+                                   ("Cargo.toml:42", "rust/Cargo.toml"),
+                                   ("Loopflow/Foo.swift:42", "swift/Loopflow/Foo.swift"),
+                                   ("rust/loopflow/src/main.rs:42", "rust/loopflow/src/main.rs")] {
+                click(target)
+                try await eventually {
+                    window.restoringVisit.target == .file(machineId: machine, workspace: workspace,
+                                                          path: path, line: 42, revision: nil)
+                }
+            }
+            let generation = window.navigationGeneration
+            click("../../outside.txt")
+            #expect(window.notices.current?.text == "This link does not name a file inside the Workspace.")
+            #expect(window.navigationGeneration == generation)
+            click("./offline.txt")
+            try await eventually { window.notices.current?.text == "Machine unavailable" }
+            #expect(window.navigationGeneration == generation)
+        }
+    }
+
+    @Test func fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         let checkout = root.appending(path: "checkout")
         let folder = checkout.appending(path: "swift")
-        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let nested = folder.appending(path: "Loopflow")
+        try manager.createDirectory(at: nested, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: root) }
         let outside = root.appending(path: "outside.txt")
         try Data("outside".utf8).write(to: outside)
@@ -382,18 +444,31 @@ struct WorkDesktopNavigationTests {
         let workWindow = WorkStore(transport: transport, directory: root, snapshot: snapshot, localMachineId: local).window()
         let generation = workWindow.navigationGeneration
         var revealed: [String] = []
-        func open(_ target: String) throws {
-            guard case .file(let file) = TerminalHyperlink(target: target) else {
-                Issue.record("Expected a terminal file link")
+        func open(_ link: TerminalHyperlink) throws {
+            guard case .file(let file) = link else {
+                Issue.record("Expected a file link")
                 return
             }
-            try workWindow.openTerminalFile(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
+            try workWindow.openFileLink(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
-        try open("./swift")
-        try open(outside.path)
-        #expect(throws: RegistryQueryError.self) { try open("./escape") }
-        #expect(revealed == [folder, outside].map { $0.resolvingSymlinksInPath().path })
+        try open(.init(target: "./swift"))
+        try open(TerminalHyperlink(target: "./Loopflow", directories: [folder.path]))
+        try open(.init(target: "..", directories: [nested.path]))
+        #expect(throws: RegistryQueryError.self) { try open(.init(target: "../../outside.txt", directories: [folder.path])) }
+        try open(.init(path: outside.path, line: 7))
+        #expect(throws: RegistryQueryError.self) { try open(.init(target: "./escape")) }
+        #expect(revealed == [folder, nested, folder, outside].map { $0.resolvingSymlinksInPath().path })
         #expect(workWindow.navigationGeneration == generation)
+    }
+
+    @Test func repositoryScopePreservesSavedProjectsSpelling() throws {
+        var window = WorkWindowState()
+        window.portfolioRecords = .repositories
+        let data = try JSONEncoder().encode(window)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(fields["portfolioScope"] as? String == "projects")
+        let restored = try JSONDecoder().decode(WorkWindowState.self, from: data)
+        #expect(restored.portfolioRecords == .repositories)
     }
 
     @Test func flatPreferencesMigrateToOneWindowWithSharedShellTabs() throws {
@@ -634,7 +709,7 @@ struct WorkDesktopNavigationTests {
             #expect(Set(workWindow.sidebarSelection) == Set(works))
             workWindow.selectSidebarWork(works[1], ordered: ordered, extending: false, toggling: true)
             #expect(Set(workWindow.sidebarSelection) == [works[0], works[2]])
-            await workWindow.triage(.unattend)
+            await workWindow.triage(.unattend, works: workWindow.sidebarSelection)
             #expect(workWindow.store.attendedWork.intersection(works) == [works[1]])
             #expect(workWindow.sidebarSelection.isEmpty)
             #expect(workWindow.canUndoTriage)
@@ -689,7 +764,7 @@ struct WorkDesktopNavigationTests {
                 }
             }
             selectBoth()
-            await workWindow.triage(.pause)
+            await workWindow.triage(.pause, works: workWindow.sidebarSelection)
             // Only the first Work has a current Run to pause.
             #expect(await fixture.triageWrites.map(\.work) == [first])
             #expect(!workWindow.canUndoTriage)
@@ -697,7 +772,7 @@ struct WorkDesktopNavigationTests {
                 if action == "complete" && work == second { throw RegistryQueryError("There are open children.") }
             }
             selectBoth()
-            await workWindow.triage(.complete)
+            await workWindow.triage(.complete, works: workWindow.sidebarSelection)
             #expect(workWindow.sidebarSelection == [second])
             #expect(workWindow.notices.current?.text == "Complete fixture-5 · There are open children.")
             await workWindow.undoTriage()
@@ -706,93 +781,171 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func sidebarDropsStayOnTheirWorkAndSyncToTheLiveSeat() async throws {
-        let fixture = try WorkFixtureTransport()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let workWindow = WorkStore(transport: fixture, directory: directory).window()
-        var saves = await fixture.observeDraftUpdates().makeAsyncIterator()
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await workWindow.store.observe() }
-            defer { group.cancelAll() }
-            let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
-            try await awaitWorkChange {
-                workWindow.store.projection.hasLiveSession(live)
-                    && workWindow.store.projection.catalog.contains { $0.work.shortName == "fixture-5" }
-            }
-            let work = try #require(workWindow.store.projection.work(for: live))
-            let local = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
-            let link = try #require(URL(string: "https://example.com/design"))
-            let file = directory.appending(path: "Screen capture.png")
-            let text = "Take a look at this"
-            let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
-            try await workWindow.stageDrop(try await snippet.value, onto: work)
-            #expect(workWindow.canvas == .portfolio)
-            #expect(workWindow.notices.current?.text == "Staged in fixture-4 draft")
-            let open = try #require(workWindow.notices.current?.action)
-            #expect(open.title == "Open")
-            open.perform()
-            #expect(workWindow.canvas == .work(work))
-            #expect(workWindow.restoringVisit.focus == .composer)
-            let save = try #require(await saves.next(isolation: MainActor.shared))
-            #expect(save.session == live.id && save.text == text)
-            #expect(save.seat == .installation(device: "Mac"))
+    private func dropPNG() throws -> Data {
+        try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+    }
 
-            try await workWindow.stageDrop(.url(link), onto: local)
-            try await workWindow.stageDrop(.url(file), onto: local)
-            let draft = workWindow.composer(for: .work(local))
-            #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
+    @Test func rejectedSidebarDropsLeaveNoImageBehind() async throws {
+        try await withLiveFixture { workWindow, _ in
+            let projection = workWindow.store.projection
+            let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             let invalid = try #require(URL(string: "javascript:alert(1)"))
             await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await workWindow.stageDrop(.url(invalid), onto: local) }
             await #expect(throws: WorkDrop.Failure.tooLarge) {
                 try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
             }
-            let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
-            let provider = NSItemProvider()
-            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
-                reply(png, nil)
-                return nil
-            }
-            let image = try #require(WorkDrop.load(provider))
-            try await workWindow.stageDrop(try await image.value, onto: local)
-            let savedImage = try #require(draft.draft.components(separatedBy: "\n\n").last.flatMap(URL.init(string:)))
+            let png = try dropPNG()
+            try await workWindow.stageDrop(.image(png), onto: local)
+            let draft = workWindow.composer(for: .work(local))
+            let savedImage = try #require(URL(string: draft.draft))
             #expect(savedImage.isFileURL)
             #expect(try Data(contentsOf: savedImage) == png)
-
-            workWindow.composer(for: .work(work)).clear()
-            let cleared = try #require(await saves.next(isolation: MainActor.shared))
-            #expect(cleared.session == live.id && cleared.text.isEmpty)
-
-            let waitingWork = try #require(workWindow.store.projection.waiting.first?.work)
-            let answering = workWindow.composer(for: .work(waitingWork))
-            answering.edit("An unsent steer", to: WorkSteerTarget(.work(workId: waitingWork), title: "Review", machine: nil))
-            try await workWindow.stageDrop(.text("Steer with this"), onto: waitingWork)
-            #expect(answering.draft == "An unsent steer\n\nSteer with this")
+            let target = try #require(draft.draftTarget)
+            draft.edit(String(repeating: "é", count: 16_384), to: target)
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
+                try await workWindow.stageDrop(.image(png), onto: local)
+            }
+            let images = try FileManager.default.contentsOfDirectory(atPath: savedImage.deletingLastPathComponent().path)
+            #expect(images == [savedImage.lastPathComponent])
         }
     }
 
-    @Test func sidebarDropJoinsOnlyTheVisibleChatAndKeepsItsUnsentText() async throws {
+    @Test func sidebarDropsPersistBeforeOpeningTheWork() async throws {
         let fixture = try WorkFixtureTransport()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let workWindow = WorkStore(transport: fixture, directory: directory).window()
-        let work = WorkId("work")
-        let composer = workWindow.composer(for: .work(work))
-        let chat = WorkTreeProjection.SessionAddress(machine: "studio", id: "shared")
-        let other = WorkTreeProjection.SessionAddress(machine: "laptop", id: "shared")
-        let model = SessionChatModel()
-        model.draft = "Unsent text"
-        let otherModel = SessionChatModel()
-        composer.offerChatDropTarget(chat, host: UUID())
-        try await workWindow.stageDrop(.text("Look at this"), onto: work)
+        var snapshot = await fixture.snapshot()
+        for machine in snapshot.machines.keys { snapshot.machines[machine]?.stateReach = .live }
+        let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
+        let projection = workWindow.store.projection
+        let work = try #require(projection.waiting.first?.work)
+        let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+        let address = try #require(projection.primarySession(for: work))
+        let sessions = projection.chatSessions(for: .work(work))
+        let other = try #require(sessions.dropFirst().first)
+        let panes = try #require(workWindow.deck.panes(for: .work(work), sessions: sessions))
+        panes.openBeside(other, from: address)
+        let key = workWindow.deck.transcriptKey(for: address, in: projection)
+        let link = try #require(URL(string: "https://example.com/design"))
+        let file = directory.appending(path: "Screen capture.png")
+        let text = "Take a look at this"
+        let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
+        try await workWindow.stageDrop(try await snippet.value, onto: work)
+        let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+        let saved = try JSONDecoder().decode(SavedChatDraft.self, from: Data(contentsOf: url))
+        #expect(saved.text == text)
+        let id = try #require(saved.id)
+        #expect(workWindow.composer(for: .work(work)).draft.isEmpty)
 
-        await composer.consumePendingDrop(into: otherModel, at: other)
-        #expect(otherModel.draft.isEmpty)
-        await composer.consumePendingDrop(into: model, at: chat)
-        await composer.consumePendingDrop(into: model, at: chat)
-        #expect(model.draft == "Unsent text\n\nLook at this")
-        #expect(composer.pendingDrop == nil && composer.draft.isEmpty)
+        try await workWindow.stageDrop(.url(link), onto: local)
+        try await workWindow.stageDrop(.url(file), onto: local)
+        let draft = workWindow.composer(for: .work(local))
+        #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
+
+        let png = try dropPNG()
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+            reply(png, nil)
+            return nil
+        }
+        let image = try #require(WorkDrop.load(provider))
+        try await workWindow.stageDrop(.url(link), onto: work)
+        try await workWindow.stageDrop(.url(file), onto: work)
+        try await workWindow.stageDrop(try await image.value, onto: work)
+        #expect(workWindow.canvas == .portfolio)
+        #expect(workWindow.notices.current?.text == "Staged in \(projection.title(for: .work(work))) draft")
+        let reopened = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
+        let restored = await reopened.deck.transcripts.open(key, query: reopened.deck.query)
+        let parts = restored.model.draft.components(separatedBy: "\n\n")
+        #expect(Array(parts.dropLast()) == [text, link.absoluteString, file.absoluteString])
+        let imageURL = try #require(parts.last.flatMap(URL.init(string:)))
+        #expect(try Data(contentsOf: imageURL) == png)
+        #expect(restored.model.draftID == id)
+        #expect(reopened.composer(for: .work(local)).draft.isEmpty)
+
+        workWindow.deck.setMode(.tui, for: address, model: nil)
+        let open = try #require(workWindow.notices.current?.action)
+        #expect(open.title == "Open")
+        open.perform()
+        #expect(workWindow.canvas == .work(work))
+        #expect(workWindow.restoringVisit.focus == .composer)
+        #expect(workWindow.deck.mode(for: address) == .chat)
+        #expect(workWindow.deck.existingPanes(for: .work(work))?.focused == address)
+    }
+
+    @Test(arguments: [false, true])
+    func sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged: Bool) async throws {
+        try await withLiveFixture { window, _ in
+            let projection = window.store.projection
+            let work = try #require(projection.waiting.first?.work)
+            let selection = ViewAddress.Place.work(work)
+            let sessions = projection.chatSessions(for: selection)
+            let first = try #require(sessions.first)
+            let second = try #require(sessions.dropFirst().first)
+            let panes = try #require(window.deck.panes(for: selection, sessions: sessions))
+            panes.openBeside(second, from: first)
+            window.navigate(to: .init(place: selection))
+            let key = window.deck.transcriptKey(for: second, in: projection)
+            let directory = window.store.imageDirectory.deletingLastPathComponent()
+            let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let saved = try JSONEncoder().encode(SavedChatDraft(id: "D1", text: "v1", confirmed: true))
+            let corrupt = Data("damaged".utf8)
+            try (damaged ? corrupt : saved).write(to: url)
+            let composer = window.composer(for: selection)
+            composer.edit("carry", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
+            try await window.stageDrop(.text("v2"), onto: work)
+            let transcript = try #require(window.deck.transcripts.store(for: key))
+            #expect(window.deck.transcripts.store(for: window.deck.transcriptKey(for: first, in: projection)) == nil)
+            #expect(composer.draft.isEmpty)
+            if damaged {
+                let warning = try #require(transcript.draftFile.warning)
+                #expect(window.notices.current?.text.contains(warning) == true)
+                #expect(try Data(contentsOf: url) == corrupt)
+                try saved.write(to: url)
+                transcript.draftFile.retryStorage()
+            }
+            let joined = try JSONDecoder().decode(SavedChatDraft.self, from: Data(contentsOf: url))
+            #expect(joined.text == (damaged ? "carry\n\nv2\n\nv1" : "v1\n\ncarry\n\nv2"))
+            #expect(joined.id == "D1" && !joined.confirmed)
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
+                try await window.stageDrop(.text(String(repeating: "é", count: 16_384)), onto: work)
+            }
+            #expect(transcript.model.draft == joined.text)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen: Bool) async throws {
+        try await withLiveFixture { window, fixture in
+            let projection = window.store.projection
+            let work = try #require(projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let selection = ViewAddress.Place.work(work)
+            let sessions = projection.chatSessions(for: selection)
+            let address = try #require(sessions.first)
+            #expect(sessions.count == 1 && projection.primarySession(for: work) == nil)
+            let key = window.deck.transcriptKey(for: address, in: projection)
+            let directory = window.store.imageDirectory.deletingLastPathComponent()
+            let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+            try await window.stageDrop(.text("Review this"), onto: work)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+            let composer = window.composer(for: selection)
+            #expect(composer.draft == "Review this")
+
+            if endsBeforeOpen {
+                try await fixture.removeSessions(from: work)
+                try await awaitWorkChange { window.store.projection.chatSessions(for: selection).isEmpty }
+            }
+            let open = try #require(window.notices.current?.action)
+            open.perform()
+            #expect(window.canvas == selection)
+            #expect(window.composer(for: window.canvas).draft == "Review this")
+            guard !endsBeforeOpen else { return }
+
+            let transcript = await window.deck.transcripts.open(key, query: window.deck.query)
+            try composer.moveDraft(to: transcript)
+            #expect(composer.draft.isEmpty && transcript.model.draft == "Review this")
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -49,7 +49,6 @@ jobs:
         id: rust-profiles
         run: uv run python scripts/rust_profile_cache_key.py >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        id: rust-cache
         with:
           key: swift-cli-${{ steps.rust-profiles.outputs.key }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
@@ -72,7 +71,7 @@ jobs:
           swift --version
           swift build -c release --package-path swift --scratch-path "$RUNNER_TEMP/swift-release"
       - name: Build CLI for Swift transport tests
-        run: /usr/bin/time -l cargo build -p loopflow --bin lf
+        run: /usr/bin/time -l cargo build --locked -p loopflow --bin lf
       - name: Build Desktop and its tests
         # Failure locations come from #file/#line, so debug info is unnecessary.
         run: /usr/bin/time -l swift build --build-tests --package-path swift -Xswiftc -gnone
@@ -274,14 +273,42 @@ jobs:
       - name: Record Xcode source timestamps
         if: github.ref == 'refs/heads/main' && steps.xcode-cache.outputs.cache-hit != 'true'
         run: uv run python scripts/swift_cache.py save --build-system xcode
-      - name: Test the iOS app on Simulator
-        # The Pages data-path test uses a native renderer. The WebKit screenshot
-        # needs a responsive compositor and runs from .lf/qa/iphone-simulator.md.
-        run: |
-          uv run python scripts/test_ios.py \
-            -skip-testing:LoopflowiOSTests/SessionChatTests/testMobilePagesScreenshot \
-            -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
+      - name: Build the iOS app for testing
+        run: uv run python scripts/test_ios.py --action build-for-testing
         timeout-minutes: 20
+      - name: Boot the disposable iOS Simulator
+        id: ios-simulator
+        run: |
+          device=$(uv run python scripts/test_ios.py --action prepare-simulator)
+          echo "device=$device" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 5
+      - name: Test the iOS app on Simulator
+        # Keep Review behavior here. Optional captures use test_ios.py --screenshots.
+        # Keep XCTest results without collecting Simulator-wide diagnostics,
+        # which can exhaust the step's time budget after the tests finish.
+        env:
+          IOS_SIMULATOR: ${{ steps.ios-simulator.outputs.device }}
+        run: |
+          # Consume the build-for-testing output without opening the project or resolving packages again.
+          shopt -s nullglob
+          manifests=(swift/.build/ios/Build/Products/*.xctestrun)
+          if (( ${#manifests[@]} != 1 )); then
+            echo "::error::Expected exactly one prebuilt iOS test manifest"
+            exit 1
+          fi
+          xcodebuild test-without-building -xctestrun "${manifests[0]}" \
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR" \
+            -parallel-testing-enabled NO \
+            -skip-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
+            -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
+        timeout-minutes: 10
+      - name: Delete the disposable iOS Simulator
+        if: ${{ always() && steps.ios-simulator.outputs.device != '' }}
+        env:
+          IOS_SIMULATOR: ${{ steps.ios-simulator.outputs.device }}
+        run: |
+          xcrun simctl shutdown "$IOS_SIMULATOR" || true
+          xcrun simctl delete "$IOS_SIMULATOR"
       - name: Preserve iOS failure results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

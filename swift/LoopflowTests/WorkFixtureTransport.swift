@@ -646,6 +646,12 @@ actor WorkFixtureTransport: WorkTransport {
         try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
+    static func editing(_ execution: WorkExecution, _ edit: (inout [String: Any]) -> Void) throws -> WorkExecution {
+        var copy = try fields(execution)
+        edit(&copy)
+        return try decode(copy)
+    }
+
     private static func fields(_ value: some Encodable) throws -> [String: Any] {
         try cast(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)))
     }

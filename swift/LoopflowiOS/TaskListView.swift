@@ -128,7 +128,8 @@ final class TaskFeed {
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
         guard term.isEmpty else { return ([], rows) }
-        let agents = tree.agents(under: scope) { pendingChanges.apply(to: $0, readAt: tasks.readAt) }
+        let agents = pendingChanges.apply(to: tree.agents(under: scope), readAt: tasks.readAt)
+            .filter { !$0.ended && !$0.placements.isEmpty }
         return (agents, rows)
     }
 

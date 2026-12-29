@@ -53,7 +53,7 @@ fn fresh_home_sync_saves_an_unsaved_linear_issue() {
         let path = repo.to_str().unwrap();
         assert!(fixture.store.sqlite.repository_id(path).unwrap().is_none());
         assert_eq!(
-            task::task_sync(&repo, "FIX-1").unwrap(),
+            crate::ops::tracker::sync_work(&repo, "FIX-1").unwrap(),
             "FIX-1: nothing open"
         );
         let saved = fixture
@@ -198,7 +198,7 @@ fn named_work_sync_reads_every_project_page() {
             }
             provider.inventory_page_delay = Some(Duration::from_secs(3));
         }
-        crate::ops::task::task_sync(repo, task.wave_id.as_ref().unwrap().as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, task.wave_id.as_ref().unwrap().as_str()).unwrap();
         assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 2);
         assert!(runtime
             .block_on(fixture.store.get_task_by_issue("issue-450"))
@@ -217,7 +217,7 @@ fn a_hung_inventory_request_leaves_the_saved_work_readable() {
             .unwrap();
         let acquired = fixture.wave_refresh_at(&wave).unwrap();
         runtime.block_on(state.lock()).inventory_page_delay = Some(Duration::from_secs(60));
-        let error = crate::ops::task::task_sync(repo, id.as_str())
+        let error = crate::ops::tracker::sync_work(repo, id.as_str())
             .unwrap_err()
             .to_string();
         assert!(error.contains("timed out"), "{error}");
@@ -1313,7 +1313,7 @@ fn task_sync_still_adopts_a_newer_linear_state() {
             provider.issues[0]["state"] = json!({"type":"started"});
             mark_issue_updated(&mut provider.issues[0]);
         });
-        crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, task.id.as_str()).unwrap();
         let saved = runtime
             .block_on(fixture.store.get_task(&task.id))
             .unwrap()
@@ -1333,7 +1333,7 @@ fn named_work_sync_refreshes_project_inventory_without_publishing_an_issue() {
         let work = task.wave_id.as_ref().unwrap();
         runtime.block_on(state.lock()).operations.clear();
 
-        crate::ops::task::task_sync(repo, work.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, work.as_str()).unwrap();
 
         let provider = runtime.block_on(state.lock());
         assert_eq!(provider.sent("TeamChanges"), 1);
@@ -1346,7 +1346,7 @@ fn named_work_sync_refreshes_project_inventory_without_publishing_an_issue() {
 fn task_sync_publishes_saved_task_and_reuses_its_identity() {
     with_export_plan(|runtime, fixture, repo, task, state| {
         assert!(task.tracker_id.is_none());
-        let result = crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+        let result = crate::ops::tracker::sync_work(repo, task.id.as_str()).unwrap();
         let saved = runtime
             .block_on(fixture.store.get_task(&task.id))
             .unwrap()
@@ -1354,7 +1354,7 @@ fn task_sync_publishes_saved_task_and_reuses_its_identity() {
         assert!(saved.tracker_id.is_some());
         assert!(result.contains(&saved.identifier));
         assert!(!saved.identifier.starts_with("lf-"));
-        crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+        crate::ops::tracker::sync_work(repo, task.id.as_str()).unwrap();
         assert_eq!(runtime.block_on(state.lock()).creation_writes, 1);
     });
 }
@@ -1857,7 +1857,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
             let mut state = provider.lock().await;
             state.operations.clear();
         });
-        crate::ops::task::task_sync(repo, "FIX-60").unwrap();
+        crate::ops::tracker::sync_work(repo, "FIX-60").unwrap();
         let state = runtime.block_on(provider.lock());
         assert_eq!(state.sent("DeliverProjectField"), 1);
         assert_eq!(state.sent("DeliverTaskField"), 1);
@@ -2008,7 +2008,7 @@ fn connect_and_sync_upgraded_older_lf_store() {
                 .unwrap());
             assert_facts("Relinked", "Summary", "Details");
             runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Refreshed");
-            task::task_sync(&repo, work.id.as_str()).unwrap();
+            crate::ops::tracker::sync_work(&repo, work.id.as_str()).unwrap();
             assert_facts("Refreshed", "Summary", "Details");
             assert_eq!(parent().as_ref(), Some(&work.id));
         });

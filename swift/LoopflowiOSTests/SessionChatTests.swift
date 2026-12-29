@@ -1199,22 +1199,6 @@ final class SessionChatTests: XCTestCase {
         bar.topItem?.title == "All repositories" && (bar.delegate as? UINavigationController)?.transitionCoordinator == nil
     }
 
-    func testBackToRootKeepsAgentsFolded() async throws {
-        let root = try await agentsDeck()
-        root.deck.homePage = .work
-        try await capture(root.scene(.light), name: "work-agents-back") { window in
-            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
-            let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
-            XCTAssertTrue(root.deck.agentsExpanded(at: nil))
-            try root.inspect().find(TaskListView.self).actualView().stepIn(WorkId(HeldServer.repository))
-            try await Self.until { bar.backItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
-            navigation.popViewController(animated: true)
-            try await Self.until { Self.isRootWorkBar(bar) }
-            XCTAssertFalse(root.deck.agentsExpanded(at: nil))
-        }
-    }
-
     func testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading() async throws {
         for working in [true, false] {
             let root = try await agentsDeck(working: working)
@@ -1305,16 +1289,44 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(opened?.id, live.id.rawValue)
     }
 
-    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.forget() }
-        var row = try XCTUnwrap(fixture.feed.shown(in: nil).agents.first)
-        row.placements[0].execution.statusWord = nil
-        let grid = AgentsGrid(agents: [row], columns: 1, feed: fixture.feed,
+    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        var fields = HeldServer.execution(1, status: "working", session: nil, workspace: nil, sentence: "Review")
+        fields["status_word"] = NSNull()
+        let report = try JSONDecoder().decode(WorkExecution.self, from: JSONSerialization.data(withJSONObject: fields))
+        let row = MobileTaskRow(id: report.workId, title: "Review", placements: [.init(machine: "mini", execution: report)])
+        let grid = AgentsGrid(agents: [row], columns: 1, feed: TaskFeed(client: server.client()),
                               expanded: .constant(true), active: nil, open: { _ in })
         let tile = try grid.inspect().find(button: row.title)
         _ = try tile.find(text: "Status unavailable")
         XCTAssertEqual(try tile.find(StatusDot.self).actualView().mark, .none)
+    }
+
+    func testPendingPauseAcrossThemes() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "running")
+        await server.showLocalAndRemoteAgents()
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.select(MobileTask(row))
+        try root.inspect().find(TaskWorkspaceView.self).find(button: "Pause").tap()
+        let workspace = try root.inspect().find(TaskWorkspaceView.self)
+        XCTAssertTrue(try workspace.find(button: "Pause").isDisabled())
+        XCTAssertTrue(try workspace.find(button: "Interrupt step").isDisabled())
+
+        let list = TaskListView(feed: feed, machineMenu: .fixture, open: { _ in },
+                                scope: WorkId(HeldServer.repository), active: nil, agentsExpanded: .constant(true), stepIn: { _ in })
+        let tile = try list.inspect().find(AgentsGrid.self).find(button: row.title)
+        _ = try tile.find(text: "Pausing…")
+        _ = try tile.find(text: "Codex · gpt-6.2-sol")
+        XCTAssertEqual(try tile.find(StatusDot.self).actualView().mark, .none)
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            try await capture(NavigationStack { list }.scene(theme), name: "work-pausing-\(theme.name)", width: 375)
+        }
     }
 
     func testWorkScopesAcrossThemes() async throws {

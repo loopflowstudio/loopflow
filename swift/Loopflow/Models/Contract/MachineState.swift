@@ -187,9 +187,9 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let attended: Bool
     public let auto: Bool
-    public var status: WorkExecutionStatus
-    public var failed: Bool
-    public var statusWord: String?
+    public let status: WorkExecutionStatus
+    public let failed: Bool
+    public let statusWord: String?
     public let primaryRun: RunStatus?
     /// The live agent running the primary Run's current step on this Machine while this Work is working.
     public let agent: WorkAgent?

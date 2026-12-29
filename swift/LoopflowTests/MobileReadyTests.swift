@@ -26,9 +26,10 @@ struct MobileReadyTests {
         let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
         let execution = try #require(state.works.first)
         #expect(execution.sessions.first?.availability == .available)
-        var row = MobileTaskRow(id: execution.workId, title: "Change", placements: [.init(machine: "mini", execution: execution)])
+        var row = MobileTaskRow(id: execution.workId, title: "Change")
         for status: WorkExecutionStatus in [.idle, .stopped, .waiting, .working] {
-            row.placements[0].execution.status = status
+            let report = try WorkFixtureTransport.editing(execution) { $0.setExecutionStatus(status) }
+            row.placements = [.init(machine: "mini", execution: report)]
             #expect(WorkStatusFilter.allCases.filter(row.belongs).map(\.rawValue) == ["all", status.rawValue])
         }
         row.placements[0].cachedAt = state.observedAt

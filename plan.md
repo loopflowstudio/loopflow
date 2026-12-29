@@ -157,30 +157,7 @@ public extension UITextView {
 
 ## Passes
 
-### Pass 1 — Shared `keepTypedText()` helper + Mobile widening & tests
-
-Start with the highest-risk surface (iOS `UITextField` matching across `.one`, `.growing`, `.search`, `.editor`, and `.code`).
-
-- Update `swift/LoopflowDesign/Controls/VerbatimTyping.swift` with `NSTextView.keepTypedText()`, file-private `VerbatimInput` (conformed by `UITextField` and `UITextView`), public `UITextView.keepTypedText()` only, and `UITextField` matching in `Probe.editor(in:)`.
-- Remove `if lines == .editor` in `swift/LoopflowDesign/Controls/Controls.swift`.
-- Wire `ChatComposerInputIOS.makeUIView` to `view.keepTypedText()`.
-- Rename/extend `MachineThemeTests.testEditorsKeepStraightPunctuationAndProseAutocorrection` → `testInputsKeepStraightPunctuationAndProseAutocorrection` to cover raw `TextField`, raw vertical `TextField`, `InputField` `.one`, `.growing(1...6)`, `.editor`, `InputField.search`, and `InputField.code` after `becomeFirstResponder()` and `insertText(...)`, asserting all three traits (`smartQuotesType`, `smartDashesType`, `smartInsertDeleteType`) and `autocorrectionType`.
-- Add `SessionChatTests.testComposerKeepsTypedTextVerbatim` via `hostEditor` asserting all three traits are `.no`.
-- Run `uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/MachineThemeTests -only-testing:LoopflowiOSTests/SessionChatTests/testComposerKeepsTypedTextVerbatim`.
-
-### Pass 2 — Desktop wiring, headless `VerbatimTypingTests`, `DESIGN.md`, and visual verification
-
-- Wire `ChatComposerInputMac.makeNSView` to `editor.keepTypedText()`.
-- Wire `TerminalSearchBar.controlTextDidBeginEditing` to call `(field.currentEditor() as? NSTextView)?.keepTypedText()` after `applyEditorPalette()`.
-- Create `swift/LoopflowTests/VerbatimTypingTests.swift` (`#if os(macOS)`, `@Suite("Verbatim typing", .serialized) @MainActor`) containing:
-  - Moved `fieldsKeepTypedTextVerbatimWhenFocused` (`.one` and `.growing(1...6)`, keeping `editor === shared` and `isContinuousSpellCheckingEnabled`) and `editorsKeepTypedTextVerbatimAndOnlyCodeUsesMono`.
-  - New `composerKeepsTypedTextVerbatim` mounting `ChatComposerInputMac` with automatic substitutions enabled in `UserDefaults.argumentDomain` and asserting all four flags are `false`.
-  - New `#if canImport(GhosttyKit)` `terminalFindBarKeepsTypedTextVerbatim` mounting `GhosttyMetalView` + `TerminalSearchBar` headlessly in an `NSWindow`, focusing `terminal-find-field`, setting all four substitution flags `true` on `field.currentEditor()`, calling `insertText("omw", ...)`, and asserting all four flags are `false` and `terminal.searchBar.query == "omw"`.
-- Verify `DESIGN.md` still matches the built code (edited in place during `write-docs`).
-- Run:
-  - `scripts/test_desktop.sh --filter 'VerbatimTypingTests|SettingsWorkflowTests|DesignDisciplineTests|DesignRatchetTests'`
-  - `uv run python scripts/check_swift_multiplatform_boundaries.py`
-  - Screenshot inspection across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (Visual Intent below).
+- Built both passes in `2bbe444e29`. Five focused headless Desktop tests (including terminal Find), five distinct iOS Simulator tests and Swift boundaries passed. Inspected controls, selection, follow-up and New Work in Dark, Light and Terracotta under `.lf/scratch/screenshots/`. Live keyboard substitutions remain for interactive review.
 
 ## Visual Intent
 

@@ -1927,7 +1927,9 @@ pub async fn append_input(store: &SharedStore, mut next: LfSession) -> Result<Lf
     let replaced = next.captured;
     if next.provider.is_none() && replaced.is_none() {
         let agent = crate::session::pending_agent(&store.sqlite, &next, |config| {
-            crate::agent::MachineAgents::default().choose(config)
+            crate::agent::MachineAgents::default()
+                .choose(config)
+                .map(|(agent, _)| agent)
         })?;
         next.provider = Some(agent.harness.as_str().to_owned());
         next.model = agent.model;

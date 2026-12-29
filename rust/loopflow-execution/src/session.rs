@@ -10,7 +10,9 @@ pub fn conversation(
 ) -> Result<LfSession, crate::error::LoadError> {
     let skill = crate::graph::load_skill(skill, cwd)?;
     let agent = match conversation_agent(cwd, wave, &skill, |config| {
-        crate::agent::MachineAgents::default().resolve(config)
+        crate::agent::MachineAgents::default()
+            .resolve(config)
+            .map(|(agent, _)| agent)
     }) {
         Ok(agent) => Some(agent),
         // A Task can acquire its checkout before a login reaches the Machine.
@@ -54,11 +56,10 @@ fn conversation_agent(
 ) -> Result<crate::config::Agent, crate::error::LoadError> {
     let shared = crate::config::resolved_for_task(cwd, cwd, wave)?;
     let resolved = crate::config::settings::resolve(&shared.config, Some(skill))?;
-    Ok(select(&resolved.config)?.0)
+    select(&resolved.config)
 }
 
-type AgentChoice =
-    Result<(crate::config::Agent, Vec<crate::config::Agent>), crate::error::LoadError>;
+type AgentChoice = Result<crate::config::Agent, crate::error::LoadError>;
 
 /// Choose the first provider for a conversation prepared without a usable login.
 pub(crate) fn pending_agent(

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use loopflow_harness::HarnessKind;
 use loopflow_storage::session::TurnRoute;
 
+use super::AgentFallbacks;
 use crate::config::{Agent, Config};
 use crate::error::LoadError;
 
@@ -25,7 +26,7 @@ impl MachineAgents {
         &mut self,
         config: &Config,
         mode: crate::harness::Mode,
-    ) -> Result<(Agent, Vec<Agent>), LoadError> {
+    ) -> Result<(Agent, AgentFallbacks), LoadError> {
         let (agent, rest) = self.choose(config)?;
         if mode == crate::harness::Mode::Headless && crate::journal::graph_step() {
             // An explicit worker stays on its harness. Report a missing login
@@ -50,9 +51,9 @@ impl MachineAgents {
 
     /// The agent a launch binds: the first usable one, else the configured
     /// choice, whose client then says why it cannot start.
-    pub(crate) fn choose(&mut self, config: &Config) -> Result<(Agent, Vec<Agent>), LoadError> {
+    pub(crate) fn choose(&mut self, config: &Config) -> Result<(Agent, AgentFallbacks), LoadError> {
         match self.resolve(config) {
-            Err(LoadError::HarnessUnavailable(_)) => config.resolve_agents(),
+            Err(LoadError::HarnessUnavailable(_)) => AgentFallbacks::resolve_config(config),
             resolved => resolved,
         }
     }
@@ -60,17 +61,20 @@ impl MachineAgents {
     /// Keep a pinned agent exact. With preferences, start at the first
     /// usable model and retain the configured quota fallbacks behind it,
     /// unchecked: a status probe runs the client, so only the start pays one.
-    pub(crate) fn resolve(&mut self, config: &Config) -> Result<(Agent, Vec<Agent>), LoadError> {
-        let (first, rest) = config.resolve_agents()?;
-        if config.agent.is_some() {
-            return Ok((first, rest));
-        }
+    pub(crate) fn resolve(
+        &mut self,
+        config: &Config,
+    ) -> Result<(Agent, AgentFallbacks), LoadError> {
+        let (first, fallbacks) = AgentFallbacks::resolve_config(config)?;
+        let AgentFallbacks::Configured(rest) = fallbacks else {
+            return Ok((first, fallbacks));
+        };
         let mut order = std::iter::once(first).chain(rest);
         if let Some(start) = order
             .by_ref()
             .find(|agent| self.failure(agent.harness).is_none())
         {
-            return Ok((start, order.collect()));
+            return Ok((start, AgentFallbacks::Configured(order.collect())));
         }
         // A Machine may have a native login outside the portable preferences.
         // This last resort is for initial selection only, never a quota move.
@@ -81,7 +85,7 @@ impl MachineAgents {
                     model: None,
                 }
                 .with_configured_model(config);
-                return Ok((agent, Vec::new()));
+                return Ok((agent, AgentFallbacks::Configured(Vec::new())));
             }
         }
         Err(LoadError::HarnessUnavailable(
@@ -146,7 +150,7 @@ mod tests {
         let route = selection_route(&config, &agent).unwrap();
         assert_eq!(route.agent, "agy");
         assert_eq!(route.fallback_reason, Some("agent_unavailable"));
-        assert_eq!(fallbacks[0].to_string(), "codex:small");
+        assert_eq!(fallbacks.as_slice()[0].to_string(), "codex:small");
         let outside = Config {
             agents: Vec::new(),
             ..config

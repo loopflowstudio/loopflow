@@ -5,7 +5,9 @@ use std::fs;
 use std::process::Command;
 use std::time::Duration;
 
-use loopflow_execution::agent::{run_agent, AgentConfig, AgentFailure, ProcessConfig};
+use loopflow_execution::agent::{
+    run_agent, AgentConfig, AgentFailure, AgentFallbacks, ProcessConfig,
+};
 use loopflow_execution::error::CoreError;
 use loopflow_execution::harness::LaunchKind;
 use support::EnvGuard;
@@ -218,10 +220,16 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
         let launches = home.path().join("launches");
         let launch = AgentConfig {
             agent: loopflow_execution::config::Agent::parse("claude:fable").unwrap(),
-            fallback_agents: fallbacks
-                .into_iter()
-                .map(|agent| loopflow_execution::config::Agent::parse(agent).unwrap())
-                .collect(),
+            fallbacks: if case == "pinned" {
+                AgentFallbacks::Pinned(vec![])
+            } else {
+                AgentFallbacks::Configured(
+                    fallbacks
+                        .into_iter()
+                        .map(|agent| loopflow_execution::config::Agent::parse(agent).unwrap())
+                        .collect(),
+                )
+            },
             cwd: Some(home.path().to_path_buf()),
             env: BTreeMap::from([
                 ("LF_TEST_LAUNCHES".into(), launches.display().to_string()),
@@ -241,6 +249,12 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
         if stop {
             assert_ne!(result.exit_code, 0);
             assert_eq!(result.failure, Some(AgentFailure::ModelUnavailable));
+            assert_eq!(
+                result.stderr.contains("Pinned to"),
+                case == "pinned",
+                "{}",
+                result.stderr
+            );
         } else {
             assert_eq!(result.exit_code, 0, "{}", result.stderr);
             assert_eq!(result.stdout, "finished on opus");
@@ -333,7 +347,10 @@ while read -r line; do :; done
         let _directory = support::InDirectory::enter(home.path());
         let launch = AgentConfig {
             agent: loopflow_execution::config::Agent::parse("codex:gpt-6.2-astra").unwrap(),
-            fallback_agents: vec![loopflow_execution::config::Agent::parse("claude:fable").unwrap()],
+            fallbacks: AgentFallbacks::Configured(vec![loopflow_execution::config::Agent::parse(
+                "claude:fable",
+            )
+            .unwrap()]),
             cwd: Some(home.path().to_path_buf()),
             ..base_launch()
         };
@@ -450,7 +467,10 @@ while read -r line; do :; done
     let _directory = support::InDirectory::enter(home.path());
     let launch = AgentConfig {
         agent: loopflow_execution::config::Agent::parse("codex").unwrap(),
-        fallback_agents: vec![loopflow_execution::config::Agent::parse("claude").unwrap()],
+        fallbacks: AgentFallbacks::Configured(vec![loopflow_execution::config::Agent::parse(
+            "claude",
+        )
+        .unwrap()]),
         cwd: Some(home.path().to_path_buf()),
         env: BTreeMap::from([
             ("LF_TEST_RPC".into(), method.into()),

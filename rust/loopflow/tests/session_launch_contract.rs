@@ -16,11 +16,13 @@ fn rate_limited_fixture(refused: bool) -> Fixture {
     let provider = fixture.home.path().join("bin/claude");
     let mut source = fs::read_to_string(&provider).unwrap().replace(
         "    message = json.loads(sys.stdin.readline())",
-        "    with open(os.environ['HOME']+'/dispatches', 'a') as out:\n        out.write('dispatch\\n')\n    message = json.loads(sys.stdin.readline())",
+        "    with open(os.environ['HOME']+'/dispatches', 'a') as out:\n        out.write((args[args.index('--model')+1] if '--model' in args else 'claude') + '\\n')\n    message = json.loads(sys.stdin.readline())",
     ).replace(
         "    print(json.dumps({'type':'result'",
         "    print(json.dumps({'type':'rate_limit_event','rate_limit_info':{'status':'rejected','rate_limit_type':'five_hour'}}), flush=True)\n    print(json.dumps({'type':'result'",
     );
+    // Each fresh launch owns a distinct provider thread. Resumes keep its token.
+    source = source.replace("'stream-fixture'", "os.urandom(16).hex()");
     if refused {
         source = source.replace(
             "'subtype':'success','result':'done'",
@@ -88,23 +90,73 @@ fn a_graph_step_refused_on_its_pinned_agent_shows_the_message_and_waits() {
     );
     assert!(stderr.contains("Waiting until "), "{stderr}");
     // It waits before a second dispatch, never instead of the first.
-    assert_eq!(fixture.dispatches(), "dispatch\n");
+    assert_eq!(fixture.dispatches(), "opus\n");
 }
 
 #[test]
-fn headless_work_outside_a_graph_stops_at_a_usage_limit_with_the_provider_message() {
+fn exhausted_advice_respects_pin_session_and_unpinned_order() {
     let fixture = rate_limited_fixture(true);
-    let output = fixture
-        .command()
-        .args(["-b", "-a", "claude:opus", ":", "say done"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("You've hit your limit."), "{stderr}");
-    assert!(!stderr.contains("Waiting until "), "{stderr}");
-    assert_eq!(fixture.dispatches(), "dispatch\n");
+    fixture.run(&["-i", ":", "create history"]);
+    let session = fixture.session();
+    let configure = |agents: &str| {
+        fixture.repo.create_file(
+            ".lf/config.yaml",
+            &format!("agents: [{agents}]\ndiff: false\ndiff_files: false\npaste: false\n"),
+        );
+    };
+    let refused = |args: &[&str], models: &str| {
+        fs::write(fixture.home.path().join("dispatches"), "").unwrap();
+        let output = fixture.command().arg("-b").args(args).output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("You've hit your limit."), "{stderr}");
+        assert!(!stderr.contains("Waiting until "), "{stderr}");
+        assert_eq!(fixture.dispatches(), models, "{stderr}");
+        stderr
+    };
+    configure("codex:gpt-6.2-sol, codex:gpt-6.2-astra, claude:haiku");
+    for (pin, models, expected) in [
+        (
+            "claude",
+            "claude\nopus\nsonnet\nhaiku\n",
+            "pinned provider `claude` after claude, claude:opus, claude:sonnet, claude:haiku",
+        ),
+        (
+            "claude:opus",
+            "opus\n",
+            "Pinned to `claude:opus` with no fallback",
+        ),
+    ] {
+        let stderr = refused(&["-a", pin, ":", "Continue"], models);
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(stderr.contains("`-a codex`"), "{stderr}");
+        assert!(stderr.contains("remove the `-a`/`agent` pin"), "{stderr}");
+        assert!(!stderr.contains("add another agent"), "{stderr}");
+    }
+
+    let stderr = refused(&["steer", &session, "Continue"], "opus\n");
+    assert!(
+        stderr.contains("This Session does not fall back through `agents`"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("lf session restart {session} -a codex")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("add another agent"), "{stderr}");
+
+    for (agents, models) in [
+        ("claude:opus, claude:haiku", "opus\nhaiku\n"),
+        ("claude:opus", "opus\n"),
+    ] {
+        configure(agents);
+        let stderr = refused(&[":", "Continue"], models);
+        assert!(stderr.contains("add another agent to `agents`"), "{stderr}");
+        assert!(
+            !stderr.contains("Pinned to") && !stderr.contains("pinned provider"),
+            "{stderr}"
+        );
+    }
 }
 
 #[test]
@@ -117,7 +169,7 @@ fn a_turn_the_provider_finishes_succeeds_despite_a_rejected_rate_limit_event() {
         .output()
         .unwrap();
     success(&output);
-    assert_eq!(fixture.dispatches(), "dispatch\n");
+    assert_eq!(fixture.dispatches(), "opus\n");
 }
 
 struct Fixture {

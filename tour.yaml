@@ -1,10 +1,14 @@
-at: 380cfb2dde8008b4bbe239d0e3a8be48a21a0447
+at: a25c752876c56904ec5c17c0d1f77394a3a63059
 first:
   - path: docs/server.md
-    why: Intended watch fallback behavior
+    why: Watch fallback and checkout recovery contract
+  - path: docs/surfaces.md
+  - path: rust/loopflow/src/server/README.md
   - path: rust/loopflow-execution/src/observe/fs.rs
-    why: Watch readiness and fallback
+    why: Watch gating, invalidation, and test fault hook
   - path: rust/loopflow-execution/src/ops/task/workspace.rs
-    why: Task Files publish and checkout recovery
+    why: Non-blocking TaskFilesReading state machine and checkout identity
   - path: rust/loopflow/src/server/subscriptions.rs
-    why: Subscription wait handling
+    why: Async install bound, retry backoff, and stat polling
+  - path: rust/loopflow/tests/served_reads.rs
+    why: Direct and relayed refusal and checkout-move demo

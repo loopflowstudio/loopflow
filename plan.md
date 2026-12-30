@@ -102,12 +102,6 @@ Edited in place before implementation (`write-docs`):
 
 ## Deferred findings
 
-For `ship-review`; none blocks the outcome. Built review at 97a4d4d2e reran the focused suites and the two-server demo on macOS: all passed.
+For `ship-review`; none blocks the outcome. Built review at `a25c75287`: focused suites, `cargo clippy --no-deps`, and the two-server demo passed on macOS; all 9 Linux CI `rust-test` shards passed at `380cfb2dd` (including the non-root `inotify` refusal branch).
 
-- `Checkout` has no `Installing` variant and `Ended` doubles as "not looked yet" (initial state and after `retry()`). Correct today because every exit from `Watching` calls `clear()`. An explicit `Installing(CheckoutWatch)` and `Unread` would cost about twenty lines in `ops/task/workspace.rs` with no behavior change.
-- The non-root Linux branch of `files_watch_recovers_directly_and_through_one_peer_connection` (real inotify refusal naming `denied`) has only CI to run it. A failure there belongs to this Task.
-
-- The stall test holds the process-wide `observe-fs` thread for about `2s`. CI's nextest isolates processes; under plain `cargo test` a concurrent watch install in the same binary waits behind it. If that flakes, move the stall proof to `loopflow-execution` on `Cache::with_fake_watcher()` and keep only the responsiveness assertion in the server test.
-- On Linux, a refused recursive `watch_root` may leave the partial inotify watches added before the refusal; `reconcile_watches` never calls `unwatch_root` for a failed root. Check in the Pass 3 Linux run; a fix is its own small Task.
-- Gating `route_fs_events` on `Installed` also applies to held-checkout and transcript sinks. Both are rescanned by `finish_watches` at install; confirm with the existing `observe::fs::tests`.
-- Challenged and kept: `2s` bound (a healthy large Linux install can pass it and show the "still starting" callout while the tree stays browsable); `1s` stat poll over a parent watch; `CheckoutIdentity`.
+- On Linux, a refused recursive `watch_root` may leave partial `inotify` watches added before the refusal; `reconcile_watches` never calls `unwatch_root` for a failed root. Decision card on `ship-review.html` (File Task vs Drop).

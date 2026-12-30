@@ -4,7 +4,7 @@ import LoopflowMobile
 import SwiftUI
 
 struct MissingCheckoutReconnect: View {
-    let model: MobileTaskCreation
+    let model: MobileWorkCreation
     let repository: MobileRepository
     let live: Bool
     @Environment(\.theme) private var theme

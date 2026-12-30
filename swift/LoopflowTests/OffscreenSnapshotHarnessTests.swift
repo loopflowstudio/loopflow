@@ -106,7 +106,7 @@ struct OffscreenSnapshotHarnessTests {
         case restoredDraft = "Loopflow.SessionChatView · Restored draft"
         case sentDraft = "Loopflow.SessionChatView · Draft sent on another device"
         case picker = "Loopflow.HarnessModelPicker"
-        case taskRows = "Loopflow.TaskRow + Loopflow.StateView"
+        case workListRows = "Loopflow.WorkListRow + Loopflow.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
@@ -306,7 +306,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "switcher", scene: .picker,
                     viewports: [("popover", 360, 520), ("filter", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
-            Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
+            Surface(group: "mobile", name: "work-list-rows", scene: .workListRows, viewports: phoneViewport)
         ]
     }
 
@@ -1001,7 +1001,7 @@ struct OffscreenSnapshotHarnessTests {
     @MainActor
     fileprivate struct Fixtures {
         private static let liveTail = [
-            "Test Case 'TaskRowStatusTests.testWaiting' started.",
+            "Test Case 'WorkListRowStatusTests.testWaiting' started.",
             "Checking the waiting reason on the Task row…",
         ]
 
@@ -1023,7 +1023,7 @@ struct OffscreenSnapshotHarnessTests {
             case .fileAccess:
                 try machines(viewport)
             case .shortcuts: KeyboardShortcutsView()
-            case .taskRows: mobileTaskRows()
+            case .workListRows: mobileWorkListRows()
             default: EmptyView()
             }
         }
@@ -1090,7 +1090,7 @@ struct OffscreenSnapshotHarnessTests {
                 let text = "Show the reason beside the Task title."
                 let draft = ChatDraft(text: text, attachments: [
                     .quote(text: quote, source: message.key),
-                    .shell(command: "git status --short", output: " M TaskRow.swift", exitCode: 0, truncated: false)
+                    .shell(command: "git status --short", output: " M WorkListRow.swift", exitCode: 0, truncated: false)
                 ])
                 let id = "snapshot-draft"
                 model.restoreDraft(draft, id: id, confirmed: true)
@@ -1144,7 +1144,7 @@ struct OffscreenSnapshotHarnessTests {
                 let page = try #require(ReviewPage.read(file))
                 comments.syncPage(path: path, buildID: page.buildId, state: .object([:]),
                                   items: ["#1 [Iterate] Task row — keep the reason beside the title"],
-                                  composites: [PageComposite(name: "task-row-marked.png", data: Data(count: 184_000))])
+                                  composites: [PageComposite(name: "work-list-row-marked.png", data: Data(count: 184_000))])
                 comments.select(["row"], for: try #require(page.controls.first), on: page)
                 let command = item(1, .tool(name: "exec", effect: .runs, status: .completed,
                     subject: .init(kind: .command, text: "lf page show \(path)"),
@@ -1152,11 +1152,11 @@ struct OffscreenSnapshotHarnessTests {
                 return make([request, command], page: file, visible: "Open full page")
 
             case .pinnedDiff:
-                let path = "TaskRow.swift"
+                let path = "WorkListRow.swift"
                 let rawPatch = """
-                    diff --git a/TaskRow.swift b/TaskRow.swift
-                    --- a/TaskRow.swift
-                    +++ b/TaskRow.swift
+                    diff --git a/\(path) b/\(path)
+                    --- a/\(path)
+                    +++ b/\(path)
                     @@ -24,2 +24,3 @@
                     -let subtitle = task.status
                     +let subtitle = task.waitingReason
@@ -1272,22 +1272,22 @@ struct OffscreenSnapshotHarnessTests {
                         .message(body: ChatText("The row shows the waiting reason beside the Task title.")),
                         command("swift test --filter SidebarStatus", status: .failed,
                                 output: "No tests matched SidebarStatus."),
-                        command("swift test --filter TaskRowStatusTests", status: running ? .running : .completed)
+                        command("swift test --filter WorkListRowStatusTests", status: running ? .running : .completed)
                     ])
                 ])
         }
 
-        private func mobileTaskRows() -> some View {
+        private func mobileWorkListRows() -> some View {
             VStack(alignment: .leading, spacing: Spacing.lg) {
-                TaskRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
-                        status: .execution(word: "Working", mark: .hollow, sentence: nil), auto: true)
-                TaskRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
-                        identifier: "LOO-2", status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
-                TaskRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
-                        status: .unavailable("Its Machine is unreachable"))
-                TaskRow(id: "failed", title: "Verify the release build", identifier: "LOO-4",
-                        status: .execution(word: "Failed", mark: .filled(.failure), sentence: "Gate failed."))
-                TaskRow(id: "idle", title: "Update the setup guide", identifier: "LOO-5", status: nil)
+                WorkListRow(id: "running", title: "Show why a Task is waiting", identifier: "LOO-1",
+                            status: .execution(word: "Working", mark: .hollow, sentence: nil), auto: true)
+                WorkListRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
+                            identifier: "LOO-2", status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
+                WorkListRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
+                            status: .unavailable("Its Machine is unreachable"))
+                WorkListRow(id: "failed", title: "Verify the release build", identifier: "LOO-4",
+                            status: .execution(word: "Failed", mark: .filled(.failure), sentence: "Gate failed."))
+                WorkListRow(id: "idle", title: "Update the setup guide", identifier: "LOO-5", status: nil)
                 Divider()
                 StateView("No sessions yet", sentence: "Start a conversation to work through this Task.")
             }

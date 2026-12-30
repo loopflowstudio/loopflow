@@ -455,17 +455,17 @@ struct WorkPaletteTests {
         #expect(WorkTone.warning.ink(in: palette) == palette.warning)
     }
 
-    @Test @MainActor func taskRowsUseTheReportedWordAndOmitIdleStatus() throws {
+    @Test @MainActor func workListRowsUseTheReportedWordAndOmitIdleStatus() throws {
         let rows = try JSONDecoder().decode([WorkExecution].self, from: loadFixtureData("contract_work_executions.json"))
         let idle = try #require(rows.first { $0.status == .idle })
-        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(idle)).inspect()
+        let row = try WorkListRow(id: "task", title: "Draft", identifier: nil, status: WorkListRowStatus(idle)).inspect()
         #expect(try row.findAll(ViewType.Text.self).map { try $0.string() } == ["Draft"])
         #expect(row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.isEmpty)
 
         let reported = try #require(rows.first { $0.failed })
         let failed = try WorkFixtureTransport.editing(reported) { $0["status_word"] = "Xyzzy" }
         let palette = LoopflowPalette.dark
-        let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
+        let failure = try WorkListRow(id: "task", title: "Draft", identifier: nil, status: WorkListRowStatus(failed))
             .environment(\.palette, palette).inspect()
         #expect(try failure.find(text: "Xyzzy").attributes().foregroundColor() == palette.failure)
     }
@@ -480,7 +480,7 @@ struct WorkPaletteTests {
         #expect(palette.keyboardFocus != palette.selectionEdge)
         #expect(palette.keyboardFocus != palette.failure)
         for focused in [false, true] {
-            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
+            let row = WorkListRow(id: "task", title: "Draft", identifier: nil, status: .execution(word: "Waiting", mark: .filled(.warning), sentence: nil))
                 .keyboardFocusRing(focused)
                 .modifier(AppAppearance(appearance: appearance))
             let inspected = try row.inspect()

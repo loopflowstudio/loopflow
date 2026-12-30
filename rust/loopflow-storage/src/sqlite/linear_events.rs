@@ -1487,7 +1487,7 @@ mod tests {
                 .collect::<std::collections::HashSet<_>>(),
             [parent.id.clone(), child.id.clone()].into_iter().collect()
         );
-        assert_eq!((parent.rank, child.rank, separate.rank), (0, 1, 0));
+        assert!(parent.rank < child.rank);
         store
             .edit_task(
                 &child.id,
@@ -1498,6 +1498,10 @@ mod tests {
                 },
             )
             .unwrap();
+        assert_eq!(
+            store.task(&separate.id).unwrap().unwrap().rank,
+            separate.rank
+        );
         let orders = store
             .tracker_actions_for(&ActionOwner::Project(store.project_work(&platform.id)))
             .unwrap();

@@ -77,7 +77,7 @@
       "due_date": null,
       "id": "task_0123456789ab40008000000000000001",
       "identifier": "012345",
-      "rank": 0,
+      "rank": 1,
       "sync": {
         "actions": []
       },

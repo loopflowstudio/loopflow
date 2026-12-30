@@ -13,3 +13,5 @@
    - On a bound Workspace page, own-Work Sessions sort ahead of cross-bound/unbound Sessions, and `primarySession(for: workId)` promotes to index 0 when present in that Workspace so opening a Workspace mounts its primary conversation first.
 
 5. When multiple Machines report primary Sessions for a Work, choose the first live primary among the page’s actual Session addresses. A peer that sorts first must not displace the local primary.
+
+6. The Desktop index assumes a Machine lists a Session once, either unbound or under one Work. The store partitions rows that way. For duplicate addresses in a malformed frame, keep the first report. Use the existing SQLite WorkId decoder in machine_sessions. Malformed stored IDs still fail the read, with a SQLite conversion error instead of InvalidData.

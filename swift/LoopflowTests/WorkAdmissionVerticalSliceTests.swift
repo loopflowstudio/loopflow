@@ -11,13 +11,12 @@ struct WorkAdmissionVerticalSliceTests {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
-        let created = try await fixture.json([
+        let created = try await fixture.run([
             "work", "create", "--title", "Desktop admission", "--description", "Keep the plan portable", "--json",
         ])
-        let task = try #require(created["task"] as? [String: Any])
-        let work = try #require(task["id"] as? String)
-        let directory = fixture.repo.path
-        let request = RunAdmitRequest(creationId: "req-1", workId: WorkId(work), machine: nil,
+        let receipt = try RegistryQuery.decode(TaskCreateReceipt.self, from: created)
+        let work = receipt.task.id.rawValue
+        let request = RunAdmitRequest(creationId: "req-1", workId: receipt.task.id, machine: nil,
                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
         func sql(_ query: String) async throws -> String {
             try await fixture.run(["-readonly", fixture.root.appending(path: "loopflow.db").path, query],

@@ -843,7 +843,7 @@ mod tests {
                 &["machine", "draft", "expected_draft_revision"][..],
             ),
         ] {
-            let fixture = fixtures.remove(name).unwrap();
+            let mut fixture = fixtures.remove(name).unwrap();
             let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
             assert_eq!(serde_json::to_value(request).unwrap(), fixture);
             for field in fields {
@@ -852,6 +852,13 @@ mod tests {
                 assert!(
                     serde_json::from_value::<ClientMessage>(missing).is_err(),
                     "{name} requires {field}"
+                );
+            }
+            if fields.contains(&"work_id") {
+                fixture["operation"]["work_id"] = "LOO-1".into();
+                assert!(
+                    serde_json::from_value::<ClientMessage>(fixture).is_err(),
+                    "{name} accepts a selector"
                 );
             }
         }

@@ -247,7 +247,7 @@ macro_rules! writes {
                     | Self::SessionBind { work_id: Some(work), .. }
                     | Self::SessionTurnFork { work_id: Some(work), .. }
                     | Self::RunAnswer { work_id: Some(work), .. } => {
-                        super::work_route::require_peer_task(&sender.repository, work.as_str())?;
+                        super::work_route::require_peer_task(&sender.repository, work)?;
                     }
                     Self::WorkCreate { parent_id: work, .. }
                     | Self::WorkLinkAdd { work_id: work, .. }
@@ -275,7 +275,7 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::RunAdmit(request) = &self {
-                    super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
+                    super::work_route::require_peer_task(&sender.repository, &request.work_id)?;
                 }
                 self.execute(Some(sender), steering, context)
             }
@@ -1081,7 +1081,7 @@ impl Write {
                         let route = pinned_work_route(work, expected)?;
                         (!is_local_machine(expected)?).then_some(route)
                     }
-                    None => loopflow_execution::machine::task::remote_task(work.as_str(), None)?,
+                    None => super::work_route::route_to(work, None)?,
                 };
                 let Some(route) = route else {
                     return self.execute(None, steering, context);
@@ -1253,14 +1253,14 @@ impl Write {
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
-        use loopflow_execution::machine::task::{remote_ownership_writer, remote_task};
+        use loopflow_execution::machine::task::remote_ownership_writer;
         let (work, machine) = address_of!(self);
         let Some(work) = work else {
             return Ok(None);
         };
         let route = match catalog::of(self).runs {
             Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
-            Runs::OnMachineOrWork | Runs::OnSteerTarget => remote_task(work.as_str(), None)?,
+            Runs::OnMachineOrWork | Runs::OnSteerTarget => super::work_route::route_to(work, None)?,
             Runs::OnHub => remote_ownership_writer(work.as_str(), None)?,
             Runs::Here
             | Runs::AllMachines

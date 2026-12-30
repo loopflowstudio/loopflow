@@ -267,9 +267,7 @@ pub(crate) fn require_peer_work(repository: &RepositoryId, work: &WorkId) -> Res
     };
     let store = read_registry()?.ok_or_else(missing)?;
     let path = match store.steer_owner(work)? {
-        Some(SteerOwner::Task(task)) => {
-            return require_peer_task(repository, task.as_str());
-        }
+        Some(SteerOwner::Task(_)) => return require_peer_task(repository, work),
         Some(SteerOwner::Wave(wave)) => store.get_wave(&wave)?.map(|wave| wave.repo().to_string()),
         Some(SteerOwner::Repository(path)) => Some(path),
         None => None,
@@ -287,14 +285,14 @@ pub(crate) fn require_peer_work(repository: &RepositoryId, work: &WorkId) -> Res
 }
 
 /// Check the peer's Task ID belongs to the repository it addressed.
-pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result<()> {
+pub(crate) fn require_peer_task(repository: &RepositoryId, work: &WorkId) -> Result<()> {
     let missing = || {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Work {task} was not found in repository {repository}"),
+            format!("Work {work} was not found in repository {repository}"),
         )
     };
-    let id = TaskId::parse(task).map_err(|_| missing())?;
+    let id = TaskId::parse(work.as_str()).map_err(|_| missing())?;
     let store = read_registry()?.ok_or_else(missing)?;
     if !store.repository_has_task(repository, &id)? {
         return Err(missing().into());

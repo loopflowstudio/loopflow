@@ -1640,7 +1640,7 @@ fn value(value: &impl Serialize) -> anyhow::Result<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::Read;
+    use super::{Read, WorkId};
 
     #[test]
     fn protocol_p1_checkpoint_readback_distinguishes_exact_generation_outcomes() {
@@ -1733,7 +1733,7 @@ mod tests {
     #[test]
     fn peer_lookup_does_not_require_a_gateway_checkout() {
         use loopflow_execution::store::{machines, opening};
-        use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+        use loopflow_model::durable::{MachineId, RepositoryId};
 
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
@@ -1743,12 +1743,11 @@ mod tests {
         let peer = MachineId::new();
         machines::add_machine(&store, &peer, "peer-ssh", "peer").unwrap();
         let repository = RepositoryId::new();
-        let work = TaskId::new();
+        let work = WorkId::new();
         assert!(store.repository_path(&repository).unwrap().is_none());
         let machine = super::super::work_route::owner_machine(&peer).unwrap();
         assert_eq!(machine.id, peer);
-        let error =
-            super::super::work_route::require_peer_task(&repository, work.as_str()).unwrap_err();
+        let error = super::super::work_route::require_peer_task(&repository, &work).unwrap_err();
         assert_eq!(
             error
                 .downcast::<loopflow_execution::engine::Error>()
@@ -1816,7 +1815,7 @@ mod tests {
 
     #[test]
     fn receipt_argv_preserves_the_routing_work() {
-        let work = loopflow_model::id::WorkId::new();
+        let work = WorkId::new();
         let read: Read = serde_json::from_value(serde_json::json!({
             "kind": "creation.get", "creation_id": "reset", "work_id": work, "machine": null
         }))
@@ -1833,16 +1832,6 @@ mod tests {
                 "--json"
             ]
         );
-    }
-
-    #[test]
-    fn catalog_and_receipt_reject_selectors() {
-        for read in [
-            serde_json::json!({"kind":"creation.get", "creation_id":"reset", "work_id":"LOO-1", "machine":null}),
-            serde_json::json!({"kind":"harness.catalog", "refresh":false, "work_id":"LOO-1", "machine":null}),
-        ] {
-            assert!(serde_json::from_value::<Read>(read).is_err());
-        }
     }
 
     #[test]

@@ -1013,7 +1013,7 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
         ));
     }
     if let Some(work) = read.routing_work() {
-        crate::lf::commands::work_route::require_peer_task(repository, work.as_str())
+        crate::lf::commands::work_route::require_peer_task(repository, work)
             .map_err(unavailable)?;
     }
     if catalog::of(&read).runs == Runs::OnWork {
@@ -2509,7 +2509,7 @@ async fn place_server_operation(
     origin: &Origin,
 ) -> Result<Placement, Error> {
     use crate::lf::commands::work_route;
-    use loopflow_execution::machine::task::{read_registry, remote_task};
+    use loopflow_execution::machine::task::read_registry;
     use loopflow_model::contract::SteerTarget;
     use loopflow_storage::steer::SteerOwner;
     use ServerOperation::*;
@@ -2527,8 +2527,8 @@ async fn place_server_operation(
     tokio::task::spawn_blocking(move || -> anyhow::Result<Placement> {
         let local = peers.is_some();
         let resident = |machine| (machine, None);
-        let owner = |task: &str| -> anyhow::Result<_> {
-            let Some(route) = remote_task(task, None)? else {
+        let owner = |work: &loopflow_model::id::WorkId| -> anyhow::Result<_> {
+            let Some(route) = work_route::route_to(work, None)? else {
                 return Ok(None);
             };
             let machine = work_route::owner_machine(&route.machine_id)?;
@@ -2630,7 +2630,7 @@ async fn place_server_operation(
                         None
                     }
                 } else if let (true, Some(work)) = (local, work_id) {
-                    owner(work.as_str())?
+                    owner(work)?
                 } else {
                     None
                 }
@@ -2642,11 +2642,11 @@ async fn place_server_operation(
                 },
             ) => {
                 if let (Some(repo), Some(work)) = (&repository, work_id.as_ref()) {
-                    work_route::require_peer_task(repo, work.as_str())?;
+                    work_route::require_peer_task(repo, work)?;
                 }
                 match (local, machine.take(), work_id) {
                     (true, Some(id), _) => work_route::explicit_peer(&id)?.map(resident),
-                    (true, None, Some(work)) => owner(work.as_str())?,
+                    (true, None, Some(work)) => owner(work)?,
                     _ => None,
                 }
             }
@@ -2659,7 +2659,7 @@ async fn place_server_operation(
                     (true, None, SteerTarget::Work { work_id }) => {
                         let store = read_registry()?.context("Machine registry is absent")?;
                         match store.steer_owner(work_id)? {
-                            Some(SteerOwner::Task(task)) => owner(task.as_str())?,
+                            Some(SteerOwner::Task(_)) => owner(work_id)?,
                             _ => None,
                         }
                     }

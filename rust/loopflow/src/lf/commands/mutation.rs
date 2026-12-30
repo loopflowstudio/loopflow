@@ -347,8 +347,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             super::work::print(&work, json, io)
         }
         TaskCommand::Move { issue, machine, .. } => {
+            let work = super::work_route::addressed_work(issue)?;
             let ownership = loopflow_execution::ops::work_move::move_task(
-                loopflow_execution::machine::task::TaskLookup::Selector(issue),
+                &work,
                 machine,
                 None,
                 super::write::continue_work,

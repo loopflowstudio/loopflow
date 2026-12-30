@@ -196,7 +196,7 @@ struct WorkShellDockView: View {
                         onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
                             window.openLink($0, files: .workspace(place: window.canvas, machine: dock.checkout.machine,
-                                                                  workspace: dock.checkout.workspace))
+                                                                  workspace: dock.checkout.workspace, asking: window.companionWork))
                         })
                         .id(attempt)
                         .accessibilityElement(children: .contain)

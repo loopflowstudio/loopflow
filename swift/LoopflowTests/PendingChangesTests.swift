@@ -194,8 +194,8 @@ struct PendingChangesTests {
         let saved = SavedReadings(machine: "home_fixture", directory: directory)
         let (observation, joined, works, machines) = observeWork(saved)
         defer { observation.close() }
-        works.yield(.unavailable(.sentence(ServerLink.disconnected)))
-        machines.yield(.unavailable(.sentence(ServerLink.disconnected)))
+        works.yield(.unavailable(.sentence(LinkLoss.disconnected.sentence)))
+        machines.yield(.unavailable(.sentence(LinkLoss.disconnected.sentence)))
         let refresh = Task { try await observation.refresh() }
         refresh.cancel()
         await #expect(throws: CancellationError.self) { try await refresh.value }
@@ -527,16 +527,16 @@ struct PendingChangesTests {
         #expect(!changes.hasPendingRunControl(for: work))
     }
 
-    @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
-                      .cannotFindHost, .dnsLookupFailed, .timedOut])
-    func aLostLinkSendsAgainUnderTheSameRequestID(_ code: URLError.Code?) async throws {
+    @Test(arguments: [
+        RegistryQueryError(lost: .disconnected, machine: "Connection reset by peer"),
+        POSIXError(.ECONNRESET),
+        URLError(.networkConnectionLost), URLError(.notConnectedToInternet), URLError(.cannotConnectToHost),
+        URLError(.cannotFindHost), URLError(.dnsLookupFailed), URLError(.timedOut)
+    ] as [any Error])
+    func aLostLinkSendsAgainUnderTheSameRequestID(_ error: any Error) async {
         let changes = changes()
         complete(changes)
-        if let code {
-            await machine.fail(URLError(code))
-        } else {
-            await machine.fail(RegistryQueryError(ServerLink.disconnected))
-        }
+        await machine.fail(error)
         // The change sends again only after it marked the link lost.
         await machine.nextSend()
         #expect(changes.link == .blip)

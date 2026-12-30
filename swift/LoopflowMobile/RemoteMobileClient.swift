@@ -537,7 +537,7 @@ final class RemoteAttachment {
         attachDeadline?.cancel()
         attachDeadline = Task { [weak self] in
             do { try await Task.sleep(for: ServerLink.handshake) } catch { return }
-            self?.fail(ServerLink.unanswered)
+            self?.fail(LinkLoss.unanswered.sentence)
         }
         return request
     }

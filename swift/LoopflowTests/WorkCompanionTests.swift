@@ -10,15 +10,16 @@ import WebKit
 @testable import LoopflowMac
 
 @MainActor
-func sessionActions(_ window: WorkWindow, on place: ViewAddress.Place,
-                    for address: WorkTreeProjection.SessionAddress) async throws -> SessionChatActions {
+func sessionChat(_ window: WorkWindow, for address: WorkTreeProjection.SessionAddress,
+                 on place: ViewAddress.Place? = nil) async throws -> SessionChatView {
+    let place = place ?? address.place
     window.navigate(to: .init(place: place))
     let projection = window.store.projection
     let panes = try #require(window.deck.panes(for: place, sessions: projection.chatSessions(for: place)))
     panes.show(address)
     let key = window.deck.transcriptKey(for: address, in: projection)
     await window.deck.transcripts.open(key, query: window.deck.query)
-    return try WorkPage(window: window, selection: place).inspect().find(SessionChatView.self).actualView().actions
+    return try WorkPage(window: window, selection: place).inspect().find(SessionChatView.self).actualView()
 }
 
 @MainActor
@@ -102,7 +103,7 @@ struct WorkCompanionTests {
             let address = ViewAddress.Place.session(machineId: machine, id: session.id)
             window.navigate(to: .init(place: address, target: .changes()))
             host.rootView = WorkDetailView(window: window, selection: address)
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await host.waitForAX(Fixture.signature)
             #expect(await log.reads.first == .workChanges(work: work.workId, base: "parent", head: nil, machine: machine))
         }
     }
@@ -133,7 +134,7 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
+    @Test(.timeLimit(.minutes(1))) func remoteFileLinkOpensAndKeepsItsWatchThroughBinding() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let log = CheckoutReadLog()
             let query = Fixture.query { await log.append($0) }
@@ -147,30 +148,26 @@ struct WorkCompanionTests {
             let view = WorkPage(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view, width: 644, height: 670)
             defer { window.contentView = nil }
-            try await host.waitForAX("Sources")
-            let listing = ServedRead.workspaceFilesLs(remote.value.id, machine: remote.machine,
-                                                      path: ".", cursor: nil, showIgnored: false)
-            #expect(await log.reads == [listing])
-            #expect(await transport.fileWatches.isEmpty)
-
+            try await host.waitForAX(Fixture.signature)
+            #expect(await transport.fileWatches == [remote.value.id])
             try await transport.reportWorkspace(remote.value, on: remote.machine, for: work)
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await awaitWorkChange { workWindow.store.projection.workID(for: place) == work }
+            try await host.waitForAX(Fixture.signature)
             #expect(await log.reads == [
-                listing,
                 .workspaceFileRead(remote.value.id, machine: remote.machine, path: Fixture.path, at: nil, maxBytes: 1_048_576)
             ])
             #expect(await transport.fileWatches == [remote.value.id])
         }
     }
 
-    @Test(arguments: [false, true])
-    func sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound: Bool, workspaceBound: Bool) async throws {
         try await withLiveFixture(query: Fixture.query()) { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
             let work = try #require(state.works.first)
             let session = try #require(state.unboundSessions.first)
-            let workspace = try #require(sessionBound ? state.unboundWorkspaces.first : work.workspaces.first)
+            let workspace = try #require(workspaceBound ? work.workspaces.first : state.unboundWorkspaces.first)
             let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
             try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
             if sessionBound { try await transport.bindSession(session.id, on: machine, to: work.workId) }
@@ -188,18 +185,13 @@ struct WorkCompanionTests {
                 #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: "Transport.swift", limit: 20))
                 return ReadOutput(#"{"paths":["Sources/Transport.swift"],"truncated":false}"#)
             }))
-            if workspace.workId == nil {
-                #expect(window.switcher.results.isEmpty)
-                #expect(await transport.fileWatches.isEmpty)
-                let chat = try await sessionActions(window, on: address.place, for: address)
-                #expect(chat.openPage == nil && chat.readPage == nil)
-            } else {
-                window.switcher.commit(in: window)
-                try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
-                #expect(await transport.fileWatches == [workspace.id])
-                let chat = try await sessionActions(window, on: .workspace(machineId: machine, id: workspace.id), for: address)
-                #expect(chat.forkTurn == nil)
-            }
+            window.switcher.commit(in: window)
+            try await host.waitForAX(Fixture.signature)
+            #expect(await transport.fileWatches == [workspace.id])
+            let chat = try await sessionChat(window, for: address).actions
+            #expect((chat.openPage != nil) == (sessionBound || workspaceBound))
+            #expect((chat.readPage != nil) == (sessionBound || workspaceBound))
+            if !sessionBound { #expect(chat.forkTurn == nil) }
         }
     }
 
@@ -217,11 +209,10 @@ struct WorkCompanionTests {
                 return ReadOutput(#"{"paths":["README.md"],"truncated":false}"#)
             })
             let page = window.store.fixtureWindow(for: WorkWindowID(), query: query)
-            let chat = try await sessionActions(page, on: address.place, for: address)
+            let chat = try await sessionChat(page, for: address).actions
             let trigger = try #require(ChatCompletionTrigger(in: "@READ", caret: 5))
             let matches = await chat.completions?(trigger)
             #expect(matches?.candidates.first?.token == "@README.md")
-            #expect(chat.readPage == nil && chat.openPage == nil)
             page.toggleShell()
             #expect(page.shellDock?.checkout == WorkspaceAddress(workspace: workspace.id, machine: machine))
         }
@@ -235,7 +226,7 @@ struct WorkCompanionTests {
         #expect(tree.listings[""]?.value?.entries.map(\.path) == ["Sources", "README.md", "Package.swift"])
         await tree.toggle("Sources")
         let frame = try JSONDecoder().decode(TaskFilesRevision.self, from: Data("""
-            {"task_id":"work_review","machine_id":"home_studio","machine_label":null,
+            {"machine_id":"home_studio",
              "checkout":"path","revision":"1","scratch_files":[]}
             """.utf8))
         await tree.receive(.available(frame))
@@ -326,7 +317,8 @@ struct WorkCompanionTests {
         let query = Fixture.query { try await outage.read($0) }
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: files, query: query)
+            let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
+            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: checkout, query: query)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
             try await host.waitForAX("README.md")
@@ -377,7 +369,7 @@ struct WorkCompanionTests {
             workWindow.navigate(to: .init(place: place, target: .changes(machineId: machine)))
             let (window, host) = Fixture.mount(WorkDetailView(window: workWindow, selection: place))
             defer { window.contentView = nil }
-            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            let line = Fixture.signature
             try await host.waitForAX(line)
             await outage.fail(.patch)
             try await host.pressAX("Refresh changes")
@@ -407,7 +399,7 @@ struct WorkCompanionTests {
             let view = WorkDetailView(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            let line = Fixture.signature
             try await host.waitForAX(line)
             await outage.fail(.patch)
             try await host.pressAX("Refresh changes")
@@ -915,12 +907,14 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
-    static func pageTranscript(path: String) -> ChatTranscript {
+    static let designPage = ".lf/scratch/design.html"
+
+    static var pageTranscript: ChatTranscript {
         let request = ChatItem(key: .init(sourceGen: "agent", recordLocator: "0", partOrdinal: 0),
                                content: .request(from: .person, body: ChatText("Show me the design.")))
         let command = ChatItem(key: .init(sourceGen: "agent", recordLocator: "1", partOrdinal: 0),
             content: .tool(name: "exec", effect: .runs, status: .completed,
-                           subject: .init(kind: .command, text: "lf page show \(path)"),
+                           subject: .init(kind: .command, text: "lf page show \(designPage)"),
                            input: nil, output: nil, duration: nil))
         let turn = ChatTurn(key: request.key, conversation: .init(harness: "codex", agentSessionID: "agent"),
                             state: .ended, items: [request, command])
@@ -945,14 +939,24 @@ enum CompanionFixture {
     static let machine = "home_studio"
     static let path = "Sources/Transport.swift"
 
+    static let signature = "func reconnect(to machine: Machine) async throws -> Connection {"
     static let source = """
         import Foundation
 
-        func reconnect(to machine: Machine) async throws -> Connection {
+        \(signature)
             let connection = try await machine.connect()
             return try await connection.handshake()
         }
         """
+
+    static func textFile(_ path: String, content: String, recovery: String?) throws -> ReadOutput {
+        let recoveries = recovery.map {
+            [TaskFileRecovery(directory: ".git/loopflow-file-recovery/ab12/34cd", changed: true, message: $0)]
+        } ?? []
+        let file = TaskFileSnapshot(recoveries: recoveries, path: path, content: content, data: nil,
+                                    state: .text, revision: "1", readOnlyReason: nil, sizeBytes: UInt64(content.utf8.count))
+        return ReadOutput(try JSONEncoder().encode(file))
+    }
 
     static func diff(path: String?, base: String, head: String?, patch: String,
                      binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
@@ -996,9 +1000,18 @@ enum CompanionFixture {
                     {"path":"Sources/Welcome.swift","kind":"file"}]}
                     """)
             case .workspaceFileRead(_, _, let path, _, _) where path.hasSuffix(".html"):
+                let stamp = path == designPage ? """
+                    {"path":"\(path)","build_id":"design","controls":[{
+                        "kind":"choice","id":"test","label":"Which case should we test first?",
+                        "reference":"Reconnect review: ","options":[
+                            {"value":"handshake","label":"Interrupted handshake","reply":"Interrupted handshake"},
+                            {"value":"viewers","label":"Two viewers","reply":"Two viewers"}
+                        ]
+                    }]}
+                    """ : "{}"
                 let html = """
                     <!doctype html><title>Reconnect review</title>
-                    \(ReviewPageBridge.stamp){}</script>
+                    \(ReviewPageBridge.stamp)\(stamp)</script>
                     <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
                     <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
                     h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>
@@ -1009,18 +1022,9 @@ enum CompanionFixture {
                     <h2>Two viewers</h2>
                     <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
                     """
-                let file: [String: Any] = ["path": path, "issue_identifier": "LOO-12", "task_id": work.rawValue,
-                    "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+                return try textFile(path, content: html, recovery: nil)
             case .workspaceFileRead(_, _, path, _, _):
-                let recoveries: [[String: Any]] = recovery.map {
-                    [["directory": ".git/loopflow-file-recovery/ab12/34cd", "changed": true, "message": $0]]
-                } ?? []
-                let file: [String: Any] = [
-                    "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
-                    "content": source, "state": "text", "recoveries": recoveries, "size_bytes": source.utf8.count
-                ]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+                return try textFile(path, content: source, recovery: recovery)
             case .workChanges where stage == .kickoff:
                 return ReadOutput("""
                     {"identifier":"LOO-12","work_id":"work_review","base_commit":"abc","head_commit":"abc",
@@ -1043,7 +1047,7 @@ enum CompanionFixture {
                     @@ -1,5 +1,6 @@
                      import Foundation
                     \u{20}
-                     func reconnect(to machine: Machine) async throws -> Connection {
+                     \(signature)
                     -    try await machine.connect()
                     +    let connection = try await machine.connect()
                     +    return try await connection.handshake()

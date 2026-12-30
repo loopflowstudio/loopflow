@@ -66,3 +66,4 @@ swift test --package-path swift \
 - Pass `FailureText(error)` via `failure:` to `StateView` or [`InlineCallout`](../DESIGN.md#signals-swiftloopflowdesignsignals). Use `.machine(text)` for raw wire or file diagnostics. `DesignDisciplineTests` checks for direct `tone: .failure` calls and errors flattened into `.machine(error.localizedDescription)`.
 - Use `failure.line` for notices and compact labels. `StructuredError` uses the same line for `localizedDescription` so recovery guidance stays visible when text truncates.
 - Throw `RegistryQueryError("Check the connection.")` for guidance. Pass server, OS, or subprocess output via `machine:`, with or without guidance.
+- If the link drops before a reply, throw `RegistryQueryError(lost: .disconnected)`. Use `.unanswered` or `.handshakeExpired` for timeouts. Retry and watch recovery rely on the typed cause, which survives `machine:` diagnostics. Rebuilding the error from text loses that cause.

@@ -17,7 +17,7 @@ use loopflow_execution::engine::steer::{
 use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
-use loopflow_execution::machine::task::TaskLookup;
+use loopflow_execution::machine::task::task_source;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_execution::ops::work;
 use loopflow_execution::repository::location;
@@ -482,7 +482,7 @@ writes! {
         work_id: WorkId,
         machine: MachineId,
     } => loopflow_model::durable::TaskOwnership;
-    { work_id, machine } => loopflow_execution::ops::work_move::move_task(TaskLookup::Exact(work_id), machine.as_str(), None, continue_work)?,
+    { work_id, machine } => loopflow_execution::ops::work_move::move_task(work_id, machine.as_str(), None, continue_work)?,
 
     /// `lf work link add`: link a tracker Project; `null` creates one.
     #[serde(rename = "work.link.add")]
@@ -791,9 +791,8 @@ writes! {
         content,
         ..
     } => {
-        let content = super::mutation::read_task_draft(&mut content.as_bytes())?;
         let workspace = loopflow_execution::ops::workspace::live(workspace_id)?;
-        loopflow_execution::ops::task::task_save(&workspace, path, revision, &content)?
+        loopflow_execution::ops::task::task_save(&workspace.path, path, revision, content)?
     },
 
     /// `lf -b [--agent <agent>] graph <name> [message]`, started detached: the
@@ -1276,7 +1275,7 @@ impl Write {
         let auto = matches!(self, Self::WorkAuto { auto: true, .. });
         let launching = auto || matches!(self, Self::RunContinue { .. });
         let source = if auto {
-            loopflow_execution::runtime::block_on(TaskLookup::Exact(work).source())?
+            loopflow_execution::runtime::block_on(task_source(work))?
         } else {
             None
         };

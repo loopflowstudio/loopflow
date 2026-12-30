@@ -107,13 +107,18 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
     Ok(store.saved_local_machine()?.id == *id)
 }
 
+pub(super) fn local_work(selector: &str) -> Result<Option<WorkId>> {
+    let Some(store) = read_registry()? else {
+        return Ok(None);
+    };
+    resolve_task_id(&store, selector, None)
+}
+
 /// The Work a Task selector names, for an operation addressed by its ID.
 pub fn addressed_work(selector: &str) -> Result<WorkId> {
     // A bare UUID can name a tracker issue whose local ID has a task_ prefix.
-    if let Some(store) = read_registry()? {
-        if let Some(work) = store.resolve_task_id(selector, None)? {
-            return Ok(work);
-        }
+    if let Some(work) = local_work(selector)? {
+        return Ok(work);
     }
     // A peer may know Work that has not synced here yet.
     WorkId::parse(selector).map_err(|_| {
@@ -1231,12 +1236,7 @@ mod tests {
         );
         let store = std::sync::Arc::new(loopflow_execution::store::Store { sqlite: store });
         let error = loopflow_execution::runtime::block_on(
-            loopflow_execution::ops::work_move::packet::send_task(
-                &store,
-                loopflow_execution::machine::task::TaskLookup::Exact(&bare),
-                &here,
-                None,
-            ),
+            loopflow_execution::ops::work_move::packet::send_task(&store, &bare, &here, None),
         )
         .unwrap_err();
         assert_eq!(error.to_string(), format!("no Task {bare} on this Machine"));

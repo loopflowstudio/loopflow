@@ -211,7 +211,7 @@ struct ChatPageCardTests {
         var bytes = try #require(Data(base64Encoded: encoded))
         let bridge = ReviewPageBridge(comments: ReviewComments(), path: path, html: html) { path in
             reads.append(path)
-            return TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("work"), path: path,
+            return TaskFileSnapshot(recoveries: [], path: path,
                                     content: nil, data: bytes, state: .binary, revision: nil, readOnlyReason: nil,
                                     sizeBytes: UInt64(bytes.count))
         }
@@ -280,7 +280,7 @@ struct ChatPageCardTests {
 
     private func snapshot(_ stamp: String, size: UInt64? = nil) -> TaskFileSnapshot {
         let html = ReviewPageBridge.stamp + stamp + "</script>"
-        return TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("work"), path: path, content: html,
+        return TaskFileSnapshot(recoveries: [], path: path, content: html,
             data: nil, state: .text, revision: "revision", readOnlyReason: nil, sizeBytes: size ?? UInt64(html.utf8.count))
     }
 

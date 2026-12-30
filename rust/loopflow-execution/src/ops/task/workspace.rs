@@ -1,4 +1,4 @@
-//! File observation in a retained Task checkout; never prepares or starts work.
+//! File observation in a Workspace; never prepares or starts work.
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -6,11 +6,10 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::file_store;
 use crate::git::scratch;
 use crate::observe::Cache;
 use loopflow_model::durable::MachineId;
-use loopflow_model::id::WorkId;
+use loopflow_model::id::WorkspaceId;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// A scratch page or the review tour with a metadata stamp
@@ -21,15 +20,12 @@ pub struct TaskScratchFile {
     pub stamp: String,
 }
 
-/// A Task's file invalidation on this Machine. `checkout` and `revision` are
-/// null until the Task has a checkout here; `revision` moves only on working-tree
-/// or Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.
+/// Workspace file changes on this Machine. A missing checkout or ended Workspace
+/// clears both checkout and revision. Scratch stamps track pages independently
+/// of the working tree and Git metadata revision.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskFilesRevision {
-    pub task_id: WorkId,
     pub machine_id: MachineId,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub machine_label: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub checkout: Option<PathBuf>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -39,7 +35,7 @@ pub struct TaskFilesRevision {
 
 /// Follow the requested Workspace, even if its Work has other checkouts.
 pub struct TaskFilesWatch {
-    workspace: loopflow_model::id::WorkspaceId,
+    workspace: WorkspaceId,
     store: SqliteStore,
     observations: Arc<Cache>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -103,23 +99,17 @@ struct PendingPaths {
 }
 
 impl TaskFilesWatch {
-    pub fn open(
-        record: loopflow_storage::sqlite::workspaces::WorkspaceRecord,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> Result<Self> {
-        let task_id = crate::ops::workspace::file_owner(&record)?.clone();
-        let store = file_store()?;
-        let machine = crate::store::machines::local_machine(&store)?;
+    pub fn open(workspace: WorkspaceId, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+        let (store, _) = crate::ops::workspace::open_live(&workspace)?;
+        let machine_id = store.saved_local_machine()?.id;
         Ok(Self {
-            workspace: record.id,
+            workspace,
             store,
             observations: Cache::shared(),
             wake: Arc::new(wake),
             checkout: Checkout::Ended,
             current: TaskFilesRevision {
-                task_id,
-                machine_id: machine.id,
-                machine_label: machine.label,
+                machine_id,
                 checkout: None,
                 revision: None,
                 scratch_files: Vec::new(),
@@ -155,13 +145,13 @@ impl TaskFilesWatch {
         }
         // The first successful callback is the install rescan, even if
         // subsequent changes have already coalesced into the same batch.
-        if batch.paths.is_empty() && self.current.checkout.is_none() {
-            return Ok(TaskFilesReading::Installing);
-        }
-        if self.current.checkout.is_none() {
-            self.current.checkout = Some(watching.identity.path.clone());
-        }
         let checkout = &watching.identity.path;
+        if self.current.checkout.is_none() {
+            if batch.paths.is_empty() {
+                return Ok(TaskFilesReading::Installing);
+            }
+            self.current.checkout = Some(checkout.clone());
+        }
         let changes = classify_changes(checkout, &batch.paths, &mut watching.ignore_failed);
         if changes.tree {
             self.current.revision = Some(uuid::Uuid::new_v4().to_string());
@@ -184,11 +174,7 @@ impl TaskFilesWatch {
     }
 
     fn follow_record(&mut self) -> Result<()> {
-        let record = self
-            .store
-            .live_workspace(&self.workspace)?
-            .filter(|record| record.work_id.as_ref() == Some(&self.current.task_id));
-        let Some(record) = record else {
+        let Some(record) = self.store.live_workspace(&self.workspace)? else {
             self.checkout = Checkout::Ended;
             self.clear();
             return Ok(());
@@ -384,9 +370,7 @@ mod tests {
             wake: Arc::new(move || wake.send(()).unwrap()),
             checkout: Checkout::Ended,
             current: TaskFilesRevision {
-                task_id: task.id,
                 machine_id: MachineId::new(),
-                machine_label: None,
                 checkout: None,
                 revision: None,
                 scratch_files: Vec::new(),

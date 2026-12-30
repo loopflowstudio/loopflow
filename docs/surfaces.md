@@ -468,7 +468,7 @@ workflow alongside it.
   toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
   buttons, alongside the quiet `‹ <parent>` back link when scoped.
 - **Command Palette.** Press **⌘K** to search app-wide across Work,
-  Conversations, Companion modes, files in the active bound Workspace and
+  Conversations, Companion modes, files in the active Workspace and
   available commands. **Esc** returns focus to the previous pane or terminal.
   - **⌘K** lists only Work that matches directly. Exact tracker identifiers
     and Work IDs come first, ahead of recent visits and commands, before
@@ -559,19 +559,19 @@ workflow alongside it.
     or Session, Changes defaults to its Machine when the Work has a checkout
     there. Changes needs a bound Work and cannot distinguish two of its active
     Workspaces on the same Machine.
-  - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
-    filenames, click a file reference in Chat, or **⌘-click** a checkout path
-    in a Session TUI or Shell pane to jump to the cited line. The reader flags
-    binary, missing and truncated files and drafts retained after an incomplete
-    save. Files and Shell use the Session’s own live Workspace. A bound
-    Session without one falls back to its Work’s live checkouts.
+  - **Files (⌥⌘3)** works in any live Workspace, including one opened from
+    an unbound Session. Expand folders to browse, press **⌘P** or **⌘K** to
+    find a file, or follow a file reference in Chat. **⌘-click** a checkout
+    path in a Session TUI or Shell pane to jump to the cited line. The reader
+    flags binary, missing and truncated files.
 
-    You can browse and search filenames in any Workspace. Opening files,
-    following live edits and finding files through **⌘K** require a bound
-    Workspace. The Session itself can be unbound. If the file watch fails
-    or takes over two seconds to start, **Files** shows **Live updates
-    unavailable** and keeps the tree browsable. Live updates resume
-    automatically when watching recovers or a missing checkout returns.
+    Files and Shell use the Session’s own live Workspace. A bound Session
+    without one falls back to its Work’s live checkouts. Binding or unbinding
+    a Workspace keeps the file open and live updates running.
+
+    If the watch fails or takes over two seconds to start, **Files** shows
+    **Live updates unavailable** and keeps the tree browsable. Updates resume
+    automatically when the watch recovers or a missing checkout returns.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
@@ -841,15 +841,14 @@ Checkpoint · ship-review                         Steer instead
   reporting Machine. See [Loopflow Mobile](#loopflow-mobile) to check a reply
   after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
-  `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
-  includes `controls`, Chat shows its choices inline as flat selectable rows
-  beside **Open full page** (opening the compiled page inline in
-  **Companion → Review** on Desktop and Mobile). Picking an
-  option adds the same pending note to your next message and syncs selection
-  state with the full page. On Desktop, inline choices require both the
-  Session and Workspace to be bound. An unbound Session in a bound Workspace
-  shows a clickable page path. Opening a page outside the current Review
-  scope switches to the Work that owns the Workspace.
+  `lf page show` (formerly `lf page open`), Chat shows the choices from the
+  compiled page’s `#lf-page` controls. Picking one queues a note for your
+  next message. **Open full page** opens **Companion → Review** on Desktop
+  and Mobile. Choices stay in sync when Chat and Review share the same Work.
+  On Desktop, a bound Session keeps its choices even when you open Chat from
+  the unbound Workspace row. The page opens under the Session’s Work without
+  appearing in its Review list. An unbound Session shows just a clickable
+  path in a bound Workspace. If neither is bound, Chat shows no card.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N
@@ -1121,6 +1120,7 @@ Desktop’s bottom Notice bar.
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
 | A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
+| A compiled Review page (`.lf/scratch/*.html`) in Chat, TUI, or Shell | Opens **Companion → Review** for the Workspace’s Work, falling back to the Session’s or pane’s Work. Switches to that Work only if it’s outside the current Review. Without a Work, posts `Review pages need a Work.` |
 | A relative path, absolute path, or `file://…` URL inside the active Workspace (including `.page.html` sources) | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
 | A file or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |

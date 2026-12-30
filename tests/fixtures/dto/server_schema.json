@@ -16544,9 +16544,6 @@
             "null"
           ]
         },
-        "issue_identifier": {
-          "type": "string"
-        },
         "path": {
           "type": "string"
         },
@@ -16575,15 +16572,10 @@
         },
         "state": {
           "$ref": "#/$defs/TaskFileState"
-        },
-        "task_id": {
-          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
         "recoveries",
-        "issue_identifier",
-        "task_id",
         "path",
         "content",
         "data",
@@ -16605,7 +16597,7 @@
       "type": "string"
     },
     "TaskFilesRevision": {
-      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.",
+      "description": "Workspace file changes on this Machine. A missing checkout or ended Workspace\nclears both checkout and revision. Scratch stamps track pages independently\nof the working tree and Git metadata revision.",
       "properties": {
         "checkout": {
           "type": [
@@ -16615,12 +16607,6 @@
         },
         "machine_id": {
           "type": "string"
-        },
-        "machine_label": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "revision": {
           "type": [
@@ -16633,15 +16619,10 @@
             "$ref": "#/$defs/TaskScratchFile"
           },
           "type": "array"
-        },
-        "task_id": {
-          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
-        "task_id",
         "machine_id",
-        "machine_label",
         "checkout",
         "revision",
         "scratch_files"
@@ -22323,8 +22304,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 62,
-  "x-revision": 62,
+  "x-min-revision": 63,
+  "x-revision": 63,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

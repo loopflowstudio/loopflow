@@ -522,7 +522,7 @@ final class SessionChatTests: XCTestCase {
             let connected = state.connected
             PageReader(path: "sibling.html", attempt: .constant(0), away: connected ? nil : .link, load: {
                 state.reads.append(connected)
-                guard connected else { throw RegistryQueryError(ServerLink.disconnected) }
+                guard connected else { throw RegistryQueryError(lost: .disconnected) }
                 return state.reads.count == 1 ? "First reading" : "Fresh reading"
             }) { _, html in
                 Text(verbatim: html)
@@ -887,7 +887,7 @@ final class SessionChatTests: XCTestCase {
         let card = ChatPageCard(
             path: path, comments: ReviewComments(),
             read: { filePath, _ in
-                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("work"), path: filePath,
+                TaskFileSnapshot(recoveries: [], path: filePath,
                                  content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
                                  sizeBytes: UInt64(html.utf8.count))
             },
@@ -2342,7 +2342,7 @@ final class SessionChatTests: XCTestCase {
         func open() throws -> HeldServer {
             guard let server else {
                 failed = true
-                throw RegistryQueryError(ServerLink.disconnected)
+                throw RegistryQueryError(lost: .disconnected)
             }
             return server
         }

@@ -26,9 +26,9 @@ extension ViewAddress.Target {
 }
 
 extension WorkTreeProjection {
-    func boundCheckout(_ files: WorkspaceAddress?) -> WorkspaceAddress? {
-        guard let files, workID(for: files.place) != nil else { return nil }
-        return files
+    // A Session can belong to a Work while its Workspace remains unbound.
+    func pageOwner(_ files: WorkspaceAddress?, asking: WorkId?) -> WorkId? {
+        files.flatMap { workID(for: $0.place) } ?? asking
     }
 
     func checkouts(for place: ViewAddress.Place) -> [WorkspaceAddress] {

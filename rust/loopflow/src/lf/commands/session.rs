@@ -487,9 +487,10 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
             }
             let moved = match (id, task) {
                 (id, Some(task)) => {
+                    let work = super::work_route::addressed_work(task)?;
                     loopflow_execution::ops::work_move::packet::send_task(
                         &store,
-                        loopflow_execution::machine::task::TaskLookup::Selector(task),
+                        &work,
                         &to,
                         id.as_deref(),
                     )

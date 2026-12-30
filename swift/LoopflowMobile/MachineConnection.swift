@@ -139,7 +139,7 @@ final class MachineSocket: ServerCarrier, TerminalCarrier {
 
     private func connectionError(_ error: any Error) -> any Error {
         if Task.isCancelled { return CancellationError() }
-        if timedOut { return RegistryQueryError(ServerLink.unanswered) }
+        if timedOut { return RegistryQueryError(lost: .unanswered) }
         if let response = socket.response as? HTTPURLResponse, response.statusCode == 403 {
             #if targetEnvironment(simulator)
             return RegistryQueryError("Connect from a different device signed in to the Machine owner’s Tailscale account. A Simulator on the Machine itself shares its identity and cannot use this connection.")
@@ -147,7 +147,7 @@ final class MachineSocket: ServerCarrier, TerminalCarrier {
             return RegistryQueryError("Connect with the Machine owner’s Tailscale account, then try again.")
             #endif
         }
-        if closed { return RegistryQueryError(ServerLink.disconnected) }
+        if closed { return RegistryQueryError(lost: .disconnected) }
         return error
     }
 }

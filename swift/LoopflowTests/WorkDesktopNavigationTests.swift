@@ -145,6 +145,54 @@ struct WorkDesktopNavigationTests {
         #expect(projection.checkouts(for: .session(machineId: machine, id: unbound.id)) == (ended ? [] : [own]))
     }
 
+    @Test func boundChatReviewsAnUnboundWorkspaceFromEitherPlace() async throws {
+        try await withLiveFixture(query: CompanionFixture.query()) { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let task = try #require(state.works.first?.workId)
+            let session = try #require(state.unboundSessions.first)
+            let checkout = try #require(state.unboundWorkspaces.first)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
+            let workspace = ViewAddress.Place.workspace(machineId: machine, id: checkout.id)
+            try await transport.setSessionWorkspace(checkout.id, for: session.id, on: machine)
+            try await transport.bindSession(session.id, on: machine, to: task)
+            try await awaitWorkChange { window.store.projection.work(for: address) == task }
+
+            let path = CompanionFixture.designPage
+            let target = ViewAddress.Target.page(machineId: machine, workspace: checkout.id, path: path)
+            let chat = try await sessionChat(window, for: address)
+            chat.model.apply(.available(CompanionFixture.pageTranscript))
+            let (mounted, host) = CompanionFixture.mount(chat)
+            defer { mounted.contentView = nil }
+            try await host.pressAX("Two viewers")
+            #expect(window.deck.transcripts.reviewQueues[task].queued(onPage: path) == 1)
+            try await host.pressAX("Open full page")
+            #expect(window.canvas == address.place)
+            #expect(window.restoringVisit.target == target)
+
+            let (review, reader) = CompanionFixture.mount(WorkDetailView(window: window, selection: window.canvas))
+            defer { review.contentView = nil }
+            let web = try await reader.waitForReviewPage(title: "Reconnect review")
+            let answer = try await web.callAsyncJavaScript("""
+                const state = await window.webkit.messageHandlers.loopflow.postMessage({type:'ready', build_id:'design'})
+                return state?.choices.test.value
+                """, arguments: [:], in: nil, contentWorld: .page)
+            #expect(answer as? String == "viewers")
+
+            let fromWorkspace = try await sessionChat(window, for: address, on: workspace).actions
+            #expect(fromWorkspace.readPage != nil)
+            let open = try #require(fromWorkspace.openPage)
+            open(path)
+            #expect(window.canvas == .work(task))
+            #expect(window.restoringVisit.target == target)
+            window.step(.back)
+            #expect(window.canvas == workspace)
+            fromWorkspace.openLink(.page(path: path, fragment: nil))
+            #expect(window.canvas == .work(task))
+            #expect(window.restoringVisit.target == target)
+        }
+    }
+
     @Test func unboundChatOpensAReportedPageWithoutACommentQueue() async throws {
         try await withLiveFixture(query: CompanionFixture.query()) { window, transport in
             let machine = await transport.localMachine()
@@ -156,13 +204,11 @@ struct WorkDesktopNavigationTests {
             try await transport.setSessionWorkspace(checkout.id, for: session.id, on: machine)
             try await awaitWorkChange { window.store.projection.session(address.place)?.value.workspaceId == checkout.id }
 
-            let actions = try await sessionActions(window, on: address.place, for: address)
-            let key = window.deck.transcriptKey(for: address, in: window.store.projection)
-            let model = try #require(window.deck.transcripts.store(for: key)?.model)
-            #expect(model.review == nil)
-            let path = ".lf/scratch/design.html"
-            model.apply(.available(CompanionFixture.pageTranscript(path: path)))
-            let (mounted, host) = CompanionFixture.mount(SessionChatView(model: model, actions: actions))
+            let chat = try await sessionChat(window, for: address)
+            #expect(chat.model.review == nil)
+            let path = CompanionFixture.designPage
+            chat.model.apply(.available(CompanionFixture.pageTranscript))
+            let (mounted, host) = CompanionFixture.mount(chat)
             defer { mounted.contentView = nil }
             try await host.pressAX(path)
             #expect(window.canvas == .work(owner))
@@ -179,11 +225,12 @@ struct WorkDesktopNavigationTests {
             let checkout = try #require(work.workspaces.first)
             let session = try #require(bound ? work.sessions.first : state.unboundSessions.first)
             let place = ViewAddress.Place.session(machineId: machine, id: session.id)
-            let path = ".lf/scratch/design.html"
+            let path = CompanionFixture.designPage
 
             window.navigate(to: .init(place: place, target: .files))
             window.openLink(.page(path: path, fragment: "topic:7"),
-                            files: .workspace(place: place, machine: machine, workspace: checkout.id))
+                            files: .workspace(place: place, machine: machine, workspace: checkout.id,
+                                              asking: bound ? work.workId : nil))
             #expect(window.canvas == (bound ? place : .work(work.workId)))
             #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id,
                                                           path: path, fragment: "topic:7"))
@@ -204,9 +251,9 @@ struct WorkDesktopNavigationTests {
             window.navigate(to: .init(place: place, target: .files))
             let generation = window.navigationGeneration
             for workspace in [checkout.value.id, nil] {
-                window.openLink(.page(path: ".lf/scratch/design.html", fragment: nil),
-                                files: .workspace(place: place, machine: session.machine, workspace: workspace))
-                #expect(window.notices.current?.text == "Review pages require a bound Workspace.")
+                window.openLink(.page(path: CompanionFixture.designPage, fragment: nil),
+                                files: .workspace(place: place, machine: session.machine, workspace: workspace, asking: nil))
+                #expect(window.notices.current?.text == "Review pages need a Work.")
                 #expect(window.canvas == place)
                 #expect(window.restoringVisit.target == .files)
                 #expect(window.navigationGeneration == generation)
@@ -235,13 +282,10 @@ struct WorkDesktopNavigationTests {
         works[index] = try decode(row)
         snapshot.work = WorkList(works: works, revisions: list.revisions)
 
-        let path = ".lf/scratch/design.html"
+        let path = CompanionFixture.designPage
         let query = RegistryQuery(serve: { read in
             #expect(read == .workspaceFileRead(checkout.id, machine: local, path: path, at: nil, maxBytes: 1024))
-            return ReadOutput("""
-                {"path":"\(path)","task_id":"\(owner.rawValue)","issue_identifier":"LOO-12",
-                 "state":"text","content":"demo","size_bytes":4,"recoveries":[]}
-                """)
+            return try CompanionFixture.textFile(path, content: "demo", recovery: nil)
         }, operate: { operation in
             guard case .command(let write) = operation else { throw RegistryQueryError("Expected a fork command") }
             #expect(write == .sessionTurnFork(session: session.id, afterOID: "abc", task: task, machine: local))
@@ -254,11 +298,11 @@ struct WorkDesktopNavigationTests {
         let window = store.fixtureWindow(query: query)
         let address = WorkTreeProjection.SessionAddress(machine: local, id: session.id)
         let workspace = ViewAddress.Place.workspace(machineId: local, id: checkout.id)
-        let chat = try await sessionActions(window, on: workspace, for: address)
+        let chat = try await sessionChat(window, for: address, on: workspace).actions
         let fork = try #require(chat.forkTurn)
         #expect(try await fork("abc").identifier == "LOO-13")
 
-        let actions = try await sessionActions(window, on: address.place, for: address)
+        let actions = try await sessionChat(window, for: address).actions
         let read = try #require(actions.readPage)
         #expect(try await read(path, 1024).content == "demo")
         let open = try #require(actions.openPage)
@@ -524,7 +568,7 @@ struct WorkDesktopNavigationTests {
                 ] {
                     workWindow.navigate(to: .init(place: place, target: .brief))
                     workWindow.openLink(link, files: .workspace(place: place, machine: checkout.machine,
-                                                                workspace: checkout.value.id))
+                                                                workspace: checkout.value.id, asking: nil))
                     #expect(workWindow.visitFocus == .companion)
                     #expect(workWindow.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
                                                                 path: path, line: 42, revision: nil))
@@ -534,13 +578,16 @@ struct WorkDesktopNavigationTests {
             let generation = workWindow.navigationGeneration
             let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
             workWindow.openLink(.init(target: foreign),
-                                files: .workspace(place: workWindow.canvas, machine: local.machine, workspace: local.value.id))
+                                files: .workspace(place: workWindow.canvas, machine: local.machine,
+                                                  workspace: local.value.id, asking: nil))
             #expect(workWindow.notices.current?.text == "File is on another Machine.")
             workWindow.openLink(.init(target: "/outside/file"),
-                                files: .workspace(place: workWindow.canvas, machine: remote.machine, workspace: remote.value.id))
+                                files: .workspace(place: workWindow.canvas, machine: remote.machine,
+                                                  workspace: remote.value.id, asking: nil))
             #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
             workWindow.openLink(.init(target: "./AGENTS.md:12"),
-                                files: .workspace(place: workWindow.canvas, machine: local.machine, workspace: nil))
+                                files: .workspace(place: workWindow.canvas, machine: local.machine,
+                                                  workspace: nil, asking: nil))
             #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
             #expect(workWindow.navigationGeneration == generation)
         }
@@ -571,16 +618,15 @@ struct WorkDesktopNavigationTests {
                 case "swift/offline.txt": throw RegistryQueryError("Machine unavailable")
                 default: throw RegistryQueryError("Unexpected path \(path)")
                 }
-                return ReadOutput("""
-                    {"path":"\(path)","issue_identifier":"Review","task_id":"work_review","state":"\(state.rawValue)",
-                     "recoveries":[],"size_bytes":0}
-                    """)
+                let file = TaskFileSnapshot(recoveries: [], path: path, content: nil, data: nil,
+                                            state: state, revision: nil, readOnlyReason: nil, sizeBytes: 0)
+                return ReadOutput(try JSONEncoder().encode(file))
             })
             let window = store.fixtureWindow(for: WorkWindowID(), query: query)
             @MainActor func click(_ target: String) {
                 let link = TerminalHyperlink(target: target, transcript: transcriptWithDirectories("rust", "swift"),
                                              reportedDirectory: remote.value.path)
-                window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
+                window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace, asking: work))
             }
             for (target, path) in [("../AGENTS.md:42", "AGENTS.md"),
                                    ("./README.md:42", "swift/README.md"),

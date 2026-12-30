@@ -468,7 +468,7 @@ workflow alongside it.
   toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
   buttons, alongside the quiet `‹ <parent>` back link when scoped.
 - **Command Palette.** Press **⌘K** to search app-wide across Work,
-  Conversations, Companion modes, files in the selected bound Workspace and
+  Conversations, Companion modes, files in the active bound Workspace and
   available commands. **Esc** returns focus to the previous pane or terminal.
   - **⌘K** lists only Work that matches directly. Exact tracker identifiers
     and Work IDs come first, ahead of recent visits and commands, before
@@ -561,8 +561,14 @@ workflow alongside it.
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags
     binary, missing and truncated files and drafts retained after an incomplete
-    save. You can browse and search an unbound Workspace. Reading file contents
-    and following live edits require a bound Work.
+    save. A Session opens its own live Workspace directly—for example, an
+    unbound chat running in `spike` lists `spike`’s files instead of
+    `No Workspace yet`, and a bound Session narrows straight to its checkout
+    when its Work has several (falling back to the Work’s checkouts if the
+    Session’s Workspace ended). Whether you can open files, follow live edits,
+    and search files in **⌘K** follows the Workspace: any unbound Workspace
+    stays browse-and-search only, while an unbound Session inside a bound
+    Workspace can open files and follow live edits.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
@@ -616,8 +622,11 @@ workflow alongside it.
       [the page’s own notice](#keep-reading-through-a-reconnect). If a live
       Machine fails to load a page, Review shows its error verbatim.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
-  Workspace, even when unbound. If several are available, choose one when
-  prompted or switch using the Machine and branch in the Shell header.
+  Work, Workspace, or Session’s live Workspace, even when unbound—for example,
+  pressing **⌘J** on an unbound Session running in `spike` opens a shell in
+  `spike`. When a Work has several live checkouts, a Session opens its own
+  and the Work page prompts you to choose, or switch using the Machine and
+  branch in the Shell header.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
   the dock. Desktop remembers tabs per Workspace. **New shell** replaces
@@ -837,7 +846,10 @@ Checkpoint · ship-review                         Steer instead
   beside **Open full page** (opening the compiled page inline in
   **Companion → Review** on Desktop and Mobile). Picking an
   option adds the same pending note to your next message and syncs selection
-  state with the full page.
+  state with the full page. On Desktop, inline cards require the Session’s
+  Workspace to be bound to Work; when that Workspace belongs to a different
+  Work than the current page, **Open full page** switches to the owning Work’s
+  **Companion → Review**.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N
@@ -887,8 +899,10 @@ Checkpoint · ship-review                         Steer instead
   HEAD. The card then reads **Forked into \<id\>**; select it to open the
   child. The source Session and checkout are untouched. The child checkout must
   be clean, so a restore that finds changes fails and the card shows why. In the
-  primary Desktop window, **Fork** appears for local Sessions on this Mac
-  (remote Machine Sessions omit it for now).
+  primary Desktop window, **Fork** appears for local bound Sessions on this Mac
+  (unbound Sessions and remote Machine Sessions omit it) and routes to the
+  Session’s own Work and Machine even when viewed from another Work’s Workspace
+  page.
 
 #### Compose, cite, and run local commands
 
@@ -917,8 +931,9 @@ Each completed reference stays editable at the caret and travels as typed.
   iPhone continues bullets, checkboxes, numbered lists, and blockquotes.
   Press it on an empty marker to leave the list or quote, or after an opening
   code fence to insert its closing fence and type between them.
-- **Complete a reference.** `@` searches files in a local or remote Task checkout
-  with the same ranking as **⌘P**. `#` searches Work and pull requests in
+- **Complete a reference.** `@` searches files in the Session’s local or
+  remote Workspace (including unbound Sessions and unbound Workspaces) with the
+  same ranking as **⌘P**. `#` searches Work and pull requests in
   repository windows. In the primary Desktop window, it searches tracked
   Work (skipping set-aside repositories and Work, matching
   **⌘K**) and the Session checkout’s pull request. `$` searches Skills in a local

@@ -114,7 +114,7 @@ struct RepositorySetup: View {
             } details: {
                 if let hub = status.hub {
                     MetaText(status.provider?.capitalized, hub.line)
-                    if let error = hub.error { InlineCallout("Tracker unavailable", machine: error, tone: .failure) }
+                    if let error = hub.error { InlineCallout("Tracker unavailable", failure: .machine(error)) }
                 } else {
                     MetaText(status.provider?.capitalized ?? "No tracker configured")
                 }

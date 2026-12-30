@@ -26,6 +26,7 @@ dependencies = ["typer>=0.9", "pyyaml>=6.0"]
 dev = [
     "boto3",
     "cryptography>=47.0.0",
+    "pillow",
     "pyte>=0.8.2",
     "pytest>=8.0",
     "ruff>=0.8",

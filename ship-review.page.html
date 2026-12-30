@@ -1,0 +1,175 @@
+<h1>Ship Review: LOO-1003 — Pi failure classification &amp; Graph recovery</h1>
+
+<p>Headless Pi runs now classify usage limits, revoked or missing credentials, unavailable models, and transient errors from Pi's structured RPC and stderr channels—never from assistant prose—so Flow and Graph steps wait, retry, and move down <code>agents</code> with the same guarantees as Claude and Codex.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <ul>
+    <li><strong>Refusals &amp; fallback:</strong> Usage limits on Pi wait 1m then 5m in a fresh process before moving to the next agent (and enter the 5m / 15m / 30m / 60m wait cycle when the whole <code>agents</code> list is spent). Missing API keys (<code>pi_signed_out</code>) and unavailable models (<code>provider_model_unavailable</code>) move on immediately.</li>
+    <li><strong>Per-upstream credential skip:</strong> A revoked or missing key on <code>pi:anthropic/...</code> skips other <code>pi:anthropic/*</code> entries while still trying <code>pi:openai/...</code> or another harness. OpenCode follows the same rule.</li>
+    <li><strong>Transient retries:</strong> Rate limits, 529 overload, 5xx, and RPC disconnects retry in a fresh Pi process after 2s, 5s, 15s, and 30s before moving on without recording a usage refusal.</li>
+    <li><strong>Clean replay on unsaved first turns:</strong> If Pi fails before writing its JSONL session file, Graph retries replay the original skill and prompt rather than trying to resume a missing file.</li>
+    <li><strong>Loud stop on non-routable errors:</strong> Content filters, context-length errors, extension failures (<code>pi_extension_error</code>), malformed RPC JSON (<code>pi_protocol_error</code>), and assistant prose quoting limit phrases never trigger fallback or retry.</li>
+  </ul>
+
+  <p>Run-log lines produced when Pi falls back across upstream providers or harnesses:</p>
+  <pre><code>pi:anthropic/claude-sonnet-4-6: provider usage limit after 2 retries (provider_usage_limit: 400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}); continuing on pi:openai/gpt-5
+# implement went on under pi:openai/gpt-5 after: pi_signed_out: No API key found for anthropic.</code></pre>
+
+  <p>Try it against the recorded Pi 1.3.0 / 1.12.0 RPC fixtures or configure a multi-provider order:</p>
+  <pre><code>lf set --global agents pi:anthropic/claude-sonnet-4-6,pi:openai/gpt-5,claude
+cargo test -p loopflow --test agent_tests pi_</code></pre>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="classify" title="pi_decode::classify" kicker="Failure · 8 variants" diff="added">Single classifier for RPC errors, prompt rejections, and startup stderr.</lf-node>
+        <lf-node key="turn" title="pi_decode::Turn" kicker="TurnError · settle · redact" diff="changed">Sanitizes errors, clears recovered retries, emits Error before TurnCompleted.</lf-node>
+        <lf-node key="driver" title="pi::Driver" kicker="startup_state · is_file" diff="changed">Captures startup stderr, gates SessionObserved on disk, maps Pi codes.</lf-node>
+        <lf-node key="retry" title="_run_with_retries" kicker="shares_credential" diff="changed">Scopes credential skips to the failing upstream provider.</lf-node>
+        <lf-tier label="Decode">classify turn</lf-tier>
+        <lf-tier label="Transport">driver</lf-tier>
+        <lf-tier label="Routing">retry</lf-tier>
+        <lf-edge from="classify" to="turn" dir="forward" diff="added"/>
+        <lf-edge from="turn" to="driver" dir="forward" diff="changed"/>
+        <lf-edge from="driver" to="retry" dir="forward" diff="changed"/>
+      </lf-map>
+    </div>
+    <div>
+      <section data-panel="node:classify">
+        <h3><code>loopflow_harness::pi_decode::classify</code></h3>
+        <p>One pure classifier maps provider HTTP+JSON and Pi SDK diagnostics into an 8-variant <code>#[non_exhaustive]</code> <code>Failure</code> enum ordered so refusals take precedence over secondary transport lines via <code>Iterator::min</code>, and HTTP status codes match only in structured status positions (never bare numbers inside prose):</p>
+        <lf-file path="rust/loopflow-harness/src/pi_decode/failure.rs" lines="1-48"></lf-file>
+      </section>
+
+      <section data-panel="node:turn">
+        <h3><code>Turn</code> settlement &amp; redaction</h3>
+        <p><code>TurnError::new</code> runs every Pi error through <code>redact::sanitize_error_message</code> (extended in <code>redact.rs</code> to scrub <code>Incorrect API key provided: &lt;key&gt;</code>). <code>Turn</code> keeps only the latest error, clears it on <code>auto_retry_end { success: true }</code> or interrupt, and emits a single <code>ConversationEvent::Error</code> right before <code>TurnCompleted</code> when settled as <code>Failed</code>:</p>
+        <lf-diff path="rust/loopflow-harness/src/pi_decode.rs" lines="12-45">
+          <lf-note line="26">All TurnErrors—model errors, prompt rejections, startup stderr, and disconnects—sanitize secrets before entering events, logs, or SQLite.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-harness/src/pi_decode.rs" lines="260-360">
+          <lf-note line="267">Recovered internal Pi retries clear the pending error so no spurious Error event reaches the driver.</lf-note>
+          <lf-note line="347">Error emits immediately before TurnCompleted so drive::run captures the classified failure before breaking out of its event loop.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:driver">
+        <h3><code>pi::Driver</code> — startup stderr, disk-gated session &amp; code split</h3>
+        <p><code>startup_state</code> reads up to 4 KiB of stderr concurrently with <code>get_state</code>, drains up to 1s on non-timeout startup exits (catching fast <code>--model</code> rejections that race <code>BrokenPipe</code>), and hands remaining stderr to <code>spawn_stderr_logger</code> once started. Both <code>Driver::agent_session()</code> and <code>State::record()</code> gate on <code>Path::is_file()</code> so uncreated reserved paths never poison retries:</p>
+        <lf-diff path="rust/loopflow-execution/src/harness/pi.rs" lines="33-60">
+          <lf-note line="47">SessionObserved fires once when Pi first persists its JSONL file on disk—at start for resumed threads, or during the first turn for fresh launches.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/harness/pi.rs" lines="334-376">
+          <lf-note line="358">Post-startup stderr continues draining to tracing::debug! via spawn_stderr_logger.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/harness/pi.rs" lines="730-742">
+          <lf-note line="732">Explicit stop codes bypass text classification so extension/protocol/dialog failures never accidentally retry.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:retry">
+        <h3>Per-upstream credential skip in <code>_run_with_retries</code></h3>
+        <p>For <code>Pi</code> and <code>OpenCode</code>, <code>shares_credential</code> compares the upstream prefix before <code>/</code> (and groups unqualified models together), letting a revoked Anthropic key fall back to <code>pi:openai/...</code> while skipping remaining <code>pi:anthropic/*</code> entries:</p>
+        <lf-diff path="rust/loopflow-execution/src/agent/mod.rs" lines="905-912"></lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/agent/mod.rs" lines="980-996">
+          <lf-note line="993">Single-provider harnesses (Claude, Codex, Antigravity) still skip the whole harness on revoked/missing credentials.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+
+  <h3>Key contracts &amp; error codes</h3>
+  <p>No SQLite schema migrations or Wire DTO changes. Future work builds on <code>loopflow_harness::pi_decode::{Failure, TurnError, classify}</code> and these Run-log / <code>history.db</code> codes:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Code</th>
+        <th><code>AgentFailure</code></th>
+        <th>Graph step behavior</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>provider_usage_limit</code></td>
+        <td><code>UsageLimit</code></td>
+        <td>Wait 1m, 5m (fresh process), move to next agent; 5m/15m/30m/60m cycle when all entries spent</td>
+      </tr>
+      <tr>
+        <td><code>provider_credential_invalidated</code></td>
+        <td><code>CredentialInvalidated</code></td>
+        <td>Wait 1m, 5m, skip entries where <code>shares_credential</code> holds, try next upstream/harness</td>
+      </tr>
+      <tr>
+        <td><code>pi_signed_out</code></td>
+        <td><code>SignedOut</code></td>
+        <td>Skip immediately without waiting to next non-sharing upstream/harness (recorded as <code>provider_credential_invalidated</code> fallback reason)</td>
+      </tr>
+      <tr>
+        <td><code>provider_model_unavailable</code></td>
+        <td><code>ModelUnavailable</code></td>
+        <td>Move immediately to next <code>agents</code> entry</td>
+      </tr>
+      <tr>
+        <td><code>provider_capacity</code>, <code>provider_rate_limit</code>, <code>provider_unavailable</code>, <code>provider_transport</code>, <code>pi_disconnected</code></td>
+        <td><code>Capacity</code> / <code>RateLimit</code> / <code>Unavailable</code> / <code>Transport</code></td>
+        <td>Retry same Pi agent after 2s, 5s, 15s, 30s in a fresh process, then move on without recording a usage refusal</td>
+      </tr>
+      <tr>
+        <td><code>pi_model_error</code>, <code>pi_extension_error</code>, <code>pi_protocol_error</code>, <code>pi_empty_turn</code>, <code>unanswered_question</code></td>
+        <td><code>None</code></td>
+        <td>Stop immediately with Pi's sanitized error</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="tradeoffs-security">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>Did not call Pi's <code>set_auto_retry</code> RPC command:</strong> Probing Pi 1.3.0 and 1.12.0 showed <code>set_auto_retry</code> writes to global <code>~/.pi/agent/settings.json</code>. Loopflow leaves Pi's internal retry setting untouched and runs its own 4-retry transient schedule (2s, 5s, 15s, 30s) in fresh processes, matching Codex (~2m worst case if an upstream stays down).</li>
+    <li><strong>Structured channels only, fail-closed on unknown text:</strong> Classification never reads assistant answer prose and never guesses on unrecognized error text (falling back to <code>pi_model_error</code> so new provider phrasings surface loudly).</li>
+    <li><strong>Boundary choices on auth &amp; Google 429s:</strong> Missing API keys (<code>No API key found</code> / <code>No models available</code>) skip immediately as <code>SignedOut</code>, while HTTP 401, Google 400 <code>API_KEY_INVALID</code>, and expired OAuth wait 1m + 5m as <code>CredentialInvalidated</code>. Bare Google <code>429 RESOURCE_EXHAUSTED</code> retries as <code>RateLimit</code>; explicit quota/allowance exhaustion classifies as <code>UsageLimit</code>.</li>
+    <li><strong>Security &amp; review scope:</strong> All Pi errors pass through <code>redact::sanitize_error_message</code> (including OpenAI's <code>Incorrect API key provided:</code> format) before reaching events, logs, or SQLite. No credential forwarding, auth storage, telemetry, server auth, or release/install code changed, so <code>lf security-review</code> is not required.</li>
+  </ul>
+</section>
+
+<section data-region="fixed-here">
+  <h2>Fixed here</h2>
+  <ul>
+    <li><code>30d843db0</code> — Restored post-startup Pi stderr logging via <code>spawn_stderr_logger(stderr, "pi", None)</code> in <code>rust/loopflow-execution/src/harness/pi.rs</code> instead of draining to <code>tokio::io::sink()</code>.</li>
+    <li><code>30d843db0</code> — Removed the stale "does not support cross-harness history transfer" clause from the Pi section of <code>docs/config.md</code> (<code>conversation_log.rs</code> already reads Pi transcripts).</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings &amp; open questions</h2>
+
+  <lf-component name="decision" id="d1" title="1. Pi double-layer transient retry latency (~2m worst case)" recommendation="Drop">
+    <p>Because Pi's <code>set_auto_retry</code> mutates <code>~/.pi/agent/settings.json</code>, Pi's default 3 internal retries (~14s) run inside each of Loopflow's 4 fresh-process transient retries (~52s of delays), capping persistent-outage fallback at ~2m (same shape as Codex). Keeping standard <code>TRANSIENT_RETRY_DELAYS</code> avoids a Pi-specific retry flag and recovers from stale connections on single-agent runs.</p>
+    <p><strong>Choices:</strong> <code>1a</code> Drop — keep Codex-parity ~2m budget and revisit only if Pi adds a session-scoped retry flag or ~2m hurts in practice. <code>1b</code> File Task — cap Loopflow's transient retries for Pi.</p>
+    <button data-lf='{"kind":"work.create","title":"Cap Loopflow transient retries when Pi already retried internally"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="d2" title="2. Per-upstream-provider refusal_waits and refusal-table scoping" recommendation="Drop">
+    <p><code>shares_credential</code> now distinguishes <code>pi:anthropic/...</code> from <code>pi:openai/...</code> on revoked or missing credentials, but <code>refusal_waits</code> and <code>agent_limit_recoveries.provider</code> remain keyed by <code>HarnessKind::Pi</code>. If <code>pi:anthropic/...</code> spends the 1m + 5m refusal waits and falls back to <code>pi:openai/...</code>, a usage limit on <code>pi:openai/...</code> moves on immediately instead of taking a fresh pair of waits. Full upstream provider identity is already scoped to <strong>LOO-760</strong>.</p>
+    <p><strong>Choices:</strong> <code>2a</code> Drop — keep keyed by <code>HarnessKind</code> until LOO-760 lands. <code>2b</code> File Task — split per-upstream <code>refusal_waits</code> ahead of LOO-760.</p>
+    <button data-lf='{"kind":"work.create","title":"Scope refusal_waits by upstream provider for multi-provider Pi and OpenCode"}'>File Task</button>
+  </lf-component>
+
+  <h3>Dropped (no card)</h3>
+  <ul>
+    <li><strong>Unclassified Pi startup stderr reusing <code>pi_model_error</code>:</strong> Non-empty unclassified startup errors (such as bad CLI flags) already stop without retry; adding a separate <code>pi_startup_error</code> code adds wire vocabulary with no behavioral difference.</li>
+    <li><strong>Unprobed third-party OpenAI-compatible gateways behind Pi:</strong> Unrecognized phrasing intentionally stops as <code>pi_model_error</code> until real payloads are observed.</li>
+  </ul>
+
+  <h3>Open questions</h3>
+  <ol>
+    <li><strong>Retry budget (<code>1a</code> / <code>1b</code>):</strong> Is ~2m worst-case fallback latency on a persistently down Pi upstream acceptable alongside Codex, or should a follow-up trim Loopflow's retries on Pi?</li>
+    <li><strong>Refusal-wait keying (<code>2a</code> / <code>2b</code>):</strong> Leave <code>refusal_waits</code> keyed by <code>HarnessKind</code> for LOO-760, or scope it by upstream provider sooner?</li>
+    <li><strong>Classification boundary (<code>3a</code> / <code>3b</code>):</strong> Keep bare Google <code>429 RESOURCE_EXHAUSTED</code> as retryable <code>RateLimit</code> and missing API keys as immediate-skip <code>SignedOut</code> (<code>3a</code>), or treat either as a refusal wait (<code>3b</code>)?</li>
+  </ol>
+</section>

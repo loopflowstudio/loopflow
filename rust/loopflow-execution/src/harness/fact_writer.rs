@@ -827,6 +827,35 @@ mod tests {
     }
 
     #[test]
+    fn a_question_survives_the_providers_final_status() {
+        for file in [
+            "claude_question.ndjson",
+            "codex_request_user_input.jsonl",
+            "codex_async_question.jsonl",
+        ] {
+            let (_home, store, attachment) = attached(false);
+            let mut writer = writer(&store, &attachment);
+            if file.starts_with("claude") {
+                claude_turn(&mut writer, trace(file));
+            } else {
+                let mut decoder = CodexDecoder::default();
+                for rpc in trace(file) {
+                    writer.record(&decoder.decode(&rpc, None)).unwrap();
+                }
+            }
+            let turns = receipts(&store);
+            assert_eq!(turns.len(), 1, "{file}");
+            assert_eq!(turns[0].status.as_deref(), Some("failed"), "{file}");
+            let error = turns[0].error.as_ref().unwrap();
+            assert_eq!(error["code"], "unanswered_question");
+            assert!(error["message"]
+                .as_str()
+                .unwrap()
+                .ends_with("Do you prefer red or blue?"));
+        }
+    }
+
+    #[test]
     fn a_claude_turn_retains_its_tool_results() {
         let (_home, store, attachment) = attached(false);
         claude_turn(

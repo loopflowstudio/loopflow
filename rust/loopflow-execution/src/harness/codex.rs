@@ -1194,7 +1194,11 @@ impl super::Launcher for loopflow_harness::Codex {
     fn terminal_error(&self, code: &str) -> bool {
         matches!(code, "codex_disconnected" | "codex_dispatch_rejected")
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         crate::agent::codex_failure(code, message)
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {

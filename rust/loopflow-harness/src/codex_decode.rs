@@ -10,6 +10,7 @@ use crate::fact::{self, Decoded, ProviderFact, ProviderTurn, Signal};
 use crate::lf_tag::LfTagParser;
 use loopflow_model::chat::types::{
     ConversationEvent, ConversationItem, FileEdit, ItemDelta, Lifecycle, TurnUsage,
+    UNANSWERED_QUESTION,
 };
 use loopflow_model::id::AgentSessionId;
 
@@ -323,6 +324,7 @@ struct Turn {
     started: bool,
     request: Option<String>,
     attributed: bool,
+    unanswered_question: Option<String>,
     response_prefix: String,
     response_previewed: bool,
 }
@@ -365,6 +367,16 @@ impl CodexDecoder {
     /// Mark the open turn when this driver is interrupted before Codex replies.
     pub fn interrupt_pending(&mut self, thread: AgentSessionId) -> Option<Decoded> {
         let turn = self.display.current_turn.take()?;
+        if let Some(message) = self
+            .turns
+            .get(&turn)
+            .and_then(|t| t.unanswered_question.as_deref())
+        {
+            return Some(fact::question_failure(
+                Some(ProviderTurn { thread, turn }),
+                message,
+            ));
+        }
         Some(
             ProviderFact::TurnCompleted {
                 turn: Some(ProviderTurn { thread, turn }),
@@ -398,17 +410,43 @@ impl CodexDecoder {
             .as_str()
             .or(result["thread"]["id"].as_str())
             .map(AgentSessionId::from);
-        if let Some(thread) = thread.cloned().or(observed_thread.clone()) {
-            if observed_thread.is_none_or(|observed| observed == thread) {
-                self.receipts(rpc, &thread, request, &mut out);
+        let selected = thread.or(observed_thread.as_ref()).filter(|thread| {
+            observed_thread
+                .as_ref()
+                .is_none_or(|observed| observed == *thread)
+        });
+        if let Some(thread) = selected {
+            // Async questions also carry the raw question as final-answer text.
+            // Display only the sanitized error, once across both item events.
+            if let Some(asked) = question(method, params) {
+                out.extend(self.record_question(params, &asked));
+                return out;
             }
+            self.receipts(rpc, thread, request, &mut out);
         }
-        // A server request (method and id) asks the client something; it is
-        // answered by the driver, not displayed.
         if !method.is_empty() && rpc.get("id").is_none() {
-            process_notification(method, params, &mut self.display, &mut out);
+            let question_failed =
+                method == "turn/completed" && self.failed_question(params).is_some();
+            process_notification(method, params, &mut self.display, &mut out, question_failed);
         }
         out
+    }
+
+    fn record_question(&mut self, params: &Value, asked: &str) -> Option<Decoded> {
+        let id = extract_turn_id(params).or_else(|| self.display.current_turn.clone())?;
+        let observed = self.observe(&id);
+        if observed.unanswered_question.is_some() {
+            return None;
+        }
+        let message =
+            crate::redact::sanitize_error_message(&fact::unanswered_question("Codex", asked));
+        observed.unanswered_question = Some(message.clone());
+        Some(error_event(UNANSWERED_QUESTION, message))
+    }
+
+    fn failed_question(&self, params: &Value) -> Option<&str> {
+        let id = params["turn"]["id"].as_str()?;
+        self.turns.get(id)?.unanswered_question.as_deref()
     }
 
     fn observe(&mut self, turn: &str) -> &mut Turn {
@@ -436,6 +474,15 @@ impl CodexDecoder {
             turn: turn.to_owned(),
         };
         let turn = extract_turn_id(params);
+        if method == "turn/completed" {
+            if let (Some(id), Some(message)) = (&turn, self.failed_question(params)) {
+                if turn == self.active_turn {
+                    out.push(ProviderFact::Activity(Signal::Yielded(false)).into());
+                }
+                out.push(fact::question_failure(Some(provider_turn(id)), message));
+                return;
+            }
+        }
         let mut signals = Vec::new();
         if method == "turn/started" {
             if let Some(turn) = turn
@@ -569,6 +616,23 @@ fn completion(thread: &AgentSessionId, turn: &Value, out: &mut Vec<Decoded>) {
     );
 }
 
+fn question(method: &str, params: &Value) -> Option<String> {
+    let item = &params["item"];
+    match method {
+        "item/tool/requestUserInput" => Some(fact::question_text(params)),
+        "mcpServer/elicitation/request" => {
+            Some(params["message"].as_str().unwrap_or_default().to_owned())
+        }
+        "item/started" | "item/completed"
+            if item["type"] == "agentMessage"
+                && item["questions"].as_array().is_some_and(|q| !q.is_empty()) =>
+        {
+            Some(fact::question_text(item))
+        }
+        _ => None,
+    }
+}
+
 /// What one app-server message says about availability. A server request
 /// that asks a person something stays pending until the client answers it.
 fn signals(rpc: &Value, from_client: bool) -> Vec<Signal> {
@@ -584,10 +648,7 @@ fn signals(rpc: &Value, from_client: bool) -> Vec<Signal> {
     };
     let params = &rpc["params"];
     if let Some(id) = rpc.get("id") {
-        let asks = method.ends_with("requestApproval")
-            || method.ends_with("requestUserInput")
-            || method.contains("elicitation");
-        return if asks {
+        return if method.ends_with("requestApproval") {
             vec![Signal::InputRequested(id.to_string())]
         } else {
             Vec::new()
@@ -769,6 +830,7 @@ fn process_notification(
     params: &Value,
     state: &mut Notifications,
     out: &mut Vec<Decoded>,
+    question_failed: bool,
 ) {
     let turn_id_from_params = extract_turn_id(params);
 
@@ -788,7 +850,11 @@ fn process_notification(
                 out.push(Decoded::from(parsed_event));
             }
             state.current_turn = None;
-            let status = map_turn_status(params);
+            let status = if question_failed {
+                Lifecycle::Failed
+            } else {
+                map_turn_status(params)
+            };
             if let Some(usage) = state.take_turn_usage() {
                 out.push(Decoded::from(ConversationEvent::UsageCheckpoint {
                     turn_id: tid.clone(),
@@ -796,7 +862,7 @@ fn process_notification(
                     final_receipt: true,
                 }));
             }
-            if status == Lifecycle::Failed {
+            if status == Lifecycle::Failed && !question_failed {
                 out.extend(state.failed_turn_error(&params["turn"]["error"]));
             }
             state.error_notification = None;
@@ -1073,6 +1139,72 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn questions_override_both_interrupted_and_successful_turns() {
+        for file in [
+            "codex_request_user_input.jsonl",
+            "codex_async_question.jsonl",
+        ] {
+            let mut decoder = CodexDecoder::default();
+            let mut events = Vec::new();
+            for rpc in fact::trace(file) {
+                let decoded = decoder.decode(&rpc, None);
+                if rpc["params"]["item"]["questions"]
+                    .as_array()
+                    .is_some_and(|qs| !qs.is_empty())
+                {
+                    assert!(decoded.iter().all(|event| matches!(
+                        event,
+                        Decoded::Display(ConversationEvent::Error { .. })
+                    )));
+                }
+                events.extend(decoded);
+            }
+            let mut errors = Vec::new();
+            let mut ended = Vec::new();
+            for event in events {
+                match event {
+                    Decoded::Display(ConversationEvent::Error { code, message, .. }) => {
+                        assert_eq!(code, UNANSWERED_QUESTION);
+                        errors.push(message);
+                    }
+                    Decoded::Display(ConversationEvent::TurnCompleted { status, .. }) => {
+                        ended.push(status)
+                    }
+                    Decoded::Fact(ProviderFact::Activity(
+                        Signal::InputRequested(_) | Signal::Yielded(true),
+                    )) => panic!("question handed back as available"),
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                errors,
+                [fact::unanswered_question(
+                    "Codex",
+                    "Do you prefer red or blue?"
+                )]
+            );
+            assert_eq!(ended, [Lifecycle::Failed]);
+            assert!(decoder.interrupt_pending("thread".into()).is_none());
+        }
+    }
+
+    #[test]
+    fn elicitation_survives_disconnect_without_a_turn_id() {
+        let mut decoder = CodexDecoder::default();
+        decoder.resume_turn(Some("live".into()));
+        let rpc = json!({"method":"mcpServer/elicitation/request","id":42,"params":{"threadId":"thread","message":"Keep token=example ?"}});
+        let events = decoder.decode(&rpc, None);
+        assert!(
+            matches!(events.last(),Some(Decoded::Display(ConversationEvent::Error{code,message,..})) if code == UNANSWERED_QUESTION && message.contains("token=[redacted]"))
+        );
+        assert!(decoder.decode(&rpc, None).is_empty());
+        let end = decoder.interrupt_pending("thread".into()).unwrap();
+        assert!(
+            matches!(end,Decoded::Fact(ProviderFact::TurnCompleted{turn:Some(turn),status:Lifecycle::Failed,detail}) if turn.turn == "live" && detail["error"]["code"] == UNANSWERED_QUESTION)
+        );
+    }
 
     #[test]
     fn first_response_word_is_previewed_once_before_message_completion() {

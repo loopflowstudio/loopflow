@@ -2442,10 +2442,3 @@ final class SessionChatTests: XCTestCase {
         }
     }
 }
-
-private extension View {
-    func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
-        environment(\.scenePhase, phase).environment(\.theme, theme)
-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
-    }
-}

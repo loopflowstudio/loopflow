@@ -1,5 +1,6 @@
 import Foundation
 import Loopflow
+import LoopflowDesign
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -70,9 +71,9 @@ final class MachinePairingTests: XCTestCase {
         XCTAssertNoThrow(try form.inspect().find(button: "Scan QR code"))
         XCTAssertNoThrow(try form.inspect().find(button: "Enter address"))
         XCTAssertThrowsError(try form.inspect().find(button: "Update address"), "Verify an entered address before offering to connect")
-        for (name, style, size) in [("light", ColorScheme.light, DynamicTypeSize.large),
+        for (name, theme, size) in [("light", ThemeDefinition.light, DynamicTypeSize.large),
                                     ("dark", .dark, .large), ("large-text", .light, .accessibility3)] {
-            let view = form.environment(\.colorScheme, style).environment(\.dynamicTypeSize, size)
+            let view = form.scene(theme).environment(\.dynamicTypeSize, size)
             try await capture(view, name: "change-machine-address-\(name)")
         }
         XCTAssertEqual(try MachineKeychain.load()?.endpoint, previous?.endpoint)

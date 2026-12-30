@@ -1,0 +1,4039 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concept review: CLI Session workspace resolution</title>
+<style>
+/* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
+ * Override individual properties in .lf/theme.css. */
+:root {
+  --lf-bg: #ffffff;
+  --lf-text-selection-fill: rgba(16, 16, 0, 0.184314);
+  --lf-text-selection-ink: #171615;
+  --lf-surface: #ffffff;
+  --lf-surface-muted: #f3f3f1;
+  --lf-surface-element: #e9e9e6;
+  --lf-border: #e8e8e5;
+  --lf-border-strong: #d9d9d5;
+  --lf-text: #171615;
+  --lf-text-secondary: #565551;
+  --lf-text-tertiary: #666562;
+  --lf-accent: #8b1e2d;
+  --lf-accent-hover: #781a27;
+  --lf-accent-text: #ffffff;
+  --lf-accent-ink: #8b1e2d;
+  --lf-working-ink: #3d5a78;
+  --lf-working-fill: #dce7f2;
+  --lf-warning-ink: #7a5200;
+  --lf-warning-fill: #f9e9c9;
+  --lf-failure-ink: #b3261e;
+  --lf-failure-fill: #f9d6d4;
+  --lf-success-ink: #2c6b3f;
+  --lf-success-fill: #d5ecdc;
+  --lf-highlight: rgba(139, 30, 45, 0.14);
+  --lf-highlight-active: rgba(139, 30, 45, 0.28);
+  --lf-highlight-line: rgba(139, 30, 45, 0.45);
+  --lf-shadow: 0 8px 26px rgba(0, 0, 0, 0.14);
+  --lf-shadow-sm: 0 3px 12px rgba(0, 0, 0, 0.08);
+  --lf-font-serif: "Old Standard TT", Georgia, "Times New Roman", serif;
+  --lf-font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-bg: #2b2d30;
+    --lf-text-selection-fill: rgba(253, 255, 251, 0.137931);
+    --lf-text-selection-ink: #f5f1ea;
+    --lf-surface: #323437;
+    --lf-surface-muted: #383a3d;
+    --lf-surface-element: #3e4144;
+    --lf-border: #4b4c4d;
+    --lf-border-strong: #646464;
+    --lf-text: #f5f1ea;
+    --lf-text-secondary: #c9c6c1;
+    --lf-text-tertiary: #bab9b7;
+    --lf-accent: #8a3a44;
+    --lf-accent-hover: #722f37;
+    --lf-accent-text: #faf8f5;
+    --lf-accent-ink: #eba8ac;
+    --lf-working-ink: #adbcca;
+    --lf-working-fill: #3e454b;
+    --lf-warning-ink: #dab979;
+    --lf-warning-fill: #4b463d;
+    --lf-failure-ink: #f6a493;
+    --lf-failure-fill: #504242;
+    --lf-success-ink: #90cfa2;
+    --lf-success-fill: #3d4a45;
+    --lf-highlight: rgba(235, 168, 172, 0.16);
+    --lf-highlight-active: rgba(235, 168, 172, 0.34);
+    --lf-highlight-line: rgba(235, 168, 172, 0.65);
+    --lf-shadow: 0 10px 30px rgba(0, 0, 0, 0.44);
+    --lf-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.30);
+  }
+}
+
+/* Base layout and component styles for compiled Loopflow review pages. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--lf-text-selection-fill);
+  color: var(--lf-text-selection-ink);
+}
+
+main.lf-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
+}
+
+main.lf-page img { max-width: 100%; height: auto; display: block; }
+.lf-image-error { color: var(--lf-text-secondary); font-size: 13px; }
+
+h1 {
+  font-family: var(--lf-font-serif);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-ligatures: no-common-ligatures;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 32px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin-bottom: 4px; }
+a[href] { color: var(--lf-accent-ink); }
+
+code, pre {
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+}
+
+code {
+  background: var(--lf-surface-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+pre {
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 14px;
+}
+
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lf-border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* Focus panels and architecture review layouts. */
+[data-panel][hidden] { display: none !important; }
+[data-show] { cursor: pointer; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-delta { display: none; }
+main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
+
+.lf-topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-topbar > :is(h1, p) { margin: 0; }
+
+.lf-split, .lf-rail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  gap: clamp(16px, 3vw, 40px);
+  align-items: start;
+}
+
+.lf-rail-layout { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
+.lf-sticky, .lf-rail { position: sticky; top: 20px; }
+
+.lf-pane {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  overflow-wrap: anywhere;
+}
+
+.lf-pane > :first-child:is(h2, h3), .lf-pane [data-panel] > :first-child:is(h2, h3) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.lf-seg, .lf-tabs, .lf-rail-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.lf-seg {
+  width: fit-content;
+  padding: 3px;
+  background: var(--lf-surface-muted);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+}
+
+.lf-tabs { border-bottom: 1px solid var(--lf-border); }
+.lf-rail-list { flex-direction: column; }
+.lf-rail-list li { margin: 0; }
+
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show] {
+  display: block;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--lf-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.lf-rail-list [data-show] { width: 100%; }
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show]:hover { color: var(--lf-text); }
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show].is-selected {
+  color: var(--lf-accent-ink);
+  border-color: var(--lf-border);
+  background: var(--lf-surface);
+}
+
+.lf-perspectives {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  margin-block: 14px;
+}
+
+.lf-perspectives > *, .lf-contrast {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-perspectives > * > :first-child, .lf-contrast > :first-child { margin-top: 0; }
+.lf-perspectives > * > :last-child, .lf-contrast > :last-child { margin-bottom: 0; }
+.lf-kv { font-size: 13px; }
+.lf-kv :is(th, dt) { color: var(--lf-text-secondary); }
+.lf-kv dd { margin: 0 0 8px; }
+.lf-kv .lf-added { color: var(--lf-success-ink); }
+.lf-kv .lf-leaving { color: var(--lf-failure-ink); text-decoration: line-through; }
+
+.lf-kicker, .lf-map-tier-label, .lf-delta {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.lf-kicker, .lf-map-tier-label { color: var(--lf-text-secondary); }
+.lf-delta { color: var(--lf-accent-ink); }
+.lf-map { margin-bottom: 14px; }
+.lf-topic-links { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--lf-border); font-size: 13px; }
+.lf-topic-links li { margin: 2px 0; }
+
+.lf-map-stage {
+  --lf-map-gutter: 24px;
+  position: relative;
+  display: grid;
+  gap: 32px;
+  padding-right: var(--lf-map-gutter);
+}
+
+.lf-map-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--lf-text-tertiary);
+  pointer-events: none;
+}
+
+.lf-map-wires path { fill: none; stroke: currentColor; stroke-width: 1.25; }
+.lf-map-wires polygon { fill: currentColor; }
+
+.lf-map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: var(--lf-map-gutter);
+}
+
+.lf-map-stage:has(.lf-map-tier-label) .lf-map-row {
+  grid-template-columns: clamp(2.8rem, 11%, 6rem) minmax(0, 1fr);
+  column-gap: var(--lf-map-gutter);
+  padding-left: 0;
+}
+
+.lf-map-tier-label {
+  align-self: center;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lf-map-tier {
+  display: grid;
+  grid-column: -2;
+  grid-template-columns: repeat(var(--lf-map-columns), minmax(0, 1fr));
+  gap: 24px;
+}
+
+.lf-map-node {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font: inherit;
+  text-align: left;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.lf-map-node:hover { border-color: var(--lf-accent-ink); }
+button.lf-map-node.is-selected {
+  border-color: var(--lf-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--lf-accent-ink);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+}
+
+/* Change marks: a stripe and tint on nodes, color on wires. Selection adds an accent ring on top. */
+.lf-map-node[data-lf-diff] { box-shadow: inset 3px 0 0 var(--diff-ink); background: var(--diff-fill); border-color: var(--diff-ink); }
+button.lf-map-node[data-lf-diff].is-selected,
+.lf-map-node[data-lf-diff]:hover { background: var(--diff-fill); border-color: var(--lf-accent-ink); }
+button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--diff-ink), 0 0 0 1px var(--lf-accent-ink); }
+[data-lf-diff="added"] { --diff-ink: var(--lf-success-ink); --diff-fill: var(--lf-success-fill); }
+[data-lf-diff="changed"] { --diff-ink: var(--lf-warning-ink); --diff-fill: var(--lf-warning-fill); }
+[data-lf-diff="removed"] { --diff-ink: var(--lf-failure-ink); --diff-fill: var(--lf-failure-fill); }
+.lf-map-node[data-lf-diff="removed"] { border-style: dashed; }
+.lf-map-node[data-lf-diff="removed"] .lf-map-title { text-decoration: line-through; }
+.lf-map-node[data-lf-diff] .lf-delta { color: var(--diff-ink); }
+.lf-map-wires [data-lf-diff] { stroke: var(--diff-ink); stroke-width: 1.75; }
+.lf-map-wires polygon[data-lf-diff] { fill: var(--diff-ink); }
+
+/* delta:off drops the change marks but keeps every box measurable for the wires. */
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] { box-shadow: none; background: var(--lf-surface); border: 1px solid var(--lf-border-strong); }
+main.lf-page:has([data-show="delta:off"].is-selected) button.lf-map-node[data-lf-diff].is-selected { border-color: var(--lf-accent-ink); box-shadow: 0 0 0 1px var(--lf-accent-ink); }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] .lf-map-title { text-decoration: none; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires [data-lf-diff] { stroke: currentColor; stroke-width: 1.25; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires polygon[data-lf-diff] { fill: currentColor; }
+main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-wires > *)[data-lf-diff="removed"] { opacity: 0.45; }
+.lf-map-title { font-size: 13px; }
+.lf-map-detail { font-size: 12px; color: var(--lf-text-secondary); }
+
+a[href]:focus-visible,
+[data-show]:focus-visible { outline: 2px solid var(--lf-accent-ink); outline-offset: 2px; }
+
+@media (max-width: 750px) {
+  .lf-split, .lf-rail-layout { grid-template-columns: minmax(0, 1fr); }
+  .lf-sticky, .lf-rail { position: static; }
+  .lf-rail-list { flex-direction: row; }
+  .lf-map-stage { --lf-map-gutter: 18px; }
+  .lf-map-tier { gap: 16px; }
+}
+
+/* Meta bar & server status banner */
+.lf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--lf-text-secondary);
+  font-size: 12.5px;
+  margin-bottom: 24px;
+}
+
+.lf-meta code { font-size: 12px; }
+
+.lf-banner {
+  background: var(--lf-warning-fill);
+  color: var(--lf-warning-ink);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+/* Diff and File blocks */
+.lf-codeblock {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.lf-codeblock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--lf-surface-muted);
+  border-bottom: 1px solid var(--lf-border);
+  font-size: 12.5px;
+}
+
+/* A long path truncates; the line range and "at base" beside it never do. */
+.lf-codeblock-name {
+  display: flex;
+  min-width: 0;
+  font-family: var(--lf-font-mono);
+  color: var(--lf-text);
+  white-space: pre;
+}
+.lf-codeblock-path { overflow: hidden; text-overflow: ellipsis; }
+.lf-codeblock-range { flex-shrink: 0; }
+.lf-codeblock-header button { flex-shrink: 0; }
+
+.lf-codeblock-scroll { overflow-x: auto; }
+
+.lf-code-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.lf-code-table td {
+  border: 0;
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.lf-code-table td.lf-ln {
+  width: 1%;
+  min-width: 38px;
+  text-align: right;
+  color: var(--lf-text-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--lf-border);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+
+.lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+
+.lf-code-table tr.lf-code-row td.lf-ln-old,
+.lf-code-table tr.lf-code-row td.lf-ln-single {
+  min-width: 52px;
+  padding-left: 24px;
+}
+
+.lf-code-table .lf-gutter-plus {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 4px;
+  border: none;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.lf-code-table tr.lf-code-row:hover .lf-gutter-plus,
+.lf-code-table .lf-gutter-plus:focus-visible {
+  opacity: 1;
+}
+
+/* A noted row keeps its diff tint; only the gutter carries the note. */
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln {
+  background: var(--lf-highlight-active);
+  color: var(--lf-text);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln:first-child {
+  box-shadow: inset 3px 0 0 var(--lf-accent-ink);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-selecting td { background: var(--lf-working-fill); }
+
+.lf-code-table td.lf-sign {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.lf-code-table tr.lf-add { background: var(--lf-success-fill); }
+.lf-code-table tr.lf-add td.lf-sign { color: var(--lf-success-ink); }
+.lf-code-table tr.lf-del { background: var(--lf-failure-fill); }
+.lf-code-table tr.lf-del td.lf-sign { color: var(--lf-failure-ink); }
+.lf-code-table tr.lf-hunk td {
+  background: var(--lf-surface-muted);
+  color: var(--lf-text-secondary);
+  padding: 3px 10px;
+}
+
+.lf-code-table tr.lf-line-note td {
+  white-space: normal;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text);
+  padding: 6px 12px;
+  border-top: 1px solid var(--lf-border);
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-codeblock.lf-notes-hidden tr.lf-line-note { display: none; }
+
+/* Builtin components */
+.lf-decision {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.lf-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lf-decision-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.lf-decision-rec {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-before-after {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.lf-before-after-pane {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 12px 14px;
+}
+
+.lf-before-after-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  margin-bottom: 8px;
+}
+
+/* Controls: choices, questions, direct actions */
+[data-choice], [data-multiselect] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Draw `data-label` as a heading only when the control has no selectable prompt child;
+   a decision card shows its title instead. */
+:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p, > label, > h3, > h4, > legend))::before {
+  content: attr(data-label);
+  display: block;
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+:is([data-choice], [data-multiselect]) > :is(p, label, h3, h4, legend) {
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+}
+
+.lf-decision [data-choice][data-label]::before { content: none; }
+
+button {
+  appearance: none;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+button:hover { background: var(--lf-surface-muted); }
+
+button.is-selected,
+button[aria-pressed="true"],
+button.lf-btn-accent {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+button.lf-btn-accent:hover {
+  background: var(--lf-accent-hover);
+  border-color: var(--lf-accent-hover);
+}
+
+button.lf-btn-quiet {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-color: var(--lf-border);
+  color: var(--lf-text-secondary);
+}
+
+button.lf-btn-quiet.is-selected,
+button.lf-btn-quiet[aria-pressed="true"] {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+[data-question] { margin: 14px 0; }
+
+[data-question] textarea, [data-question] input[type="text"] {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 4px;
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* Direct action confirmation & receipt */
+.lf-action-confirm,
+.lf-action-receipt,
+.lf-action-error {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.lf-action-confirm,
+.lf-action-error {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lf-action-confirm {
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-action-summary {
+  font-family: var(--lf-font-mono);
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-action-receipt {
+  overflow-wrap: anywhere;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--lf-success-fill);
+  color: var(--lf-success-ink);
+  font-weight: 600;
+}
+
+.lf-action-error {
+  padding: 5px 10px;
+  background: var(--lf-failure-fill);
+  color: var(--lf-failure-ink);
+}
+
+/* Warm-underlined cross-element note highlights */
+.lf-hl {
+  color: var(--lf-text);
+  background: var(--lf-highlight);
+  border-bottom: 2px solid var(--lf-highlight-line);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.lf-hl:hover { background: var(--lf-highlight-active); }
+
+.lf-pulse-ring {
+  outline: 2px solid var(--lf-accent-ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Notion-style floating selection bubble */
+.lf-float-pill {
+  position: fixed;
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: var(--lf-bubble-bg, var(--lf-text));
+  color: var(--lf-bubble-text, var(--lf-bg));
+  border: 1px solid var(--lf-bubble-border, transparent);
+  box-shadow: var(--lf-shadow);
+  font-size: 12px;
+}
+
+.lf-float-pill button {
+  background: transparent;
+  border: none;
+  color: inherit;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lf-float-pill button:hover { background: rgba(128, 128, 128, 0.24); }
+
+.lf-float-pill-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* Floating comment composer & hover cards */
+.lf-float-composer,
+.lf-hover-card {
+  position: fixed;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lf-float-composer {
+  z-index: 970;
+  width: min(320px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 9px;
+}
+
+.lf-hover-card {
+  z-index: 950;
+  width: min(290px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.lf-anchor-quote {
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-card-body {
+  color: var(--lf-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lf-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.lf-float-composer textarea,
+.lf-sidebar-item textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 5px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.lf-sidebar-item textarea { background: var(--lf-surface); }
+
+/* Review controls and collapsible slide-over sidebar */
+.lf-review-tools {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 920;
+  display: flex;
+  gap: 6px;
+}
+
+.lf-review-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--lf-shadow-sm);
+}
+
+.lf-comments-toggle.has-notes { border-color: var(--lf-accent-ink); }
+
+.lf-comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lf-accent-ink);
+  font-weight: 600;
+}
+
+.lf-comments-count[hidden] { display: none; }
+
+.lf-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  z-index: 940;
+  background: var(--lf-surface);
+  border-left: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(104%);
+  transition: transform 0.18s ease;
+}
+
+.lf-sidebar.is-open { transform: translateX(0); }
+
+.lf-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--lf-border);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.lf-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-sidebar-empty {
+  font-size: 13px;
+  color: var(--lf-text-tertiary);
+  padding: 6px 2px;
+}
+
+.lf-sidebar-item {
+  padding: 9px 11px;
+  border: 1px solid var(--lf-border);
+  border-radius: 7px;
+  background: var(--lf-bg);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-sidebar-item:hover { border-color: var(--lf-accent-ink); }
+
+/* Fixed T3 Code-style attached-chip composer dock (hidden in Loopflow Desktop) */
+.lf-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(820px, calc(100vw - 24px));
+  padding: 9px 12px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 11px;
+  box-shadow: var(--lf-shadow);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-dock-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.lf-dock[hidden],
+.lf-dock-chips[hidden] { display: none; }
+
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lf-chip:hover { border-color: var(--lf-accent-ink); }
+
+.lf-chip-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text-secondary);
+  flex-shrink: 0;
+}
+
+.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent-ink); }
+.lf-chip-tag.tag-lines { background: var(--lf-working-fill); color: var(--lf-working-ink); }
+.lf-chip-tag.tag-choice { background: var(--lf-success-fill); color: var(--lf-success-ink); }
+.lf-chip-tag.tag-answer { background: var(--lf-warning-fill); color: var(--lf-warning-ink); }
+.lf-chip-tag.tag-run { background: var(--lf-failure-fill); color: var(--lf-failure-ink); }
+
+.lf-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.lf-chip-x {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--lf-text-tertiary);
+}
+
+.lf-chip-x:hover {
+  background: transparent;
+  color: var(--lf-failure-ink);
+}
+
+.lf-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lf-dock-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13.5px;
+}
+
+.lf-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lf-dock-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lf-dock-preview {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--lf-bg);
+  border: 1px solid var(--lf-border);
+  font-family: var(--lf-font-mono);
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  word-break: break-word;
+  max-height: 84px;
+  overflow-y: auto;
+}
+
+.lf-dock-status {
+  font-size: 12.5px;
+  color: var(--lf-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.lf-dock-status.is-error { color: var(--lf-failure-ink); }
+.lf-dock-status.is-ok { color: var(--lf-success-ink); }
+
+/* HTML marks float over the document. Image marks scale with the capture. */
+.lf-marking, .lf-marking * {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body > :is(.lf-mark, .lf-mark-preview, .lf-mark-outline) { z-index: 910; }
+.lf-mark-outline {
+  position: absolute;
+  pointer-events: none;
+  outline: 1.5px solid var(--lf-accent-ink);
+}
+.lf-mark-outline::before {
+  content: attr(data-label);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  max-width: min(320px, var(--label-width));
+  padding: 2px 6px;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lf-capture {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lf-capture img { cursor: crosshair; }
+.lf-mark, .lf-mark-preview { position: absolute; pointer-events: none; }
+.lf-mark.is-box, .lf-mark-preview.is-box {
+  outline: 1.5px solid var(--lf-accent-ink);
+  box-shadow: 0 0 0 2.5px var(--lf-bg), inset 0 0 0 1px var(--lf-bg);
+}
+.lf-mark-preview { background: var(--lf-highlight); }
+.lf-mark-preview:not(.is-box)::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  outline: 1.5px solid var(--lf-accent-ink);
+}
+button.lf-mark-number {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  top: 0;
+  left: 0;
+  padding: 0 2px;
+  min-width: 18px;
+  height: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--lf-accent);
+  border: 1px solid var(--lf-bg);
+  border-radius: 1px;
+  color: var(--lf-accent-text);
+}
+.lf-mark:has(button:is(:hover, :focus-visible)) { background: var(--lf-highlight); }
+.lf-mark-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.lf-mark-tags button { flex: auto; }
+.lf-card-actions button:disabled { opacity: 0.5; cursor: default; }
+
+</style>
+</head>
+<body>
+<main class="lf-page">
+<header>
+  <h1>Concept review: CLI Session workspace resolution</h1>
+  <p><strong>Area &amp; setup:</strong> Session-to-Workspace resolution and CLI Session reporting (<code>loopflow-storage</code> session projections, <code>ops::session</code>, <code>lf session ls|show|resume</code>, <code>lf task status</code>, and SSH remote prepare) across one laptop and one always-on Machine hosting managed Workspaces under <code>~/.lf/workspaces/</code>, primary repository/Wave checkouts without a <code>workspaces</code> row, nested worktrees, and live Sessions whose checkout vanishes on disk.</p>
+</header>
+
+<section>
+  <h2>Review targets</h2>
+  <p>No <code>## Review targets</code> exist yet in <code>.lf/scratch/plan.md</code> (pre-implementation plan review at base commit <code>6845ddf3a</code>). Clear conceptual fixes from this review have been applied directly to <code>.lf/scratch/plan.md</code>, and outside/wire-breaking findings are logged under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+</section>
+
+<section>
+  <h2>Domain vs. code concepts</h2>
+  <p>PR #2426 (<code>6deb2419a</code>) settled one domain rule for Session Workspace membership: a Session belongs to the closest enclosing live row in <code>workspaces</code> (<code>ended_at IS NULL</code>) matching ancestors of its normalized <code>cwd</code> via <code>workspaces_live_path</code> — regardless of nested unregistered <code>.git</code> directories or whether the directory is still on disk. That rule already powers <code>SessionStatus.workspace_id</code> in <code>machine.state</code>, <code>work.show</code>, and <code>session.show</code>.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Concept</th>
+        <th>Domain model</th>
+        <th>Current code at <code>HEAD</code></th>
+        <th>Alignment</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Workspace membership</strong></td>
+        <td>Closest enclosing live <code>workspaces</code> row along ancestors of normalized <code>cwd</code> (<code>session_workspace_sql</code>).</td>
+        <td><code>ops/session/workspace.rs</code> runs a second resolver (<code>WorkspaceResolver</code>) using <code>task_checkout_paths()</code> (bound-only, second DB read), direct <code>std::fs::canonicalize</code>, <code>git::worktree_root</code>, and obsolete duplicate-root tie-breaking.</td>
+        <td><strong>Mismatch</strong> — diverges on nested unregistered Git repos, unbound Workspaces, missing subdirs of bound Workspaces, and missing <code>.git</code> markers.</td>
+      </tr>
+      <tr>
+        <td><strong>Single-Session CLI read</strong></td>
+        <td>One projection of a Session record (<code>list</code>, <code>listed</code>, and <code>surface</code> agree on <code>workspace</code> and <code>status_line</code>).</td>
+        <td>Split across <code>ops::session::listed</code> (sync, leaves <code>workspace: None</code> and drops <code> · checkout missing</code>) and <code>ops::session::card</code> (<code>async</code> wrapper added in <code>51ae13681</code> only because <code>workspace::associate</code> ran a second DB query).</td>
+        <td><strong>Mismatch</strong> — <code>lf task status</code> and <code>TaskDetail.current_session</code> silently omit missing-checkout status even though their docstrings promise parity with <code>lf session list</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Served-read observation</strong></td>
+        <td>Every filesystem check during served reads (<code>session.ls</code>) goes through <code>crate::observe</code> so dependencies track changes.</td>
+        <td><code>WorkspaceResolver</code> calls <code>path.canonicalize()</code> and <code>crate::git::worktree_root</code> directly (bypassing <code>observe::Cache</code>), while only the missing-dir check uses <code>observe::is_dir</code>.</td>
+        <td><strong>Mismatch</strong> — fallback worktree roots are invisible to <code>observe::Cache</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Checkout presence &amp; non-Workspace checkouts</strong></td>
+        <td><code>SessionStatus.workspace_id</code> carries only registered Workspace membership; CLI cards also surface missing-on-disk directories and primary/unregistered Git checkouts.</td>
+        <td><code>SessionWorkspace</code> carries <code>{ machine_id, worktree, task_id, unavailable }</code>; <code>SessionRecord.status_line</code> appends <code> · checkout missing</code> when live and missing.</td>
+        <td><strong>Partial match</strong> — preserves CLI distinctions, but packs Machine identity (<code>machine_id</code> for SSH verification) inside <code>Option&lt;SessionWorkspace&gt;</code>, breaking SSH prepare for standalone non-Git Sessions (deferred).</td>
+      </tr>
+      <tr>
+        <td><strong>SQLite snapshot atomicity</strong></td>
+        <td>One snapshot for Session metadata and its enclosing Workspace, zero growing scans.</td>
+        <td><code>summary_query</code> already runs <code>session_workspace_sql("a")</code> for <code>workspace_id</code>, then <code>ops/session/workspace.rs</code> executes a second query (<code>task_checkout_paths</code>) outside the snapshot.</td>
+        <td><strong>Mismatch</strong> — TOCTOU gap plus extra query; joining <code>workspaces</code> by PK inside <code>summary_query</code> closes both.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Biggest mismatch &amp; recommendation</h2>
+  <p>Two intertwined splits exist today: (1) <code>WorkspaceResolver</code> duplicates Workspace membership outside <code>summary_query</code> with a different rule, and (2) the async second query forced <code>ops::session::card</code> to split off from <code>ops::session::listed</code> — a split the initial plan kept alive by inertia. Projecting <code>SessionSummaryWorkspace { id, path, work_id }</code> atomically in <code>summary_query</code> lets us delete both <code>WorkspaceResolver</code> and <code>ops::session::card</code>, unifying <code>list</code>, <code>listed</code>, and <code>surface</code> onto one synchronous projection.</p>
+
+  <div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+      <p><strong>Current code (<code>HEAD</code>):</strong> <code>WorkspaceResolver</code> runs a separate async <code>task_checkout_paths()</code> query and direct <code>git::worktree_root</code>, forcing <code>listed</code> (no workspace) and <code>card</code> (async wrapper + <code>runtime::block_on</code>) to diverge.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session/workspace.rs</span><span class="lf-codeblock-range">:23-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>/// Where each listed Session&#39;s directory sits: the Git worktree holding it and</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>/// the Task whose checkout that worktree is, by `task_checkout_owner`&#39;s rule</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>/// (root equality, lower id on a shared root). A Session records its own Task separately.</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>struct WorkspaceResolver {</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    home: MachineId,</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    checkouts: Vec&lt;(TaskId, PathBuf)&gt;,</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    roots: HashMap&lt;PathBuf, Option&lt;PathBuf&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    owners: HashMap&lt;PathBuf, TaskId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td></td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>impl WorkspaceResolver {</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    fn new(home: MachineId, mut checkouts: Vec&lt;(TaskId, PathBuf)&gt;) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        checkouts.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        let mut owners = HashMap::new();</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        for (task, path) in &amp;checkouts {</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>            // A retained checkout can lose its .git file. Its enclosing worktree</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>            // still belongs to the Task recorded at that root.</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>            if let Ok(root) = path.canonicalize() {</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                owners.entry(root).or_insert_with(|| task.clone());</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        Self {</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            home,</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            checkouts,</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>            roots: HashMap::new(),</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            owners,</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:970-996</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="970"><td class="lf-ln lf-ln-single">970</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="971"><td class="lf-ln lf-ln-single">971</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="972"><td class="lf-ln lf-ln-single">972</td><td></td></tr>
+<tr class="lf-code-row" data-line="973"><td class="lf-ln lf-ln-single">973</td><td>/// One conversation as `list` reads it: the Session with this ID, else the</td></tr>
+<tr class="lf-code-row" data-line="974"><td class="lf-ln lf-ln-single">974</td><td>/// open raw conversation whose provider ID it is. `None` once it is gone.</td></tr>
+<tr class="lf-code-row" data-line="975"><td class="lf-ln lf-ln-single">975</td><td>pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="976"><td class="lf-ln lf-ln-single">976</td><td>    let now = time::OffsetDateTime::now_utc().unix_timestamp();</td></tr>
+<tr class="lf-code-row" data-line="977"><td class="lf-ln lf-ln-single">977</td><td>    let Some(mut summary) = session_projection::session_summary(&amp;store.sqlite, id, now)? else {</td></tr>
+<tr class="lf-code-row" data-line="978"><td class="lf-ln lf-ln-single">978</td><td>        return Ok(turns::raw(&amp;store.sqlite, None)?</td></tr>
+<tr class="lf-code-row" data-line="979"><td class="lf-ln lf-ln-single">979</td><td>            .into_iter()</td></tr>
+<tr class="lf-code-row" data-line="980"><td class="lf-ln lf-ln-single">980</td><td>            .find(|raw| raw.id.as_str() == id));</td></tr>
+<tr class="lf-code-row" data-line="981"><td class="lf-ln lf-ln-single">981</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="982"><td class="lf-ln lf-ln-single">982</td><td>    switch::project_pending_agent(&amp;store.sqlite, &amp;mut summary)?;</td></tr>
+<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>    let mut session = summary_surface(&amp;summary, ending_here(&amp;store.sqlite, &amp;summary, now));</td></tr>
+<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>    turns::read(&amp;store.sqlite, std::slice::from_mut(&amp;mut session))?;</td></tr>
+<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>    Ok(Some(session))</td></tr>
+<tr class="lf-code-row" data-line="986"><td class="lf-ln lf-ln-single">986</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="987"><td class="lf-ln lf-ln-single">987</td><td></td></tr>
+<tr class="lf-code-row" data-line="988"><td class="lf-ln lf-ln-single">988</td><td>/// Resolve checkout ownership once for a single card, as list does for a page.</td></tr>
+<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>pub async fn card(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>    let mut session = listed(store, id)?;</td></tr>
+<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>    if let Some(record) = session.as_mut().filter(|record| !record.raw) {</td></tr>
+<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>        workspace::associate(store, std::slice::from_mut(record)).await?;</td></tr>
+<tr class="lf-code-row" data-line="993"><td class="lf-ln lf-ln-single">993</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="994"><td class="lf-ln lf-ln-single">994</td><td>    Ok(session)</td></tr>
+<tr class="lf-code-row" data-line="995"><td class="lf-ln lf-ln-single">995</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="996"><td class="lf-ln lf-ln-single">996</td><td></td></tr>
+</tbody></table></div></div>
+    
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+      <p><strong>Proposed design (updated in <code>.lf/scratch/plan.md</code>):</strong> <code>summary_query</code> evaluates <code>session_workspace_sql("a")</code> once per page row in a <code>placed AS MATERIALIZED</code> CTE and <code>LEFT JOIN workspaces ws ON ws.id = a.workspace_id</code> by PK into <code>SessionSummary.workspace</code>. <code>ops::session::card</code> disappears; <code>listed</code>, <code>list</code>, and <code>surface</code> all run one synchronous projection with an <code>observe</code>-backed fallback sharing <code>address::worktree_root_with</code>.</p>
+<pre><code>// loopflow-storage/src/session.rs
+pub struct SessionSummaryWorkspace {
+    pub id: WorkspaceId,
+    pub path: PathBuf,
+    pub work_id: Option<TaskId>,
+}
+
+// summary_query (loopflow-storage/src/sqlite/sessions.rs)
+WITH page AS MATERIALIZED ({page}),
+     placed AS MATERIALIZED (
+         SELECT a.*, {workspace} AS workspace_id FROM page a
+     )
+SELECT ..., ws.id, ws.path, ws.work_id
+FROM placed a
+...
+LEFT JOIN workspaces ws ON ws.id = a.workspace_id
+
+// ops/session.rs — card() deleted; listed() resolves workspace synchronously
+pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {
+    ...
+    let home = store.sqlite.saved_local_machine()?.id;
+    workspace::apply(&amp;home, &amp;mut session, summary.workspace.as_ref(), &amp;mut cache);
+    turns::read(&amp;store.sqlite, std::slice::from_mut(&amp;mut session))?;
+    Ok(Some(session))
+}</code></pre>
+    
+  </div>
+</div>
+
+</section>
+
+<section>
+  <h2>Noun inventory verdict</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Noun</th>
+        <th>Verdict</th>
+        <th>Justification</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>WorkspaceResolver</code> &amp; <code>Store::task_checkout_paths</code></td>
+        <td><strong>Delete</strong></td>
+        <td>Duplicate membership rule and async wrapper whose sole caller is <code>ops/session/workspace.rs</code>.</td>
+      </tr>
+      <tr>
+        <td><code>"Task checkout is unavailable"</code> branch</td>
+        <td><strong>Delete</strong></td>
+        <td>Artifact of guessing ownership when <code>git::worktree_root</code> failed on an existing directory; replaced by authoritative <code>workspaces</code> membership + <code>!observe::is_dir(cwd)</code>.</td>
+      </tr>
+      <tr>
+        <td><code>ops::session::card</code></td>
+        <td><strong>Delete (collapse into <code>listed</code>)</strong></td>
+        <td>Changed from plan's <em>survives</em>. Existed only to isolate async <code>workspace::associate</code> from sync <code>listed</code>. Collapsing removes <code>runtime::block_on</code> in <code>screens::session_card</code> and fixes missing-checkout parity in <code>lf task status</code> and <code>TaskDetail.current_session</code>.</td>
+      </tr>
+      <tr>
+        <td><code>SessionSummaryWorkspace</code></td>
+        <td><strong>Survives (replaces <code>SessionSummary.workspace_id</code>)</strong></td>
+        <td>Carries <code>{ id, path, work_id }</code> from the single atomic <code>summary_query</code> snapshot; eliminates a second DB read and TOCTOU gap.</td>
+      </tr>
+      <tr>
+        <td><code>address::worktree_root_with</code></td>
+        <td><strong>Add (shared helper)</strong></td>
+        <td>Prevents duplicating the <code>.git/HEAD</code> / <code>gitdir:</code> and <code>!dir.starts_with(root.join(".git"))</code> rules between <code>address::worktree_root</code> and <code>observe</code>.</td>
+      </tr>
+      <tr>
+        <td><code>SessionWorkspace</code></td>
+        <td><strong>Survives unchanged (this work)</strong></td>
+        <td>Wire DTO shared by CLI JSON, <code>ssh.rs</code>, and Swift mirrors; keeping its shape avoids a protocol revision bump (60 → 61) for zero new wire consumers. Deeper wire cleanup is tracked separately below.</td>
+      </tr>
+      <tr>
+        <td><code>SqliteStore::task_checkout_paths</code></td>
+        <td><strong>Survives (outside scope)</strong></td>
+        <td>Still used by <code>rental/recovery.rs</code> for scratch export.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Findings &amp; open questions</h2>
+
+  <h3>Applied directly to <code>.lf/scratch/plan.md</code> (this work)</h3>
+
+  <ol>
+    <li>
+      <strong>Collapse <code>ops::session::card</code> into <code>ops::session::listed</code> — <em>this work (negative cost: deletes a split function and <code>block_on</code>)</em>.</strong>
+      <p>Once <code>summary.workspace</code> is on <code>SessionSummary</code>, keeping <code>listed</code> without workspace association forces <code>card</code> to duplicate <code>listed</code> and leaves <code>lf task status</code> (<code>waves.rs:1357</code>, which promises <em>"as <code>lf session list</code> reads it"</em>) and <code>TaskDetail.current_session</code> without <code>workspace</code> or <code> · checkout missing</code>. Collapsing <code>card</code> into <code>listed</code> gives every non-raw Session read one consistent projection.</p>
+    </li>
+    <li>
+      <strong>Materialize <code>session_workspace_sql</code> once per page row in <code>summary_query</code> — <em>this work (trivial: 3 lines SQL + query plan guard)</em>.</strong>
+      <p>The initial plan wrote <code>LEFT JOIN workspaces ws ON ws.id = a.workspace_id</code>, but <code>page</code> (<code>SUMMARY_SELECT</code>) has no <code>workspace_id</code> column. Evaluating <code>session_workspace_sql("a")</code> in a <code>placed AS MATERIALIZED</code> CTE after <code>page AS MATERIALIZED ({page})</code> ensures the recursive ancestor walk runs strictly once per limited page row and feeds a PK seek (<code>sqlite_autoindex_workspaces_1</code>).</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:686-729</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="686"><td class="lf-ln lf-ln-single">686</td><td>    let order = if by_id { &quot;a.id&quot; } else { &quot;a.title,a.id&quot; };</td></tr>
+<tr class="lf-code-row" data-line="687"><td class="lf-ln lf-ln-single">687</td><td>    // A Graph is the Graph process above the step that captured the current input.</td></tr>
+<tr class="lf-code-row" data-line="688"><td class="lf-ln lf-ln-single">688</td><td>    format!(&quot;WITH page AS MATERIALIZED ({page})</td></tr>
+<tr class="lf-code-row" data-line="689"><td class="lf-ln lf-ln-single">689</td><td>        SELECT a.id,captured.receipt_key,a.title,a.title_source,a.completed_at,a.interactive,</td></tr>
+<tr class="lf-code-row" data-line="690"><td class="lf-ln lf-ln-single">690</td><td>        a.task_id,a.wave_id,gs.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,</td></tr>
+<tr class="lf-code-row" data-line="691"><td class="lf-ln lf-ln-single">691</td><td>        gs.node,gs.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,</td></tr>
+<tr class="lf-code-row" data-line="692"><td class="lf-ln lf-ln-single">692</td><td>        COALESCE(gs.started_at,g.started_at),</td></tr>
+<tr class="lf-code-row" data-line="693"><td class="lf-ln lf-ln-single">693</td><td>        (gs.seq=(SELECT MAX(later.seq) FROM run_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),</td></tr>
+<tr class="lf-code-row" data-line="694"><td class="lf-ln lf-ln-single">694</td><td>        w.slug,</td></tr>
+<tr class="lf-code-row" data-line="695"><td class="lf-ln lf-ln-single">695</td><td>        COALESCE(captured.independent=1,0),</td></tr>
+<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>        {scope},</td></tr>
+<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>        {available},</td></tr>
+<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>        COALESCE(({task_state}) IN (&#39;done&#39;,&#39;abandoned&#39;),0),</td></tr>
+<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>        (SELECT act.program_status FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,</td></tr>
+<tr class="lf-code-row" data-line="700"><td class="lf-ln lf-ln-single">700</td><td>        (SELECT act.preview FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id</td></tr>
+<tr class="lf-code-row" data-line="701"><td class="lf-ln lf-ln-single">701</td><td>         AND json_extract(act.preview,&#39;$.provider_thread&#39;)=a.provider_thread</td></tr>
+<tr class="lf-code-row" data-line="702"><td class="lf-ln lf-ln-single">702</td><td>         AND act.attachment_token=a.attachment_token AND a.attached_lf_process_id IS NOT NULL AND a.completed_at IS NULL),</td></tr>
+<tr class="lf-code-row" data-line="703"><td class="lf-ln lf-ln-single">703</td><td>        {unviewed},</td></tr>
+<tr class="lf-code-row" data-line="704"><td class="lf-ln lf-ln-single">704</td><td>        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=a.provider AND pin.provider_session_id=a.provider_thread),</td></tr>
+<tr class="lf-code-row" data-line="705"><td class="lf-ln lf-ln-single">705</td><td>        COALESCE(captured.provider_thread IS NOT NULL,0),</td></tr>
+<tr class="lf-code-row" data-line="706"><td class="lf-ln lf-ln-single">706</td><td>        EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),</td></tr>
+<tr class="lf-code-row" data-line="707"><td class="lf-ln lf-ln-single">707</td><td>        g.pid,g.os_started_at,g.exit_code,g.error,a.agent_ended_at IS NOT NULL,</td></tr>
+<tr class="lf-code-row" data-line="708"><td class="lf-ln lf-ln-single">708</td><td>        a.agent_ended_at,a.agent_exit_code,</td></tr>
+<tr class="lf-code-row" data-line="709"><td class="lf-ln lf-ln-single">709</td><td>        a.starts_since_turn,a.last_started_at,a.start_failure,</td></tr>
+<tr class="lf-code-row" data-line="710"><td class="lf-ln lf-ln-single">710</td><td>        {here},</td></tr>
+<tr class="lf-code-row" data-line="711"><td class="lf-ln lf-ln-single">711</td><td>        a.agent_pid IS NULL AND a.agent_ended_at IS NULL</td></tr>
+<tr class="lf-code-row" data-line="712"><td class="lf-ln lf-ln-single">712</td><td>         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),</td></tr>
+<tr class="lf-code-row" data-line="713"><td class="lf-ln lf-ln-single">713</td><td>        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,</td></tr>
+<tr class="lf-code-row" data-line="714"><td class="lf-ln lf-ln-single">714</td><td>        {attended},a.idle_stopped_at,{workspace}</td></tr>
+<tr class="lf-code-row" data-line="715"><td class="lf-ln lf-ln-single">715</td><td>        FROM page a</td></tr>
+<tr class="lf-code-row" data-line="716"><td class="lf-ln lf-ln-single">716</td><td>        LEFT JOIN session_inputs captured ON captured.seq=a.current_capture</td></tr>
+<tr class="lf-code-row" data-line="717"><td class="lf-ln lf-ln-single">717</td><td>        LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id</td></tr>
+<tr class="lf-code-row" data-line="718"><td class="lf-ln lf-ln-single">718</td><td>        LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id</td></tr>
+<tr class="lf-code-row" data-line="719"><td class="lf-ln lf-ln-single">719</td><td>        LEFT JOIN wave_addresses w ON w.id=a.wave_id</td></tr>
+<tr class="lf-code-row" data-line="720"><td class="lf-ln lf-ln-single">720</td><td>        LEFT JOIN tasks t ON t.id=a.task_id</td></tr>
+<tr class="lf-code-row" data-line="721"><td class="lf-ln lf-ln-single">721</td><td>        ORDER BY {order}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="722"><td class="lf-ln lf-ln-single">722</td><td>        workspace = session_workspace_sql(&quot;a&quot;),</td></tr>
+<tr class="lf-code-row" data-line="723"><td class="lf-ln lf-ln-single">723</td><td>        scope = primary_scope_sql(&quot;a&quot;),</td></tr>
+<tr class="lf-code-row" data-line="724"><td class="lf-ln lf-ln-single">724</td><td>        unviewed = unviewed_sql(&quot;a&quot;),</td></tr>
+<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>        task_state = super::durable::task_state_sql(&quot;t&quot;),</td></tr>
+<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>        here = super::session_recovery::task_checked_out_here_sql(&quot;t.id&quot;),</td></tr>
+<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>        attended = super::session_recovery::attended_task_conversation_sql(&quot;a&quot;, &quot;t&quot;))</td></tr>
+<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td></td></tr>
+</tbody></table></div></div>
+    </li>
+    <li>
+      <strong>Share <code>address::worktree_root</code>'s <code>.git/</code> exclusion and avoid opening <code>.git</code> directories as files — <em>this work (trivial: ~15 lines)</em>.</strong>
+      <p>Re-implementing <code>.git/HEAD</code> / <code>gitdir:</code> detection inline in <code>workspace.rs</code> risked dropping the <code>!dir.starts_with(root.join(".git"))</code> guard (so a Session in <code>/repo/.git/refs</code> would falsely match <code>/repo</code>) and calling <code>observe::file_bytes</code> on a <code>.git</code> directory (caching <code>EISDIR</code> failures). Extracting <code>address::worktree_root_with</code> and checking <code>observe::try_file_type</code> first keeps one rule and clean cache entries.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/address.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/address.rs</span><span class="lf-codeblock-range">:37-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td></td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>/// The Git worktree holding `dir`: its nearest ancestor, `dir` included, with</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>/// a Git directory or a `.git` file naming one (a linked worktree or</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>/// submodule). `None` when no ancestor is one, or `dir` is inside `.git`.</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>/// Walks `dir` as spelled; canonicalize first for the resolved root.</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>pub fn worktree_root(dir: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    let root = dir.ancestors().find(|dir| {</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        let marker = dir.join(&quot;.git&quot;);</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        marker.join(&quot;HEAD&quot;).is_file()</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            || std::fs::read(&amp;marker).is_ok_and(|bytes| bytes.starts_with(b&quot;gitdir:&quot;))</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    })?;</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    (!dir.starts_with(root.join(&quot;.git&quot;))).then(|| root.to_path_buf())</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>}</td></tr>
+</tbody></table></div></div>
+    </li>
+  </ol>
+
+  <h3>Deferred to <code>ship-review</code> (separate outcomes &amp; notes)</h3>
+
+  <div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Separate outcome · medium cost (protocol 60 → 61, Swift mirrors, <code>server_schema.json</code> + DTO fixtures, upgrade note).</strong></p>
+    <p>Auditing every reader of <code>SessionWorkspace</code> across Rust and Swift shows: <code>worktree</code> and <code>unavailable</code> serve CLI display/status; <code>task_id</code> has zero production readers in Rust or Swift (Desktop/Mobile read <code>SessionStatus.workspace_id</code>, never <code>SessionRecord.workspace</code>); <code>workspace_id</code> is absent from CLI JSON; and <code>machine_id</code> is read only by <code>ssh.rs</code> to verify remote prepare replies. Because <code>machine_id</code> sits inside <code>Option&lt;SessionWorkspace&gt;</code>, any standalone non-Git Session (<code>workspace: None</code>) fails <code>lf --machine &lt;remote&gt; session resume --prepare</code> with <em>"Session reply does not belong to the addressed Machine"</em>.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/ssh.rs</span><span class="lf-codeblock-range">:371-410</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td></td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>/// A Session `target` prepared, its viewer command reaching it over SSH.</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>fn viewed_remotely(</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>    mut record: SessionRecord,</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    target: &amp;Machine,</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>    forward_agent: bool,</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>) -&gt; anyhow::Result&lt;SessionRecord&gt; {</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>    anyhow::ensure!(</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>        record</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>            .workspace</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            .is_some_and(|workspace| workspace.machine_id == target.id),</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>        &quot;Session reply does not belong to the addressed Machine&quot;</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    if !record.open_argv.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>        let script = build_preamble(</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>            &amp;record.open_argv,</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>            &amp;[</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>                (EXPECTED_MACHINE_ID_ENV, target.id.as_str()),</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>                (loopflow_execution::transport::STREAM_ENV, &quot;1&quot;),</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>            ],</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>        record.open_argv = ssh_argv(&amp;target.route, forward_agent, &amp;script)?;</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>    Ok(record)</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td></td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>/// A Session `target` prepared, opened here by `lf open --here`, which this</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>/// Machine&#39;s server attaches where it runs.</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>pub(super) fn prepared_remotely(</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    record: SessionRecord,</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>    target: &amp;Machine,</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>) -&gt; anyhow::Result&lt;SessionRecord&gt; {</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>    anyhow::ensure!(</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>        record</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>            .workspace</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>            .is_some_and(|workspace| workspace.machine_id == target.id),</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>        &quot;Session reply does not belong to the addressed Machine&quot;</td></tr>
+</tbody></table></div></div>
+  </div>
+  <div data-choice="f1" data-label="SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Remaining second checkout-owner rule in SqliteStore::task_checkout_owner</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Separate outcome · small cost (1–2 files + attribution audit).</strong></p>
+    <p><code>checkout_owner_in</code> (used by <code>starting_task_in</code>, <code>work_route.rs</code>, and <code>turns::raw</code>) still resolves Task ownership via <code>address::worktree_root</code> + exact root equality (<code>workspaces_live_root</code>) + dead <code>ORDER BY c.work_id LIMIT 1</code> tie-breaking. Holding this tension open: nested-repo isolation may be deliberate for new-Work attribution (<code>starting_task_in</code>), whereas <code>turns::raw</code> appears in the same <code>lf session ls</code> output as managed Sessions and uses a different rule.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_work.rs</span><span class="lf-codeblock-range">:91-127</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>            AND (?3 IS NULL OR c.repo_id=?3) AND rtrim(c.path,&#39;/&#39;)=rtrim({root},&#39;/&#39;) ORDER BY c.work_id LIMIT 1)&quot;</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td></td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>/// The Task whose checkout is the Git worktree holding `dir` on this Machine:</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>/// root equality, so a worktree nested inside a Task&#39;s checkout is no Task&#39;s.</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>/// The root matches as `dir` is spelled and as it resolves through symlinks; a</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>/// directory no Git worktree holds is its own root, the only answer the store</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>/// has for a path that is gone.</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>pub(super) fn checkout_owner_in(</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    conn: &amp;rusqlite::Connection,</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>    dir: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    repository: Option&lt;&amp;RepositoryId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>) -&gt; StoreResult&lt;Option&lt;TaskId&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    let root = |dir: &amp;Path| crate::address::worktree_root(dir).unwrap_or_else(|| dir.to_path_buf());</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    let spelled = root(dir);</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>    let resolved = dir</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        .canonicalize()</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        .ok()</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        .filter(|resolved| resolved != dir)</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        .map(|dir| root(&amp;dir));</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    Ok(conn.query_row(</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>        &amp;format!(</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            &quot;SELECT coalesce({},{})&quot;,</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            checkout_at(&quot;?1&quot;),</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>            checkout_at(&quot;?2&quot;)</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>        ),</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        rusqlite::params![</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>            spelled.to_string_lossy(),</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            resolved.as_deref().map(Path::to_string_lossy),</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>            repository.map(RepositoryId::as_str),</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        ],</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        |row| Ok(row.get::&lt;_, Option&lt;String&gt;&gt;(0)?.map(TaskId::from_raw)),</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    )?)</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td></td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>/// The Task a Session or a Graph run belongs to, read once as it starts: the</td></tr>
+</tbody></table></div></div>
+  </div>
+  <div data-choice="f2" data-label="Remaining second checkout-owner rule in SqliteStore::task_checkout_owner">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <p><strong>Notes (reversible / speculative, no action needed):</strong></p>
+  <ul>
+    <li><em>Persistent primary inside a live Workspace:</em> if a <code>repository</code> or <code>wave</code> primary's <code>cwd</code> sits inside a live <code>workspaces</code> row, <code>SessionStatus.workspace_id</code> reports that Workspace while <code>SessionWorkspace.task_id</code> stays <code>None</code> (matching <code>SessionSummary::member_task()</code>). Explicitly tested in Pass 1.</li>
+    <li><em>Missing subdirectory inside an existing live Workspace:</em> setting <code>worktree = cwd</code> (rather than <code>ws.path</code>) avoids claiming an existing Workspace root is missing on disk when only a subdirectory vanished. Reversible one-line swap (recorded in <code>.lf/scratch/questions.md</code> #2).</li>
+    <li><em>Pre-PR-#2426 symlink <code>cwd</code> Sessions:</em> Sessions admitted before <code>6deb2419a</code> with uncanonicalized symlink paths get <code>summary.workspace = None</code> (matching <code>SessionStatus.workspace_id = None</code>) until restarted or relocated; on disk they still display canonical <code>worktree</code> via <code>observed_worktree_root</code>. Managed <code>~/.lf/workspaces/</code> checkouts are unaffected.</li>
+  </ul>
+</section>
+</main>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f1ee7e"},"steer":{"kind":"work","work_id":"f1ee7eef-a370-86db-b3a6-06636c667700"},"operations":[],"images":[],"base":"6845ddf3aee5caafe250ee62ac59896af72e24eb","head":"6845ddf3a","path":".lf/scratch/concept-review.html","build_id":"97572318b765032e","controls":[{"kind":"choice","id":"f1","label":"SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id","reference":"`.lf/scratch/concept-review.html` § SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Remaining second checkout-owner rule in SqliteStore::task_checkout_owner","reference":"`.lf/scratch/concept-review.html` § Remaining second checkout-owner rule in SqliteStore::task_checkout_owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":59,"min_revision":59}}</script>
+<script>
+(function () {
+  "use strict";
+
+  const stampEl = document.getElementById("lf-page");
+  if (!stampEl) return;
+  let stamp;
+  try {
+    stamp = JSON.parse(stampEl.textContent || "{}");
+  } catch (_) {
+    return;
+  }
+
+  const pagePath = String(stamp.path || ".lf/scratch/page.html");
+  const buildId = String(stamp.build_id || "0");
+  const work = stamp.work || { kind: "repository" };
+  const protocol =
+    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
+  const protocolRevision = Number(protocol && protocol.revision);
+  const protocolMinRevision = Number(protocol && protocol.min_revision);
+  const storageKey = "lf-page:" + pagePath + ":" + buildId;
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const desktopHandler =
+    window.webkit &&
+    window.webkit.messageHandlers &&
+    window.webkit.messageHandlers.loopflow;
+
+  const captures = new Map();
+
+  // WebKit pages may have a file: base or no base at all. Load each capture
+  // once from its Workspace and use an origin-clean URL for canvas export.
+  async function loadImages() {
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const src = img.dataset.lfSrc;
+      if (!captures.has(src)) captures.set(src, []);
+      captures.get(src).push(img);
+      const layer = el("span", "lf-capture");
+      img.replaceWith(layer);
+      layer.append(img);
+      img.draggable = false;
+    }
+    function unavailable(img) {
+      img.parentElement.replaceWith(el("p", {
+        cls: "lf-image-error",
+        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
+      }));
+    }
+    for (const {src, mime} of stamp.images || []) {
+      const images = captures.get(src);
+      if (!images) continue;
+      let url = src;
+      if (desktopHandler) {
+        try {
+          const reply = await desktopHandler.postMessage({type: "image", src});
+          if (!reply?.content_base64) throw new Error(reply?.error);
+          const raw = atob(reply.content_base64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          url = URL.createObjectURL(new Blob([bytes], {type: mime}));
+        } catch (_) {
+          images.forEach(unavailable);
+          continue;
+        }
+      }
+      for (const img of images) {
+        img.addEventListener("error", () => unavailable(img), {once: true});
+        img.src = url;
+      }
+    }
+  }
+
+  let hostMode = desktopHandler ? "desktop" : "clipboard";
+  let socket = null;
+  let nextReqId = 1;
+  const pending = new Map();
+  const cancelledAction = Symbol("cancelled action");
+  let serverDisconnected = false;
+  let sendingReply = false;
+
+  // Draft & receipt state.
+  // Notes (prose, marks & diff/file lines), choices, multiselects, questions, offline actions,
+  // and optional browser overall direction enter the reply queue.
+  // Executed direct `data-lf` receipts stay separate and only ride as a suffix on ⌘↩.
+  function emptyState() {
+    return {
+      notes: [],
+      nextMark: 1,
+      choices: {},
+      multiselects: {},
+      questions: {},
+      offlineActions: [],
+      overall: "",
+      receipts: [],
+    };
+  }
+
+  let state = emptyState();
+
+  function oneLine(text) {
+    return String(text || "")
+      .replace(/[\r\n\t\x00-\x1f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function buttonValue(btn) {
+    return btn.getAttribute("data-value") || oneLine(btn.textContent);
+  }
+
+  function receiptId(kind, result) {
+    if (kind.startsWith("memory.")) return result && result.id;
+    return result && ((result.task && result.task.identifier) || result.identifier);
+  }
+
+  function errorMessage(err) {
+    return String(err && err.message ? err.message : err);
+  }
+
+  function el(tag, opts, ...children) {
+    const node = document.createElement(tag);
+    if (typeof opts === "string") {
+      if (opts) node.className = opts;
+    } else if (opts) {
+      for (const [k, v] of Object.entries(opts)) {
+        if (v == null || v === false) continue;
+        if (k === "cls") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k === "on") {
+          for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+        } else if (k === "attrs") {
+          for (const [ak, av] of Object.entries(v)) node.setAttribute(ak, av);
+        } else {
+          node[k] = v;
+        }
+      }
+    }
+    for (const child of children) {
+      if (child != null && child !== false) node.append(child);
+    }
+    return node;
+  }
+
+  function makeButton(label, onClick, className) {
+    return el("button", { type: "button", cls: className || "", text: label, on: { click: onClick } });
+  }
+
+  function setPressed(btn, active) {
+    btn.classList.toggle("is-selected", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  const panels = new Map();
+
+  function authoredBindings(attr) {
+    return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
+      (element) => !element.parentElement.closest("pre, code")
+    );
+  }
+
+  function isPanel(element) {
+    return panels.get(element.getAttribute("data-panel")) === element;
+  }
+
+  function panelScope(node) {
+    let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    while (element && element !== mainEl) {
+      if (isPanel(element)) return element;
+      element = element.parentElement;
+    }
+    return mainEl;
+  }
+
+  function panelKeysFor(target) {
+    const keys = [];
+    for (let scope = panelScope(target); scope !== mainEl; scope = panelScope(scope.parentElement)) {
+      keys.unshift(scope.getAttribute("data-panel"));
+    }
+    return keys;
+  }
+
+  function revealElement(target) {
+    const keys = panelKeysFor(target);
+    if (keys.length) selectPanels(keys);
+  }
+
+  function wirePanels(redrawMaps) {
+    const groupOf = (key) => key.split(":", 1)[0];
+    const defaults = new Map();
+    for (const panel of authoredBindings("data-panel")) {
+      const key = panel.getAttribute("data-panel");
+      panels.set(key, panel);
+      const group = groupOf(key);
+      if (!defaults.has(group)) defaults.set(group, key);
+    }
+    if (!panels.size) return;
+
+    const triggers = authoredBindings("data-show").map((element) => ({
+      element,
+      keys: element.getAttribute("data-show").trim().split(/\s+/),
+    }));
+    const active = new Map(defaults);
+    const isActive = (key) => active.get(groupOf(key)) === key;
+    const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);
+
+    function apply(keys) {
+      for (const key of keys) {
+        if (panels.has(key)) active.set(groupOf(key), key);
+      }
+      for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
+      for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
+      redrawMaps();
+      placeElementMarks();
+    }
+
+    function select(keys) {
+      apply(keys);
+      const hash = Array.from(active.values())
+        .filter((key) => key !== defaults.get(groupOf(key)) && isVisible(key))
+        .join("&");
+      try {
+        if (window.location.hash.slice(1) !== hash) {
+          window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);
+        }
+      } catch (_) {
+        // Desktop can host a page at about:blank, where history writes may fail.
+      }
+    }
+
+    for (const { element, keys } of triggers) {
+      element.addEventListener("click", (event) => {
+        if (event.target.closest("[data-show]") !== element) return;
+        event.preventDefault();
+        select(keys);
+      });
+      if (element.tagName === "BUTTON") continue;
+      element.setAttribute("role", "button");
+      if (!element.hasAttribute("tabindex")) element.setAttribute("tabindex", "0");
+      element.addEventListener("keydown", (event) => {
+        if (event.target !== element) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        event.preventDefault();
+        if (!event.repeat) select(keys);
+      });
+    }
+
+    function applyHash() {
+      const hash = window.location.hash.slice(1);
+      const keys = hash.split("&").filter((key) => panels.has(key));
+      if (!hash || keys.length) return apply([...defaults.values(), ...keys]);
+
+      // An anchor changes only the panels that hide its target.
+      let id = hash;
+      try {
+        id = decodeURIComponent(hash);
+      } catch (_) {
+        // A malformed escape can still be part of a literal ID.
+      }
+      const target = document.getElementById(id);
+      const enclosing = target ? panelKeysFor(target) : [];
+      const hidden = !enclosing.every(isActive);
+      apply(enclosing);
+      if (hidden) target.scrollIntoView();
+    }
+    window.addEventListener("hashchange", applyHash);
+    applyHash();
+    return select;
+  }
+
+  function drawMapWires(stage, svg, nodes, wires) {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const boxes = new Map(Array.from(nodes, (node) => [node.getAttribute("data-lf-node"), node.getBoundingClientRect()]));
+    const tier = stage.querySelector(".lf-map-tier").getBoundingClientRect();
+    const gutterWidth = rect.right - tier.right;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const lines = document.createDocumentFragment();
+
+    function portPoint(port) {
+      const box = boxes.get(port.node);
+      const fraction = (port.index + 1) / (port.count + 1);
+      const x = box.left - rect.left;
+      const y = box.top - rect.top;
+      switch (port.side) {
+        case "left": return [x, y + box.height * fraction];
+        case "right": return [x + box.width, y + box.height * fraction];
+        case "top": return [x + box.width * fraction, y];
+        case "bottom": return [x + box.width * fraction, y + box.height];
+      }
+    }
+
+    function arrow(tip, from, diff) {
+      const dx = tip[0] - from[0];
+      const dy = tip[1] - from[1];
+      const length = Math.hypot(dx, dy);
+      const ux = dx / length;
+      const uy = dy / length;
+      const size = Math.min(length, 6);
+      const x = tip[0] - ux * size;
+      const y = tip[1] - uy * size;
+      const wing = size / 2;
+      const head = document.createElementNS(svgNS, "polygon");
+      if (diff) head.setAttribute("data-lf-diff", diff);
+      head.setAttribute("points", `${tip} ${x - uy * wing},${y + ux * wing} ${x + uy * wing},${y - ux * wing}`);
+      lines.append(head);
+    }
+
+    for (const wire of wires) {
+      const a = portPoint(wire.start);
+      const b = portPoint(wire.end);
+      const points = [a];
+      if (wire.kind === "adjacent") {
+        const y = a[1] + (b[1] - a[1]) * (wire.track + 1) / (wire.tracks + 1);
+        points.push([a[0], y], [b[0], y]);
+      } else if (wire.kind === "skip") {
+        const distance = gutterWidth * (wire.lane + 1) / 3;
+        const x = wire.side === "left" ? tier.left - rect.left - distance : tier.right - rect.left + distance;
+        points.push([x, a[1]], [x, b[1]]);
+      }
+      points.push(b);
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("d", "M" + points.join(" L"));
+      if (wire.dashed || wire.diff === "removed") path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.diff) path.setAttribute("data-lf-diff", wire.diff);
+      lines.append(path);
+      if (wire.start_arrow) arrow(a, points[1], wire.diff);
+      if (wire.end_arrow) arrow(b, points[points.length - 2], wire.diff);
+    }
+    svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+    svg.replaceChildren(lines);
+  }
+
+  function wireMaps() {
+    const redraws = [];
+    for (const map of mainEl.querySelectorAll(".lf-map[data-lf-edges]")) {
+      const wires = JSON.parse(map.getAttribute("data-lf-edges"));
+      if (!wires.length) continue;
+      const stage = map.querySelector(".lf-map-stage");
+      const svg = stage.querySelector(".lf-map-wires");
+      const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
+      let scheduled = false;
+      const redraw = () => {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+          scheduled = false;
+          drawMapWires(stage, svg, nodes, wires);
+        });
+      };
+      const observer = new ResizeObserver(redraw);
+      observer.observe(stage);
+      for (const node of nodes) observer.observe(node);
+      redraws.push(redraw);
+    }
+    const redrawMaps = () => redraws.forEach((redraw) => redraw());
+    if (redraws.length) {
+      document.fonts.ready.then(redrawMaps);
+      redrawMaps();
+    }
+    return redrawMaps;
+  }
+
+  function focusEnd(ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  function clearSelection() {
+    try {
+      window.getSelection().removeAllRanges();
+    } catch (_) {}
+  }
+
+  function randomId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "lf-" + Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
+  }
+
+  function shortPath(path) {
+    const parts = String(path || "").split("/");
+    return parts[parts.length - 1] || path;
+  }
+
+  function truncate(text, max) {
+    const s = oneLine(text);
+    return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  }
+
+  function nearestSection(node) {
+    const scope = panelScope(node);
+    if (scope !== mainEl) {
+      const label = oneLine(scope.getAttribute("data-panel-label"));
+      if (label) return label;
+      for (const heading of scope.querySelectorAll("h1, h2, h3, h4")) {
+        if (panelScope(heading) === scope) return oneLine(heading.textContent);
+      }
+    }
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== document.body) {
+      let prev = cur.previousElementSibling;
+      while (prev) {
+        if (/^H[1-4]$/.test(prev.tagName)) return oneLine(prev.textContent);
+        prev = prev.previousElementSibling;
+      }
+      cur = cur.parentElement;
+    }
+    const h1 = document.querySelector("h1");
+    return h1 ? oneLine(h1.textContent) : "Top";
+  }
+
+  function formatLineSpan(note) {
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const span = start === end ? String(start) : start + "–" + end;
+    return note.side === "old" ? "old:" + span : span;
+  }
+
+  function formatLineAnchor(note) {
+    const scope = panels.get(note.panel);
+    const label = scope ? nearestSection(scope) + " · " : "";
+    return label + oneLine(note.path) + ":" + formatLineSpan(note);
+  }
+
+  function formatNoteAnchorLabel(note) {
+    if (note.kind === "mark") return markLabel(note) + " " + markTarget(note);
+    if (note.kind === "line") return formatLineAnchor(note);
+    return "§ " + oneLine(note.section) + ' · "' + truncate(note.quote, 46) + '"';
+  }
+
+  function pulseElement(target) {
+    if (!target) return;
+    revealElement(target);
+    try {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (_) {}
+    target.classList.add("lf-pulse-ring");
+    setTimeout(() => target.classList.remove("lf-pulse-ring"), 950);
+  }
+
+  function rowsForLineNote(note) {
+    const attr = note.side === "old" ? "data-old-line" : "data-line";
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const selector = '.lf-codeblock[data-path="' + CSS.escape(note.path) + '"] tr.lf-code-row[' + attr + ']';
+    function rowsIn(root) {
+      return Array.from(root.querySelectorAll(selector)).filter((row) => {
+        const line = Number(row.getAttribute(attr));
+        return line >= start && line <= end;
+      });
+    }
+    const scope = panels.get(note.panel) || mainEl;
+    const scoped = rowsIn(scope).filter((row) => panelScope(row) === scope);
+    // Older drafts or removed panels may only match by path and line.
+    return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
+  }
+
+  function jumpToNote(note) {
+    const mark = elementMarks.get(note.id);
+    if (mark) revealElement(mark.node);
+    pulseElement(mark ? mark.shape : noteAnchorElement(note));
+  }
+
+  function noteAnchorElement(note) {
+    if (note.target?.selector) return elementMarks.get(note.id)?.node || null;
+    if (note.kind === "line") return rowsForLineNote(note)[0] || null;
+    const scope = panels.get(note.panel) || mainEl;
+    return scope.querySelector('[data-lf-note-id="' + CSS.escape(note.id) + '"]');
+  }
+
+  function notesInDocumentOrder() {
+    if (state.notes.length <= 1) return state.notes.slice();
+    return state.notes
+      .map((note, idx) => ({ note, idx, el: noteAnchorElement(note) }))
+      .sort((a, b) => {
+        if (a.el && b.el && a.el !== b.el) {
+          const pos = a.el.compareDocumentPosition(b.el);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+          if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        }
+        if (a.el !== b.el) return a.el ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.note);
+  }
+
+  function deleteNote(id) {
+    state.notes = state.notes.filter((n) => n.id !== id);
+    if (sidebarEditingId === id) sidebarEditingId = null;
+    hideHoverCard();
+    refresh(true);
+  }
+
+  function saveNote(note) {
+    if (note.id) {
+      // Replace the object so an in-flight send only clears the version it sent.
+      state.notes = state.notes.map((old) => old.id === note.id ? note : old);
+      sidebarEditingId = null;
+    } else {
+      if (note.kind === "mark") note.n = state.nextMark++;
+      if (note.kind === "prose") {
+        pendingSelection = null;
+        clearSelection();
+      }
+      state.notes.push({ ...note, id: randomId() });
+    }
+    refresh(true);
+  }
+
+  function queueEntries() {
+    const entries = [];
+    for (const note of notesInDocumentOrder()) {
+      const text = oneLine(note.text);
+      const jump = () => jumpToNote(note);
+      const remove = () => deleteNote(note.id);
+      if (note.kind === "mark") {
+        const suffix = text ? " — " + text : "";
+        const title = formatNoteAnchorLabel(note) + suffix;
+        entries.push({
+          tag: "mark",
+          summary: markLabel(note) + suffix,
+          title,
+          ref: "`" + pagePath + "` " + title,
+          jump,
+          remove,
+        });
+      } else if (note.kind === "line") {
+        const anchor = formatLineAnchor(note);
+        entries.push({
+          tag: "lines",
+          summary: shortPath(note.path) + ":" + formatLineSpan(note) + " — " + text,
+          title: anchor + " — " + text,
+          ref: "`" + pagePath + "` § " + anchor + " — " + text,
+          jump,
+          remove,
+        });
+      } else {
+        const section = oneLine(note.section);
+        const quote = oneLine(note.quote);
+        entries.push({
+          tag: "note",
+          summary: '"' + truncate(quote, 26) + '" — ' + text,
+          title: section + ' › "' + quote + '" — ' + text,
+          ref: "`" + pagePath + "` § " + section + ' › "' + quote + '" ' + text,
+          jump,
+          remove,
+        });
+      }
+    }
+
+    function pushControl(tag, attr, key, label, val, remove) {
+      const summary = label + ": " + val;
+      entries.push({
+        tag,
+        summary,
+        title: summary,
+        ref: "`" + pagePath + "` § " + summary,
+        jump: () => pulseElement(document.querySelector("[" + attr + '="' + CSS.escape(key) + '"]')),
+        remove: () => {
+          remove();
+          refresh(true);
+        },
+      });
+    }
+
+    for (const [group, entry] of Object.entries(state.choices)) {
+      if (!entry || !entry.value) continue;
+      pushControl(
+        "choice",
+        "data-choice",
+        group,
+        oneLine(entry.label || group),
+        oneLine(entry.value),
+        () => delete state.choices[group]
+      );
+    }
+    for (const [group, entry] of Object.entries(state.multiselects)) {
+      if (!entry || !Array.isArray(entry.values) || entry.values.length === 0) continue;
+      pushControl(
+        "choice",
+        "data-multiselect",
+        group,
+        oneLine(entry.label || group),
+        entry.values.map(oneLine).join(", "),
+        () => delete state.multiselects[group]
+      );
+    }
+    for (const [qid, entry] of Object.entries(state.questions)) {
+      const ans = entry && oneLine(entry.answer);
+      if (!ans) continue;
+      pushControl(
+        "answer",
+        "data-question",
+        qid,
+        oneLine(entry.label || qid),
+        ans,
+        () => delete state.questions[qid]
+      );
+    }
+    for (const act of state.offlineActions) {
+      const summary = oneLine(act.summary);
+      entries.push({
+        tag: "run",
+        summary,
+        title: "Run: " + summary,
+        ref: "`" + pagePath + "` Run: " + summary,
+        jump: () => {
+          const found = actions.find((a) => a.key === act.key);
+          if (found) pulseElement(found.slot);
+        },
+        remove: () => {
+          state.offlineActions = state.offlineActions.filter((a) => a.id !== act.id);
+          refresh(true);
+        },
+      });
+    }
+    return entries;
+  }
+
+  function queueItems(entries) {
+    const items = (entries || queueEntries()).map((e) => e.ref);
+    const overall = oneLine(state.overall);
+    if (!desktopHandler && overall) {
+      items.push("`" + pagePath + "` Overall: " + overall);
+    }
+    return items;
+  }
+
+  function formatReplyMessage(items) {
+    if (!items.length) return "";
+    let message = items.map((ref, idx) => "(" + (idx + 1) + ") " + oneLine(ref)).join(" ");
+    const unreported = state.receipts.filter((r) => !r.reported);
+    if (unreported.length > 0) {
+      const ran = unreported
+        .map((r) => oneLine(r.kind + (r.summary ? " → " + r.summary : "")))
+        .join("; ");
+      message += " [already ran: " + ran + "]";
+    }
+    return oneLine(message);
+  }
+
+  // A saved mark's number and geometry are immutable. Text edits need no PNG.
+  function imageMarkIds() {
+    return state.notes.filter(isImageMark).map((note) => note.id).join(",");
+  }
+
+  let syncedImageIds = "";
+  const syncError = el("p", "lf-image-error");
+
+  function saveState() {
+    if (desktopHandler) {
+      const ids = imageMarkIds();
+      const edit = { type: "sync", build_id: buildId, state, items: queueItems() };
+      function failed(error) {
+        syncedImageIds = null;
+        syncError.textContent = "Chat did not receive this edit. " + errorMessage(error);
+        document.body.prepend(syncError);
+      }
+      try {
+        // WebKit edits must post in order, before the next input or Send.
+        // Mark gestures already require a loaded image.
+        if (ids !== syncedImageIds) {
+          edit.composites = Array.from(imageMarks(state.notes), ([src, marks]) => {
+            const { name, canvas } = drawComposite(src, marks);
+            const url = canvas.toDataURL("image/png");
+            canvas.width = canvas.height = 0;
+            if (!url.startsWith("data:image/png;base64,")) throw new Error("Cannot render " + src);
+            return { src, name, content_base64: url.split(",")[1] };
+          });
+        }
+        const reply = desktopHandler.postMessage(edit);
+        syncedImageIds = ids;
+        syncError.remove();
+        reply?.then((result) => { if (result?.error) failed(result.error); }, failed);
+      } catch (error) { failed(error); }
+      return;
+    }
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  function loadBrowserState() {
+    if (desktopHandler) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") applyState(parsed);
+    } catch (_) {}
+  }
+
+  // `persist` marks an edit: the last send's sentence no longer describes the queue.
+  function refresh(persist) {
+    if (persist) setStatus("", "");
+    syncControlsFromState();
+    renderHighlights();
+    renderMarks();
+    renderSidebar();
+    if (persist) saveState();
+    renderDock();
+  }
+
+  function applyState(loaded) {
+    if (!loaded || typeof loaded !== "object") {
+      state = emptyState();
+    } else {
+      state = {
+        nextMark: loaded.nextMark || 1,
+        notes: Array.isArray(loaded.notes) ? loaded.notes : [],
+        choices: loaded.choices && typeof loaded.choices === "object" ? loaded.choices : {},
+        multiselects:
+          loaded.multiselects && typeof loaded.multiselects === "object" ? loaded.multiselects : {},
+        questions: loaded.questions && typeof loaded.questions === "object" ? loaded.questions : {},
+        offlineActions: Array.isArray(loaded.offlineActions) ? loaded.offlineActions : [],
+        overall: typeof loaded.overall === "string" ? loaded.overall : "",
+        receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
+      };
+    }
+    if (desktopHandler) syncedImageIds = imageMarkIds();
+    refresh(false);
+  }
+
+  // Desktop applies the remaining state (receipts and numbering) after Send.
+  // Swift already owns this state, so do not echo it back.
+  window.__lfDesktopApplyState = function (loaded) {
+    if (loaded) applyState(loaded);
+    else {
+      syncedImageIds = "";
+      clearDrafts({ markReported: true, persist: false });
+    }
+  };
+
+  // --- Loopback WebSocket carrier ---
+
+  function loopbackPath() {
+    if (window.location.protocol !== "http:" || window.location.hostname !== "127.0.0.1") return null;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[1] !== "f" || !/^[A-Za-z0-9_-]{43}$/.test(parts[0])) return null;
+    return "/" + parts[0];
+  }
+
+  function markDisconnected(reason) {
+    hostMode = "clipboard";
+    serverDisconnected = true;
+    showBanner(reason || "Loopflow server disconnected — run lf page show " + pagePath);
+    renderDock();
+  }
+
+  function connectLoopback() {
+    if (desktopHandler) return;
+    const path = loopbackPath();
+    if (!path) return;
+    if (!Number.isInteger(protocolRevision) || !Number.isInteger(protocolMinRevision)) {
+      markDisconnected("Review page is missing server protocol version — rebuild with lf page build");
+      return;
+    }
+    let ws;
+    try {
+      ws = new WebSocket("ws://" + window.location.host + path + "/machine");
+    } catch (_) {
+      markDisconnected("");
+      return;
+    }
+    let handshakeError = "";
+    let closingForUnload = false;
+    ws.addEventListener("open", () => {
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          revision: protocolRevision,
+          min_revision: protocolMinRevision,
+          client: { kind: "page", platform: "browser", name: "review-page", version: "1" },
+        })
+      );
+    });
+    ws.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return;
+      }
+      if (msg.type === "welcome") {
+        socket = ws;
+        hostMode = "loopback";
+        serverDisconnected = false;
+        hideBanner();
+        renderDock();
+        return;
+      }
+      if (msg.type === "error" && !msg.id) {
+        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        showBanner(handshakeError);
+        return;
+      }
+      if ((msg.type === "response" || msg.type === "error") && msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.type === "response") entry.resolve(msg.result);
+        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (socket === ws) socket = null;
+      for (const [, entry] of pending) entry.reject(new Error("Connection closed"));
+      pending.clear();
+      if (!closingForUnload) markDisconnected(handshakeError);
+    });
+    window.addEventListener("pagehide", () => {
+      closingForUnload = true;
+      try {
+        ws.close();
+      } catch (_) {}
+    });
+  }
+
+  function sendOperation(operation, key) {
+    // A creation names itself in its body; the server takes no key for it.
+    const idempotencyKey = operation.creation_id ? null : key || null;
+    if (desktopHandler) {
+      try {
+        return Promise.resolve(
+          desktopHandler.postMessage({
+            type: "operation",
+            operation,
+            idempotency_key: idempotencyKey,
+          })
+        ).then((result) => {
+          if (result && result.error) throw new Error(result.error);
+          if (result && result.cancelled) return cancelledAction;
+          return result && result.result !== undefined ? result.result : result;
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("Loopflow server is not connected"));
+    }
+    return new Promise((resolve, reject) => {
+      const id = "req-" + nextReqId++;
+      pending.set(id, { resolve, reject });
+      try {
+        socket.send(JSON.stringify({
+          type: "request",
+          id,
+          operation,
+          idempotency_key: idempotencyKey,
+        }));
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  // --- Banner ---
+
+  let bannerEl = null;
+  function showBanner(text) {
+    if (!bannerEl) {
+      bannerEl = el("div", "lf-banner");
+      mainEl.insertBefore(bannerEl, mainEl.firstChild);
+    }
+    bannerEl.textContent = text;
+    bannerEl.hidden = false;
+  }
+
+  function hideBanner() {
+    if (bannerEl) bannerEl.hidden = true;
+  }
+
+  // --- Controls & direct `data-lf` actions ---
+
+  // Each `data-lf` button and the element now standing in its place.
+  const actions = [];
+
+  function showInSlot(action, node) {
+    if (action.slot !== node) action.slot.replaceWith(node);
+    action.slot = node;
+  }
+
+  function wireControls() {
+    document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const block = btn.closest(".lf-codeblock");
+        if (!block) return;
+        const hidden = block.classList.toggle("lf-notes-hidden");
+        btn.textContent = hidden ? "Show line notes" : "Hide line notes";
+      });
+    });
+
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-choice");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          if (state.choices[group] && state.choices[group].value === value) {
+            delete state.choices[group];
+          } else {
+            state.choices[group] = { label, value };
+          }
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-multiselect");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          const current = (state.multiselects[group] && state.multiselects[group].values) || [];
+          const next = current.includes(value)
+            ? current.filter((v) => v !== value)
+            : current.concat([value]);
+          if (next.length === 0) delete state.multiselects[group];
+          else state.multiselects[group] = { label, values: next };
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      const qid = box.getAttribute("data-question");
+      const label = box.getAttribute("data-label") || qid;
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      input.addEventListener("input", () => {
+        const answer = input.value;
+        if (!oneLine(answer)) delete state.questions[qid];
+        else state.questions[qid] = { label, answer };
+        setStatus("", "");
+        saveState();
+        renderDock();
+      });
+    });
+
+    document.querySelectorAll("[data-lf]").forEach((btn, idx) => {
+      let template;
+      try {
+        template = JSON.parse(btn.getAttribute("data-lf") || "{}");
+      } catch (_) {
+        return;
+      }
+      const action = {
+        key: btn.getAttribute("data-lf-id") || "action-" + idx,
+        btn,
+        template,
+        slot: btn,
+      };
+      actions.push(action);
+      btn.addEventListener("click", (event) => {
+        if (event.isTrusted) openActionConfirm(action);
+      });
+    });
+  }
+
+  // Receipts and offline-queued actions outlive reloads; an action with neither shows its button.
+  function syncActionsFromState() {
+    for (const action of actions) {
+      const receipt = state.receipts.find((r) => r.key === action.key);
+      const offline = state.offlineActions.find((a) => a.key === action.key);
+      if (receipt) {
+        showInSlot(action, el("span", { cls: "lf-action-receipt", text: receipt.text || receipt.summary }));
+      } else if (offline) {
+        showInSlot(action, el("span", { cls: "lf-action-summary", text: "Offline — added to reply" }));
+      } else if (
+        action.slot.classList.contains("lf-action-receipt") ||
+        action.slot.classList.contains("lf-action-summary")
+      ) {
+        showInSlot(action, action.btn);
+      }
+    }
+  }
+
+  function syncControlsFromState() {
+    syncActionsFromState();
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const selected =
+        state.choices[groupEl.getAttribute("data-choice")] &&
+        state.choices[groupEl.getAttribute("data-choice")].value;
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, selected === buttonValue(btn)));
+    });
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const entry = state.multiselects[groupEl.getAttribute("data-multiselect")];
+      const values = (entry && entry.values) || [];
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, values.includes(buttonValue(btn))));
+    });
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      const entry = state.questions[box.getAttribute("data-question")];
+      const saved = entry ? entry.answer : "";
+      if (input.value !== saved) input.value = saved;
+    });
+  }
+
+  function summarizeOperation(op) {
+    const parts = [op.kind || "operation"];
+    for (const [k, v] of Object.entries(op)) {
+      if (k === "kind" || k === "repository" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
+        continue;
+      }
+      if (Array.isArray(v) && v.length === 0) continue;
+      parts.push(k + "=" + (typeof v === "string" ? v : JSON.stringify(v)));
+    }
+    return parts.join(" ");
+  }
+
+  function materializeOperation(template, requestId) {
+    const copy = JSON.parse(JSON.stringify(template));
+    if (copy.creation_id === "__LF_CREATION_ID__") copy.creation_id = requestId;
+    return copy;
+  }
+
+  function formatReceipt(kind, result) {
+    if (result && typeof result === "object") {
+      const id = receiptId(kind, result);
+      if (kind === "work.create" && id) return "Filed " + id;
+      if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
+      if (id) return kind + " → " + id;
+      if (result.sentence) return result.sentence;
+    }
+    return "Ran " + kind;
+  }
+
+  function openActionConfirm(action) {
+    const template = action.template;
+    if (hostMode === "clipboard") {
+      state.offlineActions.push({ id: randomId(), key: action.key, summary: summarizeOperation(template) });
+      refresh(true);
+      return;
+    }
+
+    const requestId = randomId();
+    if (desktopHandler) execute();
+    else {
+      showInSlot(action, el(
+        "span",
+        "lf-action-confirm",
+        el("span", { cls: "lf-action-summary", text: summarizeOperation(template) }),
+        makeButton("Run", execute, "lf-btn-accent"),
+        makeButton("Cancel", () => showInSlot(action, action.btn))
+      ));
+    }
+
+    function execute(event) {
+      if (event && !event.isTrusted) return;
+      showInSlot(action, el("span", { cls: "lf-action-confirm", text: "Running…" }));
+      const op = materializeOperation(template, requestId);
+      sendOperation(op, requestId).then(
+        (result) => {
+          if (result === cancelledAction) {
+            showInSlot(action, action.btn);
+            return;
+          }
+          const text = formatReceipt(op.kind, result);
+          state.receipts.push({ key: action.key, kind: op.kind, summary: receiptId(op.kind, result) || text, text });
+          refresh(true);
+        },
+        (err) => {
+          showInSlot(
+            action,
+            el("span", "lf-action-error", el("span", { text: errorMessage(err) }), makeButton("Retry", execute))
+          );
+        }
+      );
+    }
+  }
+
+  // --- Cross-element prose highlight anchoring ---
+
+  const EXCLUDED_TEXT_SELECTOR =
+    "button, textarea, input, script, style, .lf-gutter-plus, .lf-ln, .lf-sign, " +
+    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, " +
+    ".lf-comments-toggle, .lf-banner, .lf-action-confirm, .lf-action-receipt, .lf-action-error";
+
+  const BLOCK_TAGS = new Set([
+    "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6",
+    "PRE", "BLOCKQUOTE", "SECTION", "ARTICLE", "ASIDE", "HEADER", "FOOTER", "DT", "DD",
+  ]);
+
+  function nearestBlock(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== mainEl) {
+      if (BLOCK_TAGS.has(cur.tagName)) return cur;
+      cur = cur.parentElement;
+    }
+    return mainEl;
+  }
+
+  function* scopedTextNodes(scope) {
+    for (let ancestor = scope; ancestor; ancestor = ancestor.parentElement) {
+      if ((ancestor.hasAttribute("hidden") && !isPanel(ancestor)) || ancestor.matches(EXCLUDED_TEXT_SELECTOR)) return;
+    }
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        return isPanel(node) || node.matches(EXCLUDED_TEXT_SELECTOR + ", [hidden], .lf-notes-hidden .lf-line-note")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      },
+    });
+    let node;
+    while ((node = walker.nextNode())) yield node;
+  }
+
+  function buildNormalizedIndex(scope) {
+    let flat = "";
+    const positions = [];
+    let lastWasSpace = true;
+    let lastBlock = null;
+    for (const node of scopedTextNodes(scope)) {
+      const block = nearestBlock(node);
+      if (lastBlock && block !== lastBlock && !lastWasSpace) {
+        flat += " ";
+        positions.push(null);
+        lastWasSpace = true;
+      }
+      lastBlock = block;
+      const val = node.nodeValue;
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i];
+        if (/\s/.test(ch)) {
+          if (!lastWasSpace) {
+            flat += " ";
+            positions.push({ node, offset: i });
+            lastWasSpace = true;
+          }
+        } else {
+          flat += ch;
+          positions.push({ node, offset: i });
+          lastWasSpace = false;
+        }
+      }
+    }
+    if (flat.endsWith(" ")) {
+      flat = flat.slice(0, -1);
+      positions.pop();
+    }
+    return { flat, positions };
+  }
+
+  function findOccurrenceForRange(scope, range, needle) {
+    if (!needle) return 0;
+    const index = buildNormalizedIndex(scope);
+    let rangeFlatPos = -1;
+    for (let i = 0; i < index.positions.length; i++) {
+      const p = index.positions[i];
+      if (!p) continue;
+      try {
+        if (range.comparePoint(p.node, p.offset) === 0) {
+          rangeFlatPos = i;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (rangeFlatPos < 0) return 0;
+    let count = 0;
+    let from = 0;
+    while (from < rangeFlatPos) {
+      const hit = index.flat.indexOf(needle, from);
+      if (hit < 0 || hit >= rangeFlatPos) break;
+      count++;
+      from = hit + 1;
+    }
+    return count;
+  }
+
+  function findNormalizedRange(scope, needle, occurrence) {
+    if (!needle) return null;
+    const index = buildNormalizedIndex(scope);
+    let hit = -1;
+    let from = 0;
+    const targetOcc = Math.max(0, Number(occurrence) || 0);
+    for (let occ = 0; occ <= targetOcc; occ++) {
+      const next = index.flat.indexOf(needle, from);
+      if (next < 0) break;
+      hit = next;
+      from = next + 1;
+    }
+    if (hit < 0) return null;
+    let s = hit;
+    let e = hit + needle.length - 1;
+    while (s <= e && !index.positions[s]) s++;
+    while (e >= s && !index.positions[e]) e--;
+    if (s > e || !index.positions[s] || !index.positions[e]) return null;
+    try {
+      const range = document.createRange();
+      range.setStart(index.positions[s].node, index.positions[s].offset);
+      range.setEnd(index.positions[e].node, index.positions[e].offset + 1);
+      return range;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wrapRange(scope, range, noteId) {
+    const hits = [];
+    for (const node of scopedTextNodes(scope)) {
+      try {
+        if (!range.intersectsNode(node)) continue;
+      } catch (_) {
+        continue;
+      }
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+      if (end > start && node.nodeValue.slice(start, end).trim()) {
+        hits.push({ node, start, end });
+      }
+    }
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const { node: tn, start, end } = hits[i];
+      const text = tn.nodeValue;
+      const frag = document.createDocumentFragment();
+      if (start > 0) frag.append(text.slice(0, start));
+      frag.append(el("span", { cls: "lf-hl", text: text.slice(start, end), attrs: { "data-lf-note-id": noteId } }));
+      if (end < text.length) frag.append(text.slice(end));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+  }
+
+  function unwrapAllHighlights() {
+    const spans = Array.from(mainEl.querySelectorAll("span.lf-hl[data-lf-note-id]"));
+    const parents = new Set();
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const span = spans[i];
+      const parent = span.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    for (const parent of parents) {
+      if (parent.isConnected) parent.normalize();
+    }
+  }
+
+  let lastHighlightSig = "";
+
+  function renderHighlights() {
+    const notes = state.notes.filter((note) => note.kind !== "mark");
+    const sig = JSON.stringify(
+      notes.map((n) =>
+        n.kind === "line"
+          ? [n.id, "line", n.panel, n.path, n.side, n.lineStart, n.lineEnd]
+          : [n.id, "prose", n.panel, n.match || n.quote, n.occurrence || 0]
+      )
+    );
+    if (sig === lastHighlightSig) return;
+    lastHighlightSig = sig;
+
+    unwrapAllHighlights();
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-has-note").forEach((tr) => {
+      tr.classList.remove("lf-row-has-note");
+      tr.removeAttribute("data-lf-line-note-ids");
+    });
+
+    for (const note of notes) {
+      if (note.kind === "line") {
+        for (const tr of rowsForLineNote(note)) {
+          tr.classList.add("lf-row-has-note");
+          const existing = tr.getAttribute("data-lf-line-note-ids");
+          const list = existing ? existing.split(",") : [];
+          if (!list.includes(note.id)) list.push(note.id);
+          tr.setAttribute("data-lf-line-note-ids", list.join(","));
+        }
+      } else {
+        const scope = note.panel ? panels.get(note.panel) : mainEl;
+        if (!scope) continue;
+        const range = findNormalizedRange(scope, oneLine(note.match || note.quote), note.occurrence || 0);
+        if (range) wrapRange(scope, range, note.id);
+      }
+    }
+  }
+
+  // Image marks share the page's note numbers. Repeated views of a capture
+  // show the same marks and produce a single attachment.
+  const markTags = ["Incorporate", "Like", "Iterate", "Cut"];
+
+  function markLabel(note) {
+    return "#" + note.n + (note.tag ? " [" + note.tag + "]" : "");
+  }
+
+  function formatRect({ x, y, w, h }) {
+    const xy = (v) => Number(v.toFixed(3));
+    return w || h
+      ? "box x " + xy(x) + "–" + xy(x + w) + " y " + xy(y) + "–" + xy(y + h)
+      : "pin x " + xy(x) + " y " + xy(y);
+  }
+
+  function markTarget(note) {
+    const { src, selector, region, label } = note.target;
+    if (src) return "`" + src + "` " + formatRect(note.rect);
+    const css = "`" + selector + "`";
+    const location = region ? '`data-region="' + region + '"` (' + css + ')' : css;
+    const box = note.rect.w === 1 && note.rect.h === 1 ? "" : " " + formatRect(note.rect);
+    return location + box + (label ? ' “' + label + '”' : "");
+  }
+
+  function isImageMark(note) {
+    return note.kind === "mark" && note.target.src;
+  }
+
+  function imageMarks(notes) {
+    const groups = new Map();
+    for (const note of notes) {
+      if (!isImageMark(note)) continue;
+      const src = note.target.src;
+      if (!groups.has(src)) groups.set(src, []);
+      groups.get(src).push(note);
+    }
+    return groups;
+  }
+
+  function normalizedRect(bounds, start, end) {
+    const fraction = (v) => Math.max(0, Math.min(1, v));
+    const x = (point) => fraction((point.clientX - bounds.left) / bounds.width);
+    const y = (point) => fraction((point.clientY - bounds.top) / bounds.height);
+    return {
+      x: Math.min(x(start), x(end)), y: Math.min(y(start), y(end)),
+      w: Math.abs(x(end) - x(start)), h: Math.abs(y(end) - y(start)),
+    };
+  }
+
+  function positionMark(shape, { x, y, w, h }, bounds) {
+    const pct = (v) => (100 * v) + "%";
+    Object.assign(shape.style, bounds ? {
+      left: scrollX + bounds.left + x * bounds.width + "px",
+      top: scrollY + bounds.top + y * bounds.height + "px",
+      width: w * bounds.width + "px",
+      height: h * bounds.height + "px",
+    } : { left: pct(x), top: pct(y), width: pct(w), height: pct(h) });
+    shape.classList.toggle("is-box", Boolean(w || h));
+  }
+
+  function drawMark(layer, note) {
+    const shape = el("span", "lf-mark");
+    if (note.target.src) positionMark(shape, note.rect);
+    const badge = makeButton(String(note.n), (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      showHoverCard(badge, note);
+    }, "lf-mark-number");
+    badge.setAttribute("aria-label", formatNoteAnchorLabel(note));
+    badge.dataset.lfNoteId = note.id;
+    shape.append(badge);
+    layer.append(shape);
+    return shape;
+  }
+
+  // Skip the transient spans inserted by prose highlighting. A selector must
+  // keep finding the authored element after a reload or deleting another note.
+  function elementSelector(node) {
+    const parts = [];
+    while (node !== mainEl) {
+      const id = node.id && "#" + CSS.escape(node.id);
+      if (id && document.querySelectorAll(id).length === 1) return [id, ...parts].join(" > ");
+      const tag = CSS.escape(node.localName);
+      const siblings = Array.from(node.parentElement.children).filter(
+        (child) => child.localName === node.localName && !child.matches(".lf-hl")
+      );
+      let part = tag === "span" ? "span:not(.lf-hl)" : tag;
+      if (siblings.length > 1) {
+        const i = siblings.indexOf(node) + 1;
+        part = tag + (tag === "span" ? ":nth-child(" + i + " of span:not(.lf-hl))" : ":nth-of-type(" + i + ")");
+      }
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return ["main.lf-page", ...parts].join(" > ");
+  }
+
+  function elementTarget(node) {
+    return {
+      selector: elementSelector(node),
+      region: node.closest("[data-region]")?.dataset.region || "",
+      label: truncate(node.getAttribute("aria-label") || node.innerText, 60),
+    };
+  }
+
+  // Keep badges out of authored controls, table rows and text selections.
+  // Use document coordinates so ordinary scrolling requires no layout work.
+  const elementMarks = new Map();
+  const markObserver = new ResizeObserver(placeElementMarks);
+  function placeElementMarks() {
+    for (const { node, shape, rect } of elementMarks.values()) {
+      const bounds = node.getBoundingClientRect();
+      shape.hidden = !bounds.width || !bounds.height;
+      if (!shape.hidden) positionMark(shape, rect, bounds);
+    }
+  }
+
+  let lastMarks = "";
+  function renderMarks() {
+    const marks = state.notes.filter((note) => note.kind === "mark");
+    const signature = JSON.stringify(marks);
+    if (signature === lastMarks) return;
+    lastMarks = signature;
+    mainEl.querySelectorAll(".lf-mark").forEach((node) => node.remove());
+    markObserver.disconnect();
+    for (const { shape } of elementMarks.values()) shape.remove();
+    elementMarks.clear();
+    for (const note of marks) {
+      if (note.target.src) {
+        for (const img of captures.get(note.target.src) || []) {
+          if (img.isConnected) drawMark(img.parentElement, note);
+        }
+      } else {
+        const node = document.querySelector(note.target.selector);
+        if (!node || !mainEl.contains(node)) continue;
+        const shape = drawMark(document.body, note);
+        elementMarks.set(note.id, { node, shape, rect: note.rect });
+        markObserver.observe(node);
+      }
+    }
+    if (elementMarks.size) markObserver.observe(mainEl);
+    placeElementMarks();
+  }
+
+  let pendingShape = null;
+  function composeMark(anchor, target, rect, preview) {
+    const note = {
+      kind: "mark", n: state.nextMark, target, rect, tag: "",
+      panel: panelScope(anchor).getAttribute("data-panel") || undefined,
+    };
+    openFloatingComposer(preview.getBoundingClientRect(), note, {
+      placeholder: "Add a note or choose a tag",
+    });
+    pendingShape = preview;
+  }
+
+  let marking = false;
+  const markToggle = makeButton("Mark", () => setMarking(!marking), "lf-mark-toggle");
+  markToggle.title = "Mark an element or drag a box (M)";
+  markToggle.setAttribute("aria-keyshortcuts", "m");
+  setPressed(markToggle, false);
+  const outline = el("span", "lf-mark-outline");
+  let hovered = null;
+
+  function highlight(node) {
+    if (node === hovered) return;
+    hovered = node;
+    if (!node) return outline.remove();
+    outline.dataset.label = node.closest("[data-region]")?.dataset.region || elementSelector(node);
+    document.body.append(outline);
+    const bounds = node.getBoundingClientRect();
+    positionMark(outline, wholeElement, bounds);
+    outline.style.setProperty("--label-width", Math.max(0, innerWidth - bounds.left - 8) + "px");
+  }
+
+  function setMarking(active) {
+    marking = active;
+    setPressed(markToggle, active);
+    mainEl.classList.toggle("lf-marking", active);
+    highlight(null);
+    dismissFloats();
+    hideHoverCard();
+    clearPendingSelection();
+    clearSelection();
+  }
+
+  const wholeElement = { x: 0, y: 0, w: 1, h: 1 };
+
+  function markableElement(target) {
+    if (!marking || target.closest("img, .lf-capture, .lf-gutter-plus, .lf-action-confirm, .lf-image-error")) return null;
+    return target.closest(".lf-hl")?.parentElement || target;
+  }
+
+  function containingElement(node, start, end) {
+    while (node !== mainEl) {
+      const b = node.getBoundingClientRect();
+      const inside = (p) => p.clientX >= b.left && p.clientX <= b.right && p.clientY >= b.top && p.clientY <= b.bottom;
+      if (inside(start) && inside(end)) break;
+      node = node.parentElement;
+    }
+    return node;
+  }
+
+  function wireMarks() {
+    let start, preview, node, image;
+    function cancel() {
+      preview?.remove();
+      preview = start = null;
+    }
+    document.addEventListener("keydown", (e) => {
+      if (start && e.key === "Escape") {
+        e.stopImmediatePropagation();
+        cancel();
+      }
+    }, true);
+    mainEl.addEventListener("pointerleave", () => highlight(null));
+    mainEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      image = e.target.matches("img[data-lf-src]") && e.target.naturalWidth > 0;
+      node = image ? e.target : markableElement(e.target);
+      if (!node) return;
+      e.preventDefault();
+      highlight(null);
+      dismissFloats();
+      clearPendingSelection();
+      clearSelection();
+      hideHoverCard();
+      mainEl.setPointerCapture(e.pointerId);
+      start = e;
+      preview = el("span", "lf-mark-preview");
+      (image ? node.parentElement : document.body).append(preview);
+      update(e);
+    });
+
+    function update(e) {
+      const drag = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) >= 6;
+      if (drag && e.pointerType === "touch") return cancel();
+      const anchor = image || !drag ? node : containingElement(node, start, e);
+      const bounds = anchor.getBoundingClientRect();
+      const rect = image || drag ? normalizedRect(bounds, start, drag ? e : start) : wholeElement;
+      positionMark(preview, rect, image ? null : bounds);
+      return { anchor, rect };
+    }
+    mainEl.addEventListener("pointermove", (e) => {
+      if (start?.pointerId === e.pointerId) update(e);
+      else if (!start && e.pointerType !== "touch" && !floatComposer) highlight(markableElement(e.target));
+    });
+    mainEl.addEventListener("pointerup", (e) => {
+      if (start?.pointerId !== e.pointerId) return;
+      const result = update(e);
+      if (!result) return;
+      const target = image ? { src: node.dataset.lfSrc } : elementTarget(result.anchor);
+      composeMark(result.anchor, target, result.rect, preview);
+      preview = start = null;
+    });
+    mainEl.addEventListener("lostpointercapture", cancel);
+    // A mark on a link, panel switch or action must never activate it.
+    mainEl.addEventListener("click", (e) => {
+      if (markableElement(e.target) || e.target.matches("img[data-lf-src]")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+    mainEl.addEventListener("scroll", placeElementMarks, true);
+    window.addEventListener("resize", () => {
+      highlight(null);
+      placeElementMarks();
+    });
+    mainEl.addEventListener("toggle", placeElementMarks, true);
+  }
+
+  function drawComposite(src, notes) {
+    const img = captures.get(src)?.find((image) => image.isConnected && image.naturalWidth);
+    if (!img) throw new Error("Cannot render " + src + ". Rebuild with lf page build.");
+    const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = el("canvas", { width, height });
+    const ctx = canvas.getContext("2d");
+    const ink = "#8b1e2d";
+    const size = Math.max(18, Math.round(Math.max(width, height) / 52));
+    const stroke = Math.round(size / 10);
+    ctx.drawImage(img, 0, 0, width, height);
+    ctx.font = "bold " + Math.round(size * 0.68) + "px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const { rect } of notes) {
+      if (!rect.w && !rect.h) continue;
+      for (const [color, lineWidth] of [["white", stroke + 2], [ink, stroke]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.strokeRect(rect.x * width, rect.y * height, rect.w * width, rect.h * height);
+      }
+    }
+    for (const { n, rect } of notes) {
+      const w = Math.max(size, Math.ceil(ctx.measureText(String(n)).width) + 6);
+      const x = Math.max(1, Math.min(width - w - 1, Math.round(rect.x * width - w / 2)));
+      const y = Math.max(1, Math.min(height - size - 1, Math.round(rect.y * height - size / 2)));
+      ctx.fillStyle = "white";
+      ctx.fillRect(x - 1, y - 1, w + 2, size + 2);
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, w, size);
+      ctx.fillStyle = "white";
+      ctx.fillText(String(n), x + w / 2, y + size / 2);
+    }
+    return { name: shortPath(src).replace(/\.[^.]+$/, "").slice(0, 57) + "-marked", canvas };
+  }
+
+  async function sendReview(notes, message) {
+    const paths = [];
+    for (const [src, marks] of imageMarks(notes)) {
+      const img = captures.get(src)?.find((image) => image.isConnected);
+      const unavailable = "Cannot render " + src + ". Rebuild with lf page build.";
+      try {
+        await img.decode();
+      } catch (_) {
+        throw new Error(unavailable);
+      }
+      const { name, canvas } = drawComposite(src, marks);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      canvas.width = canvas.height = 0;
+      if (!blob) throw new Error(unavailable);
+      const url = loopbackPath() + "/attachments?name=" + encodeURIComponent(name);
+      const response = await fetch(url, { method: "POST", body: blob, mode: "same-origin", redirect: "error" });
+      if (response.status === 429) throw new Error("64 images saved. Reopen with lf page show " + pagePath);
+      if (!response.ok) throw new Error("Cannot attach " + src + " (HTTP " + response.status + ").");
+      const { path } = await response.json();
+      paths.push(path);
+    }
+    const operation = buildSteerOperation([...paths, message].join("\n\n"));
+    return formatReceipt(operation.kind, await sendOperation(operation, randomId()));
+  }
+
+  // --- Floating selection pill, composer, and hover cards (1c) ---
+
+  let floatPill = null;
+  let floatComposer = null;
+  let pendingSelection = null; // { scope, range, rect, section, quote, match }
+  let hoverCardEl = null;
+  let hoverHideTimer = null;
+
+  function dismissFloatPill() {
+    if (floatPill) {
+      floatPill.remove();
+      floatPill = null;
+    }
+  }
+
+  function clearPendingSelection() {
+    pendingSelection = null;
+    dismissFloatPill();
+  }
+
+  function dismissFloatComposer() {
+    pendingShape?.remove();
+    pendingShape = null;
+    if (floatComposer) {
+      floatComposer.remove();
+      floatComposer = null;
+    }
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-selecting").forEach((tr) => {
+      tr.classList.remove("lf-row-selecting");
+    });
+  }
+
+  function dismissFloats() {
+    dismissFloatPill();
+    dismissFloatComposer();
+  }
+
+  function hideHoverCard() {
+    clearTimeout(hoverHideTimer);
+    if (hoverCardEl) {
+      hoverCardEl.remove();
+      hoverCardEl = null;
+    }
+  }
+
+  function clampFixedBox(box, rect, preferAbove) {
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const dockAllowance = desktopHandler ? 12 : 96;
+    let top;
+    if (preferAbove) {
+      top = rect.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - dockAllowance, rect.bottom + 8);
+    } else {
+      top = rect.bottom + 8;
+      if (top + h > window.innerHeight - dockAllowance) {
+        top = Math.max(8, rect.top - h - 8);
+      }
+    }
+    top = Math.max(8, Math.min(window.innerHeight - h - 8, top));
+    const centered = preferAbove ? rect.left + rect.width / 2 - w / 2 : rect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, centered));
+    box.style.top = top + "px";
+    box.style.left = left + "px";
+  }
+
+  function buildNoteEditor(note, { placeholder, onSave, onCancel, stopProp }) {
+    const draft = { ...note };
+    const ta = el("textarea", { rows: 2, placeholder, value: draft.text || "" });
+    const commit = () => {
+      draft.text = oneLine(ta.value);
+      if (draft.text || draft.tag) onSave(draft);
+    };
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    };
+    ta.addEventListener("keydown", onKey);
+    const wrap = (fn) => (e) => {
+      if (stopProp) e.stopPropagation();
+      fn();
+    };
+    const save = makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent");
+    const actionsEl = el(
+      "div",
+      "lf-card-actions",
+      makeButton("Cancel", wrap(onCancel), "lf-btn-quiet"),
+      save
+    );
+    const fields = [ta];
+    if (draft.kind === "mark") {
+      const tags = el("div", "lf-mark-tags");
+      tags.addEventListener("keydown", onKey);
+      const update = () => {
+        save.disabled = !draft.tag && !oneLine(ta.value);
+        for (const button of tags.children) setPressed(button, draft.tag === button.textContent);
+      };
+      for (const label of markTags) {
+        tags.append(makeButton(label, wrap(() => {
+          draft.tag = label === draft.tag ? "" : label;
+          update();
+        }), "lf-btn-quiet"));
+      }
+      ta.addEventListener("input", update);
+      update();
+      fields.push(tags);
+    }
+    fields.push(actionsEl);
+    return { ta, fields };
+  }
+
+  function showFloatPill(rect, buttons) {
+    dismissFloatPill();
+    floatPill = el("div", "lf-float-pill");
+    buttons.forEach((b, idx) => {
+      if (idx > 0) floatPill.append(el("span", "lf-float-pill-sep"));
+      floatPill.append(
+        el("button", {
+          type: "button",
+          text: b.label,
+          on: {
+            mousedown: (e) => e.preventDefault(),
+            click: () => {
+              dismissFloatPill();
+              b.onClick();
+            },
+          },
+        })
+      );
+    });
+    document.body.append(floatPill);
+    clampFixedBox(floatPill, rect, true);
+  }
+
+  function proseNote({ scope, range, section, quote, match }) {
+    return {
+      kind: "prose",
+      panel: scope.getAttribute("data-panel") || undefined,
+      section, quote, match,
+      occurrence: findOccurrenceForRange(scope, range, match),
+    };
+  }
+
+  function openFloatingComposer(rect, note, { selectedRows = [], placeholder = "Add comment… (⌘↩ to save)" } = {}) {
+    dismissFloats();
+    hideHoverCard();
+    for (const tr of selectedRows) tr.classList.add("lf-row-selecting");
+
+    const { ta, fields } = buildNoteEditor(note, {
+      placeholder,
+      onSave: (draft) => {
+        dismissFloatComposer();
+        saveNote(draft);
+      },
+      onCancel: dismissFloatComposer,
+    });
+
+    floatComposer = el(
+      "div",
+      "lf-float-composer",
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      ...fields
+    );
+    document.body.append(floatComposer);
+    clampFixedBox(floatComposer, rect, false);
+    focusEnd(ta);
+  }
+
+  function showHoverCard(targetEl, note) {
+    if (floatComposer) return;
+    hideHoverCard();
+
+    const editBtn = makeButton("Edit", () => {
+      const r = targetEl.getBoundingClientRect();
+      hideHoverCard();
+      openFloatingComposer(r, note);
+    }, "lf-btn-quiet");
+
+    hoverCardEl = el(
+      "div",
+      {
+        cls: "lf-hover-card",
+        on: {
+          mouseenter: () => clearTimeout(hoverHideTimer),
+          mouseleave: () => {
+            hoverHideTimer = setTimeout(hideHoverCard, 200);
+          },
+        },
+      },
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      el("div", { cls: "lf-card-body", text: note.text }),
+      el("div", "lf-card-actions", editBtn, makeButton("Delete", () => deleteNote(note.id), "lf-btn-quiet"))
+    );
+    document.body.append(hoverCardEl);
+    clampFixedBox(hoverCardEl, targetEl.getBoundingClientRect(), false);
+  }
+
+  function wireSelectionNotes() {
+    document.addEventListener("mouseup", (event) => {
+      if (
+        event.target.closest(
+          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
+        )
+      ) {
+        return;
+      }
+
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return clearPendingSelection();
+      const quote = oneLine(sel.toString());
+      if (!quote) return clearPendingSelection();
+
+      const range = sel.getRangeAt(0).cloneRange();
+      const containerEl =
+        range.commonAncestorContainer.nodeType === 1
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      if (!containerEl || !mainEl.contains(containerEl)) return clearPendingSelection();
+
+      const scope = panelScope(containerEl);
+      if (panelScope(range.startContainer) !== scope || panelScope(range.endContainer) !== scope) {
+        return clearPendingSelection();
+      }
+
+      const selInfo = {
+        scope,
+        range,
+        rect: range.getBoundingClientRect(),
+        section: nearestSection(containerEl),
+        quote: quote.slice(0, 140),
+        match: quote.slice(0, 240),
+      };
+      pendingSelection = selInfo;
+
+      showFloatPill(selInfo.rect, [
+        { label: "Comment (c)", onClick: () => openFloatingComposer(selInfo.rect, proseNote(selInfo)) },
+        { label: "Flag", onClick: () => saveNote({ ...proseNote(selInfo), text: "Flagged for follow-up" }) },
+        {
+          label: "Copy",
+          onClick: () => {
+            copyText(quote).catch(() => {});
+            pendingSelection = null;
+            clearSelection();
+          },
+        },
+      ]);
+    });
+
+    document.addEventListener("mousedown", (event) => {
+      if (
+        floatComposer &&
+        !floatComposer.contains(event.target) &&
+        !event.target.closest(".lf-float-pill, .lf-gutter-plus, td.lf-ln")
+      ) {
+        dismissFloatComposer();
+      }
+    });
+
+    document.addEventListener("mouseover", (event) => {
+      if (marking && !event.target.closest(".lf-mark-number")) return;
+      const hl = event.target.closest("[data-lf-note-id]");
+      if (hl) {
+        const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
+        if (note) showHoverCard(hl, note);
+        return;
+      }
+      const lnCell = event.target.closest("tr.lf-code-row.lf-row-has-note td.lf-ln");
+      if (lnCell) {
+        const tr = lnCell.closest("tr.lf-code-row");
+        const firstId = (tr.getAttribute("data-lf-line-note-ids") || "").split(",")[0];
+        const note = firstId ? state.notes.find((n) => n.id === firstId) : null;
+        if (note) showHoverCard(lnCell, note);
+      }
+    });
+
+    document.addEventListener("mouseout", (event) => {
+      if (event.target.closest("[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
+        hoverHideTimer = setTimeout(hideHoverCard, 220);
+      }
+    });
+
+    mainEl.addEventListener("click", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (!hl) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      openSidebar(hl.getAttribute("data-lf-note-id"));
+    });
+  }
+
+  // --- Diff & file gutter `+` and Shift+click line ranges (2a) ---
+
+  let lastGutterAnchor = null; // { block, newLine, oldLine }
+
+  function rowLineInfo(tr) {
+    const n = tr.getAttribute("data-line");
+    const o = tr.getAttribute("data-old-line");
+    const newLine = n !== null && n !== "" ? Number(n) : null;
+    const oldLine = o !== null && o !== "" ? Number(o) : null;
+    return newLine !== null || oldLine !== null ? { newLine, oldLine } : null;
+  }
+
+  function wireCodeBlocks() {
+    mainEl.querySelectorAll(".lf-codeblock[data-path]").forEach((block) => {
+      const path = block.getAttribute("data-path") || "";
+      if (!path) return;
+
+      block.querySelectorAll("tr.lf-code-row").forEach((tr) => {
+        const info = rowLineInfo(tr);
+        if (!info) return;
+        const firstLn = tr.querySelector("td.lf-ln");
+        if (!firstLn || firstLn.querySelector(".lf-gutter-plus")) return;
+        const label = info.newLine !== null ? "line " + info.newLine : "old line " + info.oldLine;
+        firstLn.insertBefore(
+          el("button", {
+            type: "button",
+            cls: "lf-gutter-plus",
+            text: "+",
+            title: "Comment on " + label + " (Shift+click for range)",
+            attrs: { "aria-label": "Comment on " + path + " " + label },
+          }),
+          firstLn.firstChild
+        );
+      });
+
+      block.addEventListener("mousedown", (event) => {
+        if (event.shiftKey && event.target.closest("td.lf-ln")) event.preventDefault();
+      });
+
+      block.addEventListener("click", (event) => {
+        const trigger = event.target.closest(".lf-gutter-plus, td.lf-ln");
+        if (!trigger) return;
+        const tr = trigger.closest("tr.lf-code-row");
+        const info = tr && rowLineInfo(tr);
+        if (!info) return;
+        event.preventDefault();
+        dismissFloatPill();
+        hideHoverCard();
+
+        let rangeSide = info.newLine !== null ? "new" : "old";
+        let lineStart = info.newLine !== null ? info.newLine : info.oldLine;
+        let lineEnd = lineStart;
+
+        if (event.shiftKey && lastGutterAnchor && lastGutterAnchor.block === block) {
+          if (lastGutterAnchor.newLine !== null && info.newLine !== null) {
+            rangeSide = "new";
+            lineStart = Math.min(lastGutterAnchor.newLine, info.newLine);
+            lineEnd = Math.max(lastGutterAnchor.newLine, info.newLine);
+          } else if (lastGutterAnchor.oldLine !== null && info.oldLine !== null) {
+            rangeSide = "old";
+            lineStart = Math.min(lastGutterAnchor.oldLine, info.oldLine);
+            lineEnd = Math.max(lastGutterAnchor.oldLine, info.oldLine);
+          }
+        }
+        lastGutterAnchor = { block, newLine: info.newLine, oldLine: info.oldLine };
+
+        const panel = panelScope(block).getAttribute("data-panel") || undefined;
+        const previewNote = { kind: "line", panel, path, side: rangeSide, lineStart, lineEnd };
+        const selectedRows = rowsForLineNote(previewNote);
+        // Span the whole range so a composer that flips above it never covers it.
+        const firstRect = (selectedRows[0] || tr).getBoundingClientRect();
+        const anchorRow = selectedRows[selectedRows.length - 1] || tr;
+        const rowRect = anchorRow.getBoundingClientRect();
+        const codeCell = anchorRow.lastElementChild;
+        const codeLeft = codeCell ? codeCell.getBoundingClientRect().left : rowRect.left + 110;
+        const composerRect = {
+          top: firstRect.top,
+          bottom: rowRect.bottom,
+          left: codeLeft + 12,
+          right: rowRect.right,
+          width: Math.max(0, rowRect.right - codeLeft - 12),
+        };
+
+        openFloatingComposer(composerRect, previewNote, {
+          placeholder: lineStart === lineEnd ? "Add comment… (Shift+click another line for range, ⌘↩ to save)" : undefined,
+          selectedRows: selectedRows.length ? selectedRows : [tr],
+        });
+      });
+    });
+  }
+
+  // --- Collapsible slide-over Comments sidebar (1c) ---
+
+  let commentsToggleBtn = null;
+  let commentsCountEl = null;
+  let sidebarEl = null;
+  let sidebarTitleEl = null;
+  let sidebarListEl = null;
+  let sidebarOpen = false;
+  let sidebarEditingId = null;
+
+  function closeSidebar() {
+    sidebarOpen = false;
+    sidebarEditingId = null;
+    renderSidebar();
+  }
+
+  function ensureSidebar() {
+    if (sidebarEl) return;
+
+    commentsCountEl = el("span", { cls: "lf-comments-count", hidden: true });
+    commentsToggleBtn = el(
+      "button",
+      {
+        type: "button",
+        cls: "lf-comments-toggle",
+        on: {
+          click: () => {
+            sidebarOpen = !sidebarOpen;
+            renderSidebar();
+          },
+        },
+      },
+      el("span", { text: "Comments" }),
+      commentsCountEl
+    );
+
+    sidebarTitleEl = el("span");
+    sidebarListEl = el("div", "lf-sidebar-list");
+    sidebarEl = el(
+      "aside",
+      { cls: "lf-sidebar", attrs: { "aria-label": "Comments sidebar" } },
+      el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
+      sidebarListEl
+    );
+    document.body.append(el("div", "lf-review-tools", markToggle, commentsToggleBtn), sidebarEl);
+  }
+
+  function openSidebar(focusNoteId) {
+    ensureSidebar();
+    sidebarOpen = true;
+    renderSidebar();
+    if (focusNoteId && sidebarListEl) {
+      const card = sidebarListEl.querySelector('[data-lf-sidebar-note="' + CSS.escape(focusNoteId) + '"]');
+      if (card) pulseElement(card);
+    }
+  }
+
+  function renderSidebar() {
+    ensureSidebar();
+    const ordered = notesInDocumentOrder();
+    const count = ordered.length;
+
+    commentsCountEl.textContent = String(count);
+    commentsCountEl.hidden = count === 0;
+    commentsToggleBtn.classList.toggle("has-notes", count > 0);
+    commentsToggleBtn.setAttribute("aria-expanded", sidebarOpen ? "true" : "false");
+
+    sidebarEl.classList.toggle("is-open", sidebarOpen);
+    sidebarTitleEl.textContent = count > 0 ? "Comments (" + count + ")" : "Comments";
+
+    sidebarListEl.innerHTML = "";
+    if (!count) {
+      sidebarListEl.append(
+        el("div", {
+          cls: "lf-sidebar-empty",
+          text: "Select text, click + on a code line, or use Mark to leave a comment.",
+        })
+      );
+      return;
+    }
+
+    for (const note of ordered) {
+      const item = el(
+        "div",
+        {
+          cls: "lf-sidebar-item",
+          attrs: { "data-lf-sidebar-note": note.id },
+          on: {
+            click: (e) => {
+              if (!e.target.closest("button, textarea")) jumpToNote(note);
+            },
+          },
+        },
+        el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) })
+      );
+
+      if (sidebarEditingId === note.id) {
+        const { ta, fields } = buildNoteEditor(note, {
+          placeholder: "Edit comment… (⌘↩ to save)",
+          stopProp: true,
+          onSave: saveNote,
+          onCancel: () => {
+            sidebarEditingId = null;
+            renderSidebar();
+          },
+        });
+        item.append(...fields);
+        setTimeout(() => focusEnd(ta), 0);
+      } else {
+        item.append(
+          el("div", { cls: "lf-card-body", text: note.text }),
+          el(
+            "div",
+            "lf-card-actions",
+            makeButton(
+              "Edit",
+              (e) => {
+                e.stopPropagation();
+                sidebarEditingId = note.id;
+                renderSidebar();
+              },
+              "lf-btn-quiet"
+            ),
+            makeButton(
+              "Delete",
+              (e) => {
+                e.stopPropagation();
+                deleteNote(note.id);
+              },
+              "lf-btn-quiet"
+            )
+          )
+        );
+      }
+      sidebarListEl.append(item);
+    }
+  }
+
+  // --- Browser T3 Code attached-chip composer dock (3b; hidden in Desktop) ---
+
+  let dockEl = null;
+  let dockChipsEl = null;
+  let dockPreviewEl = null;
+  let dockStatusEl = null;
+  let dockOverallInput = null;
+  let dockPreviewBtn = null;
+  let dockClearBtn = null;
+  let dockSendBtn = null;
+  let dockPreviewOpen = false;
+  let statusText = "";
+  let statusKind = "";
+
+  function setStatus(text, kind) {
+    statusText = text;
+    statusKind = kind || "";
+  }
+
+  function steerTargetLabel() {
+    if (work.kind === "task" && work.issue) return work.issue;
+    if (work.kind === "wave" && work.wave) return "wave " + work.wave;
+    if (work.kind === "session" && work.session) return "session";
+    return "repository";
+  }
+
+  function buildSteerOperation(message) {
+    return {
+      kind: "steer.send",
+      sender_session_id: null,
+      target: stamp.steer,
+      body: message,
+      delivery: "immediate",
+      work_id: null,
+      machine: null,
+    };
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = el("textarea", { value: text });
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      try {
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("Clipboard is unavailable"));
+      } catch (err) {
+        reject(err);
+      } finally {
+        ta.remove();
+      }
+    });
+  }
+
+  // Drop unsent drafts while keeping rendered receipts; mark receipts reported only after a reply is sent.
+  function clearDrafts(options) {
+    const markReported = Boolean(options && options.markReported);
+    const persist = !options || options.persist !== false;
+    const receipts = markReported
+      ? state.receipts.map((r) => Object.assign({}, r, { reported: true }))
+      : state.receipts.slice();
+    state = { ...emptyState(), nextMark: state.nextMark, receipts };
+    sidebarEditingId = null;
+    hideHoverCard();
+    refresh(persist);
+  }
+
+  function submitReply() {
+    if (desktopHandler || sendingReply) return;
+    const items = queueItems();
+    if (!items.length) return;
+    const message = formatReplyMessage(items);
+
+    if (hostMode === "loopback") {
+      // Retain edits made after the send, including receipts from actions
+      // that finish while the steer is in flight.
+      const sent = {
+        notes: new Set(state.notes),
+        choices: { ...state.choices },
+        multiselects: { ...state.multiselects },
+        questions: { ...state.questions },
+        offlineActions: new Set(state.offlineActions),
+        overall: state.overall,
+        receipts: new Set(state.receipts),
+      };
+      sendingReply = true;
+      setStatus("Sending…", "");
+      renderDock();
+      sendReview(sent.notes, message).then(
+        (receiptText) => {
+          sendingReply = false;
+          state.notes = state.notes.filter((note) => !sent.notes.has(note));
+          state.offlineActions = state.offlineActions.filter((action) => !sent.offlineActions.has(action));
+          for (const group of ["choices", "multiselects", "questions"]) {
+            for (const [key, value] of Object.entries(sent[group])) {
+              if (state[group][key] === value) delete state[group][key];
+            }
+          }
+          if (state.overall === sent.overall) state.overall = "";
+          for (const receipt of state.receipts) {
+            if (sent.receipts.has(receipt)) receipt.reported = true;
+          }
+          setStatus(receiptText, "ok");
+          saveState();
+          refresh(false);
+        },
+        (err) => {
+          sendingReply = false;
+          setStatus(errorMessage(err), "error");
+          renderDock();
+        }
+      );
+      return;
+    }
+
+    const marked = state.notes.some(isImageMark);
+    copyText(message).then(
+      () => {
+        setStatus(marked
+          ? "Copied reply (marked-up images not attached — run lf page show " + pagePath + ")"
+          : serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
+        renderDock();
+      },
+      (err) => {
+        setStatus("Copy failed: " + errorMessage(err), "error");
+        renderDock();
+      }
+    );
+  }
+
+  function ensureDock() {
+    if (desktopHandler || dockEl) return;
+
+    dockChipsEl = el("div", "lf-dock-chips");
+    dockPreviewEl = el("div", { cls: "lf-dock-preview", hidden: true });
+    dockStatusEl = el("div", { cls: "lf-dock-status", hidden: true });
+
+    dockOverallInput = el("input", {
+      type: "text",
+      cls: "lf-dock-input",
+      placeholder: "Overall direction (optional)…",
+      attrs: { "aria-label": "Overall direction" },
+      on: {
+        input: () => {
+          state.overall = dockOverallInput.value;
+          setStatus("", "");
+          saveState();
+          updateDockMeta();
+        },
+      },
+    });
+
+    dockPreviewBtn = makeButton("Preview", () => {
+      dockPreviewOpen = !dockPreviewOpen;
+      updateDockMeta();
+    }, "lf-btn-quiet");
+    dockClearBtn = makeButton("Clear", () => clearDrafts({ markReported: false }), "lf-btn-quiet");
+    dockSendBtn = makeButton("", submitReply, "lf-btn-accent");
+
+    dockEl = el(
+      "div",
+      "lf-dock",
+      dockChipsEl,
+      dockPreviewEl,
+      dockStatusEl,
+      el("div", "lf-dock-row", dockOverallInput, el("div", "lf-dock-actions", dockPreviewBtn, dockClearBtn, dockSendBtn))
+    );
+    document.body.append(dockEl);
+    // Reserve the dock's height below the page so the last control stays reachable.
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--lf-dock-room", dockEl.offsetHeight + 40 + "px");
+    }).observe(dockEl);
+  }
+
+  function updateDockMeta(entries) {
+    if (desktopHandler || !dockEl) return;
+    const items = queueItems(entries);
+    const hasItems = items.length > 0;
+
+    if (dockOverallInput.value !== state.overall) dockOverallInput.value = state.overall;
+
+    dockPreviewBtn.hidden = !hasItems;
+    setPressed(dockPreviewBtn, dockPreviewOpen && hasItems);
+    dockClearBtn.hidden = !hasItems;
+
+    dockSendBtn.disabled = !hasItems || sendingReply;
+    dockSendBtn.textContent =
+      hostMode === "loopback" ? "Steer " + steerTargetLabel() + " ⌘↩" : "Copy reply ⌘↩";
+
+    dockPreviewEl.hidden = !(dockPreviewOpen && hasItems);
+    if (dockPreviewOpen && hasItems) dockPreviewEl.textContent = formatReplyMessage(items);
+
+    dockStatusEl.hidden = !statusText;
+    if (statusText) {
+      dockStatusEl.textContent = statusText;
+      dockStatusEl.className =
+        "lf-dock-status" + (statusKind === "error" ? " is-error" : statusKind === "ok" ? " is-ok" : "");
+    }
+  }
+
+  function renderDock() {
+    if (desktopHandler) return;
+    ensureDock();
+
+    const entries = queueEntries();
+    dockChipsEl.innerHTML = "";
+    dockChipsEl.hidden = entries.length === 0;
+    for (const entry of entries) {
+      dockChipsEl.append(
+        el(
+          "span",
+          { cls: "lf-chip", title: entry.title, on: { click: () => entry.jump() } },
+          el("span", { cls: "lf-chip-tag tag-" + entry.tag, text: entry.tag[0].toUpperCase() + entry.tag.slice(1) }),
+          el("span", { cls: "lf-chip-text", text: entry.summary }),
+          el("button", {
+            type: "button",
+            cls: "lf-chip-x",
+            text: "×",
+            title: "Remove",
+            attrs: { "aria-label": "Remove " + entry.tag },
+            on: {
+              click: (e) => {
+                e.stopPropagation();
+                entry.remove();
+              },
+            },
+          })
+        )
+      );
+    }
+
+    updateDockMeta(entries);
+  }
+
+  // --- Global keyboard shortcuts ---
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      if (floatComposer && floatComposer.contains(document.activeElement)) return;
+      if (sidebarEl && sidebarEl.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") {
+        return;
+      }
+      if (!desktopHandler && queueItems().length > 0) {
+        event.preventDefault();
+        submitReply();
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (floatComposer || floatPill) {
+        dismissFloats();
+        hideHoverCard();
+      } else if (sidebarOpen) {
+        closeSidebar();
+      } else if (marking) {
+        setMarking(false);
+      } else {
+        hideHoverCard();
+      }
+      return;
+    }
+
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.target.closest("input, textarea, select, [contenteditable]")
+    ) {
+      if (event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        setMarking(!marking);
+        return;
+      }
+      if (event.key.toLowerCase() !== "c" || !pendingSelection) return;
+      event.preventDefault();
+      const selInfo = pendingSelection;
+      dismissFloatPill();
+      openFloatingComposer(selInfo.rect, proseNote(selInfo));
+    }
+  });
+
+  loadImages();
+  const selectPanels = wirePanels(wireMaps());
+  wireControls();
+  wireCodeBlocks();
+  wireSelectionNotes();
+  wireMarks();
+  renderSidebar();
+
+  if (desktopHandler) {
+    try {
+      const reply = desktopHandler.postMessage({
+        type: "ready",
+        build_id: buildId,
+      });
+      if (reply && typeof reply.then === "function") {
+        reply.then((loaded) => applyState(loaded), () => {});
+      }
+    } catch (_) {}
+  } else {
+    renderDock();
+    loadBrowserState();
+    connectLoopback();
+  }
+})();
+
+</script>
+</body>
+</html>

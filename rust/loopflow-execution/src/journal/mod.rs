@@ -38,7 +38,7 @@ pub const LF_EXECUTION_ID_ENV: &str = "LF_EXECUTION_ID";
 /// Serializes tests that mutate process-global store or Process identity variables.
 /// Every test in the crate that touches these variables must hold this lock.
 #[cfg(any(test, feature = "test-support"))]
-pub fn test_env_lock() -> std::sync::MutexGuard<'static, ()> {
+pub fn test_env_lock() -> loopflow_test_support::EnvLockGuard {
     loopflow_test_support::env_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -52,7 +52,7 @@ thread_local! {
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug)]
 pub struct TestLedgerGuard {
-    _lock: std::sync::MutexGuard<'static, ()>,
+    _lock: loopflow_test_support::EnvLockGuard,
     previous_lf_home: Option<std::ffi::OsString>,
     previous_test_path: Option<PathBuf>,
     home: tempfile::TempDir,
@@ -1125,7 +1125,7 @@ mod tests {
     const CHILD_WRITER_ENV: &str = "LOOPFLOW_JOURNAL_CHILD_WRITER";
 
     struct AmbientStorage {
-        _lock: std::sync::MutexGuard<'static, ()>,
+        _lock: loopflow_test_support::EnvLockGuard,
         previous_lf_home: Option<std::ffi::OsString>,
     }
 

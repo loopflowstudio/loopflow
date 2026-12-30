@@ -22,7 +22,6 @@ struct Table {
     store: SharedStore,
     home: SessionHome,
     _settings: EnvGuard,
-    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 /// What reached the provider: the resolved config and its argv.
@@ -54,7 +53,6 @@ impl Launch {
 
 impl Table {
     fn new() -> Self {
-        let lock = loopflow_execution::journal::test_env_lock();
         let settings = EnvGuard::clear(&["LF_SETTINGS"]);
         let home = SessionHome::new();
         let store = tokio::runtime::Runtime::new()
@@ -65,7 +63,6 @@ impl Table {
             store,
             home,
             _settings: settings,
-            _lock: lock,
         }
     }
 

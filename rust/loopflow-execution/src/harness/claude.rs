@@ -606,9 +606,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    #[allow(clippy::await_holding_lock)] // Isolate provider and database selection.
     async fn claude_stop_ends_each_recorded_group() {
-        let _lock = crate::journal::test_env_lock();
         let _ambient = crate::test_ambient::EnvGuard::new();
         let original_path = std::env::var_os("PATH").unwrap_or_default();
         let _storage = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN", "PATH"]);
@@ -939,12 +937,10 @@ mod tests {
         process: loopflow_model::id::LfProcessId,
         _environment: crate::test_ambient::EnvGuard,
         _ambient: crate::test_ambient::EnvGuard,
-        _lock: std::sync::MutexGuard<'static, ()>,
     }
 
     impl StandInClaude {
         fn new(script: &str) -> Self {
-            let _lock = crate::journal::test_env_lock();
             let _ambient = crate::test_ambient::EnvGuard::new();
             let _environment = crate::test_ambient::EnvGuard::clear(&[
                 "LF_HOME",
@@ -980,7 +976,6 @@ mod tests {
                 process,
                 _environment,
                 _ambient,
-                _lock,
             }
         }
 

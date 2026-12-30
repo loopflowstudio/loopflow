@@ -4,10 +4,39 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-/// One lock for every fixture mutating process-global environment or store identity.
-pub fn env_lock() -> &'static std::sync::Mutex<()> {
-    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+/// Fixtures may nest on one thread, but process environment changes must stay
+/// exclusive until the last guard drops.
+#[derive(Debug)]
+pub struct EnvLock(parking_lot::ReentrantMutex<()>);
+
+pub type EnvLockGuard = parking_lot::ReentrantMutexGuard<'static, ()>;
+
+static ENV_LOCK: EnvLock = EnvLock(parking_lot::const_reentrant_mutex(()));
+
+pub fn env_lock() -> &'static EnvLock {
+    &ENV_LOCK
+}
+
+impl EnvLock {
+    // Preserve the Mutex API for existing fixtures. ReentrantMutex never poisons.
+    pub fn lock(&'static self) -> std::sync::LockResult<EnvLockGuard> {
+        Ok(self.0.lock())
+    }
+}
+
+#[test]
+fn env_lock_excludes_other_threads_until_the_last_guard_drops() {
+    let outer = env_lock().lock().unwrap();
+    let inner = env_lock().lock().unwrap();
+    drop(outer);
+    let available = || {
+        std::thread::spawn(|| env_lock().0.try_lock().is_some())
+            .join()
+            .unwrap()
+    };
+    assert!(!available());
+    drop(inner);
+    assert!(available());
 }
 
 /// `path` without the harnesses installed on this Machine, so a stand-in is the

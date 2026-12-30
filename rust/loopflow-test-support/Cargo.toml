@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+parking_lot = "0.12"
 tempfile = "3.27"
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = "1.0"

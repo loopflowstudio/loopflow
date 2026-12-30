@@ -1445,7 +1445,13 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
             .env(CHILD, "1")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
+        assert!(
+            output.status.success(),
+            "child exited with {}\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
         return;
     }
 

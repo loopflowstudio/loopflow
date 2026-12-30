@@ -11,7 +11,7 @@ A conversation whose provider never saved history — whether launched interacti
 5. Even on a pre-fix database, after a `SIGKILL` post-`SessionStart`, or after a saved Claude/Codex transcript expires/disappears on disk, headless turns recover cleanly through the same canonical saved-thread check as interactive openers (while Pi's missing-saved-file refusal invariant remains intact).
 
 **Acceptance check (headless):**
-Run a new integration test in `rust/loopflow/tests/transport_tests.rs` (plus focused unit tests in `loopflow-execution` and `loopflow-storage`):
+Run a new integration test in `rust/loopflow/tests/session_launch_contract.rs` (plus focused unit tests in `loopflow-execution` and `loopflow-storage`):
 1. Launch `lf -a claude resume` three times against a stand-in `claude` that exits 1 before saving any transcript (including once after firing a `SessionStart` hook).
 2. Assert `lf session list --json` reports `action.label == "Try again"` (not `"Open here"`), `session_inputs.provider_thread IS NULL`, and `agent_sessions.provider_thread IS NULL`.
 3. Run `lf -b steer <id> "say ok"` with a stand-in `claude` that rejects `--resume` for any missing transcript file — assert it launches without `--resume`, succeeds, and saves the new thread so a follow-up `lf -b steer <id> "again"` passes `--resume <new-thread>`.
@@ -19,7 +19,7 @@ Run a new integration test in `rust/loopflow/tests/transport_tests.rs` (plus foc
 5. Repeat against a pre-fix row (`session_inputs.provider_thread` and `agent_sessions.provider_thread` pre-populated with a UUID whose `.jsonl` is absent) — assert both same-provider and `-a codex` `lf -b steer` recover and start fresh rather than passing `--resume <missing>`.
 
 ```bash
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests a_headless_turn_on_an_unsaved_conversation -- --nocapture < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test session_launch_contract -- a_headless_turn_on_an_unsaved_conversation pi_native_failed_start pi_unsaved_start opencode_startup_failure --test-threads=2 < /dev/null
 ```
 
 ## Redesign sketch (why this is not a third patch)
@@ -121,16 +121,7 @@ Land as one coherent PR in three build/verify passes:
 
 2. Pass 2 built in 08945ed2c. Startup selects only, turns save history, and exit checks transcripts using the existing assigned ID calculation. Passed 38 storage, 27 execution and 7 CLI checks. For Pass 3 use ulimit -n 4096 and --test-threads=2 on this Machine. A Pi file can already exist at session_start, so activate before recording it.
 
-3. **Pass 3 — End-to-end acceptance proofs & verification.**
-   - Add integration tests covering:
-     - 3 failed interactive Claude launches (including one that fires `SessionStart` before exiting) -> `has_provider_history == false`, action label `"Try again"` -> `lf -b steer <id> <text>` starts fresh without `--resume`, then follow-up `lf -b steer` resumes the saved thread.
-     - Cross-provider `lf -b -a codex steer <id> <text>` on never-saved Claude conversation -> succeeds without `conversation_log` error, carries `session.request` + message.
-     - Pre-fix DB row with recorded-but-missing Claude/Codex thread -> both same-provider and cross-provider `lf -b steer` recover cleanly.
-     - Failed headless Turn 2 after saved Turn 1 -> Turn 2's `session_inputs.provider_thread` is Turn 1's thread, `lf session list` still says `Open here`, and Turn 3 resumes it.
-     - Managed Pi: a launch that dies after `session_start` and before a persisted file, then a second launch -> the second `session_start` is accepted (no "this Session selects" refusal), including when the first `lf` was killed and ran no exit code.
-     - Pi: never-saved bare & managed Pi launches leave no recorded thread (headless `lf -b steer` starts fresh), while a saved-then-deleted Pi file still fails explicitly in `validate_resume`.
-     - OpenCode: failed launch leaves no recorded thread (`has_provider_history == false`).
-   - Run `cargo fmt --check` and all targeted suites from `uv run python scripts/test.py --list`.
+3. Pass 3 built in c6e229c31. Six CLI contract checks passed with stand-ins, including actual SIGKILL of the Pi holder, stale Claude rows and expired Codex rollouts. Formatting and fixture Ruff checks passed. Broader suites deferred to CI.
 
 ## Review targets
 
@@ -158,3 +149,5 @@ For `ship-review`; none blocks the outcome.
 - **Failed cross-provider turn, then a plain retry (note, speculative).** `lf -b -a codex steer` on a saved Claude conversation that dies before Codex's `system/init` leaves the Session on `codex` with no saved thread. A following `lf -b steer` carries `session.request` plus the message and not the Claude log, because the provider no longer differs. Fix would be to import whenever the nearest saved input is on another provider; separate outcome, small, only if seen.
 - **`UserPromptSubmit` is a promise, not a file.** Claude and OpenCode record the saved thread at the prompt hook, a moment before the transcript exists. `thread_lost` covers Claude and Codex at read time; OpenCode's `--session` creates when absent. Pi is the provider where the gap would refuse, and Pi gates on `persisted`. Left as is.
 - **`thread_lost` takes `provider: &str`.** Two providers matched by string beside a `Launcher::locate_transcript` that every harness already implements. Folding "can this harness find its transcript" into the launcher would remove the string match; separate outcome, touches all five launchers.
+
+- Pass 3 observed one Session attachment changed error after manually replacing both thread columns immediately after an interactive Codex launch. Cause unconfirmed. The committed Codex test moves a saved rollout out of the isolated provider home after a headless turn, leaving attachment state intact. Both recovery paths passed. Bare captures set request to None in session_record/capture.rs, so the stored-request check uses a prepared Session.

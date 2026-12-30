@@ -13,6 +13,19 @@ use super::LIMIT;
 /// exits within this window; otherwise it was ordinary output.
 const EXIT_WINDOW: Duration = Duration::from_secs(5);
 
+pub(crate) fn return_lines(session: &str, title: &str) -> (String, String) {
+    let name = if title.is_empty() {
+        "the conversation".to_owned()
+    } else {
+        format!("“{}”", title)
+    };
+    let command = format!("lf resume {session}");
+    (
+        format!("Left {name}. Continue with: {command}"),
+        format!("Detached from {name}; it keeps running. Return with: {command}"),
+    )
+}
+
 #[derive(Debug)]
 pub(super) struct NativeClient {
     exit: String,
@@ -34,6 +47,14 @@ impl NativeClient {
             since: None,
             modes: ViewerModes::default(),
         }
+    }
+
+    pub fn rename(&mut self, session: &str, title: &str) -> bool {
+        let (exit, detach) = return_lines(session, title);
+        self.exit = exit;
+        let changed = self.detach != detach;
+        self.detach = detach;
+        changed
     }
 
     /// Bytes to deliver now from output read while the client's terminal was
@@ -209,6 +230,22 @@ mod tests {
             }
             libc::tcsetattr(fd, libc::TCSANOW, &termios);
         }
+    }
+
+    #[test]
+    fn rename_updates_both_return_lines_even_when_the_short_title_is_unchanged() {
+        let mut client = NativeClient::new("old".into(), "old".into());
+        assert!(client.rename("session", "one two three four"));
+        assert!(!client.rename("session", "one two three four"));
+        assert!(client.rename("session", "one two three five"));
+        assert_eq!(
+            client.detach,
+            "Detached from “one two three five”; it keeps running. Return with: lf resume session"
+        );
+        assert_eq!(
+            client.finish(false, || panic!()),
+            "\r\nLeft “one two three five”. Continue with: lf resume session\r\n".as_bytes()
+        );
     }
 
     #[test]

@@ -51,7 +51,9 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
     };
     let mut input = RelayInput::new(initial_focus(false));
     std::env::remove_var(RELAY_FOCUSED_ENV);
-    attach_with_terminal(id, session, terminal, &mut input)?;
+    if attach_with_terminal(id, session, terminal, &mut input)? != Some(CloseReason::Replaced) {
+        return Ok(());
+    }
     // A Session can move while this view is attached. Desktop reopens by
     // Session through its own connection UI.
     let Some(session) = session.filter(|_| std::env::var_os("LF_SERVER_STATUS").is_none()) else {
@@ -67,7 +69,8 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
             Some(session),
             None,
             &mut RelayInput::new(input.focused),
-        ),
+        )
+        .map(drop),
         None => Ok(()),
     }
 }
@@ -241,7 +244,7 @@ pub(super) fn attach_with_terminal(
     session: Option<&LfSessionId>,
     terminal: Option<ViewerTerminal>,
     input: &mut RelayInput,
-) -> Result<()> {
+) -> Result<Option<CloseReason>> {
     let mut route = None;
     let socket = if let Some(mut status) = connection::Status::from_env() {
         let connector = Connector::Local(
@@ -251,7 +254,7 @@ pub(super) fn attach_with_terminal(
                 .clone(),
         );
         let Some((socket, recovering)) = status.connect(&connector, true, input)? else {
-            return Ok(());
+            return Ok(None);
         };
         route = Some(RelayRoute {
             status,
@@ -266,7 +269,7 @@ pub(super) fn attach_with_terminal(
         };
         match first {
             Ok(Some(socket)) => socket,
-            Ok(None) => return Ok(()),
+            Ok(None) => return Ok(None),
             Err(error) => {
                 drop(terminal);
                 return finish_local_view(id, session, input.focused, error);
@@ -323,6 +326,7 @@ pub fn relay_socket(
             TicketView::Shell => None,
         },
     )
+    .map(drop)
 }
 
 /// A terminal on another Machine says how to return there (`lf resume <id>`);
@@ -410,7 +414,7 @@ pub fn relay_over(argv: &[String], unfocused: bool) -> Result<()> {
     }
     group.terminate();
     let _ = child.wait();
-    result
+    result.map(drop)
 }
 
 /// Desktop keeps the same recovery route for the lifetime of the view.
@@ -421,22 +425,22 @@ struct RelayRoute {
     recovering: bool,
 }
 
-fn record_viewer_placement(terminal: &TerminalId) {
-    let record = || -> Result<()> {
-        let store = crate::journal::process_ledger()?;
-        let session = store
-            .terminal_session(terminal)?
-            .context("held terminal has no Session")?;
-        let attachment = store
-            .session_attachment(&session)?
-            .context("held Session has no attachment")?;
-        let placement = crate::terminal_host::current_placement();
-        store.record_session_terminal(&session, &attachment, placement.as_deref())?;
-        Ok(())
-    };
-    if let Err(error) = record() {
-        tracing::debug!(%error, %terminal, "cannot record viewer placement");
+// Rex resolves its location through subprocesses. Never wait for them on the byte path.
+fn viewer_placement() -> std::sync::Arc<std::sync::OnceLock<Option<String>>> {
+    use crate::terminal_host::{current_placement, in_rex};
+    let placement = std::sync::Arc::new(std::sync::OnceLock::new());
+    if in_rex() {
+        let result = placement.clone();
+        let _ = std::thread::Builder::new()
+            .name("rex-location".into())
+            .spawn(move || {
+                result.get_or_init(current_placement);
+            })
+            .inspect_err(|error| tracing::debug!(%error, "cannot resolve Rex placement"));
+    } else {
+        placement.get_or_init(current_placement);
     }
+    placement
 }
 
 fn view(
@@ -447,8 +451,9 @@ fn view(
     attach_timeout: Duration,
     input: &mut RelayInput,
     returns: Option<&ReturnCommand>,
-) -> Result<()> {
-    let id = local.map(|(id, _)| id);
+) -> Result<Option<CloseReason>> {
+    let placement = local.map(|_| viewer_placement());
+    let mut pending_placement = placement.as_deref();
     let can_reconnect = local.is_some() || route.is_some();
     let mut recovering = route.as_ref().is_some_and(|route| route.recovering);
     let mut resume_input = true;
@@ -466,7 +471,7 @@ fn view(
     let mut reports_focus = false;
     let mut returning = None;
     let mut stdin_open = true;
-    let mut title = id.map(crate::terminal_title::ViewerTitle::new);
+    let mut title = crate::terminal_title::HostTitle::default();
     let mut heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
     let mut child_code = 0;
     let mut last_response = Instant::now();
@@ -476,7 +481,7 @@ fn view(
             replay = Replay::Live;
         }
         if route.as_ref().is_some_and(|route| route.status.closed()) {
-            return Ok(());
+            return Ok(None);
         }
         if let Some(reason) = interrupted.take() {
             // Close the old bridge before asking the terminal for its free claims.
@@ -498,13 +503,15 @@ fn view(
                 }
             };
             let Some(next) = next else {
-                return Ok(());
+                return Ok(None);
             };
             socket = stream::Stream::socket(next)?;
             last_response = Instant::now();
             heartbeat = last_response + HEARTBEAT_INTERVAL;
             decoder = Decoder::default();
             attached = false;
+            returning = None;
+            pending_placement = placement.as_deref();
             reports_focus = false;
             recovering = true;
             resume_input = true;
@@ -514,9 +521,6 @@ fn view(
                 continue;
             }
             acknowledgement_deadline = Some(Instant::now() + attach_timeout);
-        }
-        if let Some(title) = &mut title {
-            title.tick();
         }
         if Instant::now() >= heartbeat {
             heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
@@ -592,7 +596,7 @@ fn view(
                             )?;
                         }
                         return if child_code == 0 {
-                            Ok(())
+                            Ok(Some(close.reason))
                         } else {
                             Err(crate::process::CommandExit(child_code).into())
                         };
@@ -699,6 +703,7 @@ fn view(
                         | Event::Theme { .. }
                         | Event::Owner { .. }
                         | Event::ProgramStatus { .. } => {}
+                        Event::Title(names) => title.apply(names),
                         Event::Directory { cwd } => {
                             if let Err(error) = std::env::set_current_dir(&cwd) {
                                 tracing::debug!(%error, "viewer cannot enter execution directory");
@@ -713,9 +718,9 @@ fn view(
                         Event::Detached => {
                             // Detached on purpose: an SSH viewer must not read as lost.
                             let _ = send(&mut socket, Request::Leave);
-                            return Ok(());
+                            return Ok(None);
                         }
-                        Event::Return { detach } => {
+                        Event::Return { mut detach } => {
                             // The agent may have exited with its final output and
                             // status still buffered. A readiness write cannot discard them.
                             let acknowledged = send(
@@ -726,8 +731,13 @@ fn view(
                             )
                             .inspect_err(|error| tracing::debug!(%error, "viewer readiness was not delivered"))
                             .is_ok();
-                            // The terminal matches its own text; only the shown line is rewritten.
-                            returning = Some(ReturnCommand::rewrite(returns, &detach));
+                            detach.retain(|c| !c.is_control());
+                            if returning
+                                .replace(ReturnCommand::rewrite(returns, &detach))
+                                .is_some()
+                            {
+                                continue;
+                            }
                             // A tab launch succeeds only when this view is attached
                             // and its Session's native client is ready.
                             if attached && acknowledged {
@@ -740,15 +750,6 @@ fn view(
                             // the terminal's saved screen. Desktop consumes it as readiness.
                             if attached && crate::session_record::current_terminal_id().is_some() {
                                 write_output(&mut terminal, 1, b"\x1b]2;loopflow:input-ready\x07")?;
-                            }
-                            // Every native start follows a Session bind. The holder
-                            // also replays readiness when a new viewer attaches.
-                            if let Some(id) = id.filter(|_| attached && acknowledged) {
-                                let terminal = id.clone();
-                                let _ = std::thread::Builder::new()
-                                    .name("viewer-placement".into())
-                                    .spawn(move || record_viewer_placement(&terminal))
-                                    .inspect_err(|error| tracing::debug!(%error, %id, "cannot start viewer placement recording"));
                             }
                         }
                         Event::Live => {
@@ -783,6 +784,18 @@ fn view(
                 }
             }
         }
+        if attached && returning.is_some() {
+            if let Some(placement) = pending_placement.and_then(std::sync::OnceLock::get) {
+                pending_placement = None;
+                let _ = send(
+                    &mut socket,
+                    Request::Placement {
+                        placement: placement.clone(),
+                    },
+                )
+                .inspect_err(|error| tracing::debug!(%error, "viewer placement was not delivered"));
+            }
+        }
         // Drain available replies before judging an unanswered heartbeat.
         if acknowledgement_deadline.is_none() && last_response.elapsed() >= HEARTBEAT_TIMEOUT {
             if can_reconnect {
@@ -792,7 +805,7 @@ fn view(
             bail!("Held terminal stopped answering; outcome is unknown, no provider was restarted and no input was replayed");
         }
         if route.as_ref().is_some_and(|route| route.status.closed()) {
-            return Ok(());
+            return Ok(None);
         }
         if fds[1].revents != 0 {
             let mut bytes = [0; 8192];
@@ -807,7 +820,7 @@ fn view(
                     // An inline client can leave the cursor mid-line.
                     eprintln!("\n{detach}");
                 }
-                return Ok(());
+                return Ok(None);
             } else if attached {
                 if let Err(error) =
                     input.forward(&bytes[..n], &mut socket, &mut replay, &mut resume_input)
@@ -951,9 +964,9 @@ fn finish_local_view(
     session: Option<&LfSessionId>,
     focused: bool,
     error: anyhow::Error,
-) -> Result<()> {
+) -> Result<Option<CloseReason>> {
     if let Some(skew) = error.downcast_ref::<registry::OtherRevision>() {
-        return replace_view(terminal, session, focused, skew);
+        return replace_view(terminal, session, focused, skew).map(|_| None);
     }
     let Some(data) = error
         .downcast_ref::<crate::engine::Error>()
@@ -968,7 +981,7 @@ fn finish_local_view(
         return Err(error);
     };
     if code == 0 {
-        return Ok(());
+        return Ok(None);
     }
     if let Some(provider) = data["provider"].as_str() {
         eprintln!("\n{}", crate::harness::exit::exit_line(provider, code));

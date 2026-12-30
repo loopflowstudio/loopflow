@@ -353,16 +353,21 @@ read -r answer < /dev/tty
         }
     }
     fn wait_file(&self, name: &str) -> String {
+        self.wait_file_containing(name, "")
+    }
+
+    fn wait_file_containing(&self, name: &str, expected: &str) -> String {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             if let Ok(text) = std::fs::read_to_string(self.home.path().join(name)) {
-                if !text.is_empty() {
+                if !text.is_empty() && text.contains(expected) {
                     return text;
                 }
             }
             assert!(
                 Instant::now() < deadline,
-                "{name} missing; logs: {:?}",
+                "missing {expected:?} in {name}: {:?}; logs: {:?}",
+                std::fs::read_to_string(self.home.path().join(name)),
                 std::fs::read_to_string(self.home.path().join("logs/lf.log"))
             );
             std::thread::sleep(Duration::from_millis(20));
@@ -840,6 +845,218 @@ read -r answer < /dev/tty
     second.stop();
     drop(provider_guard);
     fixture.held_ends(&held);
+}
+
+#[test]
+fn local_tmux_and_remote_cmux_follow_held_titles() {
+    held_titles(View::Local, View::Stream);
+}
+
+#[test]
+fn remote_tmux_and_local_cmux_follow_held_titles() {
+    held_titles(View::Stream, View::Local);
+}
+
+#[test]
+fn routed_titles_follow_renames_and_keep_the_return_command() {
+    use loopflow_execution::transport::{relay_socket, ReturnCommand, TicketView};
+    // Run the ticket viewer in a child with its own PTY and host environment.
+    if let Ok(session) = std::env::var("LOOPFLOW_TEST_TICKET_SESSION") {
+        let path = PathBuf::from(std::env::var_os("LOOPFLOW_TEST_TICKET_SOCKET").unwrap());
+        let returns = ReturnCommand::for_session(&session, "lf open --task SHELL-1".into());
+        let ticket = client::Connection::open_at(&path)
+            .unwrap()
+            .session_ticket(&session.into(), None, None, None)
+            .unwrap();
+        let socket = client::redeem_terminal(&path, ticket).unwrap();
+        relay_socket(socket, TicketView::Session(&returns), || Ok(None)).unwrap();
+        return;
+    }
+    held_titles(View::Ticket, View::Ticket);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Local,
+    Stream,
+    Ticket,
+}
+
+fn held_titles(window: View, tab: View) {
+    let fixture = Fixture::new();
+    let service = ServerProof::start(&fixture, false);
+    let task = "task_5e55105e000040008000000000000008";
+    fixture.shell_task(task);
+    let path = fixture.waiting_provider();
+    fixture.named_provider("tmux", "#!/bin/sh\necho \"$*\" >> \"$HOST_LOG_DIR/tmux\"\n");
+    fixture.named_provider(
+        "cmux",
+        r#"#!/bin/sh
+case "$1" in
+    workspace) printf '{"workspaces":[{"id":"ws:2","title":"%s"}]}\n' "$(cat "$HOST_LOG_DIR/shown")";;
+    rename-workspace) echo "$5" > "$HOST_LOG_DIR/shown";;
+esac
+echo "$*" >> "$HOST_LOG_DIR/cmux"
+"#,
+    );
+    let shown = fixture.home.path().join("shown");
+    std::fs::write(&shown, "SHELL-1").unwrap();
+    let session = service.prepare_held_session(Some(task));
+    let held = service.start_held_session(&session);
+    let session = session.as_str();
+    let viewer = |view| {
+        let mut command = match view {
+            View::Local => fixture.command(&["resume", session]),
+            View::Ticket => {
+                let mut command = fixture.command_from(
+                    &std::env::current_exe().unwrap(),
+                    &[
+                        "--exact",
+                        "routed_titles_follow_renames_and_keep_the_return_command",
+                        "--nocapture",
+                    ],
+                );
+                command
+                    .env("LOOPFLOW_TEST_TICKET_SESSION", session)
+                    .env("LOOPFLOW_TEST_TICKET_SOCKET", fixture.endpoint("machine"));
+                command
+            }
+            // Stand in for SSH with the destination’s raw stream.
+            View::Stream => fixture.command(&[
+                "session",
+                "resume",
+                "--",
+                "/usr/bin/env",
+                "LF_VIEWER_STREAM=1",
+                env!("CARGO_BIN_EXE_lf"),
+                "session",
+                "resume",
+                "--terminal",
+                &held,
+            ]),
+        };
+        command
+            .env("PATH", &path)
+            .env("HOST_LOG_DIR", fixture.home.path());
+        command
+    };
+    let rename = |name| {
+        let result = fixture
+            .command(&["session", "rename", session, name])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    let mut command = viewer(window);
+    command
+        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+        .env("TMUX_PANE", "%1")
+        .env("TERM_PROGRAM", "tmux");
+    let mut first = Terminal::spawn_with_placement(command, Some(false));
+    first.wait_text("ready for");
+    fixture.wait_file_containing("tmux", "rename-window");
+    let tmux = r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#;
+    if window == View::Local {
+        fixture.wait_for_placement(session, tmux);
+        first.assert_no_store();
+    }
+    rename("Fresh title");
+    fixture.wait_file_containing("tmux", "rename-window -t %1 -- SHELL-1 Fresh title");
+    if window == View::Local {
+        first.assert_no_store();
+    }
+    first.keyboard.as_mut().unwrap().write_all(&[0x1d]).unwrap();
+    let returns = if window == View::Ticket {
+        "lf open --task SHELL-1".to_owned()
+    } else {
+        format!("lf resume {session}")
+    };
+    first.wait_text(&format!(
+        "Detached from “Fresh title”; it keeps running. Return with: {returns}"
+    ));
+    assert!(first.wait_exit().success());
+    fixture.wait_file_containing("tmux", "set-option -wu -t %1 automatic-rename");
+
+    let mut command = viewer(tab);
+    command
+        .env("CMUX_SOCKET_PATH", "/tmp/lf-fixture-cmux")
+        .env("CMUX_WORKSPACE_ID", "ws:2")
+        .env("CMUX_SURFACE_ID", "tab");
+    let mut second = Terminal::spawn_with_placement(command, Some(false));
+    fixture.wait_file_containing(
+        "cmux",
+        "rename-tab --workspace ws:2 --surface tab -- SHELL-1 Fresh title",
+    );
+    if tab == View::Local {
+        second.assert_no_store();
+    }
+    let update = |title| {
+        fixture
+            .sql()
+            .execute("UPDATE tasks SET issue_title=?1 WHERE id=?2", [title, task])
+            .unwrap();
+    };
+    update("New task");
+    fixture.wait_file_containing(
+        "cmux",
+        "rename-workspace --workspace ws:2 -- New task · SHELL-1",
+    );
+    std::fs::write(&shown, "Hand edited").unwrap();
+    update("Another task");
+    rename("Final title");
+    fixture.wait_file_containing(
+        "cmux",
+        "rename-tab --workspace ws:2 --surface tab -- SHELL-1 Final title",
+    );
+    if tab != View::Ticket {
+        fixture.wait_for_placement(
+            session,
+            if window == View::Local {
+                tmux
+            } else {
+                r#"cmux:{"socket":"/tmp/lf-fixture-cmux","workspace":"ws:2"}"#
+            },
+        );
+    }
+    if tab == View::Local {
+        second.assert_no_store();
+    }
+    second
+        .keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"finish\r")
+        .unwrap();
+    second.wait_text(&format!("Left “Final title”. Continue with: {returns}"));
+    assert!(second.wait_exit().success());
+    assert_eq!(std::fs::read_to_string(shown).unwrap(), "Hand edited");
+    fixture.held_ends(&held);
+}
+
+impl Terminal {
+    fn assert_no_store(&self) {
+        let pid = self.child.id();
+        #[cfg(target_os = "linux")]
+        let files = std::fs::read_dir(format!("/proc/{pid}/fd"))
+            .unwrap()
+            .filter_map(|fd| std::fs::read_link(fd.unwrap().path()).ok())
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        #[cfg(not(target_os = "linux"))]
+        let files = {
+            let result = Command::new("lsof")
+                .args(["-nP", "-Fn", "-p", &pid.to_string()])
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            String::from_utf8(result.stdout).unwrap()
+        };
+        assert!(
+            !files.is_empty() && !files.contains("loopflow.db"),
+            "{files}"
+        );
+    }
 }
 
 /// Unviewed and quiet, a held terminal runs until its agent exits or Task
@@ -2313,12 +2530,13 @@ fn desktop_shell_bootstrap() -> String {
 }
 
 #[test]
-fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
+fn desktop_shell_reopens_an_unbound_workspace_without_title_commands() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let task = "task_5e55105e000040008000000000000009";
     let machine = fixture.shell_task(task);
     let shell = fixture.shell(task, "unbound");
+    let path = fixture.named_provider("tmux", "#!/bin/sh\ntouch \"$HOME/tmux-called\"\n");
     fixture
         .sql()
         .execute(
@@ -2337,6 +2555,9 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
             "--id",
             &shell.id,
         ]);
+        cmd.env("PATH", &path)
+            .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+            .env("TMUX_PANE", "%1");
         cmd.current_dir(fixture.home.path());
         cmd
     };
@@ -2372,6 +2593,7 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
     assert_eq!(fixture.wait_file("second-pid"), pid);
     shell.close();
     second.wait_exit();
+    assert!(!fixture.home.path().join("tmux-called").exists());
     fixture.shell_settles(owner.as_str());
 }
 

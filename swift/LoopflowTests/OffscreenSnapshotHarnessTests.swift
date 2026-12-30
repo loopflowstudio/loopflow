@@ -114,6 +114,7 @@ struct OffscreenSnapshotHarnessTests {
         case settings = "LoopflowMac.SettingsWindow"
         case themeEditor = "LoopflowMac.SettingsWindow · Theme editor"
         case themeEditorErrors = "LoopflowMac.SettingsWindow · Theme editor errors"
+        case themeFailures = "LoopflowMac.SettingsWindow · Theme failures"
         case themeProblems = "LoopflowMac.SettingsWindow · Theme problems"
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
@@ -286,6 +287,7 @@ struct OffscreenSnapshotHarnessTests {
             mobileChat, work, settings,
             Surface(group: "desktop", name: "settings-theme-editor", scene: .themeEditor, viewports: settings.viewports),
             Surface(group: "desktop", name: "settings-theme-editor-errors", scene: .themeEditorErrors, viewports: settings.viewports),
+            Surface(group: "desktop", name: "settings-theme-failures", scene: .themeFailures, viewports: settings.viewports),
             desktop(.themeBanner, "theme-banner", .narrow),
             Surface(group: "desktop", name: "theme-problems", scene: .themeProblems, viewports: [("window", 960, 1840)]),
             Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
@@ -533,7 +535,7 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
-                    } else if [.settings, .themeEditor, .themeEditorErrors, .themeProblems, .themeBanner].contains(surface.scene) {
+                    } else if [.settings, .themeEditor, .themeEditorErrors, .themeFailures, .themeProblems, .themeBanner].contains(surface.scene) {
                         bitmap = try await appearanceSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
@@ -664,7 +666,10 @@ struct OffscreenSnapshotHarnessTests {
         }
         declaration["value"] = choice
         declaration["entries"] = [["path": ["theme"], "value": choice]]
-        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
+        let location = ServerLocation(startsServer: false) { _ in
+            #"{"socket":"/fixture","ready":false,"error":"Connection refused"}"#
+        }
+        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark, location: location)
         let data = try JSONSerialization.data(withJSONObject: declaration)
         appearance.apply(try JSONDecoder().decode(ThemeDeclaration.self, from: data))
         if scene == .themeBanner {
@@ -676,6 +681,16 @@ struct OffscreenSnapshotHarnessTests {
         }
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
+        if scene == .themeFailures {
+            await appearance.reload()
+            await appearance.selectTheme("Nope", notices: NoticeCenter(), manager: nil)
+            let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
+            return try await renderMounted(settings, press: nil, visible: guidance, size: size,
+                                           theme: theme, density: density, alsoVisible: "No theme named “Nope”.", capture: { host in
+                try await host.expectMachineError("Connection refused")
+                return try OffscreenSnapshot.bitmap(of: host)
+            })
+        }
         if scene == .themeEditorErrors {
             appearance.editTheme { palette, terminal in
                 terminal.cursorText = terminal.cursor

@@ -1,0 +1,138 @@
+<h1>LOO-1140 ship review: Keep Task Files stable when its filesystem watch is unavailable</h1>
+
+<p>Task Files subscriptions (<code>workspace.files.watch</code>) now stay open when watch installation fails, stalls, or outlives a checkout moved aside on disk. Both local and relayed streams hold a steady <code>unavailable</code> frame with exponential backoff instead of flickering a premature good reading or recycling SSH connections, and recover automatically when the watch or checkout returns.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>No initial flicker or tree-walk storm on watch refusal:</strong> If <code>inotify</code> hits a watch limit or unreadable directory (or macOS refuses a stream), the first <code>workspace.files.watch</code> frame reports <code>unavailable</code> with <code>body: null</code>. Desktop Files keeps the existing tree browsable and shows its <strong>Live updates unavailable</strong> callout (already wired in <code>WorkFilesView.swift</code>); Mobile holds its last listing; Review keeps its subscription open instead of dying permanently.</li>
+  <li><strong>Stalled watch installation stays responsive:</strong> Waiting up to <code>2s</code> for watch installation is async and holds no <code>observe::Cache</code> lock, no <code>Materializing</code> permit, and no Tokio blocking thread. Past <code>2s</code>, the stream emits <code>unavailable: "filesystem watch is still starting"</code> while keeping the watch registered, then promotes straight to live once installation finishes.</li>
+  <li><strong>Missing or moved-aside checkouts recover without a planning write:</strong> A live Workspace whose checkout is absent emits <code>checkout: null, revision: null, scratch_files: []</code> and stats <code>&lt;checkout&gt;/.git</code> once per second (zero SQLite queries, zero subprocesses, zero polling when watched or ended). Moving the checkout back—or replacing it in place with a new inode—re-installs the watch and emits a fresh revision.</li>
+  <li><strong>Relayed subscriptions stay on one SSH pipe:</strong> Because the peer's <code>Producer::files</code> handles refusals in-stream with <code>1s..60s</code> backoff and suppresses identical failures, the gateway forwards one steady <code>unavailable</code> frame instead of reconnecting every <code>5s</code>.</li>
+</ul>
+
+<p>Try the two-server direct and relayed refusal + move-aside demo locally:</p>
+<pre><code>cargo test -p loopflow --test served_reads files_watch_recovers_directly_and_through_one_peer_connection</code></pre>
+
+<h2>How it works</h2>
+
+<p>No wire DTO, SQLite schema, or Swift code changed. Responsibility splits cleanly across three layers: <code>observe-fs</code> gates event delivery until a watch is installed, <code>TaskFilesWatch</code> stays non-blocking and clock-free, and <code>Producer::files</code> owns all three async timers.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="fs" title="observe-fs" kicker="loopflow-execution" diff="changed">
+        Gates event routing on <code>Installed</code>, retires stale roots on inode swap, and exposes <code>WatchFault</code> for tests.
+      </lf-node>
+      <lf-node key="watch" title="TaskFilesWatch" kicker="loopflow-execution" diff="changed">
+        Clock-free state machine returning <code>TaskFilesReading</code> and tracking <code>CheckoutIdentity</code>.
+      </lf-node>
+      <lf-node key="producer" title="Producer::files" kicker="loopflow" diff="changed">
+        Owns the 2s install bound, 1s..60s retry backoff, and 1s stat-only missing-checkout poll.
+      </lf-node>
+      <lf-node key="consumers" title="Existing consumers" kicker="Relay + Swift">
+        <code>Producer::peer</code>, Desktop <code>WorkFilesView</code>, Mobile <code>WorkFilesTree</code>, and <code>PageReader</code> already consume <code>unavailable</code> frames.
+      </lf-node>
+
+      <lf-tier label="OS watcher">fs</lf-tier>
+      <lf-tier label="State">watch</lf-tier>
+      <lf-tier label="Server">producer</lf-tier>
+      <lf-tier label="Subscribers">consumers</lf-tier>
+
+      <lf-edge from="fs" to="watch" diff="changed"/>
+      <lf-edge from="watch" to="producer" diff="changed"/>
+      <lf-edge from="producer" to="consumers"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:fs">
+      <h3>1. <code>observe-fs</code>: readiness gate and stale-root retirement</h3>
+      <p><code>route_fs_events</code> now skips watches whose state is not <code>WatchState::Installed</code>, so the first callback delivered to <code>TaskFilesWatch</code> is always the installation verdict from <code>finish_watches</code> (<code>Ok([""])</code> on install or <code>Err(reason)</code> on refusal). When a checkout is replaced in place at the same path while another listener keeps the root wanted, <code>FsWatchGuard::invalidate</code> marks the root in <code>FsWatches.stale</code> so <code>reconcile_watches</code> unwatches and re-watches the new inode.</p>
+      <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="94-118">
+        <lf-note line="98">Needed when a second listener (such as held-checkout observation) keeps the path in <code>wanted</code> across a drop and re-register.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="560-596">
+        <lf-note line="564">Resets affected watches to <code>Pending</code> so every listener receives a fresh install rescan after the native watch is recreated.</lf-note>
+        <lf-note line="584">Per-root test seam (<code>cfg(any(test, feature = "test-support"))</code>) faults one tempdir root without swapping the process-wide watcher.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/observe/fs.rs" lines="728-740">
+        <lf-note line="732">Prevents premature path events or rescans from reaching a <code>Pending</code> or <code>Failed</code> watch before <code>finish_watches</code> delivers the verdict.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:watch">
+      <h3>2. <code>TaskFilesWatch</code>: non-blocking reading and inode identity</h3>
+      <p><code>reading()</code> never blocks and returns <code>TaskFilesReading</code> (<code>Current(&amp;TaskFilesRevision)</code>, <code>Missing(&amp;TaskFilesRevision, PathBuf)</code>, or <code>Installing</code>), or <code>Err</code> on refusal. <code>CheckoutIdentity</code> compares <code>(dev, ino)</code> on both the checkout root and <code>.git</code> so an in-place replacement invalidates the old watch. <code>retry()</code> releases a held refusal only when the backoff timer fires.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="56-94">
+        <lf-note line="59">Each variant maps directly to the one timer <code>Producer::files</code> arms in its <code>select!</code> loop.</lf-note>
+        <lf-note line="74">Tracks <code>(dev, ino)</code> rather than <code>StatStamp</code> because top-level file creates change directory mtime without replacing the checkout.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="128-230">
+        <lf-note line="157">First successful callback from <code>finish_watches</code> carries <code>""</code>, moving out of <code>Installing</code> and folding the baseline tree + scratch scan into one reading.</lf-note>
+        <lf-note line="183">Holds the refusal across joins, marks, and unrelated planning writes until <code>retry()</code> clears it or the Workspace path changes.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:producer">
+      <h3>3. <code>Producer::files</code>: single async wait loop</h3>
+      <p><code>Producer::files</code> runs each <code>files.reading()</code> in <code>spawn_blocking</code>, drops the blocking job and <code>Materializing</code> permit before awaiting, and tracks one <code>Wait</code> state (<code>Idle</code>, <code>Missing(git_path)</code>, <code>Installing(deadline)</code>, <code>Stalled</code>, or <code>Retry(deadline)</code>). Non-<code>Unavailable</code> errors (such as store version skew) still terminate the subscription verbatim.</p>
+      <lf-diff path="rust/loopflow/src/server/subscriptions.rs" lines="824-916">
+        <lf-note line="848"><code>WATCH_INSTALL_WAIT = 2s</code> stays well inside Desktop's 15s baseline deadline and peer <code>READ_TIME</code> (45s).</lf-note>
+        <lf-note line="876">Backoff uses public <code>read_stream::retry_delay</code> (1s doubling to 60s) and advances only on a fresh refusal, not on replayed joins or marks.</lf-note>
+        <lf-note line="900">Stat-only <code>git.exists()</code> runs once per second only while a live Workspace's checkout is missing; zero polling once watched or ended.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:consumers">
+      <h3>4. Existing consumers (unchanged wire contract)</h3>
+      <table>
+        <thead>
+          <tr><th>Consumer</th><th>File</th><th>Behavior on <code>unavailable</code> / missing checkout</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Desktop Files</td><td><code>swift/LoopflowMac/Work/WorkFilesView.swift</code></td><td>Maps <code>frame.unavailable</code> to <code>tree.failure</code>, shows <code>InlineCallout("Live updates unavailable", ...)</code> without calling <code>refresh()</code>, refreshes open folders on recovery.</td></tr>
+          <tr><td>Mobile Files</td><td><code>swift/LoopflowMobile/WorkFilesTree.swift</code></td><td>Keeps the existing directory listing on <code>body == nil</code> and reloads open directories on recovery.</td></tr>
+          <tr><td>Review Pages</td><td><code>swift/Loopflow/Views/PageReader.swift</code></td><td>Skips <code>body == nil</code> frames and stays subscribed so live page reloads resume automatically on recovery.</td></tr>
+          <tr><td>Gateway Relay</td><td><code>rust/loopflow/src/server/subscriptions.rs</code></td><td><code>Producer::peer</code> forwards <code>unavailable</code> frames on the existing SSH pipe and deduplicates identical frames in <code>Delivery::deliver</code>.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>2-second install bound vs immediate unverified good frame:</strong> A healthy watch over a very large Linux tree can exceed <code>2s</code> and briefly show <em>Live updates unavailable ("filesystem watch is still starting")</em> while installation continues. The alternative—publishing an unverified good frame before watch installation—would flicker and trigger a Desktop tree walk right before a Linux watch refusal.</li>
+  <li><strong>1-second stat-only poll vs watching a parent directory:</strong> Polling <code>&lt;checkout&gt;/.git</code> once per second while a live checkout is absent costs one <code>stat()</code> (~2µs) and stops completely once watched or ended. Watching a parent directory recursively through <code>observe-fs</code> would watch sibling worktrees and exhaust Linux <code>inotify</code> limits.</li>
+  <li><strong>In-stream <code>unavailable</code> + server backoff vs terminal error + client reconnect:</strong> Keeping the subscription open lets relayed Linux streams stay on one SSH connection and prevents <code>PageReader</code> from permanently losing live reloads.</li>
+  <li><strong><code>security-review</code> / <code>tech-review</code>:</strong> Neither is needed. No auth, credential forwarding, telemetry, SQLite schema, or wire DTO changed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Removed redundant borrow in <code>serde_json::to_value(reading)</code> in <code>rust/loopflow-execution/src/ops/task/workspace.rs</code> that failed CI <code>rust-lint</code> (<code>clippy::needless_borrows_for_generic_args</code>), and added a <code>// SAFETY:</code> comment for <code>libc::geteuid()</code> in <code>rust/loopflow/tests/served_reads.rs</code> (<code>clippy::undocumented_unsafe_blocks</code>).</li>
+  <li>Republished PR #2446 via <code>lf publish</code>, replacing an earlier PR body claim that Desktop lacked the <strong>Live updates unavailable</strong> callout (<code>WorkFilesView.swift</code> already renders it from <code>frame.unavailable</code>).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Partial inotify watches after a refused recursive watch_root on Linux" recommendation="File Task">
+  <p>In <code>rust/loopflow-execution/src/observe/fs.rs</code>, <code>reconcile_watches</code> drops a failed root from <code>installed</code> without calling <code>backend.unwatch_root(path)</code>. If <code>notify</code>'s recursive <code>inotify</code> walk registers watches for some subdirectories before failing partway through (e.g. <code>ENOSPC</code> or <code>EACCES</code>), those partial kernel watches can remain allocated across retries. Worth verifying on Linux and cleaning up in a small follow-up Task.</p>
+  <button data-lf='{"kind":"work.create","title":"Clean up partial inotify watches after a refused recursive watch_root"}'>File follow-up Task</button>
+</lf-component>
+
+<ul>
+  <li><strong>Dropped — explicit <code>Installing</code> / <code>Unread</code> variants on private <code>Checkout</code> enum:</strong> The 4-variant enum is private to <code>ops/task/workspace.rs</code>, sound across all transitions, and avoids duplicating <code>CheckoutWatch</code> handling across two arms.</li>
+  <li><strong>Dropped — stall test moving to a fake watcher:</strong> <code>subscriptions::tests::with_store</code> serializes on <code>env_lock()</code> and CI isolates tests under <code>nextest</code>; all 9 Linux CI shards passed at <code>380cfb2dd</code>.</li>
+  <li><strong>Verified, no action — <code>route_fs_events</code> gating on held-checkout and transcript sinks:</strong> <code>finish_watches</code> already triggers <code>routed.rescan</code> for all three sinks on install, verified by <code>observe::fs::tests</code>.</li>
+</ul>
+
+<h3>Open question</h3>
+<div data-choice="q1" data-label="1. Partial Linux inotify watches on refused recursive install">
+  <p><strong>1.</strong> Should we file a small follow-up Task to check and unwatch partial Linux <code>inotify</code> watches after a refused recursive <code>watch_root</code>?</p>
+  <button data-value="1a">1a. File follow-up Task (Recommended)</button>
+  <button data-value="1b">1b. Drop</button>
+</div>

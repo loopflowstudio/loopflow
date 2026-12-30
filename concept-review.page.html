@@ -1,0 +1,171 @@
+<h1>Concept review: Task rank and creating a Task in a large plan (LOO-541)</h1>
+
+<p>
+  Area: how a Task gets its place in the plan order, for one repository holding 2,000+ Tasks
+  spread over the repository's own list and several linked tracker Projects. Reviewed at plan
+  stage: no production code has changed since the base, so every "after" below is proposed.
+</p>
+
+<h2>Domain concepts against the code</h2>
+
+<table>
+  <thead>
+    <tr><th>Domain concept</th><th>In the code</th><th>Verdict</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A board: the Tasks ordered together (a linked Project, an Area before it links, or the repository's standalone Tasks)</td>
+      <td><code>scope_for_work</code> + <code>placement_subtree</code>, a recursive walk of the Work tree</td>
+      <td>Matches. Stays the one owner of membership for reorders and tracker order.</td>
+    </tr>
+    <tr>
+      <td>Order within a board</td>
+      <td><code>ORDER BY planning_rank, id</code> over the board's members</td>
+      <td>Matches. Every reader compares keys only inside one board.</td>
+    </tr>
+    <tr>
+      <td>"Put the new Task last"</td>
+      <td><code>next_rank</code> walks the whole board to find its highest key</td>
+      <td>Mismatch. Appending needs a key above the board's, not the board itself. This walk is the remaining O(N) write.</td>
+    </tr>
+    <tr>
+      <td>A Task (order member)</td>
+      <td><code>work_kind_sql = 'task'</code>: any row that is not the repository, the Personal root, or an Area. A named Work with a tracker issue is a Task.</td>
+      <td>The plan's index predicate (<code>short_name IS NULL</code>) used a narrower definition. Fixed in the plan.</td>
+    </tr>
+    <tr>
+      <td>Rank as people and agents meet it</td>
+      <td>Read: <code>rank</code> in <code>lf work show --json</code> is the stored key. Write: <code>lf work update --rank N</code> is a zero-based position.</td>
+      <td>One name, two meanings. Deferred, with cost below.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>
+  The plan's direction is right: a new Task does not need its board, only a key higher than
+  anything on it, and every board sits inside one repository channel. The plan then kept three
+  filters on the index (not the repository row, <code>short_name IS NULL</code>, not deleted) so
+  that raw keys would still start at 0. Those filters break the guarantee they were meant to
+  decorate.
+</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Today</strong>: walk the board, take its maximum.</p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/planning_order.rs" lines="37-48"></lf-file>
+    <p><strong>Plan as written (proposed)</strong>: a filtered index.</p>
+    <pre><code>CREATE INDEX tasks_sync_channel_rank
+    ON tasks(sync_channel, planning_rank)
+    WHERE id &lt;&gt; sync_channel AND short_name IS NULL
+      AND planning_deleted_at IS NULL;</code></pre>
+    <p>
+      A Task named in Loopflow and linked to a tracker issue has both <code>short_name</code> and
+      <code>external_issue_id</code>. It is a board member and is missing from this index, so the
+      next Task created on its board can take a key at or below it and sort ahead of it.
+    </p>
+  </div>
+  <div slot="after">
+    <p><strong>Recommended (proposed, now in <code>plan.md</code>)</strong>: no filter.</p>
+    <pre><code>DROP INDEX idx_tasks_sync_channel;
+CREATE INDEX tasks_sync_channel_rank
+    ON tasks(sync_channel, planning_rank);
+
+SELECT COALESCE(MAX(planning_rank)+1,0)
+FROM tasks WHERE sync_channel=?1;</code></pre>
+    <p>
+      The indexed set is the whole channel, so it contains every board by construction. A Task
+      restored after deletion cannot tie with one created meanwhile. The existing
+      <code>tasks(sync_channel)</code> index is a prefix of the new one and leaves in the same
+      migration. No statistics row has to be invented for the query-plan tests.
+    </p>
+    <p>
+      Probe on 5,000 rows, before and after <code>ANALYZE</code>:
+      <code>SEARCH tasks USING COVERING INDEX tasks_sync_channel_rank (sync_channel=?)</code>,
+      one <code>SeekLE</code> and out.
+    </p>
+  </div>
+</lf-component>
+
+<p>What defines a Task, as the order code reads it:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/work_detail.rs" lines="138-147"></lf-file>
+
+<p>
+  What someone sees: the first Task in a repository may report <code>rank: 1</code> rather than
+  <code>0</code>, and a Task on a second board reports a key that continues from the first
+  board. List order is unchanged everywhere. A reorder still renumbers its board from 0.
+</p>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> has no <code>## Review targets</code> yet; none are needed before code exists. The fixes went straight into the plan.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Index predicate excluded real board members" recommendation="Fix here">
+  <p>
+    <em>This work.</em> Applied to <code>plan.md</code>: plain index, predicate-free query, and a
+    new test that a Task created on a board lands after a named tracker Task and after a restored
+    Task. Reversible.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Two indexes led by sync_channel" recommendation="Fix here">
+  <p>
+    <em>This work.</em> The new index replaces <code>idx_tasks_sync_channel</code> rather than
+    joining it. Nothing names the old index. If <code>scripts/check_migrations.py</code> refuses
+    the drop, both stay and the plan says to record that.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Skipping save_issue_link on new Tasks" recommendation="Drop">
+  <p>
+    <em>This work, removed from the plan.</em> The step replaced <code>created ||</code> with a
+    check over four field variants to save two statements that cost the same at any plan size.
+    It adds a guard and does nothing for growth. If the unfiltered scan assertion points at a
+    statement in there, the fix is that statement's plan.
+  </p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="438-448"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. rank reads a key, --rank writes a position" recommendation="File Task">
+  <p>
+    <em>Separate outcome.</em> <code>lf work update --rank</code> is documented as "Zero-based
+    position in the Project's Work order". The <code>rank</code> on the wire is the stored key.
+    They already disagree after a delete, a move between boards, or a tracker order; after this
+    change they disagree on any board that has not been reordered. An agent that reads a
+    neighbour's <code>rank</code> and writes it back sends the Task to the end.
+  </p>
+  <p>
+    Simplest end state: remove <code>rank</code> from <code>Work</code> on the wire. Swift decodes
+    it and never reads it, and lists already arrive in order. Cost: the Rust and Swift contract
+    types, <code>tests/fixtures/dto/</code>, and moving <code>waves.rs::task_sort_key</code> onto
+    the storage order. Removing a wire field is not undoable for released readers, which is why
+    it does not ride along here.
+  </p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+  <li>
+    <code>MAX(planning_rank)+1</code> fails the <code>u32</code> read if a synced key ever sits at
+    the ceiling. Same exposure as today's per-board maximum. No real case found.
+  </li>
+  <li>
+    Personal Work has no <code>sync_channel</code>, and <code>create_task</code> only runs for a
+    registered repository, so <code>next_rank</code> never sees it.
+  </li>
+  <li>
+    CLI tests that pin a fresh Task's raw <code>rank</code>
+    (<code>rust/loopflow/tests/work/local_planning.rs</code> lines 531, 535, 1633, 1711) are
+    candidates to move to order assertions.
+  </li>
+  <li>
+    The October measurement that opened this Task (70 s for 256 Tasks) was already retired by
+    the plan hub work, and <code>lf-world</code> is gone. The plan's choice to prove flat cost in
+    storage tests instead of rebuilding a 2,048-Task recipe stands.
+  </li>
+</ul>
+
+<h2>Open questions</h2>
+<p>None block the build. Finding 4 is the only choice that cannot be undone once shipped, and it is not part of this Task.</p>

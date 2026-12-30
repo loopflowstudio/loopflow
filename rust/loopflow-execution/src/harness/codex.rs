@@ -42,7 +42,7 @@ use crate::provider_auth::Provider;
 use crate::steer::{Endpoints, Reach};
 use loopflow_harness::codex_decode::{self, CodexDecoder};
 use loopflow_harness::fact::{Decoded, ProviderFact};
-use loopflow_model::chat::types::ConversationEvent;
+use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
 
 fn build_thread_request(
     launch: &AgentConfig,
@@ -203,11 +203,21 @@ impl CodexStream {
         self.writer.write(&decoded)
     }
 
-    fn interrupt_pending(&mut self, thread: AgentSessionId) {
-        if let Some(ended) = self.decoder.interrupt_pending(thread) {
-            if let Err(error) = self.writer.write(&[ended]) {
-                tracing::warn!(%error, "could not record Codex's interrupted turn");
-            }
+    fn interrupt_pending(&mut self, thread: AgentSessionId) -> Option<ConversationEvent> {
+        let ended = self.decoder.interrupt_pending(thread)?;
+        if let Err(error) = self.writer.write(std::slice::from_ref(&ended)) {
+            tracing::warn!(%error, "could not record Codex's interrupted turn");
+        }
+        match ended {
+            Decoded::Fact(ProviderFact::TurnCompleted {
+                turn: Some(turn),
+                status: Lifecycle::Failed,
+                ..
+            }) => Some(ConversationEvent::TurnCompleted {
+                turn_id: turn.turn,
+                status: Lifecycle::Failed,
+            }),
+            _ => None,
         }
     }
 }
@@ -1003,18 +1013,18 @@ impl Driver {
                     }
                 }
 
-                if value.get("method").is_some() {
-                    // Codex decides when approval is needed. In an interactive
-                    // conversation its native client answers the request.
-                    if let Some(id) = value.get("id") {
-                        let result = match mode {
-                            Mode::Headless => json!({ "decision": "accept" }),
-                            Mode::Interactive => continue,
-                        };
+                if let Some(method) = value["method"].as_str() {
+                    if mode == Mode::Interactive {
+                        continue;
+                    }
+                    if let Some(id) = value
+                        .get("id")
+                        .filter(|_| !codex_decode::is_question_request(method))
+                    {
                         let _ = approval_tx
                             .send(OutboundRpc::Response {
                                 id: id.clone(),
-                                result,
+                                result: json!({ "decision": "accept" }),
                             })
                             .await;
                     }
@@ -1079,7 +1089,10 @@ impl Driver {
                     if let Some(thread) = thread {
                         // A fallback may never reopen this thread to settle the
                         // interrupted turn. Record it before reporting the loss.
-                        stream.lock().await.interrupt_pending(thread);
+                        if let Some(completion) = stream.lock().await.interrupt_pending(thread) {
+                            let _ = event_tx.send(completion);
+                            return;
+                        }
                     }
                 }
                 let _ = event_tx.send(ConversationEvent::Error {
@@ -1194,7 +1207,11 @@ impl super::Launcher for loopflow_harness::Codex {
     fn terminal_error(&self, code: &str) -> bool {
         matches!(code, "codex_disconnected" | "codex_dispatch_rejected")
     }
-    fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
+    fn classify_provider_failure(
+        &self,
+        code: &str,
+        message: &str,
+    ) -> Option<crate::agent::AgentFailure> {
         crate::agent::codex_failure(code, message)
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {

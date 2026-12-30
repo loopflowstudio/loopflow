@@ -127,6 +127,31 @@ pub(crate) fn activity(signals: impl IntoIterator<Item = Signal>) -> Vec<Decoded
         .collect()
 }
 
+pub(crate) fn question_text(input: &Value) -> String {
+    let questions = input["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|q| q["question"].as_str().or_else(|| q["title"].as_str()))
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .collect::<Vec<_>>();
+    if questions.is_empty() {
+        input["question"].as_str().unwrap_or_default().to_owned()
+    } else {
+        questions.join(" ")
+    }
+}
+
+pub(crate) fn question_failure(turn: Option<ProviderTurn>, message: &str) -> Decoded {
+    use loopflow_model::chat::types::{turn_error, UNANSWERED_QUESTION};
+    ProviderFact::TurnCompleted {
+        turn,
+        status: Lifecycle::Failed,
+        detail: serde_json::json!({"status":"failed","error":turn_error(UNANSWERED_QUESTION, message)}),
+    }.into()
+}
+
 /// Why a headless turn failed when its agent asked a person something.
 pub fn unanswered_question(harness: &str, question: &str) -> String {
     let question = question.trim();

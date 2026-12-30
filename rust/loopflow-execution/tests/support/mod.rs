@@ -280,7 +280,21 @@ if [ -f "$LF_HOME/tool_turn.py" ]; then
     LF_AGENT_CALLER="$caller" python3 "$LF_HOME/tool_turn.py" "$thread" "$hooks" || exit 1
 fi
 if [ -f "$LF_HOME/ask-question" ]; then
-    echo '{"id":40,"method":"item/tool/requestUserInput","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","itemId":"question","questions":[{"id":"fixture","header":"Fixture","question":"Use the fixture?","options":null,"isOther":false,"isSecret":false}]}}'
+    if [ -f "$LF_HOME/async-disconnect" ]; then
+        echo '{"method":"item/started","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","item":{"type":"agentMessage","id":"question","delivery":"async","questions":[{"title":"Use the fixture?"}]}}}'
+    else
+        echo '{"id":40,"method":"item/tool/requestUserInput","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","itemId":"question","questions":[{"id":"fixture","header":"Fixture","question":"Use the fixture?","options":null,"isOther":false,"isSecret":false}]}}'
+    fi
+    read -r interrupt || exit 1
+    printf '%s' "$interrupt" | python3 -c 'import json, sys
+rpc = json.load(sys.stdin)
+assert rpc["method"] == "turn/interrupt" and rpc["params"] == {"threadId": sys.argv[1], "turnId": sys.argv[2]}
+print(rpc["id"])' "$thread" "$turn" > "$LF_HOME/interrupt-id" || exit 1
+    if [ -f "$LF_HOME/async-disconnect" ]; then exit 0; fi
+    echo '{"id":'"$(cat "$LF_HOME/interrupt-id")"',"result":{}}'
+    echo '{"method":"serverRequest/resolved","params":{"threadId":"'"$thread"'","requestId":40}}'
+    echo '{"method":"turn/completed","params":{"threadId":"'"$thread"'","turn":{"id":"'"$turn"'","status":"interrupted"}}}'
+    exit 0
 fi
 # A fixture that left `hold-turn` holds the turn open until it is removed.
 if [ -f "$LF_HOME/hold-turn" ]; then

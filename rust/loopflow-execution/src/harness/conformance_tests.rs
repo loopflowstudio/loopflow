@@ -416,6 +416,26 @@ fn opencode_run_preserves_output_and_tools_and_leaves_usage_to_the_transcript() 
     assert_eq!(usage.input_tokens, None);
 }
 
+#[test]
+fn a_question_never_routes_to_another_attempt() {
+    for harness in HarnessKind::ALL {
+        for message in [
+            "Insufficient balance. Top up?",
+            "Model unavailable: opencode/no-such-model-xyz",
+            "You have exhausted your quota on this model.",
+            "Rate limit exceeded",
+            "stream disconnected before completion",
+        ] {
+            assert_eq!(
+                super::launcher(harness)
+                    .classify_failure(loopflow_model::chat::types::UNANSWERED_QUESTION, message),
+                None,
+                "{harness:?}: {message}"
+            );
+        }
+    }
+}
+
 /// Each harness reads its own provider's refusal, as the provider worded it.
 #[test]
 fn each_harness_classifies_its_own_refusals() {

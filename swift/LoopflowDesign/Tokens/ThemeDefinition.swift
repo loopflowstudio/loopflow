@@ -30,6 +30,16 @@ public struct ThemeRGB: Equatable, Hashable, Sendable {
         let first = luminance, second = other.luminance
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
     }
+    /// Round down so a failing ratio never displays as its threshold.
+    static func ratioText(_ ratio: Double) -> String {
+        String(format: "%.2f:1", (ratio * 100).rounded(.down) / 100)
+    }
+    func contrastError(_ subject: String, on base: Self, requires minimum: Double = 4.5) -> String? {
+        let measured = contrast(base)
+        guard measured < minimum else { return nil }
+        let threshold = String(format: "%g:1", minimum)
+        return "\(subject) has \(Self.ratioText(measured)) contrast; requires \(threshold) (\(css) on \(base.css))."
+    }
     var prefersLightText: Bool { contrast(Self(0xFFFFFF)) > contrast(Self(0)) }
     /// White or black, whichever reads better on this color.
     public var contrastingText: Self { Self(prefersLightText ? 0xFFFFFF : 0) }
@@ -74,12 +84,12 @@ public struct TerminalPalette: Equatable, Sendable {
     }
 
     public var readabilityErrors: [String] {
-        (indexed.count == 256 ? [] : ["Terminal palette requires 256 indexed colors."]) +
-        [("Default text", foreground, background), ("Selection text", selectionForeground, selectionBackground),
-         ("Cursor text", cursorText, cursor)].compactMap { name, ink, base in
-            let ratio = ink.contrast(base)
-            return ratio < 4.5 ? String(format: "%@: %@ on %@ is %.2f:1; requires 4.5:1.", name, ink.css, base.css, ratio) : nil
-        }
+        [
+            indexed.count == 256 ? nil : "Terminal palette requires 256 indexed colors.",
+            foreground.contrastError("Terminal foreground on background", on: background),
+            selectionForeground.contrastError("Terminal selection text on selection", on: selectionBackground),
+            cursorText.contrastError("Terminal cursor text on cursor", on: cursor),
+        ].compactMap { $0 }
     }
 }
 

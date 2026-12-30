@@ -451,13 +451,15 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     );
     drop(gate);
     let output = creating.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        stderr.contains("Open its conversation after recovery: lf resume --work"),
+        "{stderr}"
     );
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(answer["task"]["id"], id);
+    assert_eq!(answer["launch_error"], "Checkout failed");
     let issue = answer["task"]["identifier"].as_str().unwrap().to_owned();
     let session = answer["session_id"].as_str().unwrap().to_owned();
     let deadline = Instant::now() + Duration::from_secs(30);

@@ -2235,7 +2235,15 @@ fn configuration_edits_use_the_server_without_work_processes() {
     let _server = Server::start(repo.path(), home.path());
     let status: Value =
         serde_json::from_str(&read(repo.path(), home.path(), &["server", "status"], None)).unwrap();
-    assert_eq!(status["ready"], true, "{status}");
+    assert_eq!(status["listening"], true, "{status}");
+    assert_eq!(status["ready"], false, "{status}");
+    assert_eq!(status["work"]["state"], "unavailable", "{status}");
+    assert!(
+        status["work"]["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("not a database")),
+        "{status}"
+    );
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     assert!(
         connection.welcome().machine.is_none(),

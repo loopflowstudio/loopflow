@@ -1,0 +1,321 @@
+<header>
+  <h1>Ship Review — Carry <code>workspace_id</code> on <code>SessionStatus</code> (8511c3)</h1>
+  <p>
+    Moves physical Workspace membership onto every <code>SessionStatus</code> (protocol revision
+    <code>58 → 59</code>), derives it in SQL with indexed path seeks, and deletes Desktop’s
+    first-reading discovery probe so a Workspace page lists its own conversations on frame 1 and
+    watches only mounted panes.
+  </p>
+  <p>
+    <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2426">#2426</a> ·
+    <strong>Upgrade note:</strong> <code>release/unreleased/session-status-workspace-id.md</code> ·
+    <strong>Reading tour:</strong> <code>.lf/scratch/tour.yaml</code>
+  </p>
+</header>
+
+<section>
+  <h2>What changes</h2>
+  <ul>
+    <li>
+      <strong><code>MachineState</code> &amp; CLI:</strong> every <code>SessionStatus</code> in
+      <code>machine.state</code>, <code>machines.state</code>, <code>work.show</code>,
+      <code>work.attend</code>, <code>work.auto</code>, and <code>session.show</code> carries
+      required-nullable <code>workspace_id</code> (top-level <code>Session.workspace_id</code> is
+      removed). Relocating a Session or retiring a Workspace pushes updated membership live on the
+      existing subscription stream.
+    </li>
+    <li>
+      <strong>Loopflow Desktop Workspace page:</strong> lists only Sessions physically inside that
+      Workspace from frame 1 (preferring the Work’s live primary Session when present, then own-Work
+      Sessions ahead of cross-bound/unbound Sessions), opens only <code>1</code>
+      <code>observeSession</code> feed per mounted pane instead of probing N candidates, drops
+      feeds when a Session moves away, and reports exact <code>liveSessions(for: .workspace)</code>.
+    </li>
+    <li>
+      <strong>Protocol revision 59:</strong> clients and Machine servers must upgrade together;
+      older clients fail cleanly at handshake with <code>incompatible</code>. No SQLite migration is
+      required.
+    </li>
+  </ul>
+
+  <h3>Try it &amp; live subscription output</h3>
+  <p>Inspect every Session’s live Workspace membership from the CLI:</p>
+  <pre><code>lf machine state --json | jq '
+  .machines[].reading.value? // empty
+  | (.works[].sessions[], .unbound_sessions[])
+  | {id, workspace_id}'</code></pre>
+  <p>
+    Observed live subscription transitions in a temporary <code>LF_HOME</code>
+    (<code>uv run --no-project python .lf/scratch/subscribe.py</code>) as <code>outside</code>
+    starts in a sibling checkout, moves into <code>checkout/nested</code>, and then the Workspace
+    retires:
+  </p>
+  <pre><code>{'inside': 'ws_00000000000000000000000000000001', 'outside': None}
+{'inside': 'ws_00000000000000000000000000000001', 'outside': 'ws_00000000000000000000000000000001'}
+{'inside': None, 'outside': None}</code></pre>
+
+  <h3>Rendered Desktop Workspace page (QA screenshots)</h3>
+  <p>
+    Verified in <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+    <strong>Terracotta</strong> (non-default bundled theme): pane alignment and 6pt gutters hold
+    across sidebar, conversation deck, and Brief pane; Chat/TUI mode switch, Brief icon rail, and
+    Sync/Publish/Move controls render with <code>LoopflowDesign</code> styling; breadcrumb
+    hierarchy reads <em>All repositories / loopflow / connections / Resume after sleep /
+    resume-after-sleep</em> with no leaked internal IDs, raw filesystem paths, or sibling feed
+    error banners.
+  </p>
+
+  <div>
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta</button>
+  </div>
+
+  <section data-panel="theme:dark">
+    <p><strong>Loopflow Dark</strong> — Workspace conversation beside Brief, zero sibling notices.</p>
+    <img src="screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png" alt="Loopflow Desktop Workspace page in Loopflow Dark showing Wake and reconnect conversation beside resume-after-sleep Workspace Brief">
+  </section>
+  <section data-panel="theme:light">
+    <p><strong>Loopflow Light</strong> — crisp light contrast across turn blocks, composer, and Brief controls.</p>
+    <img src="screenshots/desktop-stage-2-live-workspace-wide-loopflow-light.png" alt="Loopflow Desktop Workspace page in Loopflow Light showing Wake and reconnect conversation beside resume-after-sleep Workspace Brief">
+  </section>
+  <section data-panel="theme:terracotta">
+    <p><strong>Terracotta</strong> — warm bundled theme preserves pane borders, selected Brief icon, and readable hierarchy.</p>
+    <img src="screenshots/desktop-stage-2-live-workspace-wide-terracotta.png" alt="Loopflow Desktop Workspace page in Terracotta showing Wake and reconnect conversation beside resume-after-sleep Workspace Brief">
+  </section>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>
+    Select a subsystem to inspect its diff, notes, and the contracts future work builds on.
+  </p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="sub">
+        <lf-node key="storage" title="SQLite Storage" kicker="loopflow-storage" delta="ancestor seek" diff="changed">
+          Normalizes Session <code>cwd</code> and Workspace <code>path</code> keys at write time;
+          derives closest enclosing live Workspace via <code>workspaces_live_path</code> point seeks.
+        </lf-node>
+        <lf-node key="server" title="Machine &amp; Session Ops" kicker="loopflow-execution" delta="single rule" diff="changed">
+          Projects <code>SessionStatus.workspace_id</code> identically in <code>machine.state</code>
+          and <code>session.show</code>; drops per-read Git root probes.
+        </lf-node>
+        <lf-node key="wire" title="Wire Contract (Rev 59)" kicker="loopflow-model · Swift" delta="58 → 59" diff="changed">
+          Moves <code>workspace_id</code> from <code>Session</code> onto <code>SessionStatus</code>
+          with strict required-nullable decoding in Rust and Swift.
+        </lf-node>
+        <lf-node key="desktop" title="Desktop Index &amp; Page" kicker="LoopflowMac" delta="no probes" diff="changed">
+          Indexes Sessions by <code>.work</code> and <code>.workspace</code> in
+          <code>WorkTreeProjection</code>; deletes <code>belongsToPage</code> in
+          <code>WorkPage</code>.
+        </lf-node>
+
+        <lf-tier label="Storage">storage</lf-tier>
+        <lf-tier label="Server">server</lf-tier>
+        <lf-tier label="Contract">wire</lf-tier>
+        <lf-tier label="Desktop">desktop</lf-tier>
+
+        <lf-edge from="storage" to="server" diff="changed" />
+        <lf-edge from="server" to="wire" diff="changed" />
+        <lf-edge from="wire" to="desktop" diff="changed" />
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="sub:storage">
+        <h3>1. Indexed SQL ancestor seek &amp; write-time normalization</h3>
+        <p>
+          One SQL subquery (<code>session_workspace_sql</code>) feeds both
+          <code>machine_sessions</code> (active + dormant arms) and <code>summary_query</code>
+          (<code>SessionSummary.workspace_id</code>). No column, table, or migration is added:
+          <code>CROSS JOIN workspaces ws INDEXED BY workspaces_live_path</code> forces point seeks
+          for each path prefix instead of scanning live Workspaces.
+        </p>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="481-498">
+          <lf-note line="493">
+            <code>CROSS JOIN … INDEXED BY workspaces_live_path</code> is pinned by
+            <code>query_plans.rs</code> so SQLite never falls back to scanning
+            <code>workspaces_live</code>.
+          </lf-note>
+        </lf-diff>
+        <p>
+          Outside the SQLite mutex, <code>normalized_cwd</code> canonicalizes absolute Session
+          paths (resolving symlinks and missing tails) at admission, relocation, and reopen, while
+          <code>path_key</code> normalizes <code>workspaces.path</code> writes so registry keys and
+          ancestor prefixes match cleanly.
+        </p>
+        <lf-file path="rust/loopflow-storage/src/session.rs" lines="350-359"></lf-file>
+      </section>
+
+      <section data-panel="sub:server">
+        <h3>2. Unified projection in <code>machine.state</code> and <code>session.show</code></h3>
+        <p>
+          Both active and dormant rows flow through one branch in
+          <code>ops/machine_state.rs</code>, and <code>ops/session.rs</code> reads
+          <code>summary.workspace_id</code> from the same pinned SQLite snapshot instead of
+          calling <code>git::worktree_root</code> on disk. Existing
+          <code>store_revision_workspaces_*</code> and
+          <code>store_revision_agent_sessions_*</code> triggers already advance
+          <code>StoreRevisions::displayed()</code>, waking subscriptions on Session moves and
+          Workspace retirement.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="274-301">
+          <lf-note line="298">
+            Dormant interactive Sessions carry their enclosing <code>workspace_id</code> too so
+            a parked Session still appears on its Workspace page.
+          </lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="1988-2010">
+          <lf-note old-line="1991">
+            Per-request Git root lookup deleted; <code>session.show</code> and
+            <code>machine.state</code> now assert exact <code>SessionStatus</code> equality.
+          </lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="sub:wire">
+        <h3>3. Wire contract &amp; protocol revision 59</h3>
+        <p>
+          <code>workspace_id</code> lives once on <code>SessionStatus</code> as a required-nullable
+          field across Rust, Swift, JSON schema, and DTO fixtures. <code>REVISION</code> and
+          <code>MIN_REVISION</code> bump <code>58 → 59</code> so older clients receive
+          <code>incompatible</code> at handshake instead of failing mid-stream.
+        </p>
+        <lf-diff path="rust/loopflow-model/src/contract/session.rs" lines="11-48">
+          <lf-note line="46">
+            Required-nullable via <code>Option::deserialize</code> (Rust) and
+            <code>decode(WorkspaceId?.self, forKey:)</code> (Swift); absent keys fail parsing.
+          </lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="sub:desktop">
+        <h3>4. Desktop place index &amp; probe removal</h3>
+        <p>
+          <code>WorkTreeProjection</code> collapses parallel session lookup maps into
+          <code>SessionIndex</code> keyed by <code>ViewAddress.Place</code> (<code>.work</code>
+          and <code>.workspace</code>). On a bound Workspace page, own-Work Sessions sort ahead of
+          cross-bound/unbound Sessions, and <code>primarySession(for:among:)</code> promotes the
+          Work’s live primary only when it is actually in that Workspace’s candidates (so a peer
+          that sorts first cannot displace the local primary).
+        </p>
+        <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="371-390">
+          <lf-note line="386">
+            Indexes every Session on a Machine (bound or unbound) into its enclosing
+            <code>.workspace</code> place on frame 1.
+          </lf-note>
+        </lf-diff>
+        <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="189-225">
+          <lf-note old-line="192">
+            Deletes #2422’s <code>belongsToPage</code> probe filter and N-way candidate
+            <code>observeSession</code> tasks; only <code>mounted</code> panes subscribe.
+          </lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Single wire home vs. temporary duplication:</strong> keeping top-level
+      <code>Session.workspace_id</code> alongside <code>SessionStatus.workspace_id</code> would
+      still require protocol revision 59 under strict <code>deny_unknown_fields</code> /
+      <code>contractFields</code>, buying zero backward compatibility while leaving two wire homes
+      for one fact.
+    </li>
+    <li>
+      <strong>SQL ancestor seek vs. persisted column or <code>observe::derived</code> cache:</strong>
+      Workspaces can start or retire around a running Session without mutating
+      <code>agent_sessions</code>. Deriving membership via indexed ancestor point seeks avoids
+      schema migrations, backfill churn, and cache invalidation bugs.
+    </li>
+    <li>
+      <strong>Unregistered nested Git repositories:</strong> a Session whose <code>cwd</code> sits
+      inside a nested unregistered Git repo beneath a live Workspace now maps to the enclosing
+      Workspace rather than <code>null</code> (the old <code>git::worktree_root</code> probe
+      returned <code>null</code>).
+    </li>
+    <li>
+      <strong>Security &amp; deeper review:</strong> no auth, credential forwarding, outbound data,
+      telemetry, or release-publishing surfaces changed; protocol rev 59 enforces clean handshake
+      rejection across version skew. Because this touches core public wire contracts
+      (<code>SessionStatus</code> across <code>machine.state</code> / <code>session.show</code>),
+      run <code>lf tech-review</code> if you want a living map of downstream consumers before
+      widening <code>SessionStatus</code> further.
+    </li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outside findings</h2>
+  <p>
+    Two separate-outcome follow-ups are ready for a File Task / Drop call; three accepted
+    trade-offs below are dropped with no action needed.
+  </p>
+
+  <lf-component name="decision" id="f1" title="1. Use SessionStatus.workspaceId for Desktop Files, Shell dock, @file completion, and cross-bound forkTurn" recommendation="File Task">
+    <p>
+      <strong>Why it’s outside 8511c3:</strong> pre-existing behavior unlocked by this PR, needing
+      its own Desktop tests and QA.
+    </p>
+    <p>
+      <code>WorkTreeProjection.checkouts(for: .session)</code>
+      (<code>swift/LoopflowMac/Work/WorkCompanionStore.swift</code>) and
+      <code>WorkSessionPane.chatActions</code>
+      (<code>swift/LoopflowMac/Work/WorkSessionDeckView.swift</code>) still gate Files, Shell
+      dock, <code>@file</code> completion, and page links on <code>workID(for:)</code> instead of
+      <code>SessionStatus.workspaceId</code>, keeping them unavailable for unbound Sessions inside
+      a live Workspace. On a bound Workspace page showing a cross-bound or unbound Session,
+      <code>WorkSessionPane.forkTurn</code> also passes the Workspace’s <code>work</code> rather
+      than <code>key.task</code>.
+    </p>
+    <button data-lf='{"kind":"work.create","title":"Route Desktop session checkouts, chat actions, and forkTurn from SessionStatus.workspaceId"}'>File Task</button>
+    <div data-choice="f1-choice" data-label="1. Desktop session checkout &amp; cross-bound forkTurn follow-up">
+      <button data-value="1a">1a — File Task (recommended)</button>
+      <button data-value="1b">1b — Drop</button>
+    </div>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Reconcile legacy CLI Session → Workspace resolver (ops/session/workspace.rs)" recommendation="File Task">
+    <p>
+      <strong>Why it’s outside 8511c3:</strong> medium-cost change touching the CLI JSON contract
+      for <code>lf session ls</code> / <code>lf session show</code>.
+    </p>
+    <p>
+      <code>rust/loopflow-execution/src/ops/session/workspace.rs</code> still derives
+      <code>SessionWorkspace { machine_id, worktree, task_id, unavailable }</code> via
+      <code>git::worktree_root</code> and <code>task_checkout_paths()</code> because CLI cards
+      also distinguish missing-on-disk directories and primary checkouts without a
+      <code>workspaces</code> row.
+    </p>
+    <button data-lf='{"kind":"work.create","title":"Unify CLI session workspace resolution with SessionStatus.workspace_id"}'>File Task</button>
+    <div data-choice="f2-choice" data-label="2. Legacy CLI SessionWorkspace resolver follow-up">
+      <button data-value="2a">2a — File Task (recommended)</button>
+      <button data-value="2b">2b — Drop (keep CLI disk/checkout card logic separate)</button>
+    </div>
+  </lf-component>
+
+  <h3>Dropped (no Task needed)</h3>
+  <ul>
+    <li>
+      <strong>Backfill migration for pre-existing symlinked Session rows:</strong> drop — managed
+      checkouts under <code>~/.lf/workspaces/</code> are unaffected, and any pre-upgrade Session
+      started through a macOS symlink (<code>/var/…</code> vs <code>/private/var/…</code>) heals
+      on restart or relocation.
+    </li>
+    <li>
+      <strong>Exclude unregistered nested Git repos from enclosing Workspaces:</strong> drop —
+      submodules and scratch repos inside a Task checkout intentionally belong to that Workspace.
+    </li>
+    <li>
+      <strong>Promote Work primary Session while Machine state is cached:</strong> drop —
+      returning <code>nil</code> from <code>primarySession(for:among:)</code> on disconnected
+      Machines matches existing <code>.work</code> page behavior.
+    </li>
+  </ul>
+</section>

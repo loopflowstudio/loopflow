@@ -103,7 +103,7 @@ final class SessionTranscriptStoreTests {
         let query = machine.query(transcript: try frame(page(items: [message(1, "Ready")])))
         let registry = SessionTranscriptRegistry(directory: directory)
         let mac = await registry.open(key, query: query)
-        let composer = WorkComposer(selection: .work(WorkId(machine.route)))
+        let composer = WorkComposer(selection: .work(machine.route))
         try composer.moveDraft(to: mac, appending: "Review")
         let id = try #require(mac.model.draftID)
         #expect(machine.saves.isEmpty)
@@ -198,7 +198,8 @@ final class SessionTranscriptStoreTests {
     }
 
     @Test func unreadableDraftSurvivesBlurAndRetryMergesEditsOnItsOwnRoute() async throws {
-        let identity = SessionTranscriptKey(machineId: "mini", sessionId: "../session", task: "../task")
+        let identity = SessionTranscriptKey(machineId: "mini", sessionId: "../session", task: WorkId("../task"))
+        #expect(identity.route == "peer-mini@%2E%2E%2Ftask")
         let files = directory.appending(path: "session-chat-drafts")
         let url = identity.file(in: files)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -325,7 +326,8 @@ final class SessionTranscriptStoreTests {
     }
 
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
-        let identity = SessionTranscriptKey(machineId: nil, sessionId: "../session", task: "../task")
+        let identity = SessionTranscriptKey(machineId: nil, sessionId: "../session", task: WorkId("../task"))
+        #expect(identity.route == "task-%2E%2E%2Ftask")
         let state = SessionChatStateStore(directory: directory, key: identity)
         state.setPlace(key(1))
         state.flush()
@@ -774,7 +776,7 @@ final class SessionTranscriptStoreTests {
 
     private nonisolated static let session = "session_00000000000000000000000000000001"
 
-    private nonisolated static let task = "task_00000000000000000000000000000001"
+    private nonisolated static let task = WorkId("task_00000000000000000000000000000001")
 
     private func makeStore(_ query: RegistryQuery, machine: String? = nil) -> SessionTranscriptStore {
         let key = SessionTranscriptKey(machineId: machine, sessionId: Self.session, task: Self.task)

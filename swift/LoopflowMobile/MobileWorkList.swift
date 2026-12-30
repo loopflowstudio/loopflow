@@ -27,7 +27,7 @@ public struct MobileWork: Hashable, Sendable {
     }
 
     init(_ created: TaskCreated) {
-        id = WorkId(created.receipt.task.id)
+        id = created.receipt.task.id
         identifier = created.receipt.task.identifier
         title = created.receipt.task.title
         primarySession = created.session?.id ?? created.receipt.sessionId

@@ -42,7 +42,7 @@ struct RegistryQueryTests {
 
     @Test func sessionLiveTailSubscriptionCarriesAnExplicitMachinePin() throws {
         let session = "session_00000000000000000000000000000001"
-        let task = "LOO-12"
+        let task = WorkId("LOO-12")
         let machine = "home_studio"
         let query = RegistryQuery(subscribeRead: { read in
             #expect(read == .sessionLiveTail(session: session, task: task, machine: machine))
@@ -54,7 +54,7 @@ struct RegistryQueryTests {
 
     @Test func sessionTranscriptUsesTypedReadsAndSubscribesOnlyToTheTail() async throws {
         let id = "session_00000000000000000000000000000001"
-        let task = "task_00000000000000000000000000000001"
+        let task = WorkId("task_00000000000000000000000000000001")
         let fixture = try loadFixture("session_transcript.json")
         let pageData = try JSONSerialization.data(withJSONObject: #require((fixture["pages"] as? [Any])?[1]))
         let chunkData = try JSONSerialization.data(withJSONObject: #require((fixture["chunks"] as? [Any])?.last))
@@ -62,7 +62,7 @@ struct RegistryQueryTests {
         let pinned = ServedRead.sessionTranscript(id: id, task: task, before: nil, machine: "home_studio")
         let wire = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pinned))
         #expect(wire == .object(["kind": .string("session.transcript"), "session_id": .string(id),
-                                 "work_id": .string(task), "before": .null, "machine": .string("home_studio")]))
+                                 "work_id": .string(task.rawValue), "before": .null, "machine": .string("home_studio")]))
         let earlier = ServedRead.sessionTranscript(id: id, task: task, before: "v1:older")
         let more = ServedRead.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
         let query = RegistryQuery(serve: { read in
@@ -94,21 +94,13 @@ struct RegistryQueryTests {
         #expect(unavailable.unavailable == .machine("store unavailable"))
     }
 
-    @Test func steerUsesTheIdempotentWriteAndReadsDeliverySeparately() async throws {
+    @Test func steerUsesTheIdempotentWriteAndWatchesDelivery() async throws {
         let receipt = RawJSON(try loadFixtureData("task_steer_receipt.json"))
-        let reading = try loadSteerReading()
-        let expected = try reading.decode(Steer.self)
         let revisions = Revisions(["planning": 12])
-        let task = "MTG-419"
+        let task = WorkId("MTG-419")
         let write = ServedWrite.steerSend(target: .session(sessionId: "session_1"), body: "Check", delivery: .afterTurn, work: task)
         let steerID = "11111111-1111-4111-8111-111111111111"
-        let query = RegistryQuery(serve: { read in
-            if read == .steerGet(steer: steerID, task: nil) {
-                return ReadOutput("null")
-            }
-            #expect(read == .steerGet(steer: steerID, task: task))
-            return ReadOutput(reading)
-        }, change: { change, requestID in
+        let query = RegistryQuery(change: { change, requestID in
             #expect(change == write)
             #expect(requestID == "request-1")
             return ServerAnswer(result: receipt, revisions: revisions)
@@ -122,8 +114,6 @@ struct RegistryQueryTests {
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
         #expect(try await query.change(write, requestID: "request-1") == revisions)
-        #expect(try await query.steer(steerID: saved.steerID, task: task) == expected)
-        #expect(try await query.steer(steerID: saved.steerID, task: nil) == nil)
         let subscription = try query.subscribeSteer(steerID: saved.steerID, task: nil)
         subscription.cancel()
     }
@@ -139,7 +129,7 @@ struct RegistryQueryTests {
         }
         let run = ServedRead.runShow(RunId(rawValue: "run_1"), work: WorkId("task_1"), machine: "home")
         #expect(try object(run) == object(#"{"kind":"run.show","run_id":"run_1","work_id":"task_1","machine":"home"}"#))
-        let receipt = ServedRead.creationGet(requestID: "reset", task: "LOO-1")
+        let receipt = ServedRead.creationGet(requestID: "reset", task: WorkId("LOO-1"))
         #expect(try object(receipt) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":"LOO-1","machine":null}"#))
         let pinned = ServedRead.creationGet(requestID: "reset", task: nil, machine: "home_origin")
         #expect(try object(pinned) == object(#"{"kind":"creation.get","creation_id":"reset","work_id":null,"machine":"home_origin"}"#))

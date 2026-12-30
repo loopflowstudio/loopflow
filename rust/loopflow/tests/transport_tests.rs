@@ -2174,7 +2174,26 @@ fn resize_reaches_every_viewer_as_its_own_event_and_program_bytes_do_not() {
 fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
-    let held = fixture.start_held(&["/bin/sh", "-c", ECHO_LINES]);
+    let held = fixture.start_held(&[
+        "python3",
+        "-c",
+        r#"
+import os, signal, sys, tty
+from pathlib import Path
+
+def report_size(*_):
+    cols, rows = os.get_terminal_size(0)
+    os.write(1, f"size:{rows} {cols}\r\n".encode())
+
+tty.setraw(0)
+signal.signal(signal.SIGWINCH, report_size)
+Path.home().joinpath("drawn").write_text("ready")
+for line in sys.stdin.buffer:
+    if line == b"done\n":
+        break
+    os.write(1, b"received:" + line)
+"#,
+    ]);
     fixture.wait_file("drawn");
     let attach = |rows: u16, cols: u16, name: &str| {
         fixture.held_attach(
@@ -2184,6 +2203,7 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     };
     let dark = json!({"background":"#111111","foreground":"#eeeeee"});
     let mut first = attach(24, 80, "pane 1");
+    until_out(&mut first, "size:24 80\r\n");
     first.request(json!({"kind":"theme","theme":dark}));
     first.until_event("theme");
 
@@ -2203,14 +2223,19 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
         (&json!("pane 2"), &json!(false))
     );
     assert_eq!(events(&items, "resize").pop().unwrap()["cols"], 90);
-    second.input("size\n");
-    until_out(&mut second, "30 90");
+    until_out(&mut second, "size:30 90\r\n");
     let mut third = attach(40, 120, "tmux %4");
     third.until_event("owner");
+    until_out(&mut third, "size:40 120\r\n");
 
     // Typing sizes it, and its colors reach every view.
-    first.input("size\n");
-    until_out(&mut first, "24 80");
+    // Observe input delivery and the PTY resize independently.
+    first.input("typed\n");
+    until(&mut first, |items| {
+        let bytes = out(items);
+        let output = String::from_utf8_lossy(&bytes);
+        output.contains("received:typed\n") && output.contains("size:24 80\r\n")
+    });
     for viewer in [&mut second, &mut third] {
         let id = first.id.clone();
         let items = until_owner(viewer, &id);
@@ -2221,8 +2246,7 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     // Gaining focus sizes it.
     second.request(json!({"kind":"focus","focused":true}));
     until_owner(&mut first, &second.id);
-    second.input("size\n");
-    until_out(&mut second, "30 90");
+    until_out(&mut second, "size:30 90\r\n");
 
     // It leaves: the first view typed after the third attached, so it sizes.
     second.request(json!({"kind":"leave"}));
@@ -2232,6 +2256,7 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     assert_eq!(events(&items, "owner").pop().unwrap()["held"], true);
     assert_eq!(events(&items, "resize").pop().unwrap()["cols"], 80);
     assert_eq!(events(&items, "theme")[0]["theme"], dark);
+    until_out(&mut first, "size:24 80\r\n");
     until_owner(&mut third, &first_id);
 
     // The first leaves too: the one view left sizes it.
@@ -2242,12 +2267,11 @@ fn the_latest_view_used_sizes_the_terminal_and_hands_size_back_as_it_leaves() {
     let owner = events(&items, "owner").pop().unwrap().clone();
     assert_eq!(owner["held"], true);
     assert_eq!(events(&items, "resize").pop().unwrap()["cols"], 120);
+    until_out(&mut third, "size:40 120\r\n");
     third.request(json!({"kind":"controlled"}));
     let reply = third.until_reply();
     assert_eq!(reply["viewed"], true, "{reply}");
     assert_eq!(reply["seq"], owner["seq"]);
-    third.input("size\n");
-    until_out(&mut third, "40 120");
     third.input("done\n");
     third.finish();
 }

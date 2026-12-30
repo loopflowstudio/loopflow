@@ -16,19 +16,19 @@ public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?)
 
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
-    case harnessCatalog(task: String?, machine: String?, refresh: Bool)
-    case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
-    case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
-    case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
+    case harnessCatalog(task: WorkId?, machine: String?, refresh: Bool)
+    case sessionTranscript(id: String, task: WorkId?, before: String?, machine: String? = nil)
+    case sessionTranscriptChunk(id: String, task: WorkId?, more: String, machine: String? = nil)
+    case sessionTurnDiffs(session: String, task: WorkId?, machine: String? = nil)
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
     case workProof(work: WorkId, machine: String?)
-    case sessionContinuity(session: String, task: String?, machine: String? = nil)
-    case sessionLiveTail(session: String, task: String?, machine: String? = nil)
-    case sessionShow(session: String, task: String?, machine: String? = nil)
-    case steerGet(steer: String, task: String?, machine: String? = nil)
-    case creationGet(requestID: String, task: String?, machine: String? = nil)
+    case sessionContinuity(session: String, task: WorkId?, machine: String? = nil)
+    case sessionLiveTail(session: String, task: WorkId?, machine: String? = nil)
+    case sessionShow(session: String, task: WorkId?, machine: String? = nil)
+    case steerGet(steer: String, task: WorkId?, machine: String? = nil)
+    case creationGet(requestID: String, task: WorkId?, machine: String? = nil)
     case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
     case workShow(work: WorkId)
     /// What the Work's checkout changed, without patches.
@@ -197,19 +197,19 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
     case runAnswer(work: WorkId?, reply: CheckpointReplyRequest, machine: String? = nil)
-    case steerRetract(steer: String, task: String?, machine: String? = nil)
+    case steerRetract(steer: String, task: WorkId?, machine: String? = nil)
     case workspaceSync(workspace: String)
-    case sessionRename(id: String, name: String, work: String?, machine: String?)
+    case sessionRename(id: String, name: String, work: WorkId?, machine: String?)
     /// `work` is a Session target's Work, so the server finds where it runs.
-    case steerSend(target: SteerTarget, body: String, delivery: SteerDeliveryMode, work: String?, machine: String? = nil)
+    case steerSend(target: SteerTarget, body: String, delivery: SteerDeliveryMode, work: WorkId?, machine: String? = nil)
     /// One Program Status reading from the terminal showing a Session. `stream`
     /// names the observer and `sequence` counts its readings from 1.
     case sessionStatus(id: String, terminal: String, agentProcess: String?, stream: String,
                        sequence: Int, records: ProgramStatusRecords)
     /// With `preview`, the Task a bind would assign, assigning nothing.
-    case sessionBind(id: String, task: String, preview: Bool, work: String?, machine: String?)
+    case sessionBind(id: String, target: WorkId, preview: Bool, work: WorkId?, machine: String?)
     /// Fork the turn ending at capture `afterOID` into a child Work whose checkout holds that turn's tree.
-    case sessionTurnFork(session: String, afterOID: String, task: String?, machine: String?)
+    case sessionTurnFork(session: String, afterOID: String, task: WorkId?, machine: String?)
     case flowCustomize(directory: String, name: String)
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
@@ -280,8 +280,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("session.status", ["session_id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,
                                             "records": records])
-        case .sessionBind(let id, let task, let preview, let work, let machine):
-            TaggedFields("session.bind", ["session_id": id, "work_id": work, "machine": machine, "task": task, "preview": preview])
+        case .sessionBind(let id, let target, let preview, let work, let machine):
+            TaggedFields("session.bind", ["session_id": id, "work_id": work, "machine": machine, "task": target, "preview": preview])
         case .sessionTurnFork(let session, let afterOID, let task, let machine):
             TaggedFields("session.turn_fork", ["session_id": session, "work_id": task, "machine": machine, "after_oid": afterOID])
         case .flowCustomize(let directory, let name):
@@ -450,11 +450,11 @@ public struct RegistryQuery: Sendable {
         try await write(.runAdmit(request))
     }
 
-    public func harnessCatalog(task: String? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
+    public func harnessCatalog(task: WorkId? = nil, machine: String? = nil, refresh: Bool = false) async throws -> HarnessCatalog {
         try await serve(.harnessCatalog(task: task, machine: machine, refresh: refresh)).decode(HarnessCatalog.self)
     }
 
-    public func switchSession(id: String, task: String?, machine: String?, agent: String,
+    public func switchSession(id: String, task: WorkId?, machine: String?, agent: String,
                               confirmRestart: Bool) async throws -> SessionSwitchResult {
         try await operate(.sessionRestart(
             session: id, work: task, machine: machine, agent: agent, confirmRestart: confirmRestart,
@@ -462,7 +462,7 @@ public struct RegistryQuery: Sendable {
             .decode(SessionSwitchResult.self)
     }
 
-    public func saveSessionImage(id: String, task: String?, machine: String?, name: String,
+    public func saveSessionImage(id: String, task: WorkId?, machine: String?, name: String,
                                  contentBase64: String) async throws -> SessionImageSaved {
         try await operate(.sessionImageSave(
             session: id, task: task, machine: machine, name: name, contentBase64: contentBase64))
@@ -470,16 +470,16 @@ public struct RegistryQuery: Sendable {
     }
 
     /// The live tail, or the earlier page named by an opaque window cursor.
-    public func sessionTranscript(id: String, task: String?, before: String? = nil, machine: String? = nil) async throws -> SessionTranscriptPage {
+    public func sessionTranscript(id: String, task: WorkId?, before: String? = nil, machine: String? = nil) async throws -> SessionTranscriptPage {
         try await serve(.sessionTranscript(id: id, task: task, before: before, machine: machine)).decode(SessionTranscriptPage.self)
     }
 
     /// Continue a preview using its opaque more token.
-    public func sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil) async throws -> TranscriptItemChunk {
+    public func sessionTranscriptChunk(id: String, task: WorkId?, more: String, machine: String? = nil) async throws -> TranscriptItemChunk {
         try await serve(.sessionTranscriptChunk(id: id, task: task, more: more, machine: machine)).decode(TranscriptItemChunk.self)
     }
 
-    public func sessionTurnDiffs(session: String, task: String?, machine: String? = nil) async throws -> [SessionTurnDiff] {
+    public func sessionTurnDiffs(session: String, task: WorkId?, machine: String? = nil) async throws -> [SessionTurnDiff] {
         try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
     }
 
@@ -504,38 +504,34 @@ public struct RegistryQuery: Sendable {
     }
 
     public func subscribeSessionTranscript(
-        id: String, task: String?, machine: String? = nil
+        id: String, task: WorkId?, machine: String? = nil
     ) throws -> ServerWatch<SubscriptionFrame<SessionTranscriptPage>> {
         try watch(.sessionTranscript(id: id, task: task, before: nil, machine: machine))
     }
 
-    public func sessionContinuity(session: String, task: String?) async throws -> SessionContinuity {
-        try await serve(.sessionContinuity(session: session, task: task)).decode(SessionContinuity.self)
-    }
-
     public func subscribeSessionContinuity(
-        session: String, task: String?, machine: String? = nil
+        session: String, task: WorkId?, machine: String? = nil
     ) throws -> ServerWatch<SubscriptionFrame<SessionContinuity>> {
         try watch(.sessionContinuity(session: session, task: task, machine: machine))
     }
 
     public func subscribeSessionLiveTail(
-        session: String, task: String?, machine: String? = nil
+        session: String, task: WorkId?, machine: String? = nil
     ) throws -> ServerWatch<SubscriptionFrame<SessionLiveTail>> {
         try watch(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
-    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?,
+    public func setSessionDraft(session: String, task: WorkId?, seat: ContinuitySeat, text: String, draftID: String?,
                                 machine: String? = nil) async throws -> SessionContinuity {
         try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, draftID: draftID, machine: machine)).decode()
     }
 
-    public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat,
+    public func claimSessionDraft(session: String, task: WorkId?, seat: ContinuitySeat,
                                   machine: String? = nil) async throws -> SessionDraftClaim {
         try await operate(.sessionDraftClaim(session: session, task: task, seat: seat, machine: machine)).decode()
     }
 
-    public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
+    public func handoffSessionReading(session: String, task: WorkId?, seat: ContinuitySeat,
                                       lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String?, draftID: String?,
                                       expectedDraftRevision: String?) async throws -> SessionContinuity {
         try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey,
@@ -571,19 +567,15 @@ public struct RegistryQuery: Sendable {
         try await self.change(change, requestID).revisions
     }
 
-    public func steerSession(session: String, task: String?, message: String,
+    public func steerSession(session: String, task: WorkId?, message: String,
                              delivery: SteerDeliveryMode, requestID: String, machine: String? = nil) async throws -> SteerReceipt {
         try await change(.steerSend(target: .session(sessionId: session), body: message, delivery: delivery,
                                     work: task, machine: machine), requestID)
             .result.decode()
     }
 
-    public func steer(steerID: String, task: String?) async throws -> Steer? {
-        try await serve(.steerGet(steer: steerID, task: task)).decode(Steer?.self)
-    }
-
     public func subscribeSteer(
-        steerID: String, task: String?, machine: String? = nil
+        steerID: String, task: WorkId?, machine: String? = nil
     ) throws -> ServerWatch<SubscriptionFrame<Steer>> {
         try watch(.steerGet(steer: steerID, task: task, machine: machine))
     }
@@ -638,7 +630,7 @@ public struct RegistryQuery: Sendable {
             .decode(TaskFileInventory.self)
     }
 
-    public func forkTurn(session: String, task: String?, machine: String?, afterOID: String) async throws -> TurnFork {
+    public func forkTurn(session: String, task: WorkId?, machine: String?, afterOID: String) async throws -> TurnFork {
         try await write(.sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine))
     }
 
@@ -664,11 +656,11 @@ public struct RegistryQuery: Sendable {
 /// keeps its ID even when the first launch fails.
 public struct TaskCreateReceipt: Codable, Sendable, Hashable {
     public struct CreatedTask: Codable, Sendable, Hashable {
-        public let id: String
+        public let id: WorkId
         public let identifier: String
         public let title: String
         public let shortName: String?
-        public let parentId: String?
+        public let parentId: WorkId?
 
         enum CodingKeys: String, CodingKey {
             case id, identifier, title

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 extension SteerReceipt {
-    public func chatReceipt(task: String?) -> ChatSteerReceipt {
+    public func chatReceipt(task: WorkId?) -> ChatSteerReceipt {
         ChatSteerReceipt(steerID: steerID, sentence: delivery.sentence, task: task)
     }
 }
@@ -11,9 +11,9 @@ public struct ChatSteerReceipt: Equatable, Sendable {
     public let steerID: String
     public fileprivate(set) var sentence: String
     /// The route of the saved write, including local steers restored on iPhone.
-    public let task: String?
+    public let task: WorkId?
 
-    public init(steerID: String, sentence: String, task: String? = nil) {
+    public init(steerID: String, sentence: String, task: WorkId? = nil) {
         self.steerID = steerID
         self.sentence = sentence
         self.task = task

@@ -34,13 +34,27 @@ public struct PaletteDefinition: Equatable, Sendable {
 
 typealias NamedGround = (name: String, rgb: ThemeRGB)
 
+private extension [NamedGround] {
+    func mergedByColor() -> [NamedGround] {
+        var groups: [NamedGround] = []
+        for ground in self {
+            if let index = groups.firstIndex(where: { $0.rgb == ground.rgb }) {
+                groups[index].name += ", \(ground.name)"
+            } else {
+                groups.append(ground)
+            }
+        }
+        return groups
+    }
+}
+
 public struct ThemePaint: Equatable, Sendable {
     public var rgb: ThemeRGB
     public var opacity: Double
     public var color: Color { rgb.color.opacity(opacity) }
 
     func over(_ ground: ThemeRGB) -> ThemeRGB {
-        ground.mixed(with: rgb, amount: opacity)
+        ground.mixed(with: rgb, amount: min(1, max(0, opacity)))
     }
 
     fileprivate func over(_ grounds: [NamedGround]) -> [NamedGround] {
@@ -163,15 +177,21 @@ extension PaletteDefinition {
         namedGrounds([.desk, .stage, .stageUnfocused, .surface]) + Self.insetGrounds(stage: stage, text: text)
     }
 
+    private var diffWords: [NamedGround] {
+        [("added word", diffAdded), ("removed word", diffRemoved)]
+    }
+
     private var textSelectionTints: [NamedGround] {
-        var tints = [("added word", diffAdded), ("removed word", diffRemoved)]
-        for (name, base) in namedGrounds([.stage, .stageUnfocused]) {
-            tints.append(("added line on \(name)", base.mixed(with: diffAdded, amount: DiffHighlight.lineOpacity)))
-            tints.append(("removed line on \(name)", base.mixed(with: diffRemoved, amount: DiffHighlight.lineOpacity)))
-            tints.append(("note line on \(name)", base.mixed(with: accentInk, amount: Self.selectedLineOpacity)))
-            tints.append(("cursor row on \(name)", selectionFill.over(base)))
+        let stages = namedGrounds([.stage, .stageUnfocused])
+        let tints = [
+            ("added line", ThemePaint(rgb: diffAdded, opacity: DiffHighlight.lineOpacity)),
+            ("removed line", ThemePaint(rgb: diffRemoved, opacity: DiffHighlight.lineOpacity)),
+            ("selected diff line", ThemePaint(rgb: accentInk, opacity: Self.selectedLineOpacity)),
+            ("cursor row", selectionFill),
+        ]
+        return diffWords + tints.flatMap { label, paint in
+            stages.map { name, base in ("\(label) on \(name)", paint.over(base)) }
         }
-        return tints
     }
 
     var selectedTextBackgrounds: [ThemeRGB] {
@@ -182,14 +202,17 @@ extension PaletteDefinition {
     var textSelectionContrasts: [(label: String, ink: ThemeRGB, base: ThemeRGB, ratio: Double)] {
         var checks: [(String, ThemeRGB, ThemeRGB, Double)] = []
         let paint = textSelectionPaint
-        for (grounds, visibility) in [(textSelectionGrounds, 1.25), (textSelectionTints, 1.2)] {
-            for (name, ground) in grounds {
-                let selected = paint.over(ground)
-                checks.append(("text selection on \(name)", selected, ground, visibility))
-                checks.append(("selected text on \(name)", textSelectionInk, selected, 4.5))
+        let grounds = textSelectionGrounds
+        let tints = textSelectionTints
+        for (surfaces, visibility) in [(grounds, 1.25), (tints, 1.2)] {
+            for (name, ground) in surfaces.mergedByColor() {
+                checks.append(("text selection on \(name)", paint.over(ground), ground, visibility))
             }
         }
-        for (name, ground) in mobileTextSelectionGrounds {
+        for (name, selected) in paint.over(grounds + tints).mergedByColor() {
+            checks.append(("selected text on \(name)", textSelectionInk, selected, 4.5))
+        }
+        for (name, ground) in mobileTextSelectionGrounds.mergedByColor() {
             checks.append(("Mobile text selection on \(name)", mobileTextSelection(on: ground), ground, 1.25))
         }
         return checks
@@ -225,15 +248,7 @@ extension PaletteDefinition {
             }
         }
         func check(_ inks: [(String, ThemeRGB)], indicators: [(String, ThemeRGB)] = [], on grounds: [NamedGround]) {
-            var groups: [NamedGround] = []
-            for ground in grounds {
-                if let index = groups.firstIndex(where: { $0.rgb == ground.rgb }) {
-                    groups[index].name += ", \(ground.name)"
-                } else {
-                    groups.append(ground)
-                }
-            }
-            for (surfaces, base) in groups {
+            for (surfaces, base) in grounds.mergedByColor() {
                 for (role, ink) in inks {
                     check("\(role) on \(surfaces)", ink, on: base)
                 }
@@ -242,22 +257,20 @@ extension PaletteDefinition {
                 }
             }
         }
+        let textInks = [("text", text), ("secondary text", textSecondary)]
         let statusInks = [("warning ink", warningInk), ("error ink", failureInk), ("success ink", successInk)]
-        check([
-            ("text", text),
-            ("secondary text", textSecondary),
+        check(textInks + [
             ("tertiary text", textTertiary),
             ("heading text", emphasisInk),
             ("action text", accentInk),
         ] + statusInks, on: namedGrounds(Ground.allCases))
         check([("link text", linkInk)], on: namedGrounds(Ground.link))
 
-        let rowFill = ThemePaint(rgb: selectionFill.rgb, opacity: min(1, max(0, selectionFill.opacity)))
         let indicators = [("focus ring", accentInk)] + statusInks
         check(
-            [("selected row text", text), ("selected row secondary text", textSecondary)],
+            textInks.map { role, ink in ("selected row \(role)", ink) },
             indicators: indicators.map { role, ink in ("selected row \(role)", ink) },
-            on: rowFill.over(namedGrounds(Ground.selectedRow))
+            on: selectionFill.over(namedGrounds(Ground.selectedRow))
         )
         check([("tertiary text", textTertiary)], on: Self.insetGrounds(stage: stage, text: text))
         for (label, ink, base, ratio) in textSelectionContrasts {
@@ -268,11 +281,7 @@ extension PaletteDefinition {
         check("pressed button text", accentText, on: accentPressed)
         let lines = Self.selectedDiffLines(stage: stage, desk: desk, text: text, accentInk: accentInk)
         check([("selected diff line text", text)], on: lines)
-        for (name, fill) in [("Added", diffAdded), ("Removed", diffRemoved)] {
-            if text.contrast(fill) < 4.5 || textSecondary.contrast(fill) < 4.5 {
-                errors.append("App diff text requires 4.5:1 contrast on \(name) (\(fill.css)).")
-            }
-        }
+        check(textInks, on: diffWords)
         if !(0...1).contains(selectionFill.opacity) {
             errors.append("App paint opacity must be between 0 and 1.")
         }

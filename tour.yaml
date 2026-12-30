@@ -1,0 +1,9 @@
+at: f839b63926e237fc8f3bb32616bd687f0863e087
+first:
+  - path: swift/LoopflowMobile/Design/WorkListRow.swift
+    why: the moved phone-only row and status
+  - path: swift/README.md
+  - path: DESIGN.md
+  - path: swift/LoopflowTests/DesignDisciplineTests.swift
+    why: phone target joins the view rules
+hide: []

@@ -1,0 +1,209 @@
+<h1>Ship review: Make planning writes stay fast as the plan grows (LOO-541)</h1>
+
+<p>
+  PR <a href="https://github.com/loopflowstudio/loopflow/pull/2462">#2462</a> replaces the
+  per-board recursive subtree walk on Task creation with one covering-index seek on
+  <code>tasks(sync_channel, planning_rank)</code>. Appending a Task now costs O(log N) instead of
+  O(N) on both repository-root and linked-Project boards.
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  Creating a Task in a large repository stays flat as the plan grows. Before this change,
+  <code>create_task</code> walked every Task on the target board (with a correlated
+  <code>work_links</code> check per node on linked tracker Projects) to compute
+  <code>MAX(planning_rank) + 1</code>; now it seeks the repository's highest rank in one index
+  lookup.
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Board</th>
+      <th>Before (N = 20 → 5,000, debug)</th>
+      <th>After (N = 20 → 2,000, measured VM work)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Repository root</td>
+      <td>2.90 ms → 12.99 ms (O(N); 8.80 ms in <code>placement_subtree</code>)</td>
+      <td>60 statements → 60 statements (3,546 → 3,337 SQLite VM steps)</td>
+    </tr>
+    <tr>
+      <td>Linked tracker Project</td>
+      <td>4.09 ms → 24.36 ms (O(N); 17.80 ms in <code>placement_subtree</code>)</td>
+      <td>64 statements → 64 statements (3,969 → 3,751 SQLite VM steps)</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>
+  Visible behavior change: a newly created Task's raw <code>rank</code> in
+  <code>lf work show --json</code> is now one higher than the highest key in its repository rather
+  than dense from <code>0</code> per board (the first local Task in a repository reads
+  <code>rank: 1</code>, following the repository row's <code>0</code>). Order within every board is
+  unchanged, and <code>lf work update &lt;ID&gt; --rank N</code> still takes a zero-based position
+  and renumbers that board <code>0..k</code>.
+</p>
+
+<p>Verify the index plan, zero-scan guard, and 20 → 2,000 scale assertion locally:</p>
+<pre><code>cargo test -p loopflow-storage --lib -- local_planning_writes planning_order::tests::</code></pre>
+
+<h2>How it works</h2>
+
+<p>
+  Every board (repository root, unlinked Area, linked Linear/Asana Project, or nested subtask tree)
+  is a subset of the rows sharing its repository's <code>sync_channel</code>. Taking
+  <code>MAX(planning_rank) + 1</code> across <code>sync_channel</code> is therefore strictly
+  greater than every existing member of any board in that repository, without traversing
+  <code>parent_task_id</code> or <code>work_links</code>.
+</p>
+
+<h3>Schema and index contract</h3>
+<ul>
+  <li>
+    <strong>Migration:</strong>
+    <code>rust/loopflow-storage/src/migrations/task_sync_channel_rank.sql</code> drops
+    <code>idx_tasks_sync_channel</code> and creates
+    <code>tasks_sync_channel_rank ON tasks(sync_channel, planning_rank)</code>. Table count and
+    column set are unchanged; existing databases rebuild that single index once on upgrade.
+  </li>
+  <li>
+    <strong>No partial predicate:</strong> board membership includes named Tasks carrying
+    <code>external_issue_id</code>, and soft-deleted Tasks can be restored. Leaving the index
+    unfiltered guarantees the append invariant holds across named tracker Tasks and restores without
+    synthetic <code>sqlite_stat1</code> rows.
+  </li>
+  <li>
+    <strong>Query plan:</strong>
+    <code>SEARCH tasks USING COVERING INDEX tasks_sync_channel_rank (sync_channel=?)</code> with a
+    single-row <code>SeekLE</code> both before and after <code>ANALYZE</code>.
+  </li>
+</ul>
+
+<lf-diff base="main" path="rust/loopflow-storage/src/migrations/task_sync_channel_rank.sql">
+  <lf-note line="1">Replaces its strict prefix so <code>tasks</code> keeps the same index count.</lf-note>
+  <lf-note line="2">Unfiltered composite index serves both <code>sync_channel=?</code> lookups and the <code>SeekLE</code> <code>MAX(planning_rank)</code> seek.</lf-note>
+</lf-diff>
+
+<lf-diff base="main" path="rust/loopflow-storage/src/sqlite/planning_order.rs" lines="35-56">
+  <lf-note line="42">Single covering-index lookup; <code>scope_for_work</code> and <code>placement_subtree</code> now run only on explicit reorders and tracker order sync.</lf-note>
+</lf-diff>
+
+<lf-diff base="main" path="rust/loopflow-storage/src/sqlite/children.rs" lines="175-184">
+  <lf-note line="180">Only caller of <code>next_rank</code>; passes <code>repository_id</code> (which equals <code>sync_channel</code>) instead of the resolved parent Work.</lf-note>
+</lf-diff>
+
+<lf-diff base="main" path="tests/fixtures/dto/local_task.json" lines="75-85">
+  <lf-note line="80">Wire shape is unchanged; the first local Task now follows the repository row's <code>0</code> with key <code>1</code>.</lf-note>
+</lf-diff>
+
+<p>
+  <code>rust/loopflow-storage/src/work/ancestry.rs</code> also drops the <code>l</code> alias on
+  the <code>lineage</code> CTE in <code>nearest_area</code> so
+  <code>query_plans::growing_scans</code> stops misreading it as <code>work_links l</code>, letting
+  <code>local_planning_writes_read_the_task_by_index</code> assert zero growing-table scans across
+  all tables (not just <code>tasks</code>).
+</p>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Repository-wide key vs. per-board counter table:</strong> passed over a separate
+    counter table because boards are dynamic (defined by nearest linked Project or Area) and
+    maintaining counters across moves and links adds write amplification and drift risk. Using
+    <code>tasks_sync_channel_rank</code> needs zero extra tables and stays reversible by changing
+    <code>next_rank</code> alone.
+  </li>
+  <li>
+    <strong>Unfiltered index vs. partial index:</strong> passed over filtering
+    <code>short_name IS NULL AND planning_deleted_at IS NULL</code> because named Tasks with an
+    <code>external_issue_id</code> are board members and deleted Tasks can be restored — either
+    predicate breaks the append guarantee.
+  </li>
+  <li>
+    <strong>Upgrade cost:</strong> replacing <code>idx_tasks_sync_channel</code> with
+    <code>tasks_sync_channel_rank</code> rebuilds that index once per database on upgrade; rebuild
+    time scales with total <code>tasks</code> rows and has not been timed on a large production
+    database.
+  </li>
+  <li>
+    <strong>No <code>lf-world</code> 2,048-Task benchmark:</strong> <code>lf-world</code>,
+    <code>DesktopPerformanceTests</code>, and <code>WorkspacePerformanceTests</code> were removed
+    in PR #2007 (<code data-no-check>e804e652f</code>); deterministic storage query-plan and VM-step
+    tests cover the scaling guarantee instead.
+  </li>
+  <li>
+    <strong>Security &amp; review scope:</strong> no auth, secrets, outbound data, credential
+    forwarding, or untrusted input surfaces change, so <code>lf security-review</code> is not
+    needed. No public contract changed here; if Finding 1 below moves forward to remove
+    <code>Work.rank</code> from the wire, run <code>lf tech-review</code> on that Task.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Wire rank reads a stored key while --rank writes a board position" recommendation="File Task">
+  <p>
+    <code>lf work show --json</code> returns <code>rank</code> (the stored
+    <code>planning_rank</code> key), while <code>lf work update --rank N</code> takes a zero-based
+    position on the board. They already disagreed after deletes, moves, or tracker reorders; now
+    they disagree on any board that has not been reordered, including a repository's first Task
+    (<code>rank: 1</code>) or a third Task reading <code>rank: 1873</code>. Writing the read value
+    back into <code>--rank</code> moves the Task to the end.
+  </p>
+  <p>
+    <strong>Recommendation:</strong> file a separate Task to remove <code>rank</code> from
+    <code>Work</code> on the wire (list order already travels as array order, and Swift decodes
+    <code>rank</code> without reading it) and move <code>waves.rs::task_sort_key</code> onto
+    storage-side order. Kept out of LOO-541 because dropping a wire field is irreversible for
+    released readers.
+  </p>
+  <div data-choice="f1_choice" data-label="1. Wire rank vs --rank mismatch">
+    <button data-value="file_task">1a. File a follow-up Task to remove rank from the Work wire DTO</button>
+    <button data-value="serve_position">1b. File a follow-up Task to serve zero-based board position instead</button>
+    <button data-value="drop">1c. Drop — leave rank as the raw sort key on the wire</button>
+  </div>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Remove raw rank from Work wire DTO so --rank has one meaning"}'>File Task now</button>
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Unrelated Desktop link test failure on base" recommendation="File Task">
+  <p>
+    <code>open_delivers_exact_task_to_desktop_without_preparing_its_execution</code>
+    (<code>rust/loopflow/tests/global_commands.rs:1186</code>) fails in isolation on this checkout:
+    preview emits <code>loopflow://…/task/&lt;id&gt;</code> while delivery appends
+    <code>?session=…</code> in
+    <code>rust/loopflow/src/lf/commands/open/conversation.rs:414</code>. Both code paths are
+    unchanged from <code>main</code>.
+  </p>
+  <div data-choice="f2_choice" data-label="2. Desktop link assertion failure in global_commands.rs:1186">
+    <button data-value="file_task">2a. File a separate bug Task if CI reproduces it</button>
+    <button data-value="drop">2b. Drop — already tracked or fixed elsewhere</button>
+  </div>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Fix Desktop open link preview vs delivery ?session mismatch in global_commands.rs"}'>File Task now</button>
+  </p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li>
+    <strong><code>save_issue_link</code> on a fresh local Task (<code>planning_write.rs:438</code>):</strong>
+    two constant-cost indexed lookups that cannot match; skipping them adds a field-value allowlist
+    without serving this outcome.
+  </li>
+  <li>
+    <strong><code>MAX(planning_rank)+1</code> past <code>u32::MAX</code>:</strong>
+    a synced key at <code>u32::MAX</code> now blocks appends across the repository rather than one
+    board until a reorder renumbers that board; theoretical ceiling (4.29B), no real case found.
+  </li>
+  <li>
+    <strong><code>idx_tasks_repository ON tasks(repository_id, project_id, planning_rank)</code>:</strong>
+    already scheduled to leave with <code>tasks.repository_id</code> in LOO-1279.
+  </li>
+</ul>

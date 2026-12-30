@@ -453,13 +453,13 @@ public enum ServerMessage: Sendable {
         let fields = try RawJSON(line).fields()
         func field(_ key: String) throws -> RawJSON {
             guard let value = fields[key] else {
-                throw RegistryQueryError("Server message is missing a field. Update the client", machine: key)
+                throw RegistryQueryError("Update the client. The server omitted this field", machine: key)
             }
             return value
         }
         func text(_ key: String) throws -> String {
             guard let text = try field(key).string else {
-                throw RegistryQueryError("Server message has a field that is not a string. Update the client", machine: key)
+                throw RegistryQueryError("Update the client. This server field must be a string", machine: key)
             }
             return text
         }

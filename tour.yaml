@@ -1,0 +1,8 @@
+at: d2860547f699c5f1a070843bf68b9f5257841062
+first:
+  - path: rust/loopflow-storage/src/migrations/task_sync_channel_rank.sql
+    why: Index that makes rank append a seek
+  - path: rust/loopflow-storage/src/sqlite/planning_order.rs
+    why: next_rank becomes one MAX lookup
+  - path: rust/loopflow-storage/src/query_plans.rs
+    why: Plan and scale tests proving O(log N)

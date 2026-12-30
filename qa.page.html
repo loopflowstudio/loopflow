@@ -1,0 +1,10 @@
+<h1>QA: unify TaskId into WorkId</h1>
+<p>Surface: CLI and store reads only. No Swift UI changes, so no screenshots.</p>
+<ul>
+<li>No <code>TaskId</code> in rust, swift, docs or fixtures.</li>
+<li>Remaining <code>WorkId::parse(x.as_str())</code> hits convert WaveId or RepositoryId, not WorkId.</li>
+<li><code>check_repo_rules.py</code> passes on protocol 62.</li>
+<li>Tests pass: model id (5), storage children (7), DTO fixtures (51), work_route (6).</li>
+<li>Parity on disposable copies of the laptop store (3075 tasks) and the mini store (2836 tasks): the installed <code>lf</code> and the new build return identical Work ID sets, and the marked Work shows in <code>work ls</code>.</li>
+</ul>
+<p>Not reached: Swift DTO tests and live Desktop. Still broken: nothing found.</p>

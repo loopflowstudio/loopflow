@@ -4,69 +4,71 @@
   Area: how Rust names a Work, from what a person types, through SQLite, routing
   between Machines, and the wire to Desktop and Mobile. Setup served: one laptop
   and one always-on hub (<code>mini</code>), each with its own store, plus a phone.
-  This is a <strong>plan review</strong>: the branch has no commits beyond
-  <code>origin/main</code>, so every excerpt below is the code the plan will change.
+  This is a <strong>built review</strong> of the branch at <code>41f0a32d88</code>:
+  four passes plus a compress pass, 252 files.
 </p>
 
 <p>
-  Verdict: the plan fixes the right concept. Four gaps were small enough to write
-  straight into <code>.lf/scratch/plan.md</code>; nothing needs a decision before
-  Pass 1 starts, and nothing here is irreversible (stored bytes do not change).
+  Verdict: <strong>advance</strong>. The code now has the concept the domain has.
+  One new noun (<code>TaskLookup</code>) arrived during the build without an
+  inventory entry; it follows recorded direction and is deferred with a concrete
+  way to delete it. Nothing here is irreversible: stored bytes do not change.
 </p>
 
 <section data-region="concepts">
   <h2>Domain concepts and what the code calls them</h2>
   <table>
     <thead>
-      <tr><th>Domain</th><th>Code today</th><th>After the plan</th><th>Aligned?</th></tr>
+      <tr><th>Domain</th><th>Code at HEAD</th><th>Aligned?</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>A Work's identity</td>
         <td>
-          Two types for one value. <code>WorkId</code> parses strictly;
-          <code>TaskId</code> keeps any string. 189
-          <code>WorkId::parse(x.as_str())</code> calls, 47
-          <code>TaskId::parse/from_raw(x.as_str())</code> calls and 140
-          <code>TaskId::from_raw</code> calls move the same string between them.
+          <code>WorkId</code> only. <code>grep -rnw TaskId rust swift docs tests/fixtures</code>
+          returns nothing. Strict parse, serde and <code>FromSql</code>; no
+          unchecked constructor from a string.
         </td>
-        <td><code>WorkId</code> only, decoded strictly from SQLite and the wire.</td>
         <td>Yes</td>
       </tr>
       <tr>
         <td>Minting a new Work</td>
         <td>
-          <code>TaskId::new()</code> (229 calls) mints the UUIDv8 the trackers
-          recognise. <code>WorkId::new()</code> (50 calls, all in tests) mints a
-          plain v4 that would come back from Linear as a different
-          <code>task_</code> ID.
+          <code>WorkId::new()</code> mints the marked UUIDv8 the trackers
+          recognise; <code>from_issue</code> / <code>from_issue_uuid</code> map a
+          tracker issue back to the same ID or to the released <code>task_</code> form.
         </td>
-        <td><code>WorkId::new()</code> mints the marked v8; both shapes pinned by tests.</td>
-        <td>Yes. The second mint was a trap only tests had stepped in.</td>
+        <td>Yes</td>
       </tr>
       <tr>
         <td>What a person types to name a Work</td>
         <td>
-          <code>WorkSelector</code> at the CLI edge, and again below routing:
-          <code>route_to</code> hands <code>work.as_str()</code> to a six-way
-          <code>UNION</code> lookup.
+          <code>work_route::addressed_work</code> resolves the selector against
+          the local store first, then accepts a well-formed ID a peer may know.
+          <code>route_to</code>, <code>pinned_work_route</code> and
+          <code>terminal_machine</code> take <code>&amp;WorkId</code> and ask one
+          primary-key question. A second resolver,
+          <code>TaskLookup::Selector</code>, serves three CLI commands.
         </td>
-        <td>Selector resolved once in <code>addressed_work</code>; exact ID below it.</td>
-        <td>Yes, with one ordering change the plan already carries (below).</td>
+        <td>Mostly. See the biggest mismatch.</td>
       </tr>
       <tr>
         <td>Which kind of Work a reference names</td>
         <td>
-          <code>WorkRef::{Repository, Wave, Project, Task}</code>,
-          <code>ChildRef</code>, <code>ActionOwner</code>: a kind tag beside the ID.
+          <code>WorkRef</code>, <code>ChildRef</code>, <code>ActionOwner</code>
+          still tag a kind beside an ID that already accepts all three prefixes.
         </td>
-        <td>Unchanged; <code>WorkRef::Task</code> now holds a <code>WorkId</code> that also parses <code>repo_</code> and <code>proj_</code>.</td>
-        <td>No. Left alone on purpose; see finding 3.</td>
+        <td>No. Left alone on purpose; the tag picks a table. Deferred.</td>
       </tr>
       <tr>
         <td>Wire Work IDs</td>
-        <td>Six Rust DTOs and one Swift field carry plain strings.</td>
-        <td>All typed; protocol 62.</td>
+        <td>
+          <code>TaskRow.{id,parent_id}</code>, <code>TaskSnapshot</code>,
+          <code>TaskControlResult</code>, <code>TaskFileSnapshot</code>,
+          <code>TaskRuntimeSnapshot</code>, <code>SessionBindingPreview</code> and
+          Swift <code>SessionWorkspace.taskId</code> carry <code>WorkId</code>.
+          Protocol 62; <code>$defs.TaskId</code> is gone from the schema.
+        </td>
         <td>Yes</td>
       </tr>
     </tbody>
@@ -76,166 +78,142 @@
 <section data-region="targets">
   <h2>Review targets</h2>
   <p>
-    <code>plan.md</code> has no <code>## Review targets</code> section, as expected
-    before code exists. The acceptance check under <em>Outcome &amp; demo</em> is the
-    bar the built review will be held to. It was edited in this pass (finding 1).
+    <code>plan.md</code> carries no <code>## Review targets</code> section; the
+    acceptance check under <em>Outcome &amp; demo</em> is the bar. Re-read at HEAD:
   </p>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>No <code>TaskId</code> in code, docs, fixtures</td><td>Met</td><td>Grep run in this review: zero hits.</td></tr>
+      <tr>
+        <td>No <code>WorkId</code> → str → <code>WorkId</code> round trips</td><td>Met</td>
+        <td>40 remaining <code>WorkId::parse(x.as_str())</code> hits read in this review; each converts a <code>RepositoryId</code>, <code>WaveId</code> or <code>ProjectId</code>, and most sit in test modules.</td>
+      </tr>
+      <tr><td>Repository rules on protocol 62</td><td>Met</td><td><code>scripts/check_repo_rules.py</code> run in this review: passed.</td></tr>
+      <tr><td>Selector helper below routing deleted</td><td>Met</td><td><code>addressed_task</code> has no hits; <code>is_routable_task</code> is the exact check the plan named.</td></tr>
+      <tr>
+        <td>Focused Rust tests and real-store parity</td><td>Met, from the QA pass</td>
+        <td><code>.lf/scratch/qa.page.html</code>, written after the compress commit: model id, storage children, DTO fixtures and work_route tests pass; identical Work ID sets against the installed <code>lf</code> on copies of the laptop store (3,075 tasks) and the mini store (2,836). Not re-run here.</td>
+      </tr>
+      <tr><td>Swift DTO round trips</td><td>Deferred to gate / CI</td><td>80 Swift tests passed in Pass 3; QA did not reach them after compress, and compress touched no Swift.</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="biggest">
-  <h2>Biggest mismatch: the selector leaks below routing</h2>
+  <h2>Biggest mismatch: two places still turn typed text into a Work</h2>
   <p>
-    <code>addressed_work</code> tries <code>WorkId::parse</code> first. A bare
-    Linear issue UUID is a well-formed <code>WorkId</code>, so it passes as an
-    identity without touching the store. It only reaches the right Work because
-    <code>route_to</code> turns the typed ID back into a string and
-    <code>addressed_task</code> runs the full selector lookup again. The second
-    lookup is doing the first one's job.
+    The plan-stage mismatch is fixed. Before, <code>route_to</code> turned a typed
+    ID back into text and ran the six-way selector lookup again. Now the selector
+    ends at <code>addressed_work</code>.
   </p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <p>Today: parse first, resolve later, by string.</p>
-      <lf-file path="rust/loopflow/src/lf/commands/work_route.rs" lines="112-147">
-        <lf-note line="114">A tracker issue UUID returns here as if it were the Work's own ID.</lf-note>
-        <lf-note line="136">The typed ID is turned back into selector text.</lf-note>
-      </lf-file>
-      <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="160-176">
-        <lf-note line="163"><code>directory</code> exists only to scope short IDs and tracker labels. Every production caller passes <code>None</code>.</lf-note>
+      <p>On <code>main</code>: parse first, resolve later, by string.</p>
+      <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="160-177" rev="base">
+        <lf-note line="163"><code>directory</code> only scoped short IDs. Every production caller passed <code>None</code>.</lf-note>
       </lf-file>
     </div>
     <div slot="after">
-      <p>Planned: resolve once at the edge, exact ID below.</p>
-      <pre><code>pub fn addressed_work(selector: &amp;str) -&gt; Result&lt;WorkId&gt; {
-    // Local registry first: short IDs, LOO-1, and a tracker
-    // issue UUID all become the stored Work ID here.
-    if let Some(store) = read_registry()? {
-        if let Some(work) = store.resolve_task_id(selector, None)? {
-            return Ok(work);
-        }
-    }
-    // Not known here: a well-formed ID may live on another Machine.
-    WorkId::parse(selector).map_err(|_| not_found(selector))
-}
-
-pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
-    -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt;
-{
-    let Some(id) = machine else {
-        return remote_task(work);        // &amp;WorkId, no directory
-    };
-    ...
-}
-
-// machine::task: one exact membership check replaces addressed_task
-//   EXISTS(SELECT 1 FROM tasks t
-//          JOIN repository_plans w ON w.id = t.repository_id
-//          WHERE t.id = ?1 AND t.id &lt;&gt; t.repository_id)</code></pre>
-      <p>
-        Checked against <code>task_candidates_in</code>: for an exact ID the
-        visibility clause is satisfied by <code>t.id=?1</code>, so the exact
-        check returns the same rows the selector lookup did, including
-        <code>None</code> for repository rows.
-      </p>
+      <p>At HEAD: resolve once at the edge, exact ID below.</p>
+      <lf-file path="rust/loopflow/src/lf/commands/work_route.rs" lines="111-147">
+        <lf-note line="114">Short IDs, <code>LOO-1</code> and a tracker issue UUID all become the stored Work ID here.</lf-note>
+        <lf-note line="135">A typed ID goes straight down; no string, no directory.</lf-note>
+      </lf-file>
+      <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="817-824"></lf-file>
     </div>
   </lf-component>
 
-  <h3>The type that makes it possible</h3>
-  <lf-component name="before-after">
-    <div slot="before">
-      <lf-file path="rust/loopflow-model/src/durable.rs" lines="77-124">
-        <lf-note line="78"><code>from = "String"</code>: any string deserializes.</lf-note>
-        <lf-note line="86">The only mint that survives a tracker round trip lives on the lenient type.</lf-note>
-      </lf-file>
-    </div>
-    <div slot="after">
-      <lf-file path="rust/loopflow-model/src/id.rs" lines="344-358">
-        <lf-note line="345">Strict parse, serde and <code>FromSql</code> already exist here. The plan adds the marked mint and <code>from_issue</code>, then deletes the other type.</lf-note>
-      </lf-file>
-    </div>
-  </lf-component>
+  <h3>What is left</h3>
+  <p>
+    The build added <code>TaskLookup</code>, an enum that means "a selector, or an
+    ID". Three commands hand it raw text: <code>lf work move &lt;work&gt;</code>
+    (<code>mutation.rs:351</code>), the internal <code>lf session move --task</code>
+    sender (<code>session.rs:492</code>) and the launch-source read for
+    <code>--task</code> over SSH (<code>ssh.rs:151</code>). Their text is resolved
+    inside <code>loopflow-execution</code> by <code>get_task_by_issue</code>, a
+    second resolver beside <code>addressed_work</code>. Everything else passes
+    <code>Exact</code>.
+  </p>
+  <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-65">
+    <lf-note line="42">Three callers, all in the CLI crate, all holding text a person or a peer typed.</lf-note>
+    <lf-note line="62">The repository-row exclusion is written a second time here; <code>is_routable_task</code> is the first.</lf-note>
+  </lf-file>
+  <p>
+    Recommendation: leave it for this PR. A person sees no difference: the same
+    text finds the same Work and a miss prints "no Task … on this Machine" either
+    way. Recorded direction (questions 10 and 12) chose this shape, and the
+    outcome's claim is about lookups <em>below routing</em>, which holds. The
+    follow-up is small: resolve those three with <code>addressed_work</code>, pass
+    <code>&amp;WorkId</code>, and <code>TaskLookup</code> has one variant left and
+    disappears.
+  </p>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
 
-  <lf-component name="decision" id="f1" title="Strict decode was only proven on the laptop's store" recommendation="Fix here">
-    <p><strong>This work. Applied to the plan.</strong></p>
+  <lf-component name="decision" id="b1" title="TaskLookup is a new noun the inventory did not list" recommendation="File Task">
+    <p><strong>Separate outcome, small. Inventory updated; recorded under Deferred findings.</strong></p>
     <p>
-      With strict <code>FromSql</code>, one malformed ID fails the whole read, so
-      <code>lf work ls</code> shows an error instead of a list. The plan's probe
-      covered the laptop's store (3,072 tasks, 0 invalid). The hub keeps its own
-      store. A read-only check over SSH during this review found 2,834 tasks on
-      <code>mini</code> and 0 <code>tasks.id</code> values outside the four
-      accepted shapes. That check looks at one column by prefix, so it is
-      weaker than the laptop probe.
-    </p>
-    <p>
-      Acceptance step 4 now runs the branch binary against copies of both
-      stores and compares counts with the installed <code>lf</code> on the same
-      copy. It also says how to confirm the read came from the copy: a command
-      answered by the live <code>~/.lf</code> server would pass while proving
-      nothing.
+      One enum, two variants, three <code>Selector</code> callers. Deleting it
+      means <code>move_task</code>, <code>relay_task</code>, <code>send_task</code>
+      and <code>source</code> take <code>&amp;WorkId</code>. One thing to check
+      when doing it: <code>get_task_by_issue</code> and
+      <code>resolve_task_id(selector, None)</code> must pick the same Task for a
+      tracker label that exists in two repositories.
     </p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="The directory parameter goes with the selector" recommendation="Fix here">
-    <p><strong>This work. Applied to the plan's noun inventory.</strong></p>
+  <lf-component name="decision" id="b2" title="lf session move --task takes text in one branch and a WorkId in the other" recommendation="File Task">
+    <p><strong>Note. Goes with b1.</strong></p>
     <p>
-      <code>remote_task</code>, <code>task_on</code> and
-      <code>remote_ownership_writer</code> take
-      <code>directory: Option&lt;&amp;Path&gt;</code> to scope short IDs to a
-      repository. An exact ID names one row. All production callers pass
-      <code>None</code>; the single <code>Some</code> is a test in
-      <code>write.rs</code>. The plan retyped the selector and left this behind.
+      The <code>--check</code> form of <code>--task</code> is now parsed as a
+      <code>WorkId</code> by Clap (<code>lf/mod.rs:1693</code>). The sending form
+      of the same command still accepts selector text. Both are internal
+      commands a Machine runs on a peer, and the sender already holds an exact
+      ID, so the selector form has no real caller that needs it.
     </p>
   </lf-component>
 
-  <lf-component name="decision" id="f3" title="WorkRef::Task will hold any Work ID" recommendation="File Task">
-    <p><strong>Separate outcome, medium. Recorded under Deferred findings.</strong></p>
+  <lf-component name="decision" id="b3" title="An unbound Workspace PR now shows a null owner on the wire" recommendation="Drop">
+    <p><strong>This work. Done; listed so the wire change is seen.</strong></p>
     <p>
-      After the rename, <code>WorkRef::Task(WorkId)</code> accepts a
-      <code>repo_</code> or <code>proj_</code> ID. The tag is not idle: it picks
-      the table in <code>sqlite/durable.rs::work_table</code>
-      (<code>tasks</code>, <code>projects</code>, <code>waves</code>). 44 of 54
-      uses build the <code>Task</code> variant. Removing the tag depends on
-      those tables converging, which this Task does not touch. The plan now
-      records the variant as surviving with only its payload renamed.
+      The real-store run found one live Workspace PR with no Work on the laptop.
+      A Session workspace without an owner now encodes
+      <code>"task_id": null</code>, and Rust and Swift both refuse an absent key.
+      The release note says so. Work-only resync reports skip unowned PRs.
     </p>
   </lf-component>
 
-  <lf-component name="decision" id="f4" title="Protocol 62 is forced by a schema name, not by bytes" recommendation="Drop">
-    <p><strong>Note.</strong></p>
+  <lf-component name="decision" id="b4" title="Kind-tagged refs still sit beside an ID that names any kind" recommendation="File Task">
+    <p><strong>Separate outcome, medium. Carried from the plan review.</strong></p>
     <p>
-      <code>$defs.TaskId</code> and <code>$defs.WorkId</code> are both
-      <code>{"type":"string"}</code>. The repo rule keeps <code>$defs</code>
-      names in the wire shape, so deleting one requires the bump. What a
-      revision-61 client could observe is narrower: <code>tracker.sync</code>'s
-      claim target and <code>rental.place</code> now refuse a non-ID
-      <code>work_id</code>. Raising <code>MIN_REVISION</code> with
-      <code>REVISION</code> matches all 61 earlier revisions, so the laptop, hub
-      and phone upgrade together as they did for 61.
+      <code>WorkRef::Task(WorkId)</code> now accepts a <code>repo_</code> or
+      <code>proj_</code> ID. The tag picks the table in
+      <code>sqlite/durable.rs::work_table</code>, so it goes when
+      <code>waves</code> and <code>projects</code> converge on <code>tasks</code>.
     </p>
   </lf-component>
 
-  <lf-component name="decision" id="f5" title="WorkSelector::id() keeps a fallback for IDs that can no longer be stored" recommendation="File Task">
-    <p><strong>Separate outcome, small. Deferred.</strong></p>
+  <lf-component name="decision" id="b5" title="RepositoryId, ProjectId and WaveId stay lenient" recommendation="File Task">
+    <p><strong>Separate outcome, small each. Carried.</strong></p>
     <p>
-      The selector passes unparsed input as an exact-ID candidate "to admit an
-      opaque historical ID". Neither store holds one, and strict decode would
-      refuse to read it. Removing it edits <code>task_candidates_in</code>,
-      which this outcome does not need.
+      The 40 surviving <code>WorkId::parse(x.as_str())</code> conversions are all
+      these. <code>WorkSelector::id()</code>'s opaque-ID fallback is dead for the
+      same reason and goes in the same follow-up.
     </p>
     <lf-file path="rust/loopflow-model/src/id.rs" lines="91-94"></lf-file>
   </lf-component>
 
-  <lf-component name="decision" id="f6" title="A tracker issue UUID sent as a typed wire work_id stops routing" recommendation="Drop">
-    <p><strong>Note. No real case found.</strong></p>
+  <lf-component name="decision" id="b6" title="Protocol 62 is forced by a schema name" recommendation="Drop">
+    <p><strong>Note. Carried.</strong></p>
     <p>
-      The CLI resolves through <code>addressed_work</code> first. Desktop and
-      Mobile only send IDs the server gave them. A hand-written client that
-      sends a Linear issue UUID as <code>work_id</code> gets "Work was not
-      found" where today it would be routed.
+      What a revision-61 client could observe: <code>tracker.sync</code>'s claim
+      target and <code>rental.place</code> refuse a non-ID <code>work_id</code>,
+      and the Session workspace key is required. Laptop, hub and phone upgrade
+      together as they did for 61.
     </p>
   </lf-component>
 </section>
@@ -244,29 +222,26 @@ pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
   <h2>Premises checked and left standing</h2>
   <ul>
     <li>
-      <strong>Test fallout is small.</strong> 12 <code>TaskId::from_raw("…")</code>
-      literals and 4 <code>TaskId::parse("…")</code> literals in Rust, nearly all
-      already valid IDs. The 68 placeholder IDs in <code>tests/fixtures/dto/</code>
-      are the real cost, and Pass 3 owns them.
+      <strong>Strict decode on real data.</strong> Both stores read cleanly with
+      the branch binary. A malformed ID would fail the read by name instead of
+      passing through as a string.
+    </li>
+    <li>
+      <strong>Minting.</strong> <code>WorkId::new()</code> carries the creation
+      marker; the plain-v4 mint that only tests used is gone.
     </li>
     <li>
       <strong>No irreversible choice.</strong> No migration, no stored-byte
-      change. The temporary <code>pub type TaskId = WorkId;</code> never reaches
-      <code>main</code>.
-    </li>
-    <li>
-      <strong>Not verified here:</strong> the plan's claim of zero invalid IDs
-      inside stored JSON columns (<code>work_moves.packet_json</code>,
-      <code>task_events.kind_json</code>). This review re-checked
-      <code>tasks.id</code> only. The real-store run in step 4 exercises those
-      readers on both stores.
+      change, and the temporary alias never reaches <code>main</code>.
     </li>
   </ul>
+  <lf-file path="rust/loopflow-model/src/id.rs" lines="348-388"></lf-file>
 </section>
 
 <section data-region="open">
   <h2>Open questions</h2>
-  <p>None that block. Two follow-ups are worth filing after this lands:</p>
+  <p>None that block. Follow-ups worth filing after this lands:</p>
+  <button data-lf='{"kind":"work.create","title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup"}'>File: delete TaskLookup</button>
   <button data-lf='{"kind":"work.create","title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"}'>File: collapse kind-tagged refs</button>
-  <button data-lf='{"kind":"work.create","title":"Make RepositoryId and ProjectId strict and drop WorkSelector opaque-ID fallback"}'>File: strict RepositoryId / ProjectId</button>
+  <button data-lf='{"kind":"work.create","title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}'>File: strict RepositoryId / ProjectId / WaveId</button>
 </section>

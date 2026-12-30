@@ -1157,69 +1157,71 @@ button.lf-mark-number {
   Area: how Rust names a Work, from what a person types, through SQLite, routing
   between Machines, and the wire to Desktop and Mobile. Setup served: one laptop
   and one always-on hub (<code>mini</code>), each with its own store, plus a phone.
-  This is a <strong>plan review</strong>: the branch has no commits beyond
-  <code>origin/main</code>, so every excerpt below is the code the plan will change.
+  This is a <strong>built review</strong> of the branch at <code>41f0a32d88</code>:
+  four passes plus a compress pass, 252 files.
 </p>
 
 <p>
-  Verdict: the plan fixes the right concept. Four gaps were small enough to write
-  straight into <code>.lf/scratch/plan.md</code>; nothing needs a decision before
-  Pass 1 starts, and nothing here is irreversible (stored bytes do not change).
+  Verdict: <strong>advance</strong>. The code now has the concept the domain has.
+  One new noun (<code>TaskLookup</code>) arrived during the build without an
+  inventory entry; it follows recorded direction and is deferred with a concrete
+  way to delete it. Nothing here is irreversible: stored bytes do not change.
 </p>
 
 <section data-region="concepts">
   <h2>Domain concepts and what the code calls them</h2>
   <table>
     <thead>
-      <tr><th>Domain</th><th>Code today</th><th>After the plan</th><th>Aligned?</th></tr>
+      <tr><th>Domain</th><th>Code at HEAD</th><th>Aligned?</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>A Work's identity</td>
         <td>
-          Two types for one value. <code>WorkId</code> parses strictly;
-          <code>TaskId</code> keeps any string. 189
-          <code>WorkId::parse(x.as_str())</code> calls, 47
-          <code>TaskId::parse/from_raw(x.as_str())</code> calls and 140
-          <code>TaskId::from_raw</code> calls move the same string between them.
+          <code>WorkId</code> only. <code>grep -rnw TaskId rust swift docs tests/fixtures</code>
+          returns nothing. Strict parse, serde and <code>FromSql</code>; no
+          unchecked constructor from a string.
         </td>
-        <td><code>WorkId</code> only, decoded strictly from SQLite and the wire.</td>
         <td>Yes</td>
       </tr>
       <tr>
         <td>Minting a new Work</td>
         <td>
-          <code>TaskId::new()</code> (229 calls) mints the UUIDv8 the trackers
-          recognise. <code>WorkId::new()</code> (50 calls, all in tests) mints a
-          plain v4 that would come back from Linear as a different
-          <code>task_</code> ID.
+          <code>WorkId::new()</code> mints the marked UUIDv8 the trackers
+          recognise; <code>from_issue</code> / <code>from_issue_uuid</code> map a
+          tracker issue back to the same ID or to the released <code>task_</code> form.
         </td>
-        <td><code>WorkId::new()</code> mints the marked v8; both shapes pinned by tests.</td>
-        <td>Yes. The second mint was a trap only tests had stepped in.</td>
+        <td>Yes</td>
       </tr>
       <tr>
         <td>What a person types to name a Work</td>
         <td>
-          <code>WorkSelector</code> at the CLI edge, and again below routing:
-          <code>route_to</code> hands <code>work.as_str()</code> to a six-way
-          <code>UNION</code> lookup.
+          <code>work_route::addressed_work</code> resolves the selector against
+          the local store first, then accepts a well-formed ID a peer may know.
+          <code>route_to</code>, <code>pinned_work_route</code> and
+          <code>terminal_machine</code> take <code>&amp;WorkId</code> and ask one
+          primary-key question. A second resolver,
+          <code>TaskLookup::Selector</code>, serves three CLI commands.
         </td>
-        <td>Selector resolved once in <code>addressed_work</code>; exact ID below it.</td>
-        <td>Yes, with one ordering change the plan already carries (below).</td>
+        <td>Mostly. See the biggest mismatch.</td>
       </tr>
       <tr>
         <td>Which kind of Work a reference names</td>
         <td>
-          <code>WorkRef::{Repository, Wave, Project, Task}</code>,
-          <code>ChildRef</code>, <code>ActionOwner</code>: a kind tag beside the ID.
+          <code>WorkRef</code>, <code>ChildRef</code>, <code>ActionOwner</code>
+          still tag a kind beside an ID that already accepts all three prefixes.
         </td>
-        <td>Unchanged; <code>WorkRef::Task</code> now holds a <code>WorkId</code> that also parses <code>repo_</code> and <code>proj_</code>.</td>
-        <td>No. Left alone on purpose; see finding 3.</td>
+        <td>No. Left alone on purpose; the tag picks a table. Deferred.</td>
       </tr>
       <tr>
         <td>Wire Work IDs</td>
-        <td>Six Rust DTOs and one Swift field carry plain strings.</td>
-        <td>All typed; protocol 62.</td>
+        <td>
+          <code>TaskRow.{id,parent_id}</code>, <code>TaskSnapshot</code>,
+          <code>TaskControlResult</code>, <code>TaskFileSnapshot</code>,
+          <code>TaskRuntimeSnapshot</code>, <code>SessionBindingPreview</code> and
+          Swift <code>SessionWorkspace.taskId</code> carry <code>WorkId</code>.
+          Protocol 62; <code>$defs.TaskId</code> is gone from the schema.
+        </td>
         <td>Yes</td>
       </tr>
     </tbody>
@@ -1229,44 +1231,85 @@ button.lf-mark-number {
 <section data-region="targets">
   <h2>Review targets</h2>
   <p>
-    <code>plan.md</code> has no <code>## Review targets</code> section, as expected
-    before code exists. The acceptance check under <em>Outcome &amp; demo</em> is the
-    bar the built review will be held to. It was edited in this pass (finding 1).
+    <code>plan.md</code> carries no <code>## Review targets</code> section; the
+    acceptance check under <em>Outcome &amp; demo</em> is the bar. Re-read at HEAD:
   </p>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>No <code>TaskId</code> in code, docs, fixtures</td><td>Met</td><td>Grep run in this review: zero hits.</td></tr>
+      <tr>
+        <td>No <code>WorkId</code> → str → <code>WorkId</code> round trips</td><td>Met</td>
+        <td>40 remaining <code>WorkId::parse(x.as_str())</code> hits read in this review; each converts a <code>RepositoryId</code>, <code>WaveId</code> or <code>ProjectId</code>, and most sit in test modules.</td>
+      </tr>
+      <tr><td>Repository rules on protocol 62</td><td>Met</td><td><code>scripts/check_repo_rules.py</code> run in this review: passed.</td></tr>
+      <tr><td>Selector helper below routing deleted</td><td>Met</td><td><code>addressed_task</code> has no hits; <code>is_routable_task</code> is the exact check the plan named.</td></tr>
+      <tr>
+        <td>Focused Rust tests and real-store parity</td><td>Met, from the QA pass</td>
+        <td><code>.lf/scratch/qa.page.html</code>, written after the compress commit: model id, storage children, DTO fixtures and work_route tests pass; identical Work ID sets against the installed <code>lf</code> on copies of the laptop store (3,075 tasks) and the mini store (2,836). Not re-run here.</td>
+      </tr>
+      <tr><td>Swift DTO round trips</td><td>Deferred to gate / CI</td><td>80 Swift tests passed in Pass 3; QA did not reach them after compress, and compress touched no Swift.</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="biggest">
-  <h2>Biggest mismatch: the selector leaks below routing</h2>
+  <h2>Biggest mismatch: two places still turn typed text into a Work</h2>
   <p>
-    <code>addressed_work</code> tries <code>WorkId::parse</code> first. A bare
-    Linear issue UUID is a well-formed <code>WorkId</code>, so it passes as an
-    identity without touching the store. It only reaches the right Work because
-    <code>route_to</code> turns the typed ID back into a string and
-    <code>addressed_task</code> runs the full selector lookup again. The second
-    lookup is doing the first one's job.
+    The plan-stage mismatch is fixed. Before, <code>route_to</code> turned a typed
+    ID back into text and ran the six-way selector lookup again. Now the selector
+    ends at <code>addressed_work</code>.
   </p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <p>Today: parse first, resolve later, by string.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:112-147</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>/// The Work a Task selector names, for an operation addressed by its ID.</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>pub fn addressed_work(selector: &amp;str) -&gt; Result&lt;WorkId&gt; {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    if let Ok(work) = WorkId::parse(selector) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">A tracker issue UUID returns here as if it were the Work's own ID.</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        return Ok(work);</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    let missing = || {</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        loopflow_execution::engine::Error::new(</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>            loopflow_execution::engine::ErrorCode::NotFound,</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            format!(&quot;Work {selector} was not found&quot;),</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    let store = read_registry()?.ok_or_else(missing)?;</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    let task = store.resolve_task_id(selector, None)?.ok_or_else(missing)?;</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    Ok(WorkId::parse(task.as_str())?)</td></tr>
+      <p>On <code>main</code>: parse first, resolve later, by string.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:160-177 at base</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-single">160</td><td>pub fn addressed_task(</td></tr>
+<tr class="lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-single">161</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-single">162</td><td>    selector: &amp;str,</td></tr>
+<tr class="lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-single">163</td><td>    directory: Option&lt;&amp;Path&gt;,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2"><code>directory</code> only scoped short IDs. Every production caller passed <code>None</code>.</td></tr>
+<tr class="lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-single">164</td><td>) -&gt; Result&lt;Option&lt;TaskId&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-single">165</td><td>    // Short IDs and tracker labels can name different Tasks in different</td></tr>
+<tr class="lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-single">166</td><td>    // repositories. A client outside a repository can still address a Task.</td></tr>
+<tr class="lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-single">167</td><td>    let scoped = match directory {</td></tr>
+<tr class="lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-single">168</td><td>        Some(path) =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-single">169</td><td>            crate::store::children::resolve_task_id(store, selector, Some(&amp;path.to_string_lossy()))?</td></tr>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>        None =&gt; None,</td></tr>
+<tr class="lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-single">172</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>    match scoped {</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>        Some(task) =&gt; Ok(Some(task)),</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>        None =&gt; resolve_task_id(store, selector, None),</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-single">177</td><td>}</td></tr>
+</tbody></table></div></div>
+    
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+      <p>At HEAD: resolve once at the edge, exact ID below.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:111-147</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>pub fn addressed_work(selector: &amp;str) -&gt; Result&lt;WorkId&gt; {</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    // A bare UUID can name a tracker issue whose local ID has a task_ prefix.</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    if let Some(store) = read_registry()? {</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        if let Some(work) = store.resolve_task_id(selector, None)? {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Short IDs, <code>LOO-1</code> and a tracker issue UUID all become the stored Work ID here.</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            return Ok(work);</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    // A peer may know Work that has not synced here yet.</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    WorkId::parse(selector).map_err(|_| {</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        loopflow_execution::engine::Error::new(</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>            loopflow_execution::engine::ErrorCode::NotFound,</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            format!(&quot;Work {selector} was not found&quot;),</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        .into()</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    })</td></tr>
 <tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>}</td></tr>
 <tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td></td></tr>
 <tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>/// The route to `work`: on `machine` when named, else wherever it runs.</td></tr>
@@ -1275,247 +1318,110 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    work: &amp;WorkId,</td></tr>
 <tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    machine: Option&lt;&amp;MachineId&gt;,</td></tr>
 <tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>) -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    use loopflow_execution::machine::task::{remote_task, task_on};</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    let Some(id) = machine else {</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        return remote_task(work.as_str(), None);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The typed ID is turned back into selector text.</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    if explicit_peer(id)?.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    let route = task_on(work.as_str(), None, id)?.ok_or_else(|| {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        use loopflow_execution::engine::{Error, ErrorCode};</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        Error::new(ErrorCode::NotFound, format!(&quot;Work {work} was not found&quot;))</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            .with(serde_json::json!({ &quot;id&quot;: work }))</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    })?;</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    let Some(id) = machine else {</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        return remote_task(work);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">A typed ID goes straight down; no string, no directory.</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    if explicit_peer(id)?.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    let mut route = task_route(work)?.ok_or_else(|| {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        use loopflow_execution::engine::{Error, ErrorCode};</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        Error::new(ErrorCode::NotFound, format!(&quot;Work {work} was not found&quot;))</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            .with(serde_json::json!({ &quot;id&quot;: work }))</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    })?;</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    route.machine_id = id.clone();</td></tr>
 <tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    Ok(Some(route))</td></tr>
 <tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>}</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:160-176</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>pub fn addressed_task(</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    selector: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>    directory: Option&lt;&amp;Path&gt;,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>directory</code> exists only to scope short IDs and tracker labels. Every production caller passes <code>None</code>.</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>) -&gt; Result&lt;Option&lt;TaskId&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    // Short IDs and tracker labels can name different Tasks in different</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    // repositories. A client outside a repository can still address a Task.</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    let scoped = match directory {</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        Some(path) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            crate::store::children::resolve_task_id(store, selector, Some(&amp;path.to_string_lossy()))?</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        None =&gt; None,</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>    match scoped {</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>        Some(task) =&gt; Ok(Some(task)),</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        None =&gt; resolve_task_id(store, selector, None),</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>    }</td></tr>
-</tbody></table></div></div>
-    
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-      <p>Planned: resolve once at the edge, exact ID below.</p>
-      <pre><code>pub fn addressed_work(selector: &amp;str) -&gt; Result&lt;WorkId&gt; {
-    // Local registry first: short IDs, LOO-1, and a tracker
-    // issue UUID all become the stored Work ID here.
-    if let Some(store) = read_registry()? {
-        if let Some(work) = store.resolve_task_id(selector, None)? {
-            return Ok(work);
-        }
-    }
-    // Not known here: a well-formed ID may live on another Machine.
-    WorkId::parse(selector).map_err(|_| not_found(selector))
-}
-
-pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
-    -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt;
-{
-    let Some(id) = machine else {
-        return remote_task(work);        // &amp;WorkId, no directory
-    };
-    ...
-}
-
-// machine::task: one exact membership check replaces addressed_task
-//   EXISTS(SELECT 1 FROM tasks t
-//          JOIN repository_plans w ON w.id = t.repository_id
-//          WHERE t.id = ?1 AND t.id &lt;&gt; t.repository_id)</code></pre>
-      <p>
-        Checked against <code>task_candidates_in</code>: for an exact ID the
-        visibility clause is satisfied by <code>t.id=?1</code>, so the exact
-        check returns the same rows the selector lookup did, including
-        <code>None</code> for repository rows.
-      </p>
-    
-  </div>
-</div>
-
-
-  <h3>The type that makes it possible</h3>
-  <div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-      <div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs</span><span class="lf-codeblock-range">:77-124</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>#[serde(from = &quot;String&quot;)]</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>from = "String"</code>: any string deserializes.</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>pub struct TaskId(String);</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td></td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>// The tracker receives the creation UUID without a prefix. Reserve part of</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>// UUIDv8 for new filings so tracker-only imports can recover the Work ID and</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>// still derive the released task_ ID for older tracker items.</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>const WORK_CREATION_MARKER: &amp;[u8; 4] = b&quot;lfw\0&quot;;</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td></td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>impl TaskId {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The only mint that survives a tracker round trip lives on the lenient type.</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>    pub fn new() -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        let mut bytes = *uuid::Uuid::new_v4().as_bytes();</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        bytes[12..].copy_from_slice(WORK_CREATION_MARKER);</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        Self(</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>            uuid::Builder::from_custom_bytes(bytes)</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>                .into_uuid()</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>                .to_string(),</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td></td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>    pub fn parse(value: &amp;str) -&gt; Result&lt;Self, DurableDataError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        let canonical = value.to_ascii_lowercase();</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        let raw = canonical.strip_prefix(&quot;task_&quot;).unwrap_or(&amp;canonical);</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        uuid::Uuid::parse_str(raw)</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>            .map_err(|error| DurableDataError::InvalidId(error.to_string()))?;</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        Ok(Self(canonical))</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td></td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    pub fn as_str(&amp;self) -&gt; &amp;str {</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        &amp;self.0</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td></td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    /// Retain historical identifiers read from the store or wire.</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    pub fn from_raw(value: impl Into&lt;String&gt;) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        Self::from(value.into())</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td></td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    /// The provider carries the UUID used by locally authored Work.</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    pub fn from_issue(id: &amp;str) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        let uuid = uuid::Uuid::parse_str(id).unwrap_or_else(|_| {</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>            uuid::Uuid::new_v5(</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                &amp;uuid::Uuid::NAMESPACE_URL,</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                format!(&quot;https://linear.app/issue/{id}&quot;).as_bytes(),</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            )</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        });</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        Self::from(uuid)</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>}</td></tr>
-</tbody></table></div></div>
-    
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-      <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:344-358</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>// Work keeps every previously assigned identity. It mints bare UUIDs.</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>uuid_id!(WorkId, &quot;repo_&quot;, &quot;proj_&quot;, &quot;task_&quot;);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Strict parse, serde and <code>FromSql</code> already exist here. The plan adds the marked mint and <code>from_issue</code>, then deletes the other type.</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td></td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>impl WorkId {</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>    /// UUIDv5 in NAMESPACE_URL for &quot;loopflow/personal-root&quot;.</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>    pub const PERSONAL_ROOT_ID: &amp;&#39;static str = &quot;6a270ff8-8482-5c54-9ba6-23d2786d9769&quot;;</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td></td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    pub fn personal_root() -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>        Self(Self::PERSONAL_ROOT_ID.into())</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td></td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>    /// Convert a repository-shaped ID when the Work row is not available.</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    pub fn to_repository_id(&amp;self) -&gt; Option&lt;crate::durable::RepositoryId&gt; {</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>        self.as_str().parse().ok()</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>    }</td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:817-824</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="817"><td class="lf-ln lf-ln-single">817</td><td>    pub fn is_routable_task(&amp;self, work: &amp;WorkId) -&gt; StoreResult&lt;bool&gt; {</td></tr>
+<tr class="lf-code-row" data-line="818"><td class="lf-ln lf-ln-single">818</td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-code-row" data-line="819"><td class="lf-ln lf-ln-single">819</td><td>        let mut statement = conn.prepare_cached(</td></tr>
+<tr class="lf-code-row" data-line="820"><td class="lf-ln lf-ln-single">820</td><td>            &quot;SELECT 1 FROM tasks t JOIN repository_plans w ON w.id=t.repository_id</td></tr>
+<tr class="lf-code-row" data-line="821"><td class="lf-ln lf-ln-single">821</td><td>             WHERE t.id=?1 AND t.id&lt;&gt;t.repository_id&quot;,</td></tr>
+<tr class="lf-code-row" data-line="822"><td class="lf-ln lf-ln-single">822</td><td>        )?;</td></tr>
+<tr class="lf-code-row" data-line="823"><td class="lf-ln lf-ln-single">823</td><td>        Ok(statement.exists([work])?)</td></tr>
+<tr class="lf-code-row" data-line="824"><td class="lf-ln lf-ln-single">824</td><td>    }</td></tr>
 </tbody></table></div></div>
     
   </div>
 </div>
 
+
+  <h3>What is left</h3>
+  <p>
+    The build added <code>TaskLookup</code>, an enum that means "a selector, or an
+    ID". Three commands hand it raw text: <code>lf work move &lt;work&gt;</code>
+    (<code>mutation.rs:351</code>), the internal <code>lf session move --task</code>
+    sender (<code>session.rs:492</code>) and the launch-source read for
+    <code>--task</code> over SSH (<code>ssh.rs:151</code>). Their text is resolved
+    inside <code>loopflow-execution</code> by <code>get_task_by_issue</code>, a
+    second resolver beside <code>addressed_work</code>. Everything else passes
+    <code>Exact</code>.
+  </p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:39-65</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>/// CLI selection ends once routing has identified a Task.</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>pub enum TaskLookup&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    Selector(&amp;&#39;a str),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Three callers, all in the CLI crate, all holding text a person or a peer typed.</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    Exact(&amp;&#39;a WorkId),</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td></td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>impl TaskLookup&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    pub(crate) async fn require(self, store: &amp;crate::store::Store) -&gt; Result&lt;Task&gt; {</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        self.resolve(store).await?.with_context(|| {</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            let name = match self {</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                Self::Selector(selector) =&gt; selector,</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                Self::Exact(id) =&gt; id.as_str(),</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            format!(&quot;no Task {name} on this Machine&quot;)</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        })</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td></td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    async fn resolve(self, store: &amp;crate::store::Store) -&gt; StoreResult&lt;Option&lt;Task&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            Self::Selector(selector) =&gt; store.get_task_by_issue(selector).await,</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            Self::Exact(id) =&gt; Ok(store</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                .get_task(id)</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                .await?</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The repository-row exclusion is written a second time here; <code>is_routable_task</code> is the first.</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                .filter(|task| task.id.as_str() != task.repository_id.as_str())),</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <p>
+    Recommendation: leave it for this PR. A person sees no difference: the same
+    text finds the same Work and a miss prints "no Task … on this Machine" either
+    way. Recorded direction (questions 10 and 12) chose this shape, and the
+    outcome's claim is about lookups <em>below routing</em>, which holds. The
+    follow-up is small: resolve those three with <code>addressed_work</code>, pass
+    <code>&amp;WorkId</code>, and <code>TaskLookup</code> has one variant left and
+    disappears.
+  </p>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
 
-  <div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Strict decode was only proven on the laptop&#39;s store</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>This work. Applied to the plan.</strong></p>
-    <p>
-      With strict <code>FromSql</code>, one malformed ID fails the whole read, so
-      <code>lf work ls</code> shows an error instead of a list. The plan's probe
-      covered the laptop's store (3,072 tasks, 0 invalid). The hub keeps its own
-      store. A read-only check over SSH during this review found 2,834 tasks on
-      <code>mini</code> and 0 <code>tasks.id</code> values outside the four
-      accepted shapes. That check looks at one column by prefix, so it is
-      weaker than the laptop probe.
-    </p>
-    <p>
-      Acceptance step 4 now runs the branch binary against copies of both
-      stores and compares counts with the installed <code>lf</code> on the same
-      copy. It also says how to confirm the read came from the copy: a command
-      answered by the live <code>~/.lf</code> server would pass while proving
-      nothing.
-    </p>
-  </div>
-  <div data-choice="f1" data-label="Strict decode was only proven on the laptop&#39;s store">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The directory parameter goes with the selector</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>This work. Applied to the plan's noun inventory.</strong></p>
-    <p>
-      <code>remote_task</code>, <code>task_on</code> and
-      <code>remote_ownership_writer</code> take
-      <code>directory: Option&lt;&amp;Path&gt;</code> to scope short IDs to a
-      repository. An exact ID names one row. All production callers pass
-      <code>None</code>; the single <code>Some</code> is a test in
-      <code>write.rs</code>. The plan retyped the selector and left this behind.
-    </p>
-  </div>
-  <div data-choice="f2" data-label="The directory parameter goes with the selector">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">WorkRef::Task will hold any Work ID</span>
+    <span class="lf-decision-title">TaskLookup is a new noun the inventory did not list</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Separate outcome, medium. Recorded under Deferred findings.</strong></p>
+    <p><strong>Separate outcome, small. Inventory updated; recorded under Deferred findings.</strong></p>
     <p>
-      After the rename, <code>WorkRef::Task(WorkId)</code> accepts a
-      <code>repo_</code> or <code>proj_</code> ID. The tag is not idle: it picks
-      the table in <code>sqlite/durable.rs::work_table</code>
-      (<code>tasks</code>, <code>projects</code>, <code>waves</code>). 44 of 54
-      uses build the <code>Task</code> variant. Removing the tag depends on
-      those tables converging, which this Task does not touch. The plan now
-      records the variant as surviving with only its payload renamed.
+      One enum, two variants, three <code>Selector</code> callers. Deleting it
+      means <code>move_task</code>, <code>relay_task</code>, <code>send_task</code>
+      and <code>source</code> take <code>&amp;WorkId</code>. One thing to check
+      when doing it: <code>get_task_by_issue</code> and
+      <code>resolve_task_id(selector, None)</code> must pick the same Task for a
+      tracker label that exists in two repositories.
     </p>
   </div>
-  <div data-choice="f3" data-label="WorkRef::Task will hold any Work ID">
+  <div data-choice="b1" data-label="TaskLookup is a new noun the inventory did not list">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1523,25 +1429,44 @@ pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
 </div>
 
 
-  <div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Protocol 62 is forced by a schema name, not by bytes</span>
+    <span class="lf-decision-title">lf session move --task takes text in one branch and a WorkId in the other</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Note. Goes with b1.</strong></p>
+    <p>
+      The <code>--check</code> form of <code>--task</code> is now parsed as a
+      <code>WorkId</code> by Clap (<code>lf/mod.rs:1693</code>). The sending form
+      of the same command still accepts selector text. Both are internal
+      commands a Machine runs on a peer, and the sender already holds an exact
+      ID, so the selector form has no real caller that needs it.
+    </p>
+  </div>
+  <div data-choice="b2" data-label="lf session move --task takes text in one branch and a WorkId in the other">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="b3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">An unbound Workspace PR now shows a null owner on the wire</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Note.</strong></p>
+    <p><strong>This work. Done; listed so the wire change is seen.</strong></p>
     <p>
-      <code>$defs.TaskId</code> and <code>$defs.WorkId</code> are both
-      <code>{"type":"string"}</code>. The repo rule keeps <code>$defs</code>
-      names in the wire shape, so deleting one requires the bump. What a
-      revision-61 client could observe is narrower: <code>tracker.sync</code>'s
-      claim target and <code>rental.place</code> now refuse a non-ID
-      <code>work_id</code>. Raising <code>MIN_REVISION</code> with
-      <code>REVISION</code> matches all 61 earlier revisions, so the laptop, hub
-      and phone upgrade together as they did for 61.
+      The real-store run found one live Workspace PR with no Work on the laptop.
+      A Session workspace without an owner now encodes
+      <code>"task_id": null</code>, and Rust and Swift both refuse an absent key.
+      The release note says so. Work-only resync reports skip unowned PRs.
     </p>
   </div>
-  <div data-choice="f4" data-label="Protocol 62 is forced by a schema name, not by bytes">
+  <div data-choice="b3" data-label="An unbound Workspace PR now shows a null owner on the wire">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1549,18 +1474,39 @@ pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
 </div>
 
 
-  <div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision" data-decision-id="b4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">WorkSelector::id() keeps a fallback for IDs that can no longer be stored</span>
+    <span class="lf-decision-title">Kind-tagged refs still sit beside an ID that names any kind</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Separate outcome, small. Deferred.</strong></p>
+    <p><strong>Separate outcome, medium. Carried from the plan review.</strong></p>
     <p>
-      The selector passes unparsed input as an exact-ID candidate "to admit an
-      opaque historical ID". Neither store holds one, and strict decode would
-      refuse to read it. Removing it edits <code>task_candidates_in</code>,
-      which this outcome does not need.
+      <code>WorkRef::Task(WorkId)</code> now accepts a <code>repo_</code> or
+      <code>proj_</code> ID. The tag picks the table in
+      <code>sqlite/durable.rs::work_table</code>, so it goes when
+      <code>waves</code> and <code>projects</code> converge on <code>tasks</code>.
+    </p>
+  </div>
+  <div data-choice="b4" data-label="Kind-tagged refs still sit beside an ID that names any kind">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="b5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">RepositoryId, ProjectId and WaveId stay lenient</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Separate outcome, small each. Carried.</strong></p>
+    <p>
+      The 40 surviving <code>WorkId::parse(x.as_str())</code> conversions are all
+      these. <code>WorkSelector::id()</code>'s opaque-ID fallback is dead for the
+      same reason and goes in the same follow-up.
     </p>
     <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:91-94</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>    /// Also admit an opaque historical ID in a released lookup.</td></tr>
@@ -1569,7 +1515,7 @@ pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
 <tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>    }</td></tr>
 </tbody></table></div></div>
   </div>
-  <div data-choice="f5" data-label="WorkSelector::id() keeps a fallback for IDs that can no longer be stored">
+  <div data-choice="b5" data-label="RepositoryId, ProjectId and WaveId stay lenient">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1577,21 +1523,21 @@ pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
 </div>
 
 
-  <div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision" data-decision-id="b6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A tracker issue UUID sent as a typed wire work_id stops routing</span>
+    <span class="lf-decision-title">Protocol 62 is forced by a schema name</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Note. No real case found.</strong></p>
+    <p><strong>Note. Carried.</strong></p>
     <p>
-      The CLI resolves through <code>addressed_work</code> first. Desktop and
-      Mobile only send IDs the server gave them. A hand-written client that
-      sends a Linear issue UUID as <code>work_id</code> gets "Work was not
-      found" where today it would be routed.
+      What a revision-61 client could observe: <code>tracker.sync</code>'s claim
+      target and <code>rental.place</code> refuse a non-ID <code>work_id</code>,
+      and the Session workspace key is required. Laptop, hub and phone upgrade
+      together as they did for 61.
     </p>
   </div>
-  <div data-choice="f6" data-label="A tracker issue UUID sent as a typed wire work_id stops routing">
+  <div data-choice="b6" data-label="Protocol 62 is forced by a schema name">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1604,34 +1550,73 @@ pub(crate) fn route_to(work: &amp;WorkId, machine: Option&lt;&amp;MachineId&gt;)
   <h2>Premises checked and left standing</h2>
   <ul>
     <li>
-      <strong>Test fallout is small.</strong> 12 <code>TaskId::from_raw("…")</code>
-      literals and 4 <code>TaskId::parse("…")</code> literals in Rust, nearly all
-      already valid IDs. The 68 placeholder IDs in <code>tests/fixtures/dto/</code>
-      are the real cost, and Pass 3 owns them.
+      <strong>Strict decode on real data.</strong> Both stores read cleanly with
+      the branch binary. A malformed ID would fail the read by name instead of
+      passing through as a string.
+    </li>
+    <li>
+      <strong>Minting.</strong> <code>WorkId::new()</code> carries the creation
+      marker; the plain-v4 mint that only tests used is gone.
     </li>
     <li>
       <strong>No irreversible choice.</strong> No migration, no stored-byte
-      change. The temporary <code>pub type TaskId = WorkId;</code> never reaches
-      <code>main</code>.
-    </li>
-    <li>
-      <strong>Not verified here:</strong> the plan's claim of zero invalid IDs
-      inside stored JSON columns (<code>work_moves.packet_json</code>,
-      <code>task_events.kind_json</code>). This review re-checked
-      <code>tasks.id</code> only. The real-store run in step 4 exercises those
-      readers on both stores.
+      change, and the temporary alias never reaches <code>main</code>.
     </li>
   </ul>
+  <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:348-388</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>// Work keeps every previously assigned identity. It mints bare UUIDs.</td></tr>
+<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>uuid_id!(WorkId, [&quot;repo_&quot;, &quot;proj_&quot;, &quot;task_&quot;]);</td></tr>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td></td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>// The tracker receives the creation UUID without a prefix. Reserve part of</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>// UUIDv8 for new filings so tracker-only imports can recover the Work ID and</td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>// still derive the released task_ ID for older tracker items.</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>const WORK_CREATION_MARKER: &amp;[u8; 4] = b&quot;lfw\0&quot;;</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td></td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>impl WorkId {</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>    pub fn new() -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        let mut bytes = *Uuid::new_v4().as_bytes();</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>        bytes[12..].copy_from_slice(WORK_CREATION_MARKER);</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>        Self(</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            uuid::Builder::from_custom_bytes(bytes)</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>                .into_uuid()</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>                .to_string(),</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td></td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>    /// The provider carries the UUID used by locally authored Work.</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>    pub fn from_issue(id: &amp;str) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>        let uuid = Uuid::parse_str(id).unwrap_or_else(|_| {</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>            Uuid::new_v5(</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>                &amp;Uuid::NAMESPACE_URL,</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>                format!(&quot;https://linear.app/issue/{id}&quot;).as_bytes(),</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        });</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>        Self::from_issue_uuid(uuid)</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td></td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>    pub fn from_issue_uuid(uuid: Uuid) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>        if uuid.get_version() == Some(uuid::Version::Custom)</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            &amp;&amp; uuid.get_variant() == uuid::Variant::RFC4122</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>            &amp;&amp; uuid.as_bytes()[12..] == *WORK_CREATION_MARKER</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            Self(uuid.to_string())</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>            Self(format!(&quot;task_{}&quot;, uuid.simple()))</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td></td></tr>
+</tbody></table></div></div>
 </section>
 
 <section data-region="open">
   <h2>Open questions</h2>
-  <p>None that block. Two follow-ups are worth filing after this lands:</p>
+  <p>None that block. Follow-ups worth filing after this lands:</p>
+  <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup","request":null,"flow":null,"session_id":null,"run":false}'>File: delete TaskLookup</button>
   <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId","request":null,"flow":null,"session_id":null,"run":false}'>File: collapse kind-tagged refs</button>
-  <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Make RepositoryId and ProjectId strict and drop WorkSelector opaque-ID fallback","request":null,"flow":null,"session_id":null,"run":false}'>File: strict RepositoryId / ProjectId</button>
+  <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback","request":null,"flow":null,"session_id":null,"run":false}'>File: strict RepositoryId / ProjectId / WaveId</button>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6a74fe"},"steer":{"kind":"work","work_id":"6a74fef8-b80f-82f5-b0d7-e4676c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Make RepositoryId and ProjectId strict and drop WorkSelector opaque-ID fallback"}],"images":[],"base":"1fb929b777cc2480a43048252ddffc7a1ec44e8a","head":"1fb929b777","path":".lf/scratch/concept-review.html","build_id":"c6e42025ff25fb6f","controls":[{"kind":"choice","id":"f1","label":"Strict decode was only proven on the laptop's store","reference":"`.lf/scratch/concept-review.html` § Strict decode was only proven on the laptop's store: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The directory parameter goes with the selector","reference":"`.lf/scratch/concept-review.html` § The directory parameter goes with the selector: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"WorkRef::Task will hold any Work ID","reference":"`.lf/scratch/concept-review.html` § WorkRef::Task will hold any Work ID: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Protocol 62 is forced by a schema name, not by bytes","reference":"`.lf/scratch/concept-review.html` § Protocol 62 is forced by a schema name, not by bytes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"WorkSelector::id() keeps a fallback for IDs that can no longer be stored","reference":"`.lf/scratch/concept-review.html` § WorkSelector::id() keeps a fallback for IDs that can no longer be stored: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"A tracker issue UUID sent as a typed wire work_id stops routing","reference":"`.lf/scratch/concept-review.html` § A tracker issue UUID sent as a typed wire work_id stops routing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":61,"min_revision":61}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"6a74fe"},"steer":{"kind":"work","work_id":"6a74fef8-b80f-82f5-b0d7-e4676c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Resolve work move, session move and ssh --task selectors with addressed_work and delete TaskLookup"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Collapse kind-tagged Work refs (WorkRef, ChildRef, ActionOwner) onto WorkId"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Make RepositoryId, ProjectId and WaveId strict and drop WorkSelector opaque-ID fallback"}],"images":[],"base":"4ee47f329cf570de14977b291ef680782ebb6239","head":"41f0a32d88","path":".lf/scratch/concept-review.html","build_id":"237f5890447b1776","controls":[{"kind":"choice","id":"b1","label":"TaskLookup is a new noun the inventory did not list","reference":"`.lf/scratch/concept-review.html` § TaskLookup is a new noun the inventory did not list: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"lf session move --task takes text in one branch and a WorkId in the other","reference":"`.lf/scratch/concept-review.html` § lf session move --task takes text in one branch and a WorkId in the other: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"An unbound Workspace PR now shows a null owner on the wire","reference":"`.lf/scratch/concept-review.html` § An unbound Workspace PR now shows a null owner on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"Kind-tagged refs still sit beside an ID that names any kind","reference":"`.lf/scratch/concept-review.html` § Kind-tagged refs still sit beside an ID that names any kind: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"RepositoryId, ProjectId and WaveId stay lenient","reference":"`.lf/scratch/concept-review.html` § RepositoryId, ProjectId and WaveId stay lenient: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b6","label":"Protocol 62 is forced by a schema name","reference":"`.lf/scratch/concept-review.html` § Protocol 62 is forced by a schema name: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":61,"min_revision":61}}</script>
 <script>
 (function () {
   "use strict";

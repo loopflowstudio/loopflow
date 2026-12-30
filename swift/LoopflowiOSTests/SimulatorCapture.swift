@@ -49,7 +49,8 @@ extension XCTestCase {
         func loaded() -> WKWebView? {
             window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
         }
-        try await until { loaded() != nil }
+        // A cold WebContent/GPU/Networking launch can take several seconds late in a full run.
+        try await until(for: .seconds(30)) { loaded() != nil }
         return try XCTUnwrap(loaded())
     }
 

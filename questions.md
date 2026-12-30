@@ -1,9 +1,9 @@
-# Open assumptions (03042e design)
+# Settled probes & open assumptions (03042e kickoff)
 
-- Page links use `LinkFiles.workspace.place` instead of `window.canvas` as the starting place. Callers pass the
-  pane's own place (Session pane), `.work(owner)` (Review) or `window.canvas` (Shell dock), so the start is the same in practice.
-  If a deck pane can show a Session other than the canvas, links now open relative to that pane. That seems more correct.
-- Brief on a Session shows the full `workspaceFacet`, including `WorkspaceActionsView`, the same as a Work's Brief.
-  Alternative: show only a branch link. The facet was chosen to keep one Workspace presentation.
-- A Session whose Workspace report is missing shows no Workspace facet and no placeholder. This assumes Files
-  already explains the absence.
+## Settled by probe
+- **Page links start from `window.canvas`, not `LinkFiles.workspace.place`.** The earlier design assumed using `place`, but `WorkReviewView.swift:202` passes `place: .work(owner)` so `.file(...)` links jump to the child Work's Files pane while `WorkReviewTests.swift:658-663` requires sibling `.page(...)` links inside repository Review to stay on `window.canvas` (`.work(repository)`). Starting `pagePlace` from `window.canvas` preserves repository Review and fixes unbound Sessions in one rule.
+- **Changes Machine default uses `preferred`, not `requested`.** Passing the Session's Machine as strict `requested` would strand a cross-Machine bound Session (Session on Machine A, Work's only checkout on Machine B) on `"Select a Machine"` with a 1-item dropdown. Separating `preferred: String?` (used only when present in `choices`) from strict `requested: String?` handles multi-Machine Sessions, cross-Machine Sessions, and explicit turn/dropdown requests cleanly.
+
+## Reversible assumptions (headless)
+- Brief on a `.session` renders the full `workspaceFacet` (including `WorkspaceActionsView`), placed between `WorkFacet("Session")` and `bindFacet`, rather than a standalone branch-only link, keeping one Workspace presentation across Desktop.
+- A Session whose Workspace report is absent/pruned renders no Workspace facet and no placeholder copy on Brief; Files already explains an absent Workspace.

@@ -145,16 +145,7 @@ if let error = error as? RegistryQueryError { return error.loss != nil }
 
 ## Passes
 
-Single end-to-end pass (indivisible compiler-guided refactor + unit tests):
-
-1. Add `LinkLoss` in `swift/Loopflow/Services/ServerLink.swift`, add `loss: LinkLoss?` and `init(lost:machine:)` to `RegistryQueryError` in `swift/Loopflow/Services/RegistryQuery.swift`, switch `ServerLink.lostLink(_:)` to `error.loss != nil`, switch `ServerLink.bounded(_:_:expired:_:)` to take `LinkLoss`, and delete the three `String` constants.
-2. Update all 13 production lost-link throw sites (`ServerLink.swift`, `ServerClient.swift`, `MachineConnection.swift`), the 2 display-only sentence sites (`ServerLink.swift:694`, `RemoteMobileClient.swift:540`), and the existing test doubles and expectations (`ServerClientTests.swift`, `PendingChangesTests.swift`, `MobileRemoteWorkTests.swift`, `SessionChatTests.swift`).
-3. Add focused tests in `swift/LoopflowTests/ServerClientTests.swift`:
-   - Every `LinkLoss` case (`LinkLoss.allCases`) returns `true` from `ServerLink.lostLink(_:)` both without and with a `machine:` diagnostic (the PR #2455 regression).
-   - A plain `RegistryQueryError(loss.sentence)` for every `LinkLoss` case, `RegistryQueryError(machine: loss.sentence)`, and `RegistryQueryError(ServerLink.closed)` all return `false`.
-   - `ServerLink.bounded` expiry throws an error accepted by `ServerLink.lostLink(_:)` with the expected `loss` and sentence (fast unit test with a stub carrier, plus assert `ServerLink.lostLink(error)` at existing `servedReadDeadlineDoesNotExpireWrites` line 522 and `stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens` line 660).
-   - Existing non-`RegistryQueryError` branches stay intact: the six retryable `URLError` codes and `POSIXError` return `true`; `URLError(.badURL)` and `ServerError` return `false`.
-4. Run the verification commands in **Outcome & demo**.
+Completed in `8d94d21578`. Desktop and Mobile carry typed link loss through diagnostics. All 61 filtered Desktop tests and 63 iOS chat tests passed, including the dropped-reply and same-ID retry checks. The legacy string search found no matches.
 
 ## Deferred findings
 

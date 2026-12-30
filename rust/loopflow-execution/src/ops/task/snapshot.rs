@@ -3,9 +3,9 @@
 use super::{
     block_on_task, comparison_context, completion_pending, completion_refusal, file_save,
     repository_for_task, resolve_task_agent, task_configuration_refusal, task_error,
-    task_event_process_refusal, task_store, task_worktree_blocker, workspace_checkout,
-    ChangedLines, TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison,
-    TaskDiffSnapshot, TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
+    task_event_process_refusal, task_store, task_worktree_blocker, ChangedLines, TaskChangedFile,
+    TaskChangesSnapshot, TaskCommit, TaskComparison, TaskDiffSnapshot, TaskFileSnapshot,
+    TaskFileState, TaskSnapshot, TaskWorkspace,
 };
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -699,7 +699,7 @@ pub const MAX_BINARY_DATA_BYTES: usize = 16 * 1024 * 1024;
 /// Prefix sniffed for NUL bytes before reading an oversize (>1 MB) file into `observe::Cache`.
 const BINARY_SNIFF_BYTES: usize = 8_192;
 
-/// One file of a Task: the working tree, or the version at `at` (`parent`,
+/// One file of a Workspace: the working tree, or the version at `at` (`parent`,
 /// `head` or a resolved commit SHA), which is read-only and has no recoveries.
 pub fn task_file(
     record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
@@ -708,24 +708,20 @@ pub fn task_file(
     max_bytes: Option<usize>,
     inspect_recovery: bool,
 ) -> OpsResult<TaskFileSnapshot> {
-    let checkout = workspace_checkout(record)?;
-    let workspace = TaskWorkspace::from(&checkout);
     if let Some(at) = at {
         let commit = resolve_file_base(&record.path, &record.base_commit, at)?;
-        return committed_file_snapshot(workspace, &commit, path, max_bytes);
+        return committed_file_snapshot(&record.path, &commit, path, max_bytes);
     }
-    let mut file = file_snapshot(workspace, path, max_bytes)?;
+    let mut file = file_snapshot(&record.path, path, max_bytes)?;
     if inspect_recovery {
-        file.recoveries = file_save::recoveries(workspace, &file.path)?;
+        file.recoveries = file_save::recoveries(&record.path, &file.path)?;
     }
     Ok(file)
 }
 
-fn missing_snapshot(workspace: TaskWorkspace<'_>, path: String) -> TaskFileSnapshot {
+fn missing_snapshot(path: String) -> TaskFileSnapshot {
     TaskFileSnapshot {
         recoveries: Vec::new(),
-        issue_identifier: workspace.issue_identifier.to_string(),
-        task_id: workspace.task_id.clone(),
         path,
         content: None,
         data: None,
@@ -737,28 +733,27 @@ fn missing_snapshot(workspace: TaskWorkspace<'_>, path: String) -> TaskFileSnaps
 }
 
 pub(super) fn file_snapshot(
-    workspace: TaskWorkspace<'_>,
+    worktree: &Path,
     path: &str,
     max_bytes: Option<usize>,
 ) -> OpsResult<TaskFileSnapshot> {
     let relative = validate_task_relative_path(path)?;
-    let root = workspace
-        .worktree
+    let root = worktree
         .canonicalize()
-        .map_err(|error| task_error(format!("cannot resolve Task worktree: {error}")))?;
-    let mut snapshot = missing_snapshot(workspace, relative.clone());
+        .map_err(|error| task_error(format!("cannot resolve Workspace checkout: {error}")))?;
+    let mut snapshot = missing_snapshot(relative.clone());
     let absolute = match root.join(&relative).canonicalize() {
         Ok(path) => path,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(snapshot),
         Err(error) => {
             return Err(task_error(format!(
-                "cannot open Task file {relative:?}: {error}"
+                "cannot open Workspace file {relative:?}: {error}"
             )))
         }
     };
     let not_a_file = || {
         task_error(format!(
-            "Task file {relative:?} does not resolve to a file inside the Task worktree"
+            "Workspace file {relative:?} does not resolve to a file inside the Workspace checkout"
         ))
     };
     if !absolute.starts_with(&root) {
@@ -768,7 +763,7 @@ pub(super) fn file_snapshot(
     if metadata.is_dir() {
         return Err(Error::new(
             ErrorCode::Invalid,
-            format!("Task file {relative:?} is a directory."),
+            format!("Workspace file {relative:?} is a directory."),
         )
         .with(serde_json::json!({ "reason": "directory" }))
         .into());
@@ -796,8 +791,9 @@ pub(super) fn file_snapshot(
     }
     let read = |limit: usize| {
         let limit = max_bytes.map_or(limit, |max| limit.min(max.saturating_add(1)));
-        crate::observe::file_bytes(&absolute, limit)
-            .map_err(|error| task_error(format!("cannot read Task file {relative:?}: {error}")))
+        crate::observe::file_bytes(&absolute, limit).map_err(|error| {
+            task_error(format!("cannot read Workspace file {relative:?}: {error}"))
+        })
     };
     if max_bytes.is_some_and(|max| metadata.len() > max as u64) {
         // Check the opened file's length in case it was replaced since stat.
@@ -828,19 +824,16 @@ pub(super) fn file_snapshot(
 }
 
 pub(super) fn committed_file_snapshot(
-    workspace: TaskWorkspace<'_>,
+    worktree: &Path,
     commit: &str,
     path: &str,
     max_bytes: Option<usize>,
 ) -> OpsResult<TaskFileSnapshot> {
     let relative = validate_task_relative_path(path)?;
-    let mut snapshot = missing_snapshot(workspace, relative.clone());
+    let mut snapshot = missing_snapshot(relative.clone());
     snapshot.read_only_reason = Some("A committed version is read-only.".into());
     // `<mode> <type> <object> <size>\t<path>`; nothing when the commit has no such path.
-    let listing = git_output_bytes(
-        workspace.worktree,
-        &["ls-tree", "-l", "-z", commit, "--", &relative],
-    )?;
+    let listing = git_output_bytes(worktree, &["ls-tree", "-l", "-z", commit, "--", &relative])?;
     let Some(entry) = listing
         .split(|byte| *byte == 0)
         .find(|entry| !entry.is_empty())
@@ -853,7 +846,7 @@ pub(super) fn committed_file_snapshot(
     let fields = header.split_whitespace().collect::<Vec<_>>();
     let [_, "blob", object, size] = fields[..] else {
         return Err(task_error(format!(
-            "Task file {relative:?} is not a file at {commit}"
+            "Workspace file {relative:?} is not a file at {commit}"
         )));
     };
     snapshot.size_bytes = size
@@ -868,12 +861,12 @@ pub(super) fn committed_file_snapshot(
     } else {
         MAX_FILE_BYTES + 1
     };
-    let bytes = git_blob_prefix(workspace.worktree, object, limit)?;
+    let bytes = git_blob_prefix(worktree, object, limit)?;
     let committed_size = snapshot.size_bytes;
     read_contents(&mut snapshot, bytes, max_bytes, || {
         Ok((
             committed_size,
-            git_output_bytes(workspace.worktree, &["cat-file", "blob", object])?,
+            git_output_bytes(worktree, &["cat-file", "blob", object])?,
         ))
     })?;
     Ok(snapshot)
@@ -1166,33 +1159,26 @@ pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsRes
 #[cfg(test)]
 mod tests {
 
-    use loopflow_model::id::WorkId;
-
-    use super::{file_snapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES};
+    use super::{file_snapshot, TaskFileState, MAX_FILE_BYTES};
     use crate::engine::{Error, ErrorCode};
     use crate::ops::error::OpsError;
 
     #[test]
     fn file_reads_distinguish_directories_from_missing_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let task_id = WorkId::new();
-        let workspace = TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &task_id,
-            worktree: dir.path(),
-        };
+        let worktree = dir.path();
         std::fs::create_dir(dir.path().join("folder")).unwrap();
 
         let is_directory_refusal = |path| {
             matches!(
-                file_snapshot(workspace, path, None),
+                file_snapshot(worktree, path, None),
                 Err(OpsError::Refused(Error { code: ErrorCode::Invalid, data: Some(data), .. }))
                     if data == serde_json::json!({ "reason": "directory" })
             )
         };
         assert!(is_directory_refusal("folder"));
         assert_eq!(
-            file_snapshot(workspace, "missing", None).unwrap().state,
+            file_snapshot(worktree, "missing", None).unwrap().state,
             TaskFileState::Missing
         );
         #[cfg(unix)]
@@ -1202,7 +1188,7 @@ mod tests {
             std::os::unix::fs::symlink(dir.path().parent().unwrap(), dir.path().join("outside"))
                 .unwrap();
             assert!(matches!(
-                file_snapshot(workspace, "outside", None),
+                file_snapshot(worktree, "outside", None),
                 Err(OpsError::Message(_))
             ));
         }
@@ -1211,16 +1197,11 @@ mod tests {
     #[test]
     fn oversize_files_classify_from_prefix_without_buffering_text() {
         let dir = tempfile::tempdir().unwrap();
-        let task_id = WorkId::new();
-        let workspace = TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &task_id,
-            worktree: dir.path(),
-        };
+        let worktree = dir.path();
 
         let large_text = dir.path().join("large.log");
         std::fs::write(&large_text, vec![b'a'; MAX_FILE_BYTES + 10_000]).unwrap();
-        let text_snap = file_snapshot(workspace, "large.log", None).unwrap();
+        let text_snap = file_snapshot(worktree, "large.log", None).unwrap();
         assert_eq!(text_snap.state, TaskFileState::Truncated);
         assert_eq!(text_snap.size_bytes, (MAX_FILE_BYTES + 10_000) as u64);
         assert!(text_snap.content.is_none());
@@ -1230,7 +1211,7 @@ mod tests {
         binary[16] = 0;
         let large_bin = dir.path().join("large.bin");
         std::fs::write(&large_bin, &binary).unwrap();
-        let bin_snap = file_snapshot(workspace, "large.bin", None).unwrap();
+        let bin_snap = file_snapshot(worktree, "large.bin", None).unwrap();
         assert_eq!(bin_snap.state, TaskFileState::Binary);
         assert_eq!(bin_snap.size_bytes, binary.len() as u64);
         assert!(bin_snap.data.is_some());

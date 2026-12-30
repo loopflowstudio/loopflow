@@ -879,7 +879,7 @@ final class SessionChatTests: XCTestCase {
         let card = ChatPageCard(
             path: path, comments: ReviewComments(),
             read: { filePath, _ in
-                TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: WorkId("work"), path: filePath,
+                TaskFileSnapshot(recoveries: [], path: filePath,
                                  content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
                                  sizeBytes: UInt64(html.utf8.count))
             },

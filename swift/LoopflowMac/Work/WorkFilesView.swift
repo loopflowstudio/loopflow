@@ -105,15 +105,10 @@ struct WorkFilesView: View {
         _tree = State(initialValue: WorkFilesTreeStore(files: files, query: query))
     }
 
-    private var bound: Bool { window.store.projection.boundCheckout(files) != nil }
-
     var body: some View {
-        let bound = self.bound
-        let watch = bound ? Watch(attempt: watchAttempt, failure: window.store.machineUnavailability(files.machine)) : nil
+        let watch = Watch(attempt: watchAttempt, failure: window.store.machineUnavailability(files.machine))
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if !bound {
-                MetaLine([.init("Opening files and following edits require a bound Workspace.")])
-            } else if let failure = tree.failure {
+            if let failure = tree.failure {
                 InlineCallout("Live updates unavailable", failure: failure) {
                     Button("Retry") {
                         if window.store.isLive(files.machine) { watchAttempt += 1 }
@@ -121,7 +116,7 @@ struct WorkFilesView: View {
                     }
                 }
             }
-            if bound, case .file(_, _, let path, let line, let revision) = companion.target {
+            if case .file(_, _, let path, let line, let revision) = companion.target {
                 HStack {
                     RexIconButton("chevron.left", "Browse files") {
                         companion.checkout = files
@@ -134,7 +129,7 @@ struct WorkFilesView: View {
                     .id(path).id(revision)
             } else {
                 InputField.search("Find a file", text: $term, focus: $searching) {
-                    if bound, let path = results.current?.paths.first, !term.isEmpty { open(path) }
+                    if let path = results.current?.paths.first, !term.isEmpty { open(path) }
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -161,7 +156,6 @@ struct WorkFilesView: View {
         }
         .padding(Spacing.sm)
         .task(id: watch) {
-            guard let watch else { return }
             if let failure = watch.failure {
                 await tree.receive(.unavailable(lastGood: nil, reason: failure))
             } else {
@@ -218,7 +212,6 @@ struct WorkFilesView: View {
                        selected: false, select: folder ? toggle : { open(entry.path) }, disclose: toggle) {
             Image(systemName: folder ? "folder" : "doc").font(Typography.meta)
         } facts: {} actions: { _ in }
-        .disabled(!folder && !bound)
     }
 
     private func open(_ path: String) {

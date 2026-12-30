@@ -404,7 +404,7 @@ actor HeldServer: ServerCarrier {
                 let workspace = try fileWorkspace(operation)
                 answer(id, result: NSNull())
                 reading(try XCTUnwrap(id), body: [
-                    "task_id": try XCTUnwrap(workspace["work_id"]), "machine_id": machineID, "machine_label": "studio",
+                    "machine_id": machineID,
                     "checkout": try XCTUnwrap(workspace["path"]), "revision": "1", "scratch_files": [Any]()
                 ] as [String: Any])
             case "session.ls":
@@ -638,7 +638,7 @@ actor HeldServer: ServerCarrier {
             let missing = path == "swift/\(Self.changedPath)"
             let state: TaskFileState = missing ? .missing : (maxBytes == 0 ? .truncated : .text)
             answer(id, result: [
-                "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
+                "path": path,
                 "state": state.rawValue, "content": state == .text ? content as Any : NSNull(),
                 "revision": "revision", "size_bytes": missing ? 0 : content.utf8.count,
                 "recoveries": [], "data": NSNull(), "read_only_reason": NSNull(),

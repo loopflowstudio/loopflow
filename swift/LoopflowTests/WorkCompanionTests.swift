@@ -133,7 +133,7 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
+    @Test(.timeLimit(.minutes(1))) func remoteFileLinkOpensAndKeepsItsWatchThroughBinding() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let log = CheckoutReadLog()
             let query = Fixture.query { await log.append($0) }
@@ -147,30 +147,26 @@ struct WorkCompanionTests {
             let view = WorkPage(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view, width: 644, height: 670)
             defer { window.contentView = nil }
-            try await host.waitForAX("Sources")
-            let listing = ServedRead.workspaceFilesLs(remote.value.id, machine: remote.machine,
-                                                      path: ".", cursor: nil, showIgnored: false)
-            #expect(await log.reads == [listing])
-            #expect(await transport.fileWatches.isEmpty)
-
+            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            #expect(await transport.fileWatches == [remote.value.id])
             try await transport.reportWorkspace(remote.value, on: remote.machine, for: work)
+            try await awaitWorkChange { workWindow.store.projection.workID(for: place) == work }
             try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
             #expect(await log.reads == [
-                listing,
                 .workspaceFileRead(remote.value.id, machine: remote.machine, path: Fixture.path, at: nil, maxBytes: 1_048_576)
             ])
             #expect(await transport.fileWatches == [remote.value.id])
         }
     }
 
-    @Test(arguments: [false, true])
-    func sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func sessionFilesAndPaletteUseTheReportedWorkspace(sessionBound: Bool, workspaceBound: Bool) async throws {
         try await withLiveFixture(query: Fixture.query()) { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
             let work = try #require(state.works.first)
             let session = try #require(state.unboundSessions.first)
-            let workspace = try #require(sessionBound ? state.unboundWorkspaces.first : work.workspaces.first)
+            let workspace = try #require(workspaceBound ? work.workspaces.first : state.unboundWorkspaces.first)
             let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
             try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
             if sessionBound { try await transport.bindSession(session.id, on: machine, to: work.workId) }
@@ -188,18 +184,14 @@ struct WorkCompanionTests {
                 #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: "Transport.swift", limit: 20))
                 return ReadOutput(#"{"paths":["Sources/Transport.swift"],"truncated":false}"#)
             }))
-            if workspace.workId == nil {
-                #expect(window.switcher.results.isEmpty)
-                #expect(await transport.fileWatches.isEmpty)
-                let chat = try await sessionActions(window, on: address.place, for: address)
+            window.switcher.commit(in: window)
+            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            #expect(await transport.fileWatches == [workspace.id])
+            let chat = try await sessionActions(window, on: address.place, for: address)
+            if !workspaceBound {
                 #expect(chat.openPage == nil && chat.readPage == nil)
-            } else {
-                window.switcher.commit(in: window)
-                try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
-                #expect(await transport.fileWatches == [workspace.id])
-                let chat = try await sessionActions(window, on: .workspace(machineId: machine, id: workspace.id), for: address)
-                #expect(chat.forkTurn == nil)
             }
+            if !sessionBound { #expect(chat.forkTurn == nil) }
         }
     }
 
@@ -235,7 +227,7 @@ struct WorkCompanionTests {
         #expect(tree.listings[""]?.value?.entries.map(\.path) == ["Sources", "README.md", "Package.swift"])
         await tree.toggle("Sources")
         let frame = try JSONDecoder().decode(TaskFilesRevision.self, from: Data("""
-            {"task_id":"work_review","machine_id":"home_studio","machine_label":null,
+            {"machine_id":"home_studio",
              "checkout":"path","revision":"1","scratch_files":[]}
             """.utf8))
         await tree.receive(.available(frame))
@@ -1009,7 +1001,7 @@ enum CompanionFixture {
                     <h2>Two viewers</h2>
                     <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
                     """
-                let file: [String: Any] = ["path": path, "issue_identifier": "LOO-12", "task_id": work.rawValue,
+                let file: [String: Any] = ["path": path, "data": NSNull(), "revision": "1", "read_only_reason": NSNull(),
                     "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
             case .workspaceFileRead(_, _, path, _, _):
@@ -1017,7 +1009,7 @@ enum CompanionFixture {
                     [["directory": ".git/loopflow-file-recovery/ab12/34cd", "changed": true, "message": $0]]
                 } ?? []
                 let file: [String: Any] = [
-                    "path": path, "issue_identifier": "Review", "task_id": work.rawValue,
+                    "path": path, "data": NSNull(), "revision": "1", "read_only_reason": NSNull(),
                     "content": source, "state": "text", "recoveries": recoveries, "size_bytes": source.utf8.count
                 ]
                 return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))

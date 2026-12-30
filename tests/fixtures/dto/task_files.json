@@ -78,8 +78,6 @@
     "head_commit": null
   },
   "file": {
-    "issue_identifier": "TEST-1",
-    "task_id": "00000000-0000-4000-8000-000000000004",
     "path": ".lf/scratch/notes.md",
     "content": "\ufeffnotes\r\n",
     "data": null,
@@ -96,8 +94,6 @@
     "read_only_reason": null
   },
   "image": {
-    "issue_identifier": "TEST-1",
-    "task_id": "00000000-0000-4000-8000-000000000004",
     "path": "icon.png",
     "content": null,
     "data": "iVBORw0KGgo=",
@@ -109,8 +105,6 @@
   },
   "save": {
     "file": {
-      "issue_identifier": "TEST-1",
-      "task_id": "00000000-0000-4000-8000-000000000004",
       "path": ".lf/scratch/notes.md",
       "content": "\ufeffnotes\r\n",
       "data": null,
@@ -148,9 +142,7 @@
     "next_cursor": null
   },
   "watch": {
-    "task_id": "00000000-0000-4000-8000-000000000004",
     "machine_id": "home_peer",
-    "machine_label": "mini",
     "checkout": "/peer/checkout",
     "revision": "r1",
     "scratch_files": [

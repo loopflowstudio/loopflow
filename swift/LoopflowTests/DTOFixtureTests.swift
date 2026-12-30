@@ -19,11 +19,16 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test func fileSnapshotNamesItsWork() throws {
+    @Test func workspaceFilesRequireEveryKeyIncludingNulls() throws {
         let files = try loadFixture("task_files.json")
-        let file = try #require(files["file"] as? [String: Any])
-        let snapshot = try JSONDecoder().decode(TaskFileSnapshot.self, from: JSONSerialization.data(withJSONObject: file))
-        #expect(snapshot.taskId == WorkId("00000000-0000-4000-8000-000000000004"))
+        for key in ["file", "image"] {
+            let file = try #require(files[key] as? [String: Any])
+            _ = try roundTrip(TaskFileSnapshot.self, file)
+            try requireKeys(TaskFileSnapshot.self, in: file, Array(file.keys))
+        }
+        let watch = try #require(files["watch"] as? [String: Any])
+        _ = try roundTrip(TaskFilesRevision.self, watch)
+        try requireKeys(TaskFilesRevision.self, in: watch, Array(watch.keys))
     }
 
     @Test func fileInventoryRequiresPathsAndTruncation() throws {

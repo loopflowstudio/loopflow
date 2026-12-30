@@ -239,7 +239,7 @@ struct WorkDesktopNavigationTests {
         let query = RegistryQuery(serve: { read in
             #expect(read == .workspaceFileRead(checkout.id, machine: local, path: path, at: nil, maxBytes: 1024))
             return ReadOutput("""
-                {"path":"\(path)","task_id":"\(owner.rawValue)","issue_identifier":"LOO-12",
+                {"path":"\(path)","data":null,"revision":"1","read_only_reason":null,
                  "state":"text","content":"demo","size_bytes":4,"recoveries":[]}
                 """)
         }, operate: { operation in
@@ -572,7 +572,7 @@ struct WorkDesktopNavigationTests {
                 default: throw RegistryQueryError("Unexpected path \(path)")
                 }
                 return ReadOutput("""
-                    {"path":"\(path)","issue_identifier":"Review","task_id":"work_review","state":"\(state.rawValue)",
+                    {"path":"\(path)","content":null,"data":null,"revision":null,"read_only_reason":null,"state":"\(state.rawValue)",
                      "recoveries":[],"size_bytes":0}
                     """)
             })

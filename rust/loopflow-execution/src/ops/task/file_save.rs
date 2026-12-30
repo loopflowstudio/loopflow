@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{
-    file_snapshot, git_output, task_error, validate_task_relative_path, workspace_checkout,
-    TaskFileSnapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES,
+    file_snapshot, git_output, task_error, validate_task_relative_path, TaskFileSnapshot,
+    TaskFileState, MAX_FILE_BYTES,
 };
 use crate::machine::files::{open_file, parent_directory};
 use crate::ops::error::OpsResult;
@@ -44,21 +44,20 @@ pub fn task_save(
     revision: &str,
     content: &str,
 ) -> OpsResult<TaskFileSave> {
-    let checkout = workspace_checkout(record)?;
-    save(TaskWorkspace::from(&checkout), path, revision, content)
+    save(&record.path, path, revision, content)
 }
 
-fn recovery_directory(workspace: TaskWorkspace<'_>) -> OpsResult<PathBuf> {
-    let git_dir = git_output(workspace.worktree, &["rev-parse", "--absolute-git-dir"])?;
+fn recovery_directory(worktree: &Path) -> OpsResult<PathBuf> {
+    let git_dir = git_output(worktree, &["rev-parse", "--absolute-git-dir"])?;
     Ok(Path::new(git_dir.trim()).join("loopflow-file-recovery"))
 }
 
-fn recovery_root(workspace: TaskWorkspace<'_>, path: &str) -> OpsResult<PathBuf> {
-    Ok(recovery_directory(workspace)?.join(hex::encode(Sha256::digest(path.as_bytes()))))
+fn recovery_root(worktree: &Path, path: &str) -> OpsResult<PathBuf> {
+    Ok(recovery_directory(worktree)?.join(hex::encode(Sha256::digest(path.as_bytes()))))
 }
 
-pub fn recoveries(workspace: TaskWorkspace<'_>, path: &str) -> OpsResult<Vec<TaskFileRecovery>> {
-    let root = recovery_root(workspace, path)?;
+pub fn recoveries(worktree: &Path, path: &str) -> OpsResult<Vec<TaskFileRecovery>> {
+    let root = recovery_root(worktree, path)?;
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -143,7 +142,7 @@ struct SaveTarget {
 }
 
 fn prepare_save(
-    workspace: TaskWorkspace<'_>,
+    worktree: &Path,
     path: &str,
     revision: &str,
     content: &str,
@@ -153,12 +152,12 @@ fn prepare_save(
         .components()
         .any(|part| part.as_os_str() == ".git")
     {
-        return Err(task_error("Git metadata is not an editable Task file"));
+        return Err(task_error("Git metadata is not editable"));
     }
     if content.len() > MAX_FILE_BYTES || content.contains('\0') {
         return Err(task_error("Save requires complete UTF-8 text at most 1 MB"));
     }
-    let current = file_snapshot(workspace, &path, None)?;
+    let current = file_snapshot(worktree, &path, None)?;
     if current.state != TaskFileState::Text || current.revision.as_deref() != Some(revision) {
         return Ok(SavePreparation::Changed(TaskFileSave {
             file: current,
@@ -167,12 +166,12 @@ fn prepare_save(
                 .into(),
         }));
     }
-    let (parent, name) = parent_directory(&File::open(workspace.worktree)?, Path::new(&path))?;
+    let (parent, name) = parent_directory(&File::open(worktree)?, Path::new(&path))?;
     let original = open_file(&parent, &name)?;
     let permissions = original.metadata()?.permissions();
     if revision_of(original)? != revision {
         return Ok(SavePreparation::Changed(TaskFileSave {
-            file: file_snapshot(workspace, &path, None)?,
+            file: file_snapshot(worktree, &path, None)?,
             published: false,
             message: "File changed before Save. Draft retained.".into(),
         }));
@@ -186,22 +185,17 @@ fn prepare_save(
     }))
 }
 
-fn save(
-    workspace: TaskWorkspace<'_>,
-    path: &str,
-    revision: &str,
-    content: &str,
-) -> OpsResult<TaskFileSave> {
+fn save(worktree: &Path, path: &str, revision: &str, content: &str) -> OpsResult<TaskFileSave> {
     let SaveTarget {
         path,
         parent,
         name,
         permissions,
-    } = match prepare_save(workspace, path, revision, content)? {
+    } = match prepare_save(worktree, path, revision, content)? {
         SavePreparation::Ready(target) => target,
         SavePreparation::Changed(result) => return Ok(result),
     };
-    let root = recovery_root(workspace, &path)?;
+    let root = recovery_root(worktree, &path)?;
     fs::create_dir_all(&root)?;
     let directory = root.join(format!(
         "{}-{}",
@@ -251,7 +245,7 @@ fn save(
     recovery.sync_all().map_err(after_exchange_error)?;
     // Saving inspects only this exchange, independent of retained history size.
     let retained = inspect_recovery(&directory, &path);
-    let mut file = file_snapshot(workspace, &path, None).map_err(|error| {
+    let mut file = file_snapshot(worktree, &path, None).map_err(|error| {
         task_error(format!(
             "Save exchanged files but readback failed: {error}. Inspect recovery at {}",
             directory.display()
@@ -297,27 +291,20 @@ mod tests {
     use std::path::Path;
 
     use super::{recoveries, save, BEFORE_EXCHANGE};
-    use crate::ops::task::{file_snapshot, git_output, TaskWorkspace};
-
-    use loopflow_model::id::WorkId;
+    use crate::ops::task::{file_snapshot, git_output};
 
     #[test]
     fn task_files_save_retains_late_descriptor_writes_and_refuses_stale_revision() {
         let repo = tempfile::tempdir().unwrap();
         git_output(repo.path(), &["init", "-q"]).unwrap();
-        let id = WorkId::new();
-        let workspace = TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &id,
-            worktree: repo.path(),
-        };
+        let worktree = repo.path();
         let path = repo.path().join("notes.txt");
         fs::write(&path, "\u{feff}notes\r\n").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-        let original = file_snapshot(workspace, "notes.txt", None).unwrap();
+        let original = file_snapshot(worktree, "notes.txt", None).unwrap();
         let mut writer = OpenOptions::new().write(true).open(&path).unwrap();
         let saved = save(
-            workspace,
+            worktree,
             "notes.txt",
             original.revision.as_ref().unwrap(),
             "\u{feff}draft\r\n",
@@ -343,11 +330,11 @@ mod tests {
             "late writer\n"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}draft\r\n");
-        assert!(recoveries(workspace, "notes.txt").unwrap()[0].changed);
+        assert!(recoveries(worktree, "notes.txt").unwrap()[0].changed);
         fs::write(directory.parent().unwrap().join(".DS_Store"), "finder").unwrap();
-        assert_eq!(recoveries(workspace, "notes.txt").unwrap().len(), 1);
+        assert_eq!(recoveries(worktree, "notes.txt").unwrap().len(), 1);
         let refused = save(
-            workspace,
+            worktree,
             "notes.txt",
             original.revision.as_ref().unwrap(),
             "stale",
@@ -366,15 +353,10 @@ mod tests {
         for schedule in ["in_place", "atomic", "delete", "rename", "symlink"] {
             let repo = tempfile::tempdir().unwrap();
             git_output(repo.path(), &["init", "-q"]).unwrap();
-            let id = WorkId::new();
-            let workspace = TaskWorkspace {
-                issue_identifier: "TEST-1",
-                task_id: &id,
-                worktree: repo.path(),
-            };
+            let worktree = repo.path();
             let path = repo.path().join("notes.txt");
             fs::write(&path, "original").unwrap();
-            let original = file_snapshot(workspace, "notes.txt", None).unwrap();
+            let original = file_snapshot(worktree, "notes.txt", None).unwrap();
             let root = repo.path().to_owned();
             BEFORE_EXCHANGE.with(|hook| {
                 *hook.borrow_mut() = Some(Box::new(move || {
@@ -397,12 +379,12 @@ mod tests {
                 }))
             });
             let result = save(
-                workspace,
+                worktree,
                 "notes.txt",
                 original.revision.as_ref().unwrap(),
                 "draft",
             );
-            let recovered = recoveries(workspace, "notes.txt").unwrap();
+            let recovered = recoveries(worktree, "notes.txt").unwrap();
             assert_eq!(recovered.len(), 1);
             assert!(recovered[0].changed);
             let directory = Path::new(&recovered[0].directory);
@@ -447,26 +429,21 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         git_output(repo.path(), &["init", "-q"]).unwrap();
-        let id = WorkId::new();
-        let workspace = TaskWorkspace {
-            issue_identifier: "TEST-1",
-            task_id: &id,
-            worktree: repo.path(),
-        };
+        let worktree = repo.path();
         fs::write(outside.path().join("notes"), "external").unwrap();
         symlink(outside.path(), repo.path().join("link")).unwrap();
-        assert!(save(workspace, "link/notes", "revision", "draft").is_err());
+        assert!(save(worktree, "link/notes", "revision", "draft").is_err());
         assert_eq!(
             fs::read_to_string(outside.path().join("notes")).unwrap(),
             "external"
         );
         fs::write(repo.path().join("binary"), [0, 255]).unwrap();
         assert!(
-            !save(workspace, "binary", "revision", "draft")
+            !save(worktree, "binary", "revision", "draft")
                 .unwrap()
                 .published
         );
         assert_eq!(fs::read(repo.path().join("binary")).unwrap(), [0, 255]);
-        assert!(save(workspace, ".git/config", "revision", "draft").is_err());
+        assert!(save(worktree, ".git/config", "revision", "draft").is_err());
     }
 }

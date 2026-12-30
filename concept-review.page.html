@@ -1,145 +1,107 @@
 <h1>Concept review: where a Task selector stops being a string</h1>
 
 <p>
-  Area: the three CLI entries that still hand a selector string to
+  Area: the three CLI entries that handed a selector string to
   <code>loopflow-execution</code> through <code>TaskLookup</code> —
   <code>lf work move</code>, <code>lf session send --task</code>, and the Task source an SSH
   forward carries. Setup: one laptop and one always-on Machine, a Task moving between them.
-  This is a plan review; no code exists on the branch yet. <code>.lf/scratch/plan.md</code> is
-  already updated with everything below.
+  Built review of <code>20a9e7140</code>. The code matches the plan; nothing blocks.
 </p>
 
 <h2>Domain vs code</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
+    <tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A Task has one ID. A selector (prefix, tracker label, tracker UUID) is something a person types, and it ends at the command line.</td>
-      <td><code>TaskLookup::Selector(&amp;str)</code> crosses into <code>work_move::move_task</code> and <code>packet::send_task</code>.</td>
-      <td>Mismatch. The plan removes it. Correct.</td>
+      <td><code>move_task</code>, <code>relay_task</code>, <code>packet::send_task</code> and <code>task_source</code> take <code>&amp;WorkId</code>. <code>git grep TaskLookup</code> finds nothing.</td>
+      <td>Matches.</td>
     </tr>
     <tr>
       <td>"Which Work does this operation address?" The Work may live only on a peer.</td>
-      <td><code>work_route::addressed_work</code>: local registry, else a parsed ID, else <code>NotFound</code>.</td>
-      <td>Matches. Right owner for move and send.</td>
+      <td><code>work_route::addressed_work</code>, called at <code>mutation.rs:350</code> and <code>session.rs:490</code>, alongside the existing <code>WorkChanges</code> and <code>WorkDiff</code> entries.</td>
+      <td>Matches. One owner, four callers.</td>
     </tr>
     <tr>
       <td>"Which Task saved on this Machine does this selector name, if any?"</td>
-      <td><code>machine::task::resolve_task_id(store, selector, None)</code> → <code>Option&lt;WorkId&gt;</code>. Already what <code>work_route::resolve</code> uses.</td>
-      <td>Matches. The plan did not use it for the SSH source; see below.</td>
+      <td><code>ssh.rs::forwarded_source</code> asks <code>machine::task::resolve_task_id(&amp;store, selector, None)</code> only when no route exists.</td>
+      <td>Matches. No error code is inspected.</td>
     </tr>
     <tr>
       <td>A repository root is not a Task.</td>
-      <td>Filtered in three places: <code>TaskLookup::resolve</code>, <code>is_routable_task</code>, <code>task_candidates_in</code>.</td>
-      <td>Split owner. Deferred.</td>
+      <td><code>find_task</code>'s filter, <code>is_routable_task</code>, and the candidates SQL.</td>
+      <td>Still three spellings. Deferred.</td>
     </tr>
   </tbody>
 </table>
 
+<h2>Review targets</h2>
 <p>
-  The plan's probe holds. <code>task_by_issue</code> and <code>resolve_task_id(selector, None)</code>
-  both call <code>resolve_task_id_in(&amp;snapshot, selector, None, None)</code>, so a tracker label
-  shared across two repositories fails the same way on both paths, and neither picks a winner.
+  <code>plan.md</code> carries no <code>## Review targets</code>; the plan review applied its
+  fixes to the plan directly. Checked against the plan's outcome instead:
 </p>
+<ul>
+  <li><strong>Met.</strong> <code>TaskLookup</code> is deleted, with its imports in <code>work_move.rs</code>, <code>packet.rs</code>, <code>ssh.rs</code>, <code>write.rs</code>.</li>
+  <li><strong>Met.</strong> <code>lf work move</code> and <code>lf session send --task</code> resolve once at entry through <code>addressed_work</code>.</li>
+  <li><strong>Met.</strong> The SSH source takes the route's <code>task_id</code>, else the local resolver, in one private function with its own test.</li>
+  <li><strong>Met.</strong> The cross-repository tie is pinned on what ships: <code>addressed_work</code> and <code>forwarded_source</code> both refuse a shared label, each exact ID still resolves, and a route wins over the selector.</li>
+  <li><strong>Met.</strong> <code>task_move_carries_ownership_graph_and_session</code> now moves by tracker label through <code>lf work move … --to</code>, so the entry resolver is exercised end to end.</li>
+</ul>
 
-<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="799-806"></lf-file>
-<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="841-854"></lf-file>
-
-<h2>Biggest mismatch: the SSH source asked the wrong resolver</h2>
-
-<p>
-  The plan as written sent all three sites through <code>addressed_work</code>. Two of them
-  address Work. The third does not: it asks whether a Task <em>saved here</em> has a checkout
-  whose commit must be pushed before the command leaves. <code>addressed_work</code> answers a
-  wider question, so the plan had to undo two of its three outcomes at the call site.
-</p>
-
-<lf-file path="rust/loopflow/src/lf/commands/work_route.rs" lines="110-125"></lf-file>
+<h2>Biggest mismatch, now closed: one enum answered two questions</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <h4>Plan before this review (proposed, not code)</h4>
-    <pre><code>let work = match &amp;work_route {
-    Some(route) =&gt; Some(route.task_id.clone()),
-    None =&gt; match cli.task.as_deref().map(addressed_work) {
-        Some(Ok(work)) =&gt; Some(work),   // may be an ID no Task here has
-        Some(Err(e)) if is_not_found(&amp;e) =&gt; None,   // raised to be caught
-        Some(Err(e)) =&gt; return Err(e),
-        None =&gt; None,
-    },
-};</code></pre>
-    <p>
-      An unknown tracker label raises <code>NotFound</code> and is caught one line later. An
-      unknown full ID comes back as <code>Ok</code> and <code>task_source</code> then finds
-      nothing. Two routes to the same "no source".
-    </p>
+    <h4>Before: execution chose how to look a Task up</h4>
+    <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-76" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <h4>Plan after this review (proposed, not code)</h4>
-    <pre><code>let work = match (&amp;work_route, cli.task.as_deref()) {
-    (Some(route), _) =&gt; Some(route.task_id.clone()),
-    (None, Some(selector)) =&gt; read_registry()?
-        .map(|store| resolve_task_id(&amp;store, selector, None))
-        .transpose()?
-        .flatten(),
-    (None, None) =&gt; None,
-};</code></pre>
-    <p>
-      One question, one <code>Option</code>. Ambiguity and an unreadable registry still stop the
-      forward, exactly as <code>TaskLookup::Selector</code> does today. No error code is inspected.
-    </p>
+    <h4>After: execution loads one ID</h4>
+    <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-60"></lf-file>
   </div>
 </lf-component>
 
-<p>The resolver it now uses already exists and already has this shape:</p>
-<lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="218-235"></lf-file>
+<p>The SSH source keeps its own question, in one place:</p>
+<lf-diff path="rust/loopflow/src/lf/commands/ssh.rs" lines="366-388">
+  <lf-note line="376">An absent registry, an unknown label and a remote-only selector all mean "no source"; SSH proceeds. Ambiguity still stops the forward.</lf-note>
+</lf-diff>
 
-<p>What is being deleted, for reference:</p>
-<lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="39-76"></lf-file>
-<lf-file path="rust/loopflow/src/lf/commands/ssh.rs" lines="144-156"></lf-file>
+<p>The two addressed-Work entries:</p>
+<lf-diff path="rust/loopflow/src/lf/commands/mutation.rs"></lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/session.rs"></lf-diff>
 
 <p>
-  What someone sees: nothing changes. A dirty local checkout still stops
-  <code>lf --work INF-123 --machine mini …</code> with "commit and push it", and a selector this
-  laptop has never heard of still forwards. This departs from the Task brief's wording ("onto
-  addressed_work" for all three), recorded in <code>.lf/scratch/questions.md</code>; swapping back
-  is one call and one match arm.
-</p>
-
-<h2>Review targets</h2>
-<p>
-  <code>plan.md</code> had no <code>## Review targets</code> section. None added: nothing is
-  built, and the conceptual fix was applied to the plan directly.
+  What someone sees: <code>lf work move INF-123 --to mini</code> behaves as before. The one visible
+  change is <code>lf work move NOPE-1 --to mini</code>, which now says
+  <code>Work NOPE-1 was not found</code> rather than <code>no Task NOPE-1 on this Machine</code>.
 </p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. SSH source resolves through the local resolver, not addressed_work" recommendation="Fix here">
-  <p><strong>This work. Applied to plan.md.</strong> Site 3, the noun inventory, pass step 3 and the title now name <code>machine::task::resolve_task_id</code>. The two-arm choice goes in one private <code>ssh.rs</code> function so it can be tested without <code>run_with_io</code>.</p>
+<p>None meets the bar for another pass. All are in <code>plan.md</code> under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+
+<lf-component name="decision" id="f1" title="1. Does the SSH --task fallback reach anything at all?" recommendation="File Task">
+  <p><strong>Separate outcome, small. Note until a real case is run.</strong> <code>work_route::resolve(cli)</code> already resolves <code>cli.task</code> for every command <code>launch_task</code> admits. The <code>(None, Some(selector))</code> arm fires only for <code>Open</code>, <code>Page</code>, <code>Session Transcript</code>, <code>Task Admit</code>, <code>Steer</code> whose target equals <code>cli.task</code>, and a selector found outside a <code>--repository</code> scope. If none needs <code>LF_TASK_SOURCE</code> at the destination, the arm and its selector parameter go. Needs one real forwarded command per case first.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. The agreement test compared a function with itself" recommendation="Fix here">
-  <p><strong>This work. Applied to plan.md.</strong> The plan asked for a test asserting that <code>addressed_work</code> and <code>get_task_by_issue</code> agree on cross-repository ties. Once <code>TaskLookup</code> is gone, the move path no longer calls <code>get_task_by_issue</code>, so that test would guard nothing that ships. Replaced with: <code>addressed_work</code> returns the ambiguity error for a shared label and still resolves each exact ID. <code>children_tests.rs</code> already pins the storage rule.</p>
+<lf-component name="decision" id="f2" title="2. Repository-root exclusion has three spellings" recommendation="File Task">
+  <p><strong>Separate outcome, small.</strong> One storage read returning only Tasks would take the filter out of <code>machine::task::find_task</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Does the SSH --task fallback reach anything at all?" recommendation="File Task">
-  <p><strong>Separate outcome, small. Note until a real case is run.</strong> <code>work_route::resolve(cli)</code> already resolves <code>cli.task</code> for every command <code>launch_task</code> admits. The fallback fires only for <code>Open</code>, <code>Page</code>, <code>Session Transcript</code>, <code>Task Admit</code>, <code>Steer</code> whose target equals <code>cli.task</code>, and a selector found outside a <code>--repository</code> scope. If none of those needs <code>LF_TASK_SOURCE</code> at the destination, the fallback goes and the source comes from the route alone. Deleting it changes what a forwarded command carries, so it needs one real forwarded command per case first.</p>
+<lf-component name="decision" id="f3" title="3. Unknown label on lf work move changes its sentence" recommendation="Drop">
+  <p><strong>This work, accepted.</strong> One line in the PR body. An unknown full ID keeps the old sentence.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Repository-root exclusion has three spellings" recommendation="File Task">
-  <p><strong>Separate outcome, small.</strong> <code>find_task</code>'s filter, <code>SqliteStore::is_routable_task</code>, and the candidates SQL each say "a root row is not a Task". One storage read returning only Tasks would take the filter out of <code>machine::task</code>.</p>
+<lf-component name="decision" id="f4" title="4. get_task_by_issue still takes selectors inside execution" recommendation="Drop">
+  <p><strong>Note. Separate outcome, large.</strong> 43 references across tracker, linear, pause, auto and run. This work closes the move path only.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. lf work move with an unknown label changes its sentence" recommendation="Drop">
-  <p><strong>This work, accepted.</strong> <code>lf work move NOPE-1 --machine mini</code> prints <code>Work NOPE-1 was not found</code> (structured <code>NotFound</code>) instead of <code>no Task NOPE-1 on this Machine</code>. An unknown full ID keeps the old sentence. No test or script matches the old text. One line in the PR body.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. get_task_by_issue still takes selectors inside execution" recommendation="Drop">
-  <p><strong>Note. Separate outcome, large.</strong> About forty call sites across tracker, linear, pause, auto and run. This plan closes the move path, which is what the brief asked for. Nothing here commits to a direction on the rest.</p>
+<lf-component name="decision" id="f5" title="5. session send opens the registry twice" recommendation="Drop">
+  <p><strong>Note.</strong> <code>open_shared_store</code> then <code>addressed_work</code>'s read-only open. Resolving on the open store would save one open and fork the entry rule. Keep <code>addressed_work</code>.</p>
 </lf-component>
 
 <h2>Irreversible choices</h2>
-<p>None. No schema, wire, or protocol change; every item above can be undone by a later diff.</p>
+<p>None. No schema, wire, or protocol change.</p>

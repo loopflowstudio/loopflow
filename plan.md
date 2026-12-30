@@ -82,6 +82,8 @@ No schema migrations or wire DTO changes.
 
 Pass 1 complete in 20a9e7140. Move and send use addressed_work, SSH resolves optional local sources, and TaskLookup is gone. All 20 focused tests passed, including the short-selector move in the integration test target.
 
+Built concept review of 20a9e7140: code matches this plan at every call site; no review targets raised. Page: `.lf/scratch/concept-review.html`.
+
 ## Deferred findings
 
 For `ship-review`; none blocks this outcome.

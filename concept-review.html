@@ -1154,251 +1154,218 @@ button.lf-mark-number {
 <h1>Concept review: where a Task selector stops being a string</h1>
 
 <p>
-  Area: the three CLI entries that still hand a selector string to
+  Area: the three CLI entries that handed a selector string to
   <code>loopflow-execution</code> through <code>TaskLookup</code> —
   <code>lf work move</code>, <code>lf session send --task</code>, and the Task source an SSH
   forward carries. Setup: one laptop and one always-on Machine, a Task moving between them.
-  This is a plan review; no code exists on the branch yet. <code>.lf/scratch/plan.md</code> is
-  already updated with everything below.
+  Built review of <code>20a9e7140</code>. The code matches the plan; nothing blocks.
 </p>
 
 <h2>Domain vs code</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
+    <tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A Task has one ID. A selector (prefix, tracker label, tracker UUID) is something a person types, and it ends at the command line.</td>
-      <td><code>TaskLookup::Selector(&amp;str)</code> crosses into <code>work_move::move_task</code> and <code>packet::send_task</code>.</td>
-      <td>Mismatch. The plan removes it. Correct.</td>
+      <td><code>move_task</code>, <code>relay_task</code>, <code>packet::send_task</code> and <code>task_source</code> take <code>&amp;WorkId</code>. <code>git grep TaskLookup</code> finds nothing.</td>
+      <td>Matches.</td>
     </tr>
     <tr>
       <td>"Which Work does this operation address?" The Work may live only on a peer.</td>
-      <td><code>work_route::addressed_work</code>: local registry, else a parsed ID, else <code>NotFound</code>.</td>
-      <td>Matches. Right owner for move and send.</td>
+      <td><code>work_route::addressed_work</code>, called at <code>mutation.rs:350</code> and <code>session.rs:490</code>, alongside the existing <code>WorkChanges</code> and <code>WorkDiff</code> entries.</td>
+      <td>Matches. One owner, four callers.</td>
     </tr>
     <tr>
       <td>"Which Task saved on this Machine does this selector name, if any?"</td>
-      <td><code>machine::task::resolve_task_id(store, selector, None)</code> → <code>Option&lt;WorkId&gt;</code>. Already what <code>work_route::resolve</code> uses.</td>
-      <td>Matches. The plan did not use it for the SSH source; see below.</td>
+      <td><code>ssh.rs::forwarded_source</code> asks <code>machine::task::resolve_task_id(&amp;store, selector, None)</code> only when no route exists.</td>
+      <td>Matches. No error code is inspected.</td>
     </tr>
     <tr>
       <td>A repository root is not a Task.</td>
-      <td>Filtered in three places: <code>TaskLookup::resolve</code>, <code>is_routable_task</code>, <code>task_candidates_in</code>.</td>
-      <td>Split owner. Deferred.</td>
+      <td><code>find_task</code>'s filter, <code>is_routable_task</code>, and the candidates SQL.</td>
+      <td>Still three spellings. Deferred.</td>
     </tr>
   </tbody>
 </table>
 
+<h2>Review targets</h2>
 <p>
-  The plan's probe holds. <code>task_by_issue</code> and <code>resolve_task_id(selector, None)</code>
-  both call <code>resolve_task_id_in(&amp;snapshot, selector, None, None)</code>, so a tracker label
-  shared across two repositories fails the same way on both paths, and neither picks a winner.
+  <code>plan.md</code> carries no <code>## Review targets</code>; the plan review applied its
+  fixes to the plan directly. Checked against the plan's outcome instead:
 </p>
+<ul>
+  <li><strong>Met.</strong> <code>TaskLookup</code> is deleted, with its imports in <code>work_move.rs</code>, <code>packet.rs</code>, <code>ssh.rs</code>, <code>write.rs</code>.</li>
+  <li><strong>Met.</strong> <code>lf work move</code> and <code>lf session send --task</code> resolve once at entry through <code>addressed_work</code>.</li>
+  <li><strong>Met.</strong> The SSH source takes the route's <code>task_id</code>, else the local resolver, in one private function with its own test.</li>
+  <li><strong>Met.</strong> The cross-repository tie is pinned on what ships: <code>addressed_work</code> and <code>forwarded_source</code> both refuse a shared label, each exact ID still resolves, and a route wins over the selector.</li>
+  <li><strong>Met.</strong> <code>task_move_carries_ownership_graph_and_session</code> now moves by tracker label through <code>lf work move … --to</code>, so the entry resolver is exercised end to end.</li>
+</ul>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:799-806</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="799"><td class="lf-ln lf-ln-single">799</td><td>    pub fn task_by_issue(&amp;self, issue: &amp;str) -&gt; StoreResult&lt;Option&lt;Task&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="800"><td class="lf-ln lf-ln-single">800</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>        let snapshot = conn.savepoint()?;</td></tr>
-<tr class="lf-code-row" data-line="802"><td class="lf-ln lf-ln-single">802</td><td>        match resolve_task_id_in(&amp;snapshot, issue, None, None)? {</td></tr>
-<tr class="lf-code-row" data-line="803"><td class="lf-ln lf-ln-single">803</td><td>            Some(id) =&gt; task_on(&amp;snapshot, &amp;id),</td></tr>
-<tr class="lf-code-row" data-line="804"><td class="lf-ln lf-ln-single">804</td><td>            None =&gt; Ok(None),</td></tr>
-<tr class="lf-code-row" data-line="805"><td class="lf-ln lf-ln-single">805</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="806"><td class="lf-ln lf-ln-single">806</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:841-854</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="841"><td class="lf-ln lf-ln-single">841</td><td>    pub fn resolve_task_id(</td></tr>
-<tr class="lf-code-row" data-line="842"><td class="lf-ln lf-ln-single">842</td><td>        &amp;self,</td></tr>
-<tr class="lf-code-row" data-line="843"><td class="lf-ln lf-ln-single">843</td><td>        issue: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="844"><td class="lf-ln lf-ln-single">844</td><td>        scope: Option&lt;&amp;TaskRepositoryScope&gt;,</td></tr>
-<tr class="lf-code-row" data-line="845"><td class="lf-ln lf-ln-single">845</td><td>    ) -&gt; StoreResult&lt;Option&lt;WorkId&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="846"><td class="lf-ln lf-ln-single">846</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="847"><td class="lf-ln lf-ln-single">847</td><td>        let snapshot = conn.savepoint()?;</td></tr>
-<tr class="lf-code-row" data-line="848"><td class="lf-ln lf-ln-single">848</td><td>        resolve_task_id_in(</td></tr>
-<tr class="lf-code-row" data-line="849"><td class="lf-ln lf-ln-single">849</td><td>            &amp;snapshot,</td></tr>
-<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>            issue,</td></tr>
-<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td>            scope.map(|scope| scope.matching.as_slice()),</td></tr>
-<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td>            scope.map(|scope| scope.saved.as_slice()),</td></tr>
-<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<h2>Biggest mismatch: the SSH source asked the wrong resolver</h2>
-
-<p>
-  The plan as written sent all three sites through <code>addressed_work</code>. Two of them
-  address Work. The third does not: it asks whether a Task <em>saved here</em> has a checkout
-  whose commit must be pushed before the command leaves. <code>addressed_work</code> answers a
-  wider question, so the plan had to undo two of its three outcomes at the call site.
-</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:110-125</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>/// The Work a Task selector names, for an operation addressed by its ID.</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>pub fn addressed_work(selector: &amp;str) -&gt; Result&lt;WorkId&gt; {</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    // A bare UUID can name a tracker issue whose local ID has a task_ prefix.</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    if let Some(store) = read_registry()? {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        if let Some(work) = store.resolve_task_id(selector, None)? {</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            return Ok(work);</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    // A peer may know Work that has not synced here yet.</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    WorkId::parse(selector).map_err(|_| {</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        loopflow_execution::engine::Error::new(</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>            loopflow_execution::engine::ErrorCode::NotFound,</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            format!(&quot;Work {selector} was not found&quot;),</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        .into()</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    })</td></tr>
-</tbody></table></div></div>
+<h2>Biggest mismatch, now closed: one enum answered two questions</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Plan before this review (proposed, not code)</h4>
-    <pre><code>let work = match &amp;work_route {
-    Some(route) =&gt; Some(route.task_id.clone()),
-    None =&gt; match cli.task.as_deref().map(addressed_work) {
-        Some(Ok(work)) =&gt; Some(work),   // may be an ID no Task here has
-        Some(Err(e)) if is_not_found(&amp;e) =&gt; None,   // raised to be caught
-        Some(Err(e)) =&gt; return Err(e),
-        None =&gt; None,
-    },
-};</code></pre>
-    <p>
-      An unknown tracker label raises <code>NotFound</code> and is caught one line later. An
-      unknown full ID comes back as <code>Ok</code> and <code>task_source</code> then finds
-      nothing. Two routes to the same "no source".
-    </p>
+    <h4>Before: execution chose how to look a Task up</h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:39-76 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-single">39</td><td>/// CLI selection ends once routing has identified a Task.</td></tr>
+<tr class="lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-single">40</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
+<tr class="lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-single">41</td><td>pub enum TaskLookup&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-single">42</td><td>    Selector(&amp;&#39;a str),</td></tr>
+<tr class="lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-single">43</td><td>    Exact(&amp;&#39;a WorkId),</td></tr>
+<tr class="lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-single">44</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="45"><td class="lf-ln lf-ln-single">45</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-single">46</td><td>impl TaskLookup&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-single">47</td><td>    pub(crate) async fn require(self, store: &amp;crate::store::Store) -&gt; Result&lt;Task&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="48"><td class="lf-ln lf-ln-single">48</td><td>        self.resolve(store).await?.with_context(|| {</td></tr>
+<tr class="lf-code-row" data-old-line="49"><td class="lf-ln lf-ln-single">49</td><td>            let name = match self {</td></tr>
+<tr class="lf-code-row" data-old-line="50"><td class="lf-ln lf-ln-single">50</td><td>                Self::Selector(selector) =&gt; selector,</td></tr>
+<tr class="lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-single">51</td><td>                Self::Exact(id) =&gt; id.as_str(),</td></tr>
+<tr class="lf-code-row" data-old-line="52"><td class="lf-ln lf-ln-single">52</td><td>            };</td></tr>
+<tr class="lf-code-row" data-old-line="53"><td class="lf-ln lf-ln-single">53</td><td>            format!(&quot;no Task {name} on this Machine&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-single">54</td><td>        })</td></tr>
+<tr class="lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-single">55</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-single">56</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-single">57</td><td>    async fn resolve(self, store: &amp;crate::store::Store) -&gt; StoreResult&lt;Option&lt;Task&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-single">58</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-single">59</td><td>            Self::Selector(selector) =&gt; store.get_task_by_issue(selector).await,</td></tr>
+<tr class="lf-code-row" data-old-line="60"><td class="lf-ln lf-ln-single">60</td><td>            Self::Exact(id) =&gt; Ok(store</td></tr>
+<tr class="lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-single">61</td><td>                .get_task(id)</td></tr>
+<tr class="lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-single">62</td><td>                .await?</td></tr>
+<tr class="lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-single">63</td><td>                .filter(|task| task.id.as_str() != task.repository_id.as_str())),</td></tr>
+<tr class="lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-single">64</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-single">66</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-single">67</td><td>    pub async fn source(self) -&gt; Result&lt;Option&lt;TaskSource&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-single">68</td><td>        let Some(store) = crate::store::open_existing_store().await? else {</td></tr>
+<tr class="lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-single">69</td><td>            return Ok(None);</td></tr>
+<tr class="lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-single">70</td><td>        };</td></tr>
+<tr class="lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-single">71</td><td>        let Some(task) = self.resolve(&amp;store).await? else {</td></tr>
+<tr class="lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-single">72</td><td>            return Ok(None);</td></tr>
+<tr class="lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-single">73</td><td>        };</td></tr>
+<tr class="lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-single">74</td><td>        Ok(TaskSource::from_task(task)?)</td></tr>
+<tr class="lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-single">75</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-single">76</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Plan after this review (proposed, not code)</h4>
-    <pre><code>let work = match (&amp;work_route, cli.task.as_deref()) {
-    (Some(route), _) =&gt; Some(route.task_id.clone()),
-    (None, Some(selector)) =&gt; read_registry()?
-        .map(|store| resolve_task_id(&amp;store, selector, None))
-        .transpose()?
-        .flatten(),
-    (None, None) =&gt; None,
-};</code></pre>
-    <p>
-      One question, one <code>Option</code>. Ambiguity and an unreadable registry still stop the
-      forward, exactly as <code>TaskLookup::Selector</code> does today. No error code is inspected.
-    </p>
+    <h4>After: execution loads one ID</h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:39-60</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>async fn find_task(store: &amp;crate::store::Store, work: &amp;WorkId) -&gt; StoreResult&lt;Option&lt;Task&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    Ok(store</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        .get_task(work)</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        .await?</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        .filter(|task| task.id.as_str() != task.repository_id.as_str()))</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td></td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>pub(crate) async fn require_task(store: &amp;crate::store::Store, work: &amp;WorkId) -&gt; Result&lt;Task&gt; {</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    find_task(store, work)</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        .await?</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        .with_context(|| format!(&quot;no Task {work} on this Machine&quot;))</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td></td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>pub async fn task_source(work: &amp;WorkId) -&gt; Result&lt;Option&lt;TaskSource&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    let Some(store) = crate::store::open_existing_store().await? else {</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    let Some(task) = find_task(&amp;store, work).await? else {</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    Ok(TaskSource::from_task(task)?)</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>The resolver it now uses already exists and already has this shape:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:218-235</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>pub fn resolve_task_id(</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    selector: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>    repo: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>) -&gt; Result&lt;Option&lt;WorkId&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>    let task = crate::store::children::resolve_task_id(store, selector, repo)?;</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>    if let Some(repo) = repo.filter(|_| task.is_none()) {</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        anyhow::ensure!(</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>            crate::store::children::resolve_task_id(store, selector, None)?.is_none(),</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>            &quot;Task {selector} does not belong to selected repository {repo}&quot;</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    Ok(task)</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td></td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>pub fn read_registry() -&gt; Result&lt;Option&lt;SqliteStore&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>    Ok(crate::store::read_existing_registry()?.map(|store| store.sqlite))</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>}</td></tr>
+<p>The SSH source keeps its own question, in one place:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/ssh.rs</span><span class="lf-codeblock-range">:366-388</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -372,6 +366,26 @@ pub(super) fn run_with_io(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="372" data-line="366"><td class="lf-ln lf-ln-old">372</td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="373" data-line="367"><td class="lf-ln lf-ln-old">373</td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="374" data-line="368"><td class="lf-ln lf-ln-old">374</td><td class="lf-ln lf-ln-new">368</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="369"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">369</td><td class="lf-sign">+</td><td>fn forwarded_source(</td></tr>
+<tr class="lf-add lf-code-row" data-line="370"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">370</td><td class="lf-sign">+</td><td>    route: Option&lt;&amp;TaskExecutionRoute&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="371"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">371</td><td class="lf-sign">+</td><td>    selector: Option&lt;&amp;str&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="372"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">372</td><td class="lf-sign">+</td><td>) -&gt; anyhow::Result&lt;Option&lt;TaskSource&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="373"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">373</td><td class="lf-sign">+</td><td>    let work = match (route, selector) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="374"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">374</td><td class="lf-sign">+</td><td>        (Some(route), _) =&gt; route.task_id.clone(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="375"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">375</td><td class="lf-sign">+</td><td>        (None, Some(selector)) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="376"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">376</td><td class="lf-sign">+</td><td>            let Some(store) = task::read_registry()? else {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">An absent registry, an unknown label and a remote-only selector all mean "no source"; SSH proceeds. Ambiguity still stops the forward.</td></tr>
+<tr class="lf-add lf-code-row" data-line="377"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">377</td><td class="lf-sign">+</td><td>                return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="378"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">378</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-add lf-code-row" data-line="379"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">379</td><td class="lf-sign">+</td><td>            let Some(work) = task::resolve_task_id(&amp;store, selector, None)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="380"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">380</td><td class="lf-sign">+</td><td>                return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="381"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">381</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-add lf-code-row" data-line="382"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">382</td><td class="lf-sign">+</td><td>            work</td></tr>
+<tr class="lf-add lf-code-row" data-line="383"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="384"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign">+</td><td>        (None, None) =&gt; return Ok(None),</td></tr>
+<tr class="lf-add lf-code-row" data-line="385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>    loopflow_execution::runtime::block_on(task::task_source(&amp;work))</td></tr>
+<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="375" data-line="389"><td class="lf-ln lf-ln-old">375</td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign"> </td><td>/// A Session `target` prepared, its viewer command reaching it over SSH.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="376" data-line="390"><td class="lf-ln lf-ln-old">376</td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign"> </td><td>fn viewed_remotely(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="377" data-line="391"><td class="lf-ln lf-ln-old">377</td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign"> </td><td>    mut record: SessionRecord,</td></tr>
 </tbody></table></div></div>
 
-<p>What is being deleted, for reference:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:39-76</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>/// CLI selection ends once routing has identified a Task.</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>pub enum TaskLookup&lt;&#39;a&gt; {</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    Selector(&amp;&#39;a str),</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    Exact(&amp;&#39;a WorkId),</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td></td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>impl TaskLookup&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    pub(crate) async fn require(self, store: &amp;crate::store::Store) -&gt; Result&lt;Task&gt; {</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        self.resolve(store).await?.with_context(|| {</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            let name = match self {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                Self::Selector(selector) =&gt; selector,</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                Self::Exact(id) =&gt; id.as_str(),</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            format!(&quot;no Task {name} on this Machine&quot;)</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td></td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    async fn resolve(self, store: &amp;crate::store::Store) -&gt; StoreResult&lt;Option&lt;Task&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        match self {</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            Self::Selector(selector) =&gt; store.get_task_by_issue(selector).await,</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            Self::Exact(id) =&gt; Ok(store</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                .get_task(id)</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                .await?</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                .filter(|task| task.id.as_str() != task.repository_id.as_str())),</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td></td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    pub async fn source(self) -&gt; Result&lt;Option&lt;TaskSource&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        let Some(store) = crate::store::open_existing_store().await? else {</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        let Some(task) = self.resolve(&amp;store).await? else {</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        Ok(TaskSource::from_task(task)?)</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>}</td></tr>
+<p>The two addressed-Work entries:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/mutation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/mutation.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -347,8 +347,9 @@ fn task(repo: &amp;Path, command: &amp;TaskCommand, io: &amp;mut CommandIo&lt;&#39;_&gt;, json: bool)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="347" data-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign"> </td><td>            super::work::print(&amp;work, json, io)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td>        TaskCommand::Move { issue, machine, .. } =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>            let work = super::work_route::addressed_work(issue)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="350" data-line="351"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign"> </td><td>            let ownership = loopflow_execution::ops::work_move::move_task(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="351"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                loopflow_execution::machine::task::TaskLookup::Selector(issue),</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>                &amp;work,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="352" data-line="353"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign"> </td><td>                machine,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="353" data-line="354"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign"> </td><td>                None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="354" data-line="355"><td class="lf-ln lf-ln-old">354</td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign"> </td><td>                super::write::continue_work,</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/ssh.rs</span><span class="lf-codeblock-range">:144-156</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    let source = if preview || resident_operation || cli.remote_repo.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        None</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        let lookup = work_route</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            .map(|route| TaskLookup::Exact(&amp;route.task_id))</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            .or_else(|| cli.task.as_deref().map(TaskLookup::Selector));</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>        lookup</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            .map(|task| loopflow_execution::runtime::block_on(task.source()))</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>            .transpose()?</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>            .flatten()</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/session.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -487,9 +487,10 @@ async fn run_async(command: &amp;SessionCommand, json: bool) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="487" data-line="487"><td class="lf-ln lf-ln-old">487</td><td class="lf-ln lf-ln-new">487</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="488" data-line="488"><td class="lf-ln lf-ln-old">488</td><td class="lf-ln lf-ln-new">488</td><td class="lf-sign"> </td><td>            let moved = match (id, task) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="489" data-line="489"><td class="lf-ln lf-ln-old">489</td><td class="lf-ln lf-ln-new">489</td><td class="lf-sign"> </td><td>                (id, Some(task)) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="490"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">490</td><td class="lf-sign">+</td><td>                    let work = super::work_route::addressed_work(task)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="490" data-line="491"><td class="lf-ln lf-ln-old">490</td><td class="lf-ln lf-ln-new">491</td><td class="lf-sign"> </td><td>                    loopflow_execution::ops::work_move::packet::send_task(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="491" data-line="492"><td class="lf-ln lf-ln-old">491</td><td class="lf-ln lf-ln-new">492</td><td class="lf-sign"> </td><td>                        &amp;store,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="492"><td class="lf-ln lf-ln-old">492</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        loopflow_execution::machine::task::TaskLookup::Selector(task),</td></tr>
+<tr class="lf-add lf-code-row" data-line="493"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">493</td><td class="lf-sign">+</td><td>                        &amp;work,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="493" data-line="494"><td class="lf-ln lf-ln-old">493</td><td class="lf-ln lf-ln-new">494</td><td class="lf-sign"> </td><td>                        &amp;to,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="494" data-line="495"><td class="lf-ln lf-ln-old">494</td><td class="lf-ln lf-ln-new">495</td><td class="lf-sign"> </td><td>                        id.as_deref(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="495" data-line="496"><td class="lf-ln lf-ln-old">495</td><td class="lf-ln lf-ln-new">496</td><td class="lf-sign"> </td><td>                    )</td></tr>
 </tbody></table></div></div>
 
 <p>
-  What someone sees: nothing changes. A dirty local checkout still stops
-  <code>lf --work INF-123 --machine mini …</code> with "commit and push it", and a selector this
-  laptop has never heard of still forwards. This departs from the Task brief's wording ("onto
-  addressed_work" for all three), recorded in <code>.lf/scratch/questions.md</code>; swapping back
-  is one call and one match arm.
-</p>
-
-<h2>Review targets</h2>
-<p>
-  <code>plan.md</code> had no <code>## Review targets</code> section. None added: nothing is
-  built, and the conceptual fix was applied to the plan directly.
+  What someone sees: <code>lf work move INF-123 --to mini</code> behaves as before. The one visible
+  change is <code>lf work move NOPE-1 --to mini</code>, which now says
+  <code>Work NOPE-1 was not found</code> rather than <code>no Task NOPE-1 on this Machine</code>.
 </p>
 
 <h2>Findings</h2>
 
+<p>None meets the bar for another pass. All are in <code>plan.md</code> under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. SSH source resolves through the local resolver, not addressed_work</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Does the SSH --task fallback reach anything at all?</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work. Applied to plan.md.</strong> Site 3, the noun inventory, pass step 3 and the title now name <code>machine::task::resolve_task_id</code>. The two-arm choice goes in one private <code>ssh.rs</code> function so it can be tested without <code>run_with_io</code>.</p>
+  <p><strong>Separate outcome, small. Note until a real case is run.</strong> <code>work_route::resolve(cli)</code> already resolves <code>cli.task</code> for every command <code>launch_task</code> admits. The <code>(None, Some(selector))</code> arm fires only for <code>Open</code>, <code>Page</code>, <code>Session Transcript</code>, <code>Task Admit</code>, <code>Steer</code> whose target equals <code>cli.task</code>, and a selector found outside a <code>--repository</code> scope. If none needs <code>LF_TASK_SOURCE</code> at the destination, the arm and its selector parameter go. Needs one real forwarded command per case first.</p>
 </div>
-  <div data-choice="f1" data-label="1. SSH source resolves through the local resolver, not addressed_work">
+  <div data-choice="f1" data-label="1. Does the SSH --task fallback reach anything at all?">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1408,13 +1375,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The agreement test compared a function with itself</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Repository-root exclusion has three spellings</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work. Applied to plan.md.</strong> The plan asked for a test asserting that <code>addressed_work</code> and <code>get_task_by_issue</code> agree on cross-repository ties. Once <code>TaskLookup</code> is gone, the move path no longer calls <code>get_task_by_issue</code>, so that test would guard nothing that ships. Replaced with: <code>addressed_work</code> returns the ambiguity error for a shared label and still resolves each exact ID. <code>children_tests.rs</code> already pins the storage rule.</p>
+  <p><strong>Separate outcome, small.</strong> One storage read returning only Tasks would take the filter out of <code>machine::task::find_task</code>.</p>
 </div>
-  <div data-choice="f2" data-label="2. The agreement test compared a function with itself">
+  <div data-choice="f2" data-label="2. Repository-root exclusion has three spellings">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1424,13 +1391,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Does the SSH --task fallback reach anything at all?</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. Unknown label on lf work move changes its sentence</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome, small. Note until a real case is run.</strong> <code>work_route::resolve(cli)</code> already resolves <code>cli.task</code> for every command <code>launch_task</code> admits. The fallback fires only for <code>Open</code>, <code>Page</code>, <code>Session Transcript</code>, <code>Task Admit</code>, <code>Steer</code> whose target equals <code>cli.task</code>, and a selector found outside a <code>--repository</code> scope. If none of those needs <code>LF_TASK_SOURCE</code> at the destination, the fallback goes and the source comes from the route alone. Deleting it changes what a forwarded command carries, so it needs one real forwarded command per case first.</p>
+  <p><strong>This work, accepted.</strong> One line in the PR body. An unknown full ID keeps the old sentence.</p>
 </div>
-  <div data-choice="f3" data-label="3. Does the SSH --task fallback reach anything at all?">
+  <div data-choice="f3" data-label="3. Unknown label on lf work move changes its sentence">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1440,13 +1407,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Repository-root exclusion has three spellings</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. get_task_by_issue still takes selectors inside execution</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome, small.</strong> <code>find_task</code>'s filter, <code>SqliteStore::is_routable_task</code>, and the candidates SQL each say "a root row is not a Task". One storage read returning only Tasks would take the filter out of <code>machine::task</code>.</p>
+  <p><strong>Note. Separate outcome, large.</strong> 43 references across tracker, linear, pause, auto and run. This work closes the move path only.</p>
 </div>
-  <div data-choice="f4" data-label="4. Repository-root exclusion has three spellings">
+  <div data-choice="f4" data-label="4. get_task_by_issue still takes selectors inside execution">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1456,29 +1423,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. lf work move with an unknown label changes its sentence</span>
+    <span class="lf-decision-title">5. session send opens the registry twice</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work, accepted.</strong> <code>lf work move NOPE-1 --machine mini</code> prints <code>Work NOPE-1 was not found</code> (structured <code>NotFound</code>) instead of <code>no Task NOPE-1 on this Machine</code>. An unknown full ID keeps the old sentence. No test or script matches the old text. One line in the PR body.</p>
+  <p><strong>Note.</strong> <code>open_shared_store</code> then <code>addressed_work</code>'s read-only open. Resolving on the open store would save one open and fork the entry rule. Keep <code>addressed_work</code>.</p>
 </div>
-  <div data-choice="f5" data-label="5. lf work move with an unknown label changes its sentence">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. get_task_by_issue still takes selectors inside execution</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Note. Separate outcome, large.</strong> About forty call sites across tracker, linear, pause, auto and run. This plan closes the move path, which is what the brief asked for. Nothing here commits to a direction on the rest.</p>
-</div>
-  <div data-choice="f6" data-label="6. get_task_by_issue still takes selectors inside execution">
+  <div data-choice="f5" data-label="5. session send opens the registry twice">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1487,9 +1438,9 @@ button.lf-mark-number {
 
 
 <h2>Irreversible choices</h2>
-<p>None. No schema, wire, or protocol change; every item above can be undone by a later diff.</p>
+<p>None. No schema, wire, or protocol change.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"c7ab3a"},"steer":{"kind":"work","work_id":"c7ab3a5f-fc80-8682-8b46-5cf16c667700"},"operations":[],"images":[],"base":"3c79094be5cf3d7c8e49eefd98dc8eb1f5e92912","head":"3c79094be","path":".lf/scratch/concept-review.html","build_id":"eb7843934c652901","controls":[{"kind":"choice","id":"f1","label":"1. SSH source resolves through the local resolver, not addressed_work","reference":"`.lf/scratch/concept-review.html` § 1. SSH source resolves through the local resolver, not addressed_work: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The agreement test compared a function with itself","reference":"`.lf/scratch/concept-review.html` § 2. The agreement test compared a function with itself: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Does the SSH --task fallback reach anything at all?","reference":"`.lf/scratch/concept-review.html` § 3. Does the SSH --task fallback reach anything at all?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Repository-root exclusion has three spellings","reference":"`.lf/scratch/concept-review.html` § 4. Repository-root exclusion has three spellings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. lf work move with an unknown label changes its sentence","reference":"`.lf/scratch/concept-review.html` § 5. lf work move with an unknown label changes its sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. get_task_by_issue still takes selectors inside execution","reference":"`.lf/scratch/concept-review.html` § 6. get_task_by_issue still takes selectors inside execution: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":62,"min_revision":62}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"c7ab3a"},"steer":{"kind":"work","work_id":"c7ab3a5f-fc80-8682-8b46-5cf16c667700"},"operations":[],"images":[],"base":"HEAD~1","head":"20a9e7140","path":".lf/scratch/concept-review.html","build_id":"4c548f561cf6c18f","controls":[{"kind":"choice","id":"f1","label":"1. Does the SSH --task fallback reach anything at all?","reference":"`.lf/scratch/concept-review.html` § 1. Does the SSH --task fallback reach anything at all?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Repository-root exclusion has three spellings","reference":"`.lf/scratch/concept-review.html` § 2. Repository-root exclusion has three spellings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Unknown label on lf work move changes its sentence","reference":"`.lf/scratch/concept-review.html` § 3. Unknown label on lf work move changes its sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. get_task_by_issue still takes selectors inside execution","reference":"`.lf/scratch/concept-review.html` § 4. get_task_by_issue still takes selectors inside execution: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. session send opens the registry twice","reference":"`.lf/scratch/concept-review.html` § 5. session send opens the registry twice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":62,"min_revision":62}}</script>
 <script>
 (function () {
   "use strict";

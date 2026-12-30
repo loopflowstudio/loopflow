@@ -162,7 +162,12 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Machine health / freshness.** `WindowHeader` counts affected Machines. Its icon uses `warning` for low disk space or unreachable Machines and `textTertiary` otherwise. `MachineHealthPopover` shows each Machine's name, verbatim sentence, `as of` timestamp when available, and **Retry**.
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Inline notices and retained-content errors.** `InlineCallout` requires an explicit `tone: CalloutTone` for its sentence. Optional `detail` and verbatim mono `machine` text are selectable. Actions follow the text. The container uses `CornerRadius.container`, a 1 pt border, and no left stripe.
-  - Use `.failure` for a failed operation, such as a file read that offers **Retry**.
+  - Use `.failure` for a failed operation, such as a file read that offers **Retry**. In app views, pass a `FailureText` via `InlineCallout(_:failure:)` (`swift/Loopflow/Design/FailureText+Views.swift`) so guidance renders in Atkinson above selectable mono diagnostics; `DesignDisciplineTests` rejects string-fed `machine:` calls with `tone: .failure` outside `Design/` and `.machine(error.localizedDescription)` on caught errors:
+
+    ```swift
+    InlineCallout("Appearance settings unavailable", failure: FailureText(error))
+    ```
+
   - Use `.warning` when someone needs to act, such as inspecting retained files after an incomplete save or reconnecting a checkout.
   - Use `.neutral` for facts such as cached results or a truncated diff. The sentence uses `palette.textSecondary` to match the detail.
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).

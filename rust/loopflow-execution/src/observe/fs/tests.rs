@@ -658,11 +658,23 @@ fn failed_stream_keeps_status_polling_and_reports_to_files_until_a_root_is_freed
     control.start();
     let root = repo.path().canonicalize().unwrap();
     assert_eq!(control.installing(), root);
+    let rescan = || {
+        super::route_fs_events(
+            &cache.fs_watcher().unwrap().watches,
+            &Arc::downgrade(&cache),
+            vec![FsEvent::Rescan(None)],
+            false,
+        )
+    };
+    rescan();
+    assert!(events.try_recv().is_err());
     control.resume.send(Err("stream limit".into())).unwrap();
     assert_eq!(
         events.recv_timeout(WAIT).unwrap().unwrap_err(),
         "stream limit"
     );
+    rescan();
+    assert!(events.try_recv().is_err());
     assert!(!cache.is_checkout_watched(repo.path()));
     let checked = slot.entry.lock().unwrap().checked;
     assert_eq!(

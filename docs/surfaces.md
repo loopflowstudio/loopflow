@@ -568,7 +568,10 @@ workflow alongside it.
 
     You can browse and search filenames in any Workspace. Opening files,
     following live edits and finding files through **⌘K** require a bound
-    Workspace. The Session itself can be unbound.
+    Workspace. The Session itself can be unbound. If the file watch fails
+    or takes over two seconds to start, **Files** shows **Live updates
+    unavailable** and keeps the tree browsable. Live updates resume
+    automatically when watching recovers or a missing checkout returns.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.

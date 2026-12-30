@@ -1,4 +1,4 @@
-at: 1c589bb92a2c92b71ff8319d4b09a05bbc779b68
+at: 074aad23bf381e16688cef15c1a498ce58b21817
 first:
   - path: docs/surfaces.md
     why: Session-owned Workspace contract

@@ -150,10 +150,8 @@ Carried for `ship-review` (separate outcomes outside this PR's Swift-only routin
 - **Workspace-keyed turn diffs (`workspace.diff`):** `work.diff` and `work.changes` require a `WorkId`, so a bound Session running inside an unbound Workspace cannot expand `ChatTurnDiffCard` or open Changes until a `WorkspaceId`-keyed diff endpoint exists.
 - **Minor Session-page polish:**
   1. `WorkWindow.openLink` (`WorkWindow.swift:366`) routes clicked `.page(...)` links to `place: canvas`, which falls back to Brief on an unbound Session page even when the enclosing Workspace is bound.
-  2. `WorkDetailView.changes` (`WorkDetailView.swift:94`) defaults Machine from `workspace(selection)?.machine` (`nil` on `.session`) instead of `projection.machine(for: selection)`.
+  2. `WorkDetailView.changes` (`WorkDetailView.swift:94`) defaults Machine from `workspace(selection)?.machine` (`nil` on `.session`); defaulting for `.session` as well (without overriding multi-machine `.work`) would avoid asking for a Machine on Session pages.
   3. `WorkDetailView.brief` (`WorkDetailView.swift:159`) on `.session` does not show or link to the Session's enclosing Workspace (`status.value.workspaceId`).
-  4. `WorkFilesView.swift:114` pre-existing browse-only hint reads `"Opening files and following edits require a bound Work."` while `docs/surfaces.md` and server `workspace::file_owner` say a bound Workspace (noticeable on a bound Session running inside an unbound Workspace).
-- **Code hygiene note (non-blocking):** `WorkFilesView` computes `private let bound: Bool` in `init` rather than as a computed property inside `body`. Production `WorkDetailView.body` observes `window.store.projection` and refreshes `WorkFilesView` when a Workspace binds; deriving `bound` in `body` would remove that parent-observation reliance if `WorkFilesView` is ever mounted standalone.
 - **Speculative note:** On a bound Workspace page (`WS.workId == W1`) showing a cross-bound Session (`S.work == W2`), `ChatPageCard` uses `model.review` (`reviewQueues[W2]`) while opening the full page in `WorkReviewView` uses `reviewQueues[W1]`. Not worth changing unless cross-bound Sessions authoring review pages in another Work's checkout becomes a real workflow.
 
 ## Visual Intent

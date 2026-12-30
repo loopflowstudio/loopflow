@@ -1433,10 +1433,31 @@ fn opening_an_admitted_holder_of_unknown_liveness_takes_it_over() {
 
 #[test]
 fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
+    // Provider launch redirects process-wide diagnostics and can take the foreground TTY.
+    const CHILD: &str = "LOOPFLOW_TEST_RESUME_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        for name in crate::test_ambient::AMBIENT_TASK_ENV {
+            child.env_remove(name);
+        }
+        let output = child
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        return;
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path();
+    std::env::set_var("LF_HOME", home);
+    crate::journal::with_test_ledger(home.join("loopflow.db"), || resume_ended_conversation(home));
+}
+
+fn resume_ended_conversation(home: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
-    let ledger = crate::journal::TestLedgerGuard::new();
-    let _ambient = crate::test_ambient::EnvGuard::new();
-    let home = ledger.home();
+
     let bin = tempfile::tempdir().unwrap();
     let received = bin.path().join("received");
     let claude = bin.path().join("claude");
@@ -1450,7 +1471,6 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
     .unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     // The thread's transcript is still here, so it resumes rather than starting fresh.
-    let _claude_home = crate::test_ambient::EnvGuard::clear(&["CLAUDE_CONFIG_DIR"]);
     let claude_home = tempfile::tempdir().unwrap();
     let project = claude_home.path().join("projects").join("-home");
     std::fs::create_dir_all(&project).unwrap();
@@ -1467,7 +1487,7 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
         .unwrap(),
     );
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let opened = crate::journal::with_runtime(home, &["lf".into(), "resume".into()], || {
+    crate::journal::with_runtime(home, &["lf".into(), "resume".into()], || {
         runtime.block_on(async {
             let store = std::sync::Arc::new(
                 crate::store::open_ephemeral_store(&crate::store::StorageConfig::sqlite(
@@ -1531,11 +1551,10 @@ fn resuming_an_ended_conversation_launches_its_provider_as_the_session() {
             .await
             .map(|_| ())
         })
-    });
-    std::env::set_var("PATH", path);
-    opened.unwrap();
+    })
+    .unwrap();
     let argv = std::fs::read_to_string(&received).unwrap();
-    assert!(argv.contains("claude-thread"), "{argv}");
+    assert!(argv.contains("--resume claude-thread"), "{argv}");
 }
 
 #[test]

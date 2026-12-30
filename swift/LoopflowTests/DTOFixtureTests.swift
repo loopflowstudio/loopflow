@@ -45,6 +45,7 @@ struct DTOFixtureTests {
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         let receipts = try roundTrip([CreationLookup].self, objects)
         #expect(receipts.first?.kind == "work.create")
+        #expect(receipts.first?.taskId == WorkId("original"))
         try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
     }
 
@@ -279,6 +280,9 @@ struct DTOFixtureTests {
         let data = try loadFixtureData("work_links.json")
         let links = try JSONDecoder().decode([WorkLink].self, from: data)
         #expect(links[0].conversation == .otherConversation)
+        #expect(links[0].target.task == "LOO-507")
+        #expect(links[0].target.taskId == WorkId("task_44444444444444444444444444444444"))
+        #expect(links[0].target.repositoryId == WorkId("repo_22222222222222222222222222222222"))
         #expect(links[0].target.executionMachine != nil)
         #expect(links[0].route.host == nil)
         #expect(links[1].target.kind == .wave)
@@ -286,23 +290,12 @@ struct DTOFixtureTests {
         #expect(links[1].target.path == "src/example.rs")
         #expect(links[1].target.line == 42)
         #expect(try JSONDecoder().decode([WorkLink].self, from: JSONEncoder().encode(links)) == links)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        wire[0].removeValue(forKey: "fallback_argv")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(WorkLink.Route.self, from: Data(#"{"reason":"missing host"}"#.utf8))
-        }
-        for key in ["path", "line"] {
-            var incomplete = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-            var target = try #require(incomplete[0]["target"] as? [String: Any])
-            target.removeValue(forKey: key)
-            incomplete[0]["target"] = target
-            #expect(throws: DecodingError.self) {
-                try JSONDecoder().decode([WorkLink].self, from: JSONSerialization.data(withJSONObject: incomplete))
-            }
-        }
+        let wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let target = try #require(wire[0]["target"] as? [String: Any])
+        let route = try #require(wire[0]["route"] as? [String: Any])
+        try requireKeys(WorkLink.self, in: wire[0], ["fallback_argv"])
+        try requireKeys(WorkLink.Target.self, in: target, ["path", "line"])
+        try requireKeys(WorkLink.Route.self, in: route, ["host"])
     }
 
     @Test("Session states follow process evidence")
@@ -567,9 +560,10 @@ struct DTOFixtureTests {
     func workCreationReceipt() throws {
         let data = try loadFixtureData("work_create_receipt.json")
         let answer = try JSONDecoder().decode(TaskCreated.self, from: data)
+        #expect(answer.receipt.task.id == WorkId("00000000-0000-4000-8000-000000000002"))
         #expect(answer.receipt.task.identifier == "platform/sync")
         #expect(answer.receipt.task.shortName == "sync")
-        #expect(answer.receipt.task.parentId == "00000000-0000-4000-8000-000000000001")
+        #expect(answer.receipt.task.parentId == WorkId("00000000-0000-4000-8000-000000000001"))
         let encoded = try JSONEncoder().encode(answer.receipt)
         #expect(try JSONDecoder().decode(TaskCreateReceipt.self, from: encoded) == answer.receipt)
     }

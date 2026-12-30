@@ -18,6 +18,24 @@ struct TerminalRepliesTests {
         TerminalReplies(cache: cache(), work: WorkId(task))
     }
 
+    @Test func legacyReplyRestoresAndSavesWithTheCanonicalWorkID() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let work = WorkId("abcdef01-2345-6789-abcd-ef0123456789")
+        let files = cache()
+        let legacy = """
+            {"machineID":"paired","task":"ABCDEF01-2345-6789-ABCD-EF0123456789",
+             "drafts":[{"session":{"_0":"../session"}},"saved"],"attempts":[]}
+            """
+        try FileManager.default.createDirectory(at: files.draftDirectory, withIntermediateDirectories: true)
+        let file = SessionTranscriptCache.File.terminal(work)
+        try Data(legacy.utf8).write(to: files.draftDirectory.appending(path: file.name))
+        let replies = TerminalReplies(cache: files, work: work)
+        #expect(replies.draft(for: session) == "saved")
+        replies.edit("edited", for: session)
+        let saved = try #require(try files.load(JSONValue.self, file: file))
+        #expect(saved["task"] == .string(work.rawValue))
+    }
+
     @Test func onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let replies = restore()

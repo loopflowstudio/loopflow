@@ -42,7 +42,7 @@ public struct FollowUpSubmission: Sendable {
 extension FollowUp {
     public init(submission: FollowUpSubmission, task: TaskCreateReceipt.CreatedTask) {
         follows = submission.follows.workId
-        workId = WorkId(task.id)
+        workId = task.id
         title = task.title
         kind = submission.follows.kind
         pullRequest = nil

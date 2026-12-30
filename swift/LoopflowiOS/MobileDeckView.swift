@@ -296,7 +296,7 @@ struct MobileDeckView: View {
             let target = try await client.query.workLink(url).target
             guard !Task.isCancelled else { return }
             if let id = target.taskId {
-                let work = try await client.work(id: WorkId(id))
+                let work = try await client.work(id: id)
                 if let path = target.path {
                     let file = try await client.file(work: work.id, path: path)
                     guard file.state != .missing else {

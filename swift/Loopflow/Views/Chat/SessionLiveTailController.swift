@@ -15,7 +15,7 @@ public final class SessionLiveTailController {
     private weak var model: SessionChatModel?
     private let query: RegistryQuery
     private let session: String
-    private let task: String?
+    private let task: WorkId?
     private let machine: String?
     private var preferenceChanges: AnyCancellable?
     private var visible = false
@@ -24,7 +24,7 @@ public final class SessionLiveTailController {
     private var reader: Task<Void, Never>?
     private var retryDelay = Duration.milliseconds(250)
 
-    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, machine: String? = nil) {
+    public init(model: SessionChatModel, query: RegistryQuery, session: String, task: WorkId?, machine: String? = nil) {
         self.model = model
         self.query = query
         self.session = session

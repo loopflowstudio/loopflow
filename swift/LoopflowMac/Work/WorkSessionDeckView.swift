@@ -30,7 +30,7 @@ final class WorkSessionDeckStore {
         let work = projection.work(for: address)
         let owner = work.flatMap { projection.work($0)?.owner?.machineId }
         return SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                    sessionId: address.id, task: work?.rawValue)
+                                    sessionId: address.id, task: work)
     }
 
     func presentation(for address: WorkTreeProjection.SessionAddress, reading: Session?,

@@ -125,7 +125,7 @@ struct ServerProtocolTests {
         let id = "live-tail-1"
         let read = ServedRead.sessionLiveTail(
             session: "session_00000000000000000000000000000001",
-            task: "task_00000000000000000000000000000001",
+            task: WorkId("task_00000000000000000000000000000001"),
             machine: "home_00000000000000000000000000000001"
         )
         let request = try value("session_live_tail")
@@ -147,7 +147,7 @@ struct ServerProtocolTests {
     @Test func sessionTurnDiffRequestsAndAnswersMatchTheWire() throws {
         let read = ServedRead.sessionTurnDiffs(
             session: "session_00000000000000000000000000000001",
-            task: "task_00000000000000000000000000000001",
+            task: WorkId("task_00000000000000000000000000000001"),
             machine: "home_00000000000000000000000000000001"
         )
         #expect(try encoded(.request(id: "turn-diffs-1", operation: .read(read), idempotencyKey: nil))
@@ -177,6 +177,7 @@ struct ServerProtocolTests {
         }
         let fork = try result.decode(TurnFork.self)
         #expect(id == "turn-fork-1")
+        #expect(fork.work == WorkId("task_00000000000000000000000000000002"))
         #expect(fork.identifier == "LOO-13")
         #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(fork))
             == value("session_turn_forked")["result"])
@@ -280,7 +281,7 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "session-transcript-1", operation: .read(.sessionTranscript(
             id: id, task: nil, before: nil)), idempotencyKey: nil)) == value("session_transcript"))
         #expect(try encoded(.request(id: "session-transcript-chunk-1", operation: .read(.sessionTranscriptChunk(
-            id: id, task: "task_00000000000000000000000000000001", more: "v1:next")), idempotencyKey: nil))
+            id: id, task: WorkId("task_00000000000000000000000000000001"), more: "v1:next")), idempotencyKey: nil))
                 == value("session_transcript_chunk"))
         guard case .response(_, _, let page, _) = try message("session_transcript_answer"),
               case .response(_, _, let chunk, _) = try message("session_transcript_chunk_answer") else {
@@ -316,7 +317,7 @@ struct ServerProtocolTests {
         #expect(try arms("Write", tag: "kind", of: described)["steer.send"] == ["target", "body", "delivery", "sender_session_id", "work_id", "machine"])
         #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer_id", "work_id", "machine"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
-        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "task_00000000000000000000000000000001")
+        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: WorkId("task_00000000000000000000000000000001"))
         #expect(try encoded(.request(id: "steer-get-1", operation: .read(read), idempotencyKey: nil))
                 == value("steer_get"))
         #expect(try encoded(.subscribe(id: "steer-get-1", operation: read, resume: nil)) == .object([
@@ -642,9 +643,17 @@ struct ServerProtocolTests {
     }
 
     @Test func mobileOperationsUseTheSharedFixtures() throws {
-        #expect(try encoded(.request(id: "open-1", operation: .sessionOpen(
-            session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
-            rows: 40, cols: 60, task: "task_00000000000000000000000000000001"), idempotencyKey: nil)) == value("session_open"))
+        func open(_ work: WorkId?) throws -> JSONValue {
+            try encoded(.request(id: "open-1", operation: .sessionOpen(
+                session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
+                rows: 40, cols: 60, task: work), idempotencyKey: nil))
+        }
+        #expect(try open(WorkId("task_00000000000000000000000000000001")) == value("session_open"))
+        guard case .object(let operation) = try open(nil)["operation"] else {
+            Issue.record("Missing session.open operation")
+            return
+        }
+        #expect(operation["work_id"] == .null)
     }
 
     @Test func plainRequestsMatchTheSharedFixtures() throws {
@@ -679,7 +688,7 @@ struct ServerProtocolTests {
                                                              machine: nil, shellID: "one")),
             ("workspace_shell_close", .workspaceShellClose(WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
                                                             machine: nil, shellID: "one")),
-            ("session_bind", .command(.sessionBind(id: session, task: "task", preview: false, work: nil, machine: nil))),
+            ("session_bind", .command(.sessionBind(id: session, target: WorkId("task"), preview: false, work: nil, machine: nil))),
             ("session_rename", .command(.sessionRename(id: session, name: "name", work: nil, machine: nil))),
         ]
         #expect(try encoded(.request(id: "config-show-1", operation: .read(

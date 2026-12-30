@@ -6,7 +6,7 @@ public struct PendingSessionSteer: Codable, Equatable, Sendable {
     let body: String
     public let machineID: String?
     let sessionID: String
-    let task: String?
+    let task: WorkId?
     // Older phone records omitted delivery and stored only a failure flag.
     var delivery: SteerDeliveryMode?
     var failed: Bool?
@@ -118,7 +118,7 @@ public final class ChatDraftFile {
         _ = save(saved.pending)
     }
 
-    public func prepareSteer(body: String, requestID: String, task: String?, delivery: SteerDeliveryMode) throws -> PendingSessionSteer {
+    public func prepareSteer(body: String, requestID: String, task: WorkId?, delivery: SteerDeliveryMode) throws -> PendingSessionSteer {
         guard var requests = saved?.pending else {
             throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
         }

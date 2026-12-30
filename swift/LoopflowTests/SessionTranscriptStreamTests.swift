@@ -638,7 +638,7 @@ struct SessionTranscriptStreamTests {
             return
         }
         let stored = try #require(fixture.cache.loadDraft(sessionID).pending.first)
-        #expect(stored.task == workID.rawValue)
+        #expect(stored.task == workID)
         let firstWrite = try #require(await first.steerWrites.first)
         #expect(firstWrite["idempotency_key"] == .string(stored.id))
         #expect(firstWrite["operation"] == .object([
@@ -749,9 +749,9 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [])
         defer { fixture.remove() }
         let dismissed = PendingSessionSteer(id: "dismissed", body: "don't retry", machineID: fixture.cache.machineID,
-                                           sessionID: sessionID, task: workID.rawValue)
+                                           sessionID: sessionID, task: workID)
         let kept = PendingSessionSteer(id: "kept", body: "retry later", machineID: fixture.cache.machineID,
-                                       sessionID: sessionID, task: workID.rawValue)
+                                       sessionID: sessionID, task: workID)
         try fixture.cache.save(SavedChatDraft(text: "draft", pending: [dismissed, kept]), file: .chat(sessionID))
 
         let stream = fixture.stream()
@@ -765,13 +765,13 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [])
         defer { fixture.remove() }
         let first = PendingSessionSteer(id: "first", body: "same", machineID: fixture.cache.machineID,
-                                       sessionID: sessionID, task: workID.rawValue)
+                                       sessionID: sessionID, task: workID)
         let other = PendingSessionSteer(id: "second", body: first.body, machineID: first.machineID,
-                                       sessionID: sessionID, task: workID.rawValue)
+                                       sessionID: sessionID, task: workID)
         try fixture.cache.save(SavedChatDraft(pending: [first, other]), file: .chat(sessionID))
         let stream = fixture.stream()
         stream.model.draft = "new draft"
-        let receipt = ChatSteerReceipt(steerID: "receipt", sentence: "Saved", task: workID.rawValue)
+        let receipt = ChatSteerReceipt(steerID: "receipt", sentence: "Saved", task: workID)
         stream.model.apply(receipt, forRequest: first.id)
         #expect(stream.model.submissions.first?.state == .saved(receipt))
         #expect(try fixture.cache.loadDraft(sessionID) == .init(id: stream.model.draftID, text: "new draft", pending: [other]))
@@ -781,9 +781,9 @@ struct SessionTranscriptStreamTests {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
         let original = PendingSessionSteer(id: "original", body: "retry", machineID: fixture.cache.machineID,
-                                          sessionID: sessionID, task: "previous-work", delivery: .afterTurn)
+                                          sessionID: sessionID, task: WorkId("previous-work"), delivery: .afterTurn)
         let failed = PendingSessionSteer(id: "failed", body: "refused", machineID: original.machineID,
-                                        sessionID: sessionID, task: workID.rawValue, failed: true)
+                                        sessionID: sessionID, task: workID, failed: true)
         let saved = SavedChatDraft(id: "active", text: "new draft", pending: [original, failed])
         try fixture.cache.save(saved, file: .chat(sessionID))
         let stream = fixture.stream()
@@ -809,12 +809,12 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [peer])
         let cache = fixture.cache
         let pending = PendingSessionSteer(id: "saved", body: "check later", machineID: cache.machineID,
-                                          sessionID: sessionID, task: workID.rawValue)
+                                          sessionID: sessionID, task: workID)
         if waking {
             try cache.save("unreadable", file: .chat(sessionID))
         } else {
             let foreign = PendingSessionSteer(id: "foreign", body: "other", machineID: "another",
-                                             sessionID: sessionID, task: workID.rawValue)
+                                             sessionID: sessionID, task: workID)
             try cache.save(SavedChatDraft(pending: [foreign]), file: .chat(sessionID))
         }
         let file = cache.draftURL(sessionID)
@@ -1074,7 +1074,7 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [peer])
         defer { peer.close(); fixture.remove() }
         let pending = PendingSessionSteer(id: "pending", body: "retry later", machineID: fixture.cache.machineID,
-                                          sessionID: sessionID, task: workID.rawValue)
+                                          sessionID: sessionID, task: workID)
         try fixture.cache.save(SavedChatDraft(pending: [pending]), file: .chat(sessionID))
         let stream = fixture.stream()
         defer { stream.suspend() }

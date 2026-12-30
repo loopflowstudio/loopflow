@@ -261,23 +261,23 @@ public enum ServerOperation: Encodable, Sendable {
     case measuredWrite(ServedWrite)
     case command(ServedWrite)
     case config(ConfigOperation)
-    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?, machine: String? = nil)
-    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
-    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
+    case sessionDraftSet(session: String, task: WorkId?, seat: ContinuitySeat, text: String, draftID: String?, machine: String? = nil)
+    case sessionDraftClaim(session: String, task: WorkId?, seat: ContinuitySeat, machine: String? = nil)
+    case sessionReadingHandoff(session: String, task: WorkId?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
                                machine: String? = nil, draft: String?, draftID: String?, expectedDraftRevision: String?)
     /// Continue a Session on `agent`; `creationID` names the request once.
-    case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
+    case sessionRestart(session: String, work: WorkId?, machine: String?, agent: String?, confirmRestart: Bool,
                         creationID: String)
-    case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
+    case sessionImageSave(session: String, task: WorkId?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
-    case sessionAttach(session: String, task: String?, machine: String? = nil)
+    case sessionAttach(session: String, task: WorkId?, machine: String? = nil)
     case steerPreview(target: SteerTarget, machine: String? = nil)
     case requestUpload(bytes: Int)
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
-    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, machine: String? = nil)
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: WorkId?, machine: String? = nil)
     /// Start a shell named `shellID` in a Workspace, answered `{terminal_id}`;
     /// repeating `shellID` starts nothing.
     case workspaceShellStart(WorkspaceId, machine: String?, shellID: String, rows: Int, cols: Int)

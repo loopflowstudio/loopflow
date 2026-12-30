@@ -45,6 +45,8 @@ struct DTOFixtureTests {
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         let receipts = try roundTrip([CreationLookup].self, objects)
         #expect(receipts.first?.kind == "work.create")
+        #expect(receipts.first?.taskId == WorkId("original"))
+        #expect(receipts[3].taskId == nil)
         try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
     }
 
@@ -279,6 +281,9 @@ struct DTOFixtureTests {
         let data = try loadFixtureData("work_links.json")
         let links = try JSONDecoder().decode([WorkLink].self, from: data)
         #expect(links[0].conversation == .otherConversation)
+        #expect(links[0].target.task == "LOO-507")
+        #expect(links[0].target.taskId == WorkId("task_44444444444444444444444444444444"))
+        #expect(links[0].target.repositoryId == WorkId("repo_22222222222222222222222222222222"))
         #expect(links[0].target.executionMachine != nil)
         #expect(links[0].route.host == nil)
         #expect(links[1].target.kind == .wave)
@@ -567,9 +572,10 @@ struct DTOFixtureTests {
     func workCreationReceipt() throws {
         let data = try loadFixtureData("work_create_receipt.json")
         let answer = try JSONDecoder().decode(TaskCreated.self, from: data)
+        #expect(answer.receipt.task.id == WorkId("00000000-0000-4000-8000-000000000002"))
         #expect(answer.receipt.task.identifier == "platform/sync")
         #expect(answer.receipt.task.shortName == "sync")
-        #expect(answer.receipt.task.parentId == "00000000-0000-4000-8000-000000000001")
+        #expect(answer.receipt.task.parentId == WorkId("00000000-0000-4000-8000-000000000001"))
         let encoded = try JSONEncoder().encode(answer.receipt)
         #expect(try JSONDecoder().decode(TaskCreateReceipt.self, from: encoded) == answer.receipt)
     }

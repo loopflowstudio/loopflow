@@ -244,7 +244,7 @@ struct WorkDesktopNavigationTests {
                 """)
         }, operate: { operation in
             guard case .command(let write) = operation else { throw RegistryQueryError("Expected a fork command") }
-            #expect(write == .sessionTurnFork(session: session.id, afterOID: "abc", task: task.rawValue, machine: local))
+            #expect(write == .sessionTurnFork(session: session.id, afterOID: "abc", task: task, machine: local))
             let answer = #"{"work":"child","identifier":"LOO-13","url":"loopflow://work/child"}"#
             return RawJSON(Data(answer.utf8))
         })

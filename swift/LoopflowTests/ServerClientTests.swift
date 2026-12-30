@@ -348,7 +348,7 @@ struct ServerClientTests {
         let requests = Mutex(0)
         let target = SteerTarget.session(sessionId: "session_fixture")
         let change = ServedWrite.steerSend(target: target, body: "Check again", delivery: .afterTurn,
-                                           work: "task_fixture", machine: "studio")
+                                           work: WorkId("task_fixture"), machine: "studio")
         let expected = try JSONEncoder().encode(change)
         @Sendable func check(_ message: [String: Any]) {
             _ = requests.increment()

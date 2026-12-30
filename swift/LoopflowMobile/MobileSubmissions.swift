@@ -299,7 +299,7 @@ public final class MobileSubmissions {
               receipt.taskId != nil || receipt.disposition == .inspect else {
             throw RegistryQueryError("The Machine returned a different creation receipt")
         }
-        guard let task = receipt.taskId.map(WorkId.init) else {
+        guard let task = receipt.taskId else {
             removed(id, explanation: receipt.explanation)
             return true
         }

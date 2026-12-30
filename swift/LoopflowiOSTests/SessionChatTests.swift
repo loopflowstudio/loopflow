@@ -2040,7 +2040,7 @@ final class SessionChatTests: XCTestCase {
             defer { fixture.forget() }
             let original = "Read the saved replies.\nCheck the last line of the draft.\nKeep this final line visible."
             let pending = PendingSessionSteer(id: UUID().uuidString, body: original, machineID: fixture.cache.machineID,
-                sessionID: fixture.sessionID, task: fixture.work.id.rawValue, failed: failed)
+                sessionID: fixture.sessionID, task: fixture.work.id, failed: failed)
             let next = "Check the logs, too."
             fixture.save(try fixture.page())
             try fixture.cache.save("Unreadable", file: .chat(fixture.sessionID))
@@ -2409,7 +2409,7 @@ final class SessionChatTests: XCTestCase {
 
         func savePendingSteer() throws -> PendingSessionSteer {
             let pending = PendingSessionSteer(id: UUID().uuidString, body: "An unconfirmed steer",
-                machineID: cache.machineID, sessionID: sessionID, task: work.id.rawValue)
+                machineID: cache.machineID, sessionID: sessionID, task: work.id)
             try cache.save(SavedChatDraft(pending: [pending]), file: .chat(sessionID))
             return pending
         }

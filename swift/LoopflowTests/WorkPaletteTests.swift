@@ -41,7 +41,8 @@ struct WorkPaletteTests {
         }
         let stage = rgb(colors.stage.color, environment)
         let unfocused = rgb(colors.stageUnfocused.color, environment)
-        for base in [rgb(colors.desk.color, environment), stage, unfocused] {
+        for ground in Ground.link {
+            let base = rgb(colors[ground].color, environment)
             #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
         }
         for ground in Ground.selectedRow {
@@ -96,7 +97,57 @@ struct WorkPaletteTests {
     func pressedSurfaceContrast() {
         var colors = LoopflowPalette.dark.definition
         colors.surfaceElement = colors.text
-        #expect(!colors.readabilityErrors.isEmpty)
+        let errors = colors.readabilityErrors
+        let base = colors.surfaceElement.css
+        #expect(errors.contains("App text on raised surface requires 4.5:1 contrast (\(colors.text.css) on \(base))."))
+        #expect(errors.contains("App secondary text on raised surface requires 4.5:1 contrast (\(colors.textSecondary.css) on \(base))."))
+    }
+
+    @Test("Each unreadable ink names its grounds once in surface order", arguments: [
+        ("Loopflow Light", "stage, background, surface"),
+        ("Loopflow Dark", "stage, background"),
+        ("Folio", "stage, surface"),
+    ])
+    func plainGroundContrast(theme: String, stageNames: String) throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.name == theme }).palette.definition
+        var grounds = [("desk", palette.desk), (stageNames, palette.stage), ("unfocused stage", palette.stageUnfocused)]
+        if palette.background != palette.stage { grounds.append(("background", palette.background)) }
+        if palette.surface != palette.stage { grounds.append(("surface", palette.surface)) }
+        grounds += [("muted surface", palette.surfaceMuted), ("raised surface", palette.surfaceElement)]
+
+        let inks: [(role: String, field: WritableKeyPath<PaletteDefinition, ThemeRGB>)] = [
+            ("text", \.text), ("secondary text", \.textSecondary), ("tertiary text", \.textTertiary),
+            ("heading text", \.emphasisInk), ("action text", \.accentInk),
+            ("warning ink", \.warningInk), ("error ink", \.failureInk), ("success ink", \.successInk),
+        ]
+        for (role, field) in inks {
+            var colors = palette
+            colors[keyPath: field] = colors.stage
+            let errors = colors.readabilityErrors.filter { error in
+                inks.contains { error.hasPrefix("App \($0.role) on ") }
+            }
+            let expected = grounds.map { name, base in
+                "App \(role) on \(name) requires 4.5:1 contrast (\(colors.stage.css) on \(base.css))."
+            }
+            #expect(errors == expected)
+        }
+    }
+
+    @Test("Link failures name only link grounds and group matching colors")
+    func linkGroundContrast() throws {
+        var light = LoopflowPalette.light.definition
+        light.linkInk = light.stage
+        #expect(light.readabilityErrors == [
+            "App link text on desk requires 4.5:1 contrast (\(light.linkInk.css) on \(light.desk.css)).",
+            "App link text on stage requires 4.5:1 contrast (\(light.linkInk.css) on \(light.stage.css)).",
+            "App link text on unfocused stage requires 4.5:1 contrast (\(light.linkInk.css) on \(light.stageUnfocused.css)).",
+        ])
+
+        var contrast = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette.definition
+        contrast.linkInk = contrast.stage
+        #expect(contrast.readabilityErrors == [
+            "App link text on desk, stage, unfocused stage requires 4.5:1 contrast (#000000 on #000000)."
+        ])
     }
 
     @Test("Only the selected row on a sheet or bordered surface fails contrast", arguments: [false, true])

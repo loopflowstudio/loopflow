@@ -1082,7 +1082,7 @@ struct SessionChatViewTests {
     @Test func linksRouteThroughTheViewAndCodeUsesTheHostClipboard() throws {
         let model = SessionChatModel()
         let prompt = item(1, .request(from: .person, body: ChatText("Read README.md")))
-        let reply = item(2, .message(body: ChatText("""
+        let replySource = """
             See `README.md:8` for LOO-12.
 
             [docs](slack://channel) [notes](file:///Applications/Calculator.app) [books](https://bücher.example/a) [invalid](https://user@example.com) [parser](src/parser.rs:12) [work](loopflow://open/task/LOO-1)
@@ -1090,7 +1090,8 @@ struct SessionChatViewTests {
             ~~~sh
             cat README.md
             ~~~
-            """)))
+            """
+        let reply = item(2, .message(body: ChatText(replySource)))
         let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
                                 input: nil, output: nil, duration: nil, workingDirectory: "swift"))
         let later = item(3, .tool(name: "bash", effect: .runs, status: .completed,
@@ -1104,18 +1105,16 @@ struct SessionChatViewTests {
             openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
-        let replyMarkdown = try view.inspect().find(MarkdownBlocks.self) {
-            try $0.actualView().source.hasPrefix("See ")
+        let matches = try view.inspect().findAll(MarkdownBlocks.self).filter {
+            try $0.actualView().source == replySource
         }
-        let action = try replyMarkdown.environment(\.openURL)
-        for index in 0...1 {
-            let paragraph = try replyMarkdown.find(viewWithId: MarkdownBlocks.anchor(index))
-            let text = try paragraph.find(ViewType.Text.self) {
-                try $0.attributedString().runs.contains { $0.link != nil }
-            }
-            for url in try text.attributedString().runs.compactMap(\.link) { action(url) }
+        let replyMarkdown = try #require(matches.first, "The reply renders Markdown")
+        for text in replyMarkdown.findAll(ViewType.Text.self) {
+            guard let attributed = try? text.attributedString() else { continue }
+            let action = try text.environment(\.openURL)
+            for url in attributed.runs.compactMap(\.link) { action(url) }
         }
-        action(try #require(URL(string: "loopflow-ref://pr?number=0")))
+        try replyMarkdown.environment(\.openURL)(#require(URL(string: "loopflow-ref://pr?number=0")))
         #expect(tasks == ["LOO-12"])
         #expect(links == [
             .file(.init(path: "README.md", host: nil, line: 8, directories: ["swift"])),
@@ -1128,8 +1127,9 @@ struct SessionChatViewTests {
         ])
         #expect(opened.isEmpty)
         // An icon-only label's title is not always exposed in SwiftUI's view tree.
-        let code = try replyMarkdown.find(viewWithId: MarkdownBlocks.anchor(2))
-        try code.find(ViewType.Button.self).tap()
+        let copyButtons = replyMarkdown.findAll(ViewType.Button.self)
+        let copy = try #require(copyButtons.first, "The reply's code block offers Copy code")
+        try copy.tap()
         #expect(copied == ["cat README.md"])
     }
 

@@ -842,21 +842,15 @@ struct WorkDesktopTests {
 
     @Test func paneNoticesCarryToneAndMachineText() {
         let error = "transport: access denied\n  (exit 1)"
-        let cases: [(PaneNotice, String, String?, String?, CalloutTone)] = [
-            (.openViewerFailed(error), "Could not open viewer", nil, error, .failure),
-            (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
-            (.startTerminalFailed(.machine(error)), "Terminal failed to start", nil, error, .failure),
-            (.startTerminalFailed(.sentence("Terminal unavailable.")), "Terminal failed to start", "Terminal unavailable.", nil, .failure),
-            (.startTerminalFailed(.sentence("Status unavailable.", machine: error)),
-             "Terminal failed to start", "Status unavailable.", error, .failure),
-            (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
-            (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
-            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, nil, .neutral),
+        let cases: [(PaneNotice, String, String?, CalloutTone)] = [
+            (.openViewerFailed(error), "Could not open viewer", error, .failure),
+            (.insertNotesFailed(error), "Could not insert notes", error, .failure),
+            (.waitForTerminal, "Wait for the terminal to open before inserting notes.", nil, .neutral),
         ]
-        for (notice, sentence, detail, machine, tone) in cases {
+        for (notice, sentence, machine, tone) in cases {
             let callout = notice.callout
             #expect(callout.sentence == sentence)
-            #expect(callout.detail == detail)
+            #expect(callout.detail == nil)
             #expect(callout.machine == machine)
             #expect(callout.tone == tone)
         }
@@ -969,6 +963,43 @@ struct WorkDesktopTests {
             #expect(host.axElement("Spend unavailable") == nil)
             #expect(host.axElement("Edit implement routing") != nil)
             #expect(await transport.callCount == 4)
+        }
+    }
+
+    @Test func sessionTerminalFailureOffersReattach() async throws {
+        try await withLiveFixture(query: RegistryQuery()) { window, transport in
+            let first = "relay: dial tcp: refused"
+            let second = "relay: permission denied"
+            let page = try await failedSessionTerminal(window, transport, message: first)
+            let comments = try #require(window.reviewComments(for: page.selection))
+            comments.syncPage(path: "review.html", buildID: "1", state: .null, items: ["Check retry"])
+            let (panel, host) = CompanionFixture.mount(page, width: 640, height: 620)
+            defer { panel.contentView = nil }
+
+            try await host.waitForAX("Terminal unavailable")
+            try await host.expectMachineError(first)
+            try await host.waitForAX("Pane options")
+            let insert = try await host.waitForAX("Insert")
+            #expect(insert.value(forKey: "accessibilityEnabled") as? Bool == false)
+            #expect(insert.value(forKey: "accessibilityHelp") as? String == "Reattach the terminal before inserting notes")
+            #expect(await transport.attachmentCalls == 1)
+
+            // A native startup failure leaves a cached attachment behind.
+            let address = try #require(window.deck.existingPanes(for: page.selection)?.focused)
+            _ = try #require(try await window.deck.attachment(for: address, from: window.store))
+            await transport.failAttachments([ServerError(code: "internal", message: second, data: .null)])
+            try await host.pressAX("Reattach")
+            try await host.expectMachineError(second)
+            #expect(host.axElement(first) == nil)
+            #expect(host.axElement("Reattach") != nil)
+            #expect(await transport.attachmentCalls == 3)
+
+            try await host.pressAX("Chat")
+            try await eventually("Chat replaces the failed terminal") {
+                panel.layoutIfNeeded()
+                return host.axElement("Terminal unavailable") == nil && host.axElement("TUI") != nil
+            }
+            #expect(comments.items.count == 1)
         }
     }
 
@@ -1117,6 +1148,17 @@ func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) asyn
     await transport.fail(.routing, with: .init("Check the routing file.", machine: "yaml: line 8: invalid key"))
     await transport.fail(.usage, with: .init(machine: "sqlite: database is locked (5)"))
     return WorkRoutingMatrixView(window: window, work: root.id)
+}
+
+@MainActor
+func failedSessionTerminal(_ window: WorkWindow, _ transport: WorkFixtureTransport, message: String) async throws -> WorkPage {
+    let studio = try #require(window.store.machines.first { $0.value.name == "Studio Mac" }?.key)
+    let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
+    let selection = ViewAddress.Place.session(machineId: studio, id: address.id)
+    window.navigate(to: .init(place: selection))
+    window.deck.setMode(.tui, for: address, model: nil)
+    await transport.failAttachments([ServerError(code: "internal", message: message, data: .null)])
+    return WorkPage(window: window, selection: selection)
 }
 
 @MainActor

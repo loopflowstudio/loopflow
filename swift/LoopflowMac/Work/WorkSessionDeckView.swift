@@ -104,10 +104,14 @@ final class WorkSessionDeckStore {
         statusSurfaces[address] = surface
     }
 
+    func detach(_ address: WorkTreeProjection.SessionAddress) {
+        attachments.removeValue(forKey: address)
+        surfaces.release(address.terminal)
+    }
+
     func retain(_ sessions: Set<WorkTreeProjection.SessionAddress>) {
         for address in sessionAddresses.subtracting(sessions) {
-            attachments.removeValue(forKey: address)
-            surfaces.release(address.terminal)
+            detach(address)
         }
         sessionAddresses = sessions
     }
@@ -431,9 +435,6 @@ private extension WorkPage {
 enum PaneNotice {
     case openViewerFailed(String)
     case insertNotesFailed(String)
-    case startTerminalFailed(FailureText)
-    case attachTerminalFailed(String)
-    case attachmentUnavailable
     case waitForTerminal
 
     @MainActor var callout: InlineCallout<EmptyView> {
@@ -442,12 +443,6 @@ enum PaneNotice {
             InlineCallout("Could not open viewer", machine: error, tone: .failure)
         case .insertNotesFailed(let error):
             InlineCallout("Could not insert notes", machine: error, tone: .failure)
-        case .startTerminalFailed(let error):
-            InlineCallout("Terminal failed to start", failure: error)
-        case .attachTerminalFailed(let error):
-            InlineCallout("Could not attach terminal", machine: error, tone: .failure)
-        case .attachmentUnavailable:
-            InlineCallout("Terminal attachment unavailable", detail: "Use Open in… to try another viewer.", tone: .failure)
         case .waitForTerminal:
             InlineCallout("Wait for the terminal to open before inserting notes.", tone: .neutral)
         }
@@ -479,8 +474,7 @@ private struct WorkSessionPane: View {
     @Environment(\.paneWindowVisible) private var windowVisible
     @State private var chatHost = UUID()
     @State private var steerFocus = 0
-    @State private var attachment: WorkTerminalAttachment?
-    @State private var readingAttachment = true
+    @State private var terminalState: TerminalState = .opening
     @State private var notice: PaneNotice?
     @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
@@ -540,10 +534,10 @@ private struct WorkSessionPane: View {
                     }
                     terminal()
                     if let comments = window.reviewComments(for: selection), !comments.items.isEmpty {
-                        let blocked = deck.waitingInTerminal(for: address) != nil
+                        let blocked = insertionBlockedReason
                         QueuedNotesLine.terminal(comments) { insertNotes(comments) }
-                            .disabled(blocked || insertion != nil)
-                            .help(blocked ? "Answer the terminal prompt first" : "")
+                            .disabled(blocked != nil || insertion != nil)
+                            .help(blocked ?? "")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Spacing.paneInset)
                             .padding(.bottom, Spacing.xs)
@@ -825,6 +819,12 @@ private struct WorkSessionPane: View {
         if let url = link.url { window.openDeepLink(url, using: deck.query) }
     }
 
+    private var insertionBlockedReason: String? {
+        if case .failed = terminalState { return "Reattach the terminal before inserting notes" }
+        if deck.waitingInTerminal(for: address) != nil { return "Answer the terminal prompt first" }
+        return nil
+    }
+
     private func cancelInsertion() {
         insertion?.cancel()
         insertion = nil
@@ -856,49 +856,75 @@ private struct WorkSessionPane: View {
         }
     }
 
+    private enum TerminalState {
+        case opening
+        case attached(WorkTerminalAttachment, mount: UUID)
+        case failed(FailureText)
+    }
+
     private func terminal() -> some View {
         VStack(spacing: 0) {
-            if let attachment {
+            switch terminalState {
+            case .opening:
+                SessionOpeningView().task { await attach() }
+            case .failed(let failure):
+                StateView("Terminal unavailable", failure: failure) {
+                    Button("Reattach") {
+                        deck.detach(address)
+                        terminalState = .opening
+                    }
+                }
+            case .attached(let attachment, let mount):
                 GhosttyTerminalView(attachment: attachment, terminal: address.terminal, surfacePool: deck.surfaces,
                     isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
-                            switch notice {
-                            case .waitForTerminal, .startTerminalFailed: notice = nil
-                            default: break
-                            }
+                            guard case .attached(_, mount) = terminalState else { return }
+                            if case .waitForTerminal = notice { notice = nil }
                             if let status = deck.surfaces.programStatus(for: address.terminal) {
                                 deck.trackProgramStatus(status, for: address)
                             }
                         }
                     },
-                    onSurfaceFailed: { error in Task { notice = .startTerminalFailed(error) } },
+                    onSurfaceFailed: { error in
+                        Task {
+                            guard case .attached(_, mount) = terminalState else { return }
+                            terminalFailed(error)
+                        }
+                    },
                     onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
-            } else if readingAttachment {
-                SessionOpeningView(screen: nil)
-            } else {
-                Spacer(minLength: 0)
-            }
-        }
-        .task {
-            guard attachment == nil else { return }
-            readingAttachment = true
-            defer { if !Task.isCancelled { readingAttachment = false } }
-            do {
-                let result = try await deck.attachment(for: address, from: window.store)
-                try Task.checkCancellation()
-                attachment = result
-                notice = result == nil ? .attachmentUnavailable : nil
-            } catch {
-                if !Task.isCancelled { notice = .attachTerminalFailed(error.localizedDescription) }
             }
         }
         .onDisappear {
             cancelInsertion()
-            notice = nil
+            switch notice {
+            case .waitForTerminal, .insertNotesFailed: notice = nil
+            case .openViewerFailed, nil: break
+            }
+            terminalState = .opening
         }
+    }
+
+    private func attach() async {
+        do {
+            let attachment = try await deck.attachment(for: address, from: window.store)
+            try Task.checkCancellation()
+            if let attachment {
+                terminalState = .attached(attachment, mount: UUID())
+            } else if deck.mode(for: address) == .tui {
+                terminalFailed(.sentence("Use Open in… to try another viewer."))
+            }
+        } catch {
+            if !Task.isCancelled { terminalFailed(FailureText(error)) }
+        }
+    }
+
+    private func terminalFailed(_ failure: FailureText) {
+        guard !deck.surfaces.hasSurface(address.terminal) else { return }
+        if case .waitForTerminal = notice { notice = nil }
+        terminalState = .failed(failure)
     }
 }
 

@@ -21,7 +21,7 @@ grep -rnE 'WorkId::parse\([^)]*\.as_str\(\)' rust --include='*.rs' | grep -v '/t
 uv run python scripts/check_repo_rules.py
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib id:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::children:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test dto_fixtures < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration dto_fixtures:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib lf::commands::work_route:: < /dev/null
 
 # 4. Compare full Work ID sets on disposable copies of both stores.
@@ -106,7 +106,7 @@ Acceptance bar: exit 0 on every command, zero `TaskId` hits, `check_repo_rules.p
 Land as **one coherent PR** (4 passes; Pass 4 is its own mechanical rename commit for clean review):
 
 1. **Done in `fe5babc361`** — WorkId mint, tracker import, strict SQLite and serde, nullable unbound Workspace PRs. 61 focused tests passed. Copy ID sets matched the installed CLI (Machine / work ls counts laptop 315 / 265, mini 283 / 438). Temporary alias remains through Pass 3.
-2. **Round-trips & exact-ID routing.** Remove all same-type `WorkId::parse(<WorkId>.as_str())` / `TaskId::parse` round-trips across `loopflow-storage`, `loopflow-execution`, and `loopflow` (verified via grep). Reshape `machine::task::{remote_task, task_on, remote_ownership_writer}` and `work_route::terminal_machine` to take `&WorkId` with exact routable-task SQL lookup (`t.id = ?1 AND t.id <> t.repository_id`); delete `addressed_task`; ensure `addressed_work` resolves local selectors (including bare Linear issue UUIDs) before falling back to `WorkId::parse`. Run `work_route` tests.
+2. **Done in `935045ab49`** — CLI tracker selection, exact indexed routing including remote sources and moves, redundant conversions removed. 26 focused tests passed including CLI diff. Pass 3 can drop the remaining parent string parses in `waves.rs` and `task_create.rs` when typing `TaskRow.parent_id`. Run DTO fixtures via `--test integration dto_fixtures::`.
 3. **Wire fields, Swift parity, fixtures & protocol 62.** Type the 6 Rust DTOs (`TaskRow`, `TaskSnapshot`, `TaskControlResult`, `TaskFileSnapshot`, `TaskRuntimeSnapshot`, `SessionBindingPreview`) to `WorkId` / `Option<WorkId>` and Swift `SessionWorkspace.taskId` to `WorkId?`. Bump protocol to **62** in Rust (`wire.rs`), Swift (`ServerProtocol.swift`), handshake fixtures, `docs/server.md`, `rust/loopflow/src/server/README.md`, and add `release/unreleased/protocol-62-work-id-unification.md`. Regenerate `tests/fixtures/dto/server_schema.json`, update affected DTO fixtures and Rust/Swift DTO tests, and run `scripts/check_repo_rules.py`, `dto_fixtures`, and Swift `DTOFixtureTests` / `ServerProtocolTests`.
 4. **Delete alias & mechanical rename.** Word-boundary replace `TaskId` → `WorkId` across `rust/` (and any remaining docs/comments), clean up duplicate imports, delete `pub type TaskId = WorkId;`, and commit as its own commit. Run full acceptance check from **Outcome & demo** (and `lf tech-review` if warranted before publishing).
 

@@ -20,3 +20,5 @@ Kickoff ran headless. All 5 open questions from design were probed and resolved:
 8. Real-store check found one live unbound Workspace PR on the laptop. Expose its nullable owner in Workspace reads and omit unowned PRs from Work-only resync reports, which require a Work ID. Keep Task PR ownership required and preserve PR, landing and incident visibility on the unbound Workspace.
 
 9. The installed CLI rejects the laptop Git directory when reading the mini copy because the locator is Machine-specific. For parity, use a disposable Git repository with the mini locator and change only that copy's repository path, plus title and revision markers on both copies. Check actual IDs for the marked Machine, since the CLI can return exit 0 with an unreachable reading.
+
+10. Remote launch source checks and Work moves also accept raw CLI selectors. Use `TaskLookup::Selector` only for unresolved CLI text and `TaskLookup::Exact` for a chosen route or wire ID. The new routing query uses the primary key indexes for both tables. Cargo disables test autodiscovery in `rust/loopflow/Cargo.toml`, so the DTO filter belongs to `tests/integration.rs`.

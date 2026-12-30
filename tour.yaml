@@ -1,15 +1,47 @@
 at: 358c4a1fd8cf80f155d0c50f0415d757ab23b758
 first:
   - path: swift/LoopflowMobile/WorkPlacement.swift
-    why: Replaces TaskCheckout; stores WorkspaceId
-  - path: swift/LoopflowMobile/RemoteMobileClient.swift
-    why: placement(for:) and work: labels
-  - path: swift/Loopflow/Services/RegistryQuery.swift
-    why: Typed WorkId reads, watchFiles exposed
+    why: Replaces TaskCheckout; carries (machine, WorkspaceId?) and WorkspaceAddress
   - path: swift/LoopflowMobile/WorkFilesTree.swift
-    why: Follows WorkspaceAddress without watch restarts
+    why: Follows WorkPlacement equality and WorkspaceAddress without watch restarts
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: Typed WorkId reads and unified WorkspaceAddress file/watch reads
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: work: labels, WorkId terminal/shell boundaries, dead wrapper removed
+  - path: swift/LoopflowMobile/SessionTranscriptStream.swift
+    why: Typed Route.work(WorkId); isolates remaining shared chat .rawValue edges
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+    why: Drops WorkPanelsView.workID rewrap across Mobile panels
+  - path: swift/LoopflowTests/MobileControlConnectionTests.swift
+    why: Regression test keeping WorkPlacement equal across PR metadata changes
+  - path: swift/LoopflowiOSTests/WorkFeedTests.swift
+    why: HeldServer file listing and peer-machine ("mini") watch fixture
 hide:
-  - path: swift/LoopflowTests/
-    why: Test call-site updates
-  - path: swift/LoopflowiOSTests/
-    why: Test call-site updates
+  - path: swift/LoopflowTests/MobileAgentsTests.swift
+    why: Mechanical WorkId call-site updates
+  - path: swift/LoopflowTests/MobileRemoteWorkTests.swift
+    why: Mechanical WorkId and work: label updates
+  - path: swift/LoopflowTests/RegistryQueryTests.swift
+    why: Mechanical WorkspaceAddress call-site updates
+  - path: swift/LoopflowTests/RepositoriesTests.swift
+    why: Mechanical WorkId call-site updates
+  - path: swift/LoopflowTests/ServerClientTests.swift
+    why: Mechanical WorkId and WorkspaceAddress test updates
+  - path: swift/LoopflowTests/ServerProtocolTests.swift
+    why: Wire JSON round-trip fixtures switched to WorkId inputs
+  - path: swift/LoopflowTests/SessionTranscriptStreamTests.swift
+    why: Mechanical work: label and WorkId call-site updates
+  - path: swift/LoopflowTests/TerminalHyperlinkTests.swift
+    why: Mechanical WorkId call-site updates
+  - path: swift/LoopflowTests/TerminalRepliesTests.swift
+    why: Mechanical WorkId call-site updates preserving JSON assertions
+  - path: swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift
+    why: Mechanical WorkId call-site updates
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: Mechanical WorkspaceAddress call-site updates
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: Mechanical WorkId call-site updates
+  - path: swift/LoopflowiOSTests/MobileTaskCreationTests.swift
+    why: Mechanical WorkId call-site updates
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: Mechanical WorkId and work: label updates across Simulator tests

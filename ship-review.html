@@ -1,0 +1,4129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ship Review: Mobile Speaks WorkId &amp; WorkPlacement</title>
+<style>
+/* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
+ * Override individual properties in .lf/theme.css. */
+:root {
+  --lf-bg: #ffffff;
+  --lf-text-selection-fill: rgba(16, 16, 0, 0.184314);
+  --lf-text-selection-ink: #171615;
+  --lf-surface: #ffffff;
+  --lf-surface-muted: #f3f3f1;
+  --lf-surface-element: #e9e9e6;
+  --lf-border: #e8e8e5;
+  --lf-border-strong: #d9d9d5;
+  --lf-text: #171615;
+  --lf-text-secondary: #565551;
+  --lf-text-tertiary: #666562;
+  --lf-accent: #8b1e2d;
+  --lf-accent-hover: #781a27;
+  --lf-accent-text: #ffffff;
+  --lf-accent-ink: #8b1e2d;
+  --lf-working-ink: #3d5a78;
+  --lf-working-fill: #dce7f2;
+  --lf-warning-ink: #7a5200;
+  --lf-warning-fill: #f9e9c9;
+  --lf-failure-ink: #b3261e;
+  --lf-failure-fill: #f9d6d4;
+  --lf-success-ink: #2c6b3f;
+  --lf-success-fill: #d5ecdc;
+  --lf-highlight: rgba(139, 30, 45, 0.14);
+  --lf-highlight-active: rgba(139, 30, 45, 0.28);
+  --lf-highlight-line: rgba(139, 30, 45, 0.45);
+  --lf-shadow: 0 8px 26px rgba(0, 0, 0, 0.14);
+  --lf-shadow-sm: 0 3px 12px rgba(0, 0, 0, 0.08);
+  --lf-font-serif: "Old Standard TT", Georgia, "Times New Roman", serif;
+  --lf-font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-bg: #2b2d30;
+    --lf-text-selection-fill: rgba(253, 255, 251, 0.137931);
+    --lf-text-selection-ink: #f5f1ea;
+    --lf-surface: #323437;
+    --lf-surface-muted: #383a3d;
+    --lf-surface-element: #3e4144;
+    --lf-border: #4b4c4d;
+    --lf-border-strong: #646464;
+    --lf-text: #f5f1ea;
+    --lf-text-secondary: #c9c6c1;
+    --lf-text-tertiary: #bab9b7;
+    --lf-accent: #8a3a44;
+    --lf-accent-hover: #722f37;
+    --lf-accent-text: #faf8f5;
+    --lf-accent-ink: #eba8ac;
+    --lf-working-ink: #adbcca;
+    --lf-working-fill: #3e454b;
+    --lf-warning-ink: #dab979;
+    --lf-warning-fill: #4b463d;
+    --lf-failure-ink: #f6a493;
+    --lf-failure-fill: #504242;
+    --lf-success-ink: #90cfa2;
+    --lf-success-fill: #3d4a45;
+    --lf-highlight: rgba(235, 168, 172, 0.16);
+    --lf-highlight-active: rgba(235, 168, 172, 0.34);
+    --lf-highlight-line: rgba(235, 168, 172, 0.65);
+    --lf-shadow: 0 10px 30px rgba(0, 0, 0, 0.44);
+    --lf-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.30);
+  }
+}
+
+/* Base layout and component styles for compiled Loopflow review pages. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--lf-text-selection-fill);
+  color: var(--lf-text-selection-ink);
+}
+
+main.lf-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
+}
+
+main.lf-page img { max-width: 100%; height: auto; display: block; }
+.lf-image-error { color: var(--lf-text-secondary); font-size: 13px; }
+
+h1 {
+  font-family: var(--lf-font-serif);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-ligatures: no-common-ligatures;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 32px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin-bottom: 4px; }
+a[href] { color: var(--lf-accent-ink); }
+
+code, pre {
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+}
+
+code {
+  background: var(--lf-surface-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+pre {
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 14px;
+}
+
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lf-border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* Focus panels and architecture review layouts. */
+[data-panel][hidden] { display: none !important; }
+[data-show] { cursor: pointer; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-delta { display: none; }
+main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
+
+.lf-topbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-topbar > :is(h1, p) { margin: 0; }
+
+.lf-split, .lf-rail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  gap: clamp(16px, 3vw, 40px);
+  align-items: start;
+}
+
+.lf-rail-layout { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
+.lf-sticky, .lf-rail { position: sticky; top: 20px; }
+
+.lf-pane {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  overflow-wrap: anywhere;
+}
+
+.lf-pane > :first-child:is(h2, h3), .lf-pane [data-panel] > :first-child:is(h2, h3) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.lf-seg, .lf-tabs, .lf-rail-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.lf-seg {
+  width: fit-content;
+  padding: 3px;
+  background: var(--lf-surface-muted);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+}
+
+.lf-tabs { border-bottom: 1px solid var(--lf-border); }
+.lf-rail-list { flex-direction: column; }
+.lf-rail-list li { margin: 0; }
+
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show] {
+  display: block;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--lf-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.lf-rail-list [data-show] { width: 100%; }
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show]:hover { color: var(--lf-text); }
+:is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show].is-selected {
+  color: var(--lf-accent-ink);
+  border-color: var(--lf-border);
+  background: var(--lf-surface);
+}
+
+.lf-perspectives {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  margin-block: 14px;
+}
+
+.lf-perspectives > *, .lf-contrast {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-perspectives > * > :first-child, .lf-contrast > :first-child { margin-top: 0; }
+.lf-perspectives > * > :last-child, .lf-contrast > :last-child { margin-bottom: 0; }
+.lf-kv { font-size: 13px; }
+.lf-kv :is(th, dt) { color: var(--lf-text-secondary); }
+.lf-kv dd { margin: 0 0 8px; }
+.lf-kv .lf-added { color: var(--lf-success-ink); }
+.lf-kv .lf-leaving { color: var(--lf-failure-ink); text-decoration: line-through; }
+
+.lf-kicker, .lf-map-tier-label, .lf-delta {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.lf-kicker, .lf-map-tier-label { color: var(--lf-text-secondary); }
+.lf-delta { color: var(--lf-accent-ink); }
+.lf-map { margin-bottom: 14px; }
+.lf-topic-links { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--lf-border); font-size: 13px; }
+.lf-topic-links li { margin: 2px 0; }
+
+.lf-map-stage {
+  --lf-map-gutter: 24px;
+  position: relative;
+  display: grid;
+  gap: 32px;
+  padding-right: var(--lf-map-gutter);
+}
+
+.lf-map-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--lf-text-tertiary);
+  pointer-events: none;
+}
+
+.lf-map-wires path { fill: none; stroke: currentColor; stroke-width: 1.25; }
+.lf-map-wires polygon { fill: currentColor; }
+
+.lf-map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: var(--lf-map-gutter);
+}
+
+.lf-map-stage:has(.lf-map-tier-label) .lf-map-row {
+  grid-template-columns: clamp(2.8rem, 11%, 6rem) minmax(0, 1fr);
+  column-gap: var(--lf-map-gutter);
+  padding-left: 0;
+}
+
+.lf-map-tier-label {
+  align-self: center;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lf-map-tier {
+  display: grid;
+  grid-column: -2;
+  grid-template-columns: repeat(var(--lf-map-columns), minmax(0, 1fr));
+  gap: 24px;
+}
+
+.lf-map-node {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font: inherit;
+  text-align: left;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.lf-map-node:hover { border-color: var(--lf-accent-ink); }
+button.lf-map-node.is-selected {
+  border-color: var(--lf-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--lf-accent-ink);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+}
+
+/* Change marks: a stripe and tint on nodes, color on wires. Selection adds an accent ring on top. */
+.lf-map-node[data-lf-diff] { box-shadow: inset 3px 0 0 var(--diff-ink); background: var(--diff-fill); border-color: var(--diff-ink); }
+button.lf-map-node[data-lf-diff].is-selected,
+.lf-map-node[data-lf-diff]:hover { background: var(--diff-fill); border-color: var(--lf-accent-ink); }
+button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--diff-ink), 0 0 0 1px var(--lf-accent-ink); }
+[data-lf-diff="added"] { --diff-ink: var(--lf-success-ink); --diff-fill: var(--lf-success-fill); }
+[data-lf-diff="changed"] { --diff-ink: var(--lf-warning-ink); --diff-fill: var(--lf-warning-fill); }
+[data-lf-diff="removed"] { --diff-ink: var(--lf-failure-ink); --diff-fill: var(--lf-failure-fill); }
+.lf-map-node[data-lf-diff="removed"] { border-style: dashed; }
+.lf-map-node[data-lf-diff="removed"] .lf-map-title { text-decoration: line-through; }
+.lf-map-node[data-lf-diff] .lf-delta { color: var(--diff-ink); }
+.lf-map-wires [data-lf-diff] { stroke: var(--diff-ink); stroke-width: 1.75; }
+.lf-map-wires polygon[data-lf-diff] { fill: var(--diff-ink); }
+
+/* delta:off drops the change marks but keeps every box measurable for the wires. */
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] { box-shadow: none; background: var(--lf-surface); border: 1px solid var(--lf-border-strong); }
+main.lf-page:has([data-show="delta:off"].is-selected) button.lf-map-node[data-lf-diff].is-selected { border-color: var(--lf-accent-ink); box-shadow: 0 0 0 1px var(--lf-accent-ink); }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] .lf-map-title { text-decoration: none; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires [data-lf-diff] { stroke: currentColor; stroke-width: 1.25; }
+main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires polygon[data-lf-diff] { fill: currentColor; }
+main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-wires > *)[data-lf-diff="removed"] { opacity: 0.45; }
+.lf-map-title { font-size: 13px; }
+.lf-map-detail { font-size: 12px; color: var(--lf-text-secondary); }
+
+a[href]:focus-visible,
+[data-show]:focus-visible { outline: 2px solid var(--lf-accent-ink); outline-offset: 2px; }
+
+@media (max-width: 750px) {
+  .lf-split, .lf-rail-layout { grid-template-columns: minmax(0, 1fr); }
+  .lf-sticky, .lf-rail { position: static; }
+  .lf-rail-list { flex-direction: row; }
+  .lf-map-stage { --lf-map-gutter: 18px; }
+  .lf-map-tier { gap: 16px; }
+}
+
+/* Meta bar & server status banner */
+.lf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--lf-text-secondary);
+  font-size: 12.5px;
+  margin-bottom: 24px;
+}
+
+.lf-meta code { font-size: 12px; }
+
+.lf-banner {
+  background: var(--lf-warning-fill);
+  color: var(--lf-warning-ink);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+/* Diff and File blocks */
+.lf-codeblock {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.lf-codeblock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--lf-surface-muted);
+  border-bottom: 1px solid var(--lf-border);
+  font-size: 12.5px;
+}
+
+/* A long path truncates; the line range and "at base" beside it never do. */
+.lf-codeblock-name {
+  display: flex;
+  min-width: 0;
+  font-family: var(--lf-font-mono);
+  color: var(--lf-text);
+  white-space: pre;
+}
+.lf-codeblock-path { overflow: hidden; text-overflow: ellipsis; }
+.lf-codeblock-range { flex-shrink: 0; }
+.lf-codeblock-header button { flex-shrink: 0; }
+
+.lf-codeblock-scroll { overflow-x: auto; }
+
+.lf-code-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.lf-code-table td {
+  border: 0;
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.lf-code-table td.lf-ln {
+  width: 1%;
+  min-width: 38px;
+  text-align: right;
+  color: var(--lf-text-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--lf-border);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+
+.lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+
+.lf-code-table tr.lf-code-row td.lf-ln-old,
+.lf-code-table tr.lf-code-row td.lf-ln-single {
+  min-width: 52px;
+  padding-left: 24px;
+}
+
+.lf-code-table .lf-gutter-plus {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 4px;
+  border: none;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.lf-code-table tr.lf-code-row:hover .lf-gutter-plus,
+.lf-code-table .lf-gutter-plus:focus-visible {
+  opacity: 1;
+}
+
+/* A noted row keeps its diff tint; only the gutter carries the note. */
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln {
+  background: var(--lf-highlight-active);
+  color: var(--lf-text);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln:first-child {
+  box-shadow: inset 3px 0 0 var(--lf-accent-ink);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-selecting td { background: var(--lf-working-fill); }
+
+.lf-code-table td.lf-sign {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.lf-code-table tr.lf-add { background: var(--lf-success-fill); }
+.lf-code-table tr.lf-add td.lf-sign { color: var(--lf-success-ink); }
+.lf-code-table tr.lf-del { background: var(--lf-failure-fill); }
+.lf-code-table tr.lf-del td.lf-sign { color: var(--lf-failure-ink); }
+.lf-code-table tr.lf-hunk td {
+  background: var(--lf-surface-muted);
+  color: var(--lf-text-secondary);
+  padding: 3px 10px;
+}
+
+.lf-code-table tr.lf-line-note td {
+  white-space: normal;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text);
+  padding: 6px 12px;
+  border-top: 1px solid var(--lf-border);
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-codeblock.lf-notes-hidden tr.lf-line-note { display: none; }
+
+/* Builtin components */
+.lf-decision {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.lf-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lf-decision-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.lf-decision-rec {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-before-after {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.lf-before-after-pane {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 12px 14px;
+}
+
+.lf-before-after-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  margin-bottom: 8px;
+}
+
+/* Controls: choices, questions, direct actions */
+[data-choice], [data-multiselect] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Draw `data-label` as a heading only when the control has no selectable prompt child;
+   a decision card shows its title instead. */
+:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p, > label, > h3, > h4, > legend))::before {
+  content: attr(data-label);
+  display: block;
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+:is([data-choice], [data-multiselect]) > :is(p, label, h3, h4, legend) {
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+}
+
+.lf-decision [data-choice][data-label]::before { content: none; }
+
+button {
+  appearance: none;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+button:hover { background: var(--lf-surface-muted); }
+
+button.is-selected,
+button[aria-pressed="true"],
+button.lf-btn-accent {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+button.lf-btn-accent:hover {
+  background: var(--lf-accent-hover);
+  border-color: var(--lf-accent-hover);
+}
+
+button.lf-btn-quiet {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-color: var(--lf-border);
+  color: var(--lf-text-secondary);
+}
+
+button.lf-btn-quiet.is-selected,
+button.lf-btn-quiet[aria-pressed="true"] {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+[data-question] { margin: 14px 0; }
+
+[data-question] textarea, [data-question] input[type="text"] {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 4px;
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* Direct action confirmation & receipt */
+.lf-action-confirm,
+.lf-action-receipt,
+.lf-action-error {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.lf-action-confirm,
+.lf-action-error {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lf-action-confirm {
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-action-summary {
+  font-family: var(--lf-font-mono);
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-action-receipt {
+  overflow-wrap: anywhere;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--lf-success-fill);
+  color: var(--lf-success-ink);
+  font-weight: 600;
+}
+
+.lf-action-error {
+  padding: 5px 10px;
+  background: var(--lf-failure-fill);
+  color: var(--lf-failure-ink);
+}
+
+/* Warm-underlined cross-element note highlights */
+.lf-hl {
+  color: var(--lf-text);
+  background: var(--lf-highlight);
+  border-bottom: 2px solid var(--lf-highlight-line);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.lf-hl:hover { background: var(--lf-highlight-active); }
+
+.lf-pulse-ring {
+  outline: 2px solid var(--lf-accent-ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Notion-style floating selection bubble */
+.lf-float-pill {
+  position: fixed;
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: var(--lf-bubble-bg, var(--lf-text));
+  color: var(--lf-bubble-text, var(--lf-bg));
+  border: 1px solid var(--lf-bubble-border, transparent);
+  box-shadow: var(--lf-shadow);
+  font-size: 12px;
+}
+
+.lf-float-pill button {
+  background: transparent;
+  border: none;
+  color: inherit;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lf-float-pill button:hover { background: rgba(128, 128, 128, 0.24); }
+
+.lf-float-pill-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* Floating comment composer & hover cards */
+.lf-float-composer,
+.lf-hover-card {
+  position: fixed;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lf-float-composer {
+  z-index: 970;
+  width: min(320px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 9px;
+}
+
+.lf-hover-card {
+  z-index: 950;
+  width: min(290px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.lf-anchor-quote {
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-card-body {
+  color: var(--lf-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lf-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.lf-float-composer textarea,
+.lf-sidebar-item textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 5px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.lf-sidebar-item textarea { background: var(--lf-surface); }
+
+/* Review controls and collapsible slide-over sidebar */
+.lf-review-tools {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 920;
+  display: flex;
+  gap: 6px;
+}
+
+.lf-review-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--lf-shadow-sm);
+}
+
+.lf-comments-toggle.has-notes { border-color: var(--lf-accent-ink); }
+
+.lf-comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lf-accent-ink);
+  font-weight: 600;
+}
+
+.lf-comments-count[hidden] { display: none; }
+
+.lf-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  z-index: 940;
+  background: var(--lf-surface);
+  border-left: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(104%);
+  transition: transform 0.18s ease;
+}
+
+.lf-sidebar.is-open { transform: translateX(0); }
+
+.lf-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--lf-border);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.lf-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-sidebar-empty {
+  font-size: 13px;
+  color: var(--lf-text-tertiary);
+  padding: 6px 2px;
+}
+
+.lf-sidebar-item {
+  padding: 9px 11px;
+  border: 1px solid var(--lf-border);
+  border-radius: 7px;
+  background: var(--lf-bg);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-sidebar-item:hover { border-color: var(--lf-accent-ink); }
+
+/* Fixed T3 Code-style attached-chip composer dock (hidden in Loopflow Desktop) */
+.lf-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(820px, calc(100vw - 24px));
+  padding: 9px 12px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 11px;
+  box-shadow: var(--lf-shadow);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-dock-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.lf-dock[hidden],
+.lf-dock-chips[hidden] { display: none; }
+
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lf-chip:hover { border-color: var(--lf-accent-ink); }
+
+.lf-chip-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text-secondary);
+  flex-shrink: 0;
+}
+
+.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent-ink); }
+.lf-chip-tag.tag-lines { background: var(--lf-working-fill); color: var(--lf-working-ink); }
+.lf-chip-tag.tag-choice { background: var(--lf-success-fill); color: var(--lf-success-ink); }
+.lf-chip-tag.tag-answer { background: var(--lf-warning-fill); color: var(--lf-warning-ink); }
+.lf-chip-tag.tag-run { background: var(--lf-failure-fill); color: var(--lf-failure-ink); }
+
+.lf-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.lf-chip-x {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--lf-text-tertiary);
+}
+
+.lf-chip-x:hover {
+  background: transparent;
+  color: var(--lf-failure-ink);
+}
+
+.lf-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lf-dock-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13.5px;
+}
+
+.lf-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lf-dock-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lf-dock-preview {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--lf-bg);
+  border: 1px solid var(--lf-border);
+  font-family: var(--lf-font-mono);
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  word-break: break-word;
+  max-height: 84px;
+  overflow-y: auto;
+}
+
+.lf-dock-status {
+  font-size: 12.5px;
+  color: var(--lf-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.lf-dock-status.is-error { color: var(--lf-failure-ink); }
+.lf-dock-status.is-ok { color: var(--lf-success-ink); }
+
+/* HTML marks float over the document. Image marks scale with the capture. */
+.lf-marking, .lf-marking * {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body > :is(.lf-mark, .lf-mark-preview, .lf-mark-outline) { z-index: 910; }
+.lf-mark-outline {
+  position: absolute;
+  pointer-events: none;
+  outline: 1.5px solid var(--lf-accent-ink);
+}
+.lf-mark-outline::before {
+  content: attr(data-label);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  max-width: min(320px, var(--label-width));
+  padding: 2px 6px;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lf-capture {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lf-capture img { cursor: crosshair; }
+.lf-mark, .lf-mark-preview { position: absolute; pointer-events: none; }
+.lf-mark.is-box, .lf-mark-preview.is-box {
+  outline: 1.5px solid var(--lf-accent-ink);
+  box-shadow: 0 0 0 2.5px var(--lf-bg), inset 0 0 0 1px var(--lf-bg);
+}
+.lf-mark-preview { background: var(--lf-highlight); }
+.lf-mark-preview:not(.is-box)::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  outline: 1.5px solid var(--lf-accent-ink);
+}
+button.lf-mark-number {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  top: 0;
+  left: 0;
+  padding: 0 2px;
+  min-width: 18px;
+  height: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--lf-accent);
+  border: 1px solid var(--lf-bg);
+  border-radius: 1px;
+  color: var(--lf-accent-text);
+}
+.lf-mark:has(button:is(:hover, :focus-visible)) { background: var(--lf-highlight); }
+.lf-mark-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.lf-mark-tags button { flex: auto; }
+.lf-card-actions button:disabled { opacity: 0.5; cursor: default; }
+
+</style>
+</head>
+<body>
+<main class="lf-page">
+<h1>Ship Review: Mobile Speaks <code>WorkId</code> &amp; <code>WorkPlacement</code></h1>
+
+<p><strong>Task:</strong> <code>b06c34</code> · <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2430">#2430</a> · <strong>HEAD:</strong> <code>358c4a1fd8</code> · <strong>Scope:</strong> Pure Swift type, Workspace-placement, and naming refactor across <code>Loopflow</code>, <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and <code>LoopflowMac</code>. Zero wire-format, SQLite schema, cache-file, or visual changes.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p>On iPhone, opening a Work’s <strong>Files</strong> tab no longer restarts <code>workspace.files.watch</code> whenever unrelated PR, CI, or Run metadata updates on the same Workspace. Everywhere else on Mobile and Desktop behaves identically, keeping existing shell IDs (<code>"mobile-&lt;work-id&gt;"</code>) and on-device reply recovery files byte-for-byte compatible with running Machines.</p>
+
+  <p>Verify the branch invariants locally in one line:</p>
+  <pre><code>rg -n 'WorkId\((work\.id|issue|\$0)\)|TaskCheckout|TaskNotStarted' swift/LoopflowMobile swift/LoopflowiOS swift/LoopflowTests swift/LoopflowiOSTests</code></pre>
+  <p>Returns zero hits; every remaining string interpolation in <code>LoopflowMobile</code> / <code>LoopflowiOS</code> explicitly uses <code>.rawValue</code> (<code>RemoteMobileClient.shellID</code>, <code>WorkPanelsView.sessionsFailed</code>, and <code>WorkListView.complete</code>).</p>
+
+  <h3>Visual verification across themes (Simulator QA captures)</h3>
+  <p>Inspected the rendered Simulator PNGs in <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+  <ul>
+    <li><strong>Pane alignment &amp; layout:</strong> Top header bar, thumb-zone <code>ModeStrip</code>, <code>DeckTabBar</code>, 2-column <code>AgentsGrid</code> tiles, and <code>WorkListView</code> / <code>MobileReviewView</code> rows keep clean gutters and alignment with zero overlap or clipping in all three themes.</li>
+    <li><strong><code>LoopflowDesign</code> controls &amp; hierarchy:</strong> Active tabs, segmented headers, <code>BorderedSurface</code> tiles, and status indicators render strictly with shared design tokens — crisp contrast in Dark, Light, and Terracotta, no stray chrome or accent bars.</li>
+    <li><strong>No leaked internal IDs or raw paths:</strong> Work list, Overview, Agents, Files, and Review screens show human titles and workspace-relative filenames (<code>AGENTS.md</code>, <code>Reconnect.swift</code>, <code>Version.swift</code>) with zero <code>WorkId(rawValue: ...)</code>, <code>task_*</code>, <code>ws_*</code>, or filesystem path leaks.</li>
+  </ul>
+
+  <h4>Files &amp; Work list (Loopflow Dark)</h4>
+  <p>
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-files.png"  alt="Mobile Files tab listing Workspace files over the served WorkspaceAddress watch in Loopflow Dark">
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-work.png"  alt="Mobile Work list showing repositories and waiting indicator in Loopflow Dark">
+  </p>
+
+  <h4>Overview across Loopflow Dark, Loopflow Light, and Terracotta</h4>
+  <p>
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-overview-Loopflow-Dark.png"  alt="Mobile Overview panel in Loopflow Dark">
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-overview-Loopflow-Light.png"  alt="Mobile Overview panel in Loopflow Light">
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-overview-Terracotta.png"  alt="Mobile Overview panel in Terracotta">
+  </p>
+
+  <h4>Agents grid across Loopflow Dark, Loopflow Light, and Terracotta</h4>
+  <p>
+    <img width="1125" height="2532" data-lf-src="screenshots/work-agents-Loopflow-Dark.png"  alt="Mobile Agents grid in Loopflow Dark">
+    <img width="1125" height="2532" data-lf-src="screenshots/work-agents-Loopflow-Light.png"  alt="Mobile Agents grid in Loopflow Light">
+    <img width="1125" height="2532" data-lf-src="screenshots/work-agents-Terracotta.png"  alt="Mobile Agents grid in Terracotta">
+  </p>
+
+  <h4>Review list across Loopflow Dark, Loopflow Light, and Terracotta</h4>
+  <p>
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-review-list-Loopflow-Dark.png"  alt="Mobile Review list in Loopflow Dark">
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-review-list-Loopflow-Light.png"  alt="Mobile Review list in Loopflow Light">
+    <img width="1125" height="2532" data-lf-src="screenshots/mobile-review-list-Terracotta.png"  alt="Mobile Review list in Terracotta">
+  </p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <div class="lf-map" data-lf-edges='[{"start":{"node":"ios","side":"bottom","index":0,"count":1},"end":{"node":"mobile","side":"top","index":0,"count":1},"kind":"adjacent","track":0,"tracks":1,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"mobile","side":"bottom","index":0,"count":1},"end":{"node":"registry","side":"top","index":0,"count":2},"kind":"adjacent","track":0,"tracks":2,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"},{"start":{"node":"mac","side":"bottom","index":0,"count":1},"end":{"node":"registry","side":"top","index":1,"count":2},"kind":"adjacent","track":1,"tracks":2,"start_arrow":false,"end_arrow":true,"dashed":false,"diff":"changed"}]'>
+<div class="lf-map-stage" style="--lf-map-columns: 2">
+<svg class="lf-map-wires" aria-hidden="true"></svg>
+<div class="lf-map-row">
+<p class="lf-map-tier-label">Mobile UI</p>
+<div class="lf-map-tier">
+<button type="button" class="lf-map-node" data-lf-node="ios" data-show="seam:ios" data-lf-diff="changed">
+<span class="lf-kicker">Views &amp; Perf</span>
+<strong class="lf-map-title">LoopflowiOS</strong>
+<span class="lf-map-detail">Drops <code>WorkPanelsView.workID</code> and raw string comparisons across list, agents, review, and perf.</span>
+<span class="lf-delta">WorkId everywhere</span>
+</button>
+</div>
+</div>
+<div class="lf-map-row">
+<p class="lf-map-tier-label">App clients</p>
+<div class="lf-map-tier">
+<button type="button" class="lf-map-node" data-lf-node="mobile" data-show="seam:mobile" data-lf-diff="changed">
+<span class="lf-kicker">WorkPlacement &amp; Client</span>
+<strong class="lf-map-title">LoopflowMobile</strong>
+<span class="lf-map-detail">Carries <code>WorkId</code>, internal <code>WorkPlacement</code>, and <code>WorkNotStarted</code>; watches <code>WorkspaceAddress</code>.</span>
+<span class="lf-delta">TaskCheckout → WorkPlacement</span>
+</button>
+<button type="button" class="lf-map-node" data-lf-node="mac" data-show="seam:mac" data-lf-diff="changed">
+<span class="lf-kicker">Desktop callers</span>
+<strong class="lf-map-title">LoopflowMac</strong>
+<span class="lf-map-detail">Drops <code>.rawValue</code> unwraps in <code>LiveWorkTransport</code> and passes <code>WorkspaceAddress</code> to file reads.</span>
+<span class="lf-delta">WorkspaceAddress &amp; WorkId</span>
+</button>
+</div>
+</div>
+<div class="lf-map-row">
+<p class="lf-map-tier-label">Shared RPC</p>
+<div class="lf-map-tier">
+<button type="button" class="lf-map-node" data-lf-node="registry" data-show="seam:registry" data-lf-diff="changed">
+<span class="lf-kicker">Shared RPC seam</span>
+<strong class="lf-map-title">RegistryQuery</strong>
+<span class="lf-map-detail">Types <code>workShow</code>, <code>workProof</code>, <code>runShow</code>, and <code>repoPath</code> as <code>WorkId</code>; unifies file/watch reads on <code>WorkspaceAddress</code>.</span>
+<span class="lf-delta">4 WorkId + 4 WorkspaceAddress</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+
+    </div>
+
+    <div>
+      <section data-panel="seam:ios">
+        <h3><code>LoopflowiOS</code> — typed Work identity through every screen</h3>
+        <p><code>MobileWork.id</code> is now <code>WorkId</code>, eliminating <code>WorkPanelsView.workID</code> and every downstream <code>WorkId(work.id)</code> rewrap. <code>WorkListView.active</code>, <code>AgentsGrid.active</code>, and <code>Perf.opening</code> / <code>takeOpening</code> hold <code>WorkId</code> directly, while <code>@AppStorage("scope")</code> and <code>WorkLink.Target.taskId</code> normalize once at the persistence/deep-link boundary.</p>
+        <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:525-596</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -533,15 +532,15 @@ struct WorkPanelsView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="533" data-line="532"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign"> </td><td>                    await files.follow()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="534" data-line="533"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="535" data-line="534"><td class="lf-ln lf-ln-old">535</td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign"> </td><td>        case .mode(.workflow):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="536"><td class="lf-ln lf-ln-old">536</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            MobileWorkflowView(query: client.query, work: workID, machine: detailKey.machine,</td></tr>
+<tr class="lf-add lf-code-row" data-line="535"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">535</td><td class="lf-sign">+</td><td>            MobileWorkflowView(query: client.query, work: work.id, machine: detailKey.machine,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>work.id</code> flows directly to <code>MobileWorkflowView</code>, <code>MobileReviewView</code>, <code>client.file(work:)</code>, and <code>workDiff</code> without rewrapping.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="537" data-line="536"><td class="lf-ln lf-ln-old">537</td><td class="lf-ln lf-ln-new">536</td><td class="lf-sign"> </td><td>                               primary: detailKey.run?.id, current: workflow, retry: { retryDetails += 1 },</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="538"><td class="lf-ln lf-ln-old">538</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                               waiting: ready.readyTarget(for: workID), open: { id in</td></tr>
+<tr class="lf-add lf-code-row" data-line="537"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">537</td><td class="lf-sign">+</td><td>                               waiting: ready.readyTarget(for: work.id), open: { id in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="539" data-line="538"><td class="lf-ln lf-ln-old">539</td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign"> </td><td>                if let id { selectedSession = id }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="540" data-line="539"><td class="lf-ln lf-ln-old">540</td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign"> </td><td>                showPanel(.chat)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="541" data-line="540"><td class="lf-ln lf-ln-old">541</td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign"> </td><td>            })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="542" data-line="541"><td class="lf-ln lf-ln-old">542</td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign"> </td><td>            .id(detailKey)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="543" data-line="542"><td class="lf-ln lf-ln-old">543</td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign"> </td><td>        case .mode(.review):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="544"><td class="lf-ln lf-ln-old">544</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            MobileReviewView(feed: feed, work: workID, title: work.title, target: $reviewTarget,</td></tr>
+<tr class="lf-add lf-code-row" data-line="543"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign">+</td><td>            MobileReviewView(feed: feed, work: work.id, title: work.title, target: $reviewTarget,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="545" data-line="544"><td class="lf-ln lf-ln-old">545</td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign"> </td><td>                             connectionRetry: connectionRetry, openWork: openWork, showChat: { showPanel(.chat) },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="546" data-line="545"><td class="lf-ln lf-ln-old">546</td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign"> </td><td>                             links: links)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="547" data-line="546"><td class="lf-ln lf-ln-old">547</td><td class="lf-ln lf-ln-new">546</td><td class="lf-sign"> </td><td>        case .shell:</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -566,7 +565,7 @@ struct WorkPanelsView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="566" data-line="565"><td class="lf-ln lf-ln-old">566</td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign"> </td><td>            pullRequest: row?.workspace?.workspace.pullRequest?.url,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="567" data-line="566"><td class="lf-ln lf-ln-old">567</td><td class="lf-ln lf-ln-new">566</td><td class="lf-sign"> </td><td>            links: links,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="568" data-line="567"><td class="lf-ln lf-ln-old">568</td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign"> </td><td>            readPage: { path, maxBytes in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="569"><td class="lf-ln lf-ln-old">569</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                try await client.file(task: work.id, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-add lf-code-row" data-line="568"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">568</td><td class="lf-sign">+</td><td>                try await client.file(work: work.id, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="570" data-line="569"><td class="lf-ln lf-ln-old">570</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>            },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="571" data-line="570"><td class="lf-ln lf-ln-old">571</td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign"> </td><td>            openPage: { path in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="572" data-line="571"><td class="lf-ln lf-ln-old">572</td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign"> </td><td>                if inSheet { sheet.push(.reviewPage(path: path)) }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -580,7 +579,7 @@ struct WorkPanelsView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="580" data-line="579"><td class="lf-ln lf-ln-old">580</td><td class="lf-ln lf-ln-new">579</td><td class="lf-sign"> </td><td>                    showPanel(.companion)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="581" data-line="580"><td class="lf-ln lf-ln-old">581</td><td class="lf-ln lf-ln-new">580</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="582" data-line="581"><td class="lf-ln lf-ln-old">582</td><td class="lf-ln lf-ln-new">581</td><td class="lf-sign"> </td><td>            }, readPatch: { before, after in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="583"><td class="lf-ln lf-ln-old">583</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                try await client.query.workDiff(work: workID, base: before, head: after, machine: workspace?.machineId)</td></tr>
+<tr class="lf-add lf-code-row" data-line="582"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">582</td><td class="lf-sign">+</td><td>                try await client.query.workDiff(work: work.id, base: before, head: after, machine: workspace?.machineId)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="584" data-line="583"><td class="lf-ln lf-ln-old">584</td><td class="lf-ln lf-ln-new">583</td><td class="lf-sign"> </td><td>            }, visible: visible)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="585" data-line="584"><td class="lf-ln lf-ln-old">585</td><td class="lf-ln lf-ln-new">584</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="586" data-line="585"><td class="lf-ln lf-ln-old">586</td><td class="lf-ln lf-ln-new">585</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -593,7 +592,7 @@ struct WorkPanelsView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="593" data-line="592"><td class="lf-ln lf-ln-old">593</td><td class="lf-ln lf-ln-new">592</td><td class="lf-sign"> </td><td>            WorkFileView(client: client, work: work, path: path, line: line)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="594" data-line="593"><td class="lf-ln lf-ln-old">594</td><td class="lf-ln lf-ln-new">593</td><td class="lf-sign"> </td><td>        case .reviewPage(let path, let fragment):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="595" data-line="594"><td class="lf-ln lf-ln-old">595</td><td class="lf-ln lf-ln-new">594</td><td class="lf-sign"> </td><td>            let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="596"><td class="lf-ln lf-ln-old">596</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            WorkFileView(client: client, work: work, path: path, review: (feed.reviewQueues[workID], fragment, openLink, {</td></tr>
+<tr class="lf-add lf-code-row" data-line="595"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">595</td><td class="lf-sign">+</td><td>            WorkFileView(client: client, work: work, path: path, review: (feed.reviewQueues[work.id], fragment, openLink, {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="597" data-line="596"><td class="lf-ln lf-ln-old">597</td><td class="lf-ln lf-ln-new">596</td><td class="lf-sign"> </td><td>                sheet.replace(page, with: .reviewPage(path: path, fragment: $0))</td></tr>
+</tbody></table></div></div>
+      </section>
+
+      <section data-panel="seam:mobile">
+        <h3><code>LoopflowMobile</code> — <code>WorkPlacement</code> replaces <code>TaskCheckout</code></h3>
+        <p><code>WorkPlacement</code> holds only <code>(machine: String, workspace: WorkspaceId?)</code> and derives <code>WorkspaceAddress?</code>. Comparing <code>WorkPlacement</code> in <code>WorkFilesTree.follow()</code> ignores unrelated 13-field <code>Workspace</code> metadata churn (PR/CI/run updates) while still reacting when a Workspace opens, closes, or moves Machines.</p>
+        <div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+            <h4>Before (<code>TaskCheckout.swift</code>)</h4>
+            <div class="lf-codeblock" data-path="swift/LoopflowMobile/TaskCheckout.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TaskCheckout.swift</span><span class="lf-codeblock-range">:1-42 at base</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="1"><td class="lf-ln lf-ln-single">1</td><td>import Foundation</td></tr>
+<tr class="lf-code-row" data-old-line="2"><td class="lf-ln lf-ln-single">2</td><td>import Loopflow</td></tr>
+<tr class="lf-code-row" data-old-line="3"><td class="lf-ln lf-ln-single">3</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// Where a Task&#39;s files and shell are: the Machine that runs it, and its</td></tr>
+<tr class="lf-code-row" data-old-line="5"><td class="lf-ln lf-ln-single">5</td><td>/// Workspace there once it has one.</td></tr>
+<tr class="lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-single">6</td><td>public struct TaskCheckout: Equatable, Sendable {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Stored the full 13-field <code>Workspace</code> DTO, restarting watches whenever PR/CI metadata changed.</td></tr>
+<tr class="lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public let machine: String</td></tr>
+<tr class="lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-single">8</td><td>    public let workspace: Workspace?</td></tr>
+<tr class="lf-code-row" data-old-line="9"><td class="lf-ln lf-ln-single">9</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-single">10</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-single">11</td><td>/// A Task with no Workspace yet, so nothing to read or open.</td></tr>
+<tr class="lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-single">12</td><td>public struct TaskNotStarted: LocalizedError {</td></tr>
+<tr class="lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public var errorDescription: String? { &quot;No Workspace yet.&quot; }</td></tr>
+<tr class="lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-single">14</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-single">15</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-single">16</td><td>extension RemoteMobileClient {</td></tr>
+<tr class="lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-single">17</td><td>    /// The Work&#39;s owner names the Machine; that Machine names its open Workspace.</td></tr>
+<tr class="lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-single">18</td><td>    /// An unreachable owner throws, so it never reads as Not started.</td></tr>
+<tr class="lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-single">19</td><td>    public func checkout(task: String) async throws -&gt; TaskCheckout {</td></tr>
+<tr class="lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-single">20</td><td>        let owner = try await query.workDetail(task).work.owner?.machineId ?? savedMachine.machineID</td></tr>
+<tr class="lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let workspaces = try await query.workspaces(of: WorkId(task), machine: owner)</td></tr>
+<tr class="lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-single">22</td><td>        return TaskCheckout(machine: owner, workspace: workspaces.first { $0.endedAt == nil })</td></tr>
+<tr class="lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-single">23</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-single">24</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-single">25</td><td>    private func workspace(task: String) async throws -&gt; (WorkspaceId, machine: String) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Unpacked ad-hoc <code>(WorkspaceId, machine: String)</code> tuples instead of <code>WorkspaceAddress</code>.</td></tr>
+<tr class="lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-single">26</td><td>        let checkout = try await checkout(task: task)</td></tr>
+<tr class="lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-single">27</td><td>        guard let workspace = checkout.workspace else { throw TaskNotStarted() }</td></tr>
+<tr class="lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-single">28</td><td>        return (workspace.id, checkout.machine)</td></tr>
+<tr class="lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-single">29</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-single">31</td><td>    /// One file of the Task&#39;s checkout, or its version at commit `at`.</td></tr>
+<tr class="lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-single">32</td><td>    public func file(task: String, path: String, maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
+<tr class="lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-single">33</td><td>        let (workspace, machine) = try await workspace(task: task)</td></tr>
+<tr class="lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-single">34</td><td>        return try await query.workspaceFile(workspace, machine: machine, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-single">35</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-single">36</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-single">37</td><td>    /// The phone&#39;s one shell in a Task&#39;s Workspace.</td></tr>
+<tr class="lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-single">38</td><td>    func shell(task: String) async throws -&gt; (WorkspaceId, machine: String, shellID: String) {</td></tr>
+<tr class="lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-single">39</td><td>        let (workspace, machine) = try await workspace(task: task)</td></tr>
+<tr class="lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-single">40</td><td>        return (workspace, machine, Self.shellID(task: task))</td></tr>
+<tr class="lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-single">41</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-single">42</td><td>}</td></tr>
+</tbody></table></div></div>
+          
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+            <h4>After (<code>WorkPlacement.swift</code>)</h4>
+            <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkPlacement.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkPlacement.swift</span><span class="lf-codeblock-range">:1-40</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>import Foundation</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>import Loopflow</td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td></td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// The Machine that runs a Work and its open Workspace, once it has one.</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>struct WorkPlacement: Equatable, Sendable {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Narrow internal placement value: only <code>machine</code> + <code>workspace: WorkspaceId?</code>.</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    let machine: String</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    let workspace: WorkspaceId?</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td></td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    var address: WorkspaceAddress? {</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td></td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>struct WorkNotStarted: LocalizedError {</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    var errorDescription: String? { &quot;No Workspace yet.&quot; }</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>extension RemoteMobileClient {</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    /// An unreachable owner throws, so it never reads as Not started.</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    func placement(for work: WorkId) async throws -&gt; WorkPlacement {</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let owner = try await query.workDetail(work).work.owner?.machineId ?? machineID</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        let workspaces = try await query.workspaces(of: work, machine: owner)</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        return WorkPlacement(machine: owner, workspace: workspaces.first { $0.endedAt == nil }?.id)</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    private func workspaceAddress(for work: WorkId) async throws -&gt; WorkspaceAddress {</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        guard let address = try await placement(for: work).address else { throw WorkNotStarted() }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        return address</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        let address = try await workspaceAddress(for: work)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Passes <code>WorkspaceAddress</code> straight into <code>query.workspaceFile</code>.</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        return try await query.workspaceFile(address, path: path, maxBytes: maxBytes)</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td></td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    func shell(work: WorkId) async throws -&gt; (workspace: WorkspaceId, machine: String, shellID: String) {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        let address = try await workspaceAddress(for: work)</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        return (address.workspace, address.machine, Self.shellID(work: work))</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>}</td></tr>
+</tbody></table></div></div>
+          
+  </div>
+</div>
+
+        <div class="lf-codeblock" data-path="swift/LoopflowMobile/WorkFilesTree.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/WorkFilesTree.swift</span><span class="lf-codeblock-range">:120-169</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -107,14 +102,12 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="113"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>            machines.cancel()</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -126,19 +119,19 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="119"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>                    unavailable = frame.unavailable ?? .sentence(&quot;Live file observation unavailable&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="120"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>                    continue</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="121"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let next = placement(fleet.machines)</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>                let next = placementInputs(fleet.machines)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="123"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>                if next == seen { continue }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="124"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>                do {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let current = try await client.checkout(task: issue)</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>                    let current = try await client.placement(for: work)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="126"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td>                    try Task.checkCancellation()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="127"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>                    seen = next</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    found = current</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>                    address = current.address</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Compares <code>WorkPlacement</code> equality before cancelling and restarting <code>client.query.watchFiles(address)</code>.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="129"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>                    if current == watched { continue }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="130"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>                    files?.cancel()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="131"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>                    files = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="132"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>                    watched = current</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if let workspace = current.workspace {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        files = Task { [weak self] in await self?.watchFiles(workspace.id, machine: current.machine) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>                    if let address {</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>                        files = Task { [weak self] in await self?.watchFiles(address) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="135"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>                    } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="136"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>                        machineID = current.machine</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="137"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>                        checkout = nil</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -154,7 +147,7 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="147"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>                    files?.cancel()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="148"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>                    files = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="149"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>                    watched = nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    found = nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>                    address = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="151"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>                    unavailable = machineConnectionMessage(error)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="152"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="153"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -165,10 +158,10 @@ public final class WorkFilesTree {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="158"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="159"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="160"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func watchFiles(_ workspace: WorkspaceId, machine: String) async {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let watch = client.observe(.workspaceFilesWatch(workspace, machine: machine)).frames(TaskFilesRevision.self)</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>    private func watchFiles(_ address: WorkspaceAddress) async {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="162"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>            let watch = try client.query.watchFiles(address)</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            defer { watch.cancel() }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="165"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>            for try await reading in watch.updates {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="166"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>                if Task.isCancelled { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="167"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>                guard let body = reading.body else {</td></tr>
+</tbody></table></div></div>
+      </section>
+
+      <section data-panel="seam:mac">
+        <h3><code>LoopflowMac</code> — shared <code>WorkspaceAddress</code> &amp; <code>WorkId</code> adoption</h3>
+        <p>Desktop file/find views (<code>WorkFilesView</code>, <code>WorkPalette</code>, <code>WorkReviewView</code>, <code>WorkSessionDeckView</code>, <code>WorkWindow</code>) now pass <code>WorkspaceAddress</code> directly to <code>RegistryQuery</code>, and <code>LiveWorkTransport</code> drops <code>.rawValue</code> unwraps on <code>workShow</code>, <code>workProof</code>, and <code>repoPath</code> (typing <code>repositoryPaths: [WorkId: String]</code>).</p>
+        <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/LiveWorkTransport.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/LiveWorkTransport.swift</span><span class="lf-codeblock-range">:24-48</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -25,7 +25,7 @@ actor LiveWorkTransport: WorkTransport {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>    func workDetail(_ work: WorkId) async throws -&gt; WorkDetail {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>        // A canonical ID resolves in the entire saved tree even without a local checkout.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await read(.workShow(work: work.rawValue))</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>        try await read(.workShow(work: work))</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Passes typed <code>WorkId</code> straight to <code>.workShow</code> and <code>.workProof</code> without <code>.rawValue</code> unwraps.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>    func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -&gt; RetainedReviewPage {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -41,7 +41,7 @@ actor LiveWorkTransport: WorkTransport {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="43" data-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign"> </td><td>    func workProof(_ work: WorkId, on machine: String?) async throws -&gt; WorkProof {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await read(.workProof(work: work.rawValue, machine: machine))</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>        try await read(.workProof(work: work, machine: machine))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="45"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="47"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>    func fileFollowUp(_ submission: FollowUpSubmission) async throws -&gt; TaskCreateReceipt {</td></tr>
+</tbody></table></div></div>
+        <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkFilesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkFilesView.swift</span><span class="lf-codeblock-range">:33-42</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -34,7 +34,7 @@ final class WorkFilesTreeStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>        let request = generation</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>        defer { if request == generation { loading.remove(path) } }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let page = try await query.workspaceFiles(files.workspace, machine: files.machine, directory: path, cursor: cursor)</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>            let page = try await query.workspaceFiles(files, directory: path, cursor: cursor)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Passes <code>WorkspaceAddress</code> directly to <code>query.workspaceFiles</code> (and <code>workspaceFind</code> / <code>workspaceFile</code>).</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>            guard !Task.isCancelled, request == generation else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="39" data-line="39"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>            var entries = cursor == nil ? [] : listings[path]?.value?.entries ?? []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>            var seen = Set(entries.map(\.path))</td></tr>
+</tbody></table></div></div>
+      </section>
+
+      <section data-panel="seam:registry">
+        <h3><code>RegistryQuery</code> — typed Work &amp; Workspace reads</h3>
+        <p><code>ServedRead.workShow</code>, <code>.workProof</code>, <code>.runShow</code>, and <code>.repoPath</code> take <code>WorkId</code> (encoding identically as a single JSON string via <code>SingleValueEncodingContainer</code>), and <code>watchFiles</code> / <code>workspaceFiles</code> / <code>workspaceFile</code> / <code>workspaceFind</code> all take <code>WorkspaceAddress</code>.</p>
+        <div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range">:605-642</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -605,16 +605,16 @@ public struct RegistryQuery: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="605" data-line="605"><td class="lf-ln lf-ln-old">605</td><td class="lf-ln lf-ln-new">605</td><td class="lf-sign"> </td><td>        try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="606" data-line="606"><td class="lf-ln lf-ln-old">606</td><td class="lf-ln lf-ln-new">606</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="607" data-line="607"><td class="lf-ln lf-ln-old">607</td><td class="lf-ln lf-ln-new">607</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="608"><td class="lf-ln lf-ln-old">608</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func watchFiles(_ address: WorkspaceAddress) throws -&gt; ServerWatch&lt;SubscriptionFrame&lt;TaskFilesRevision&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="608"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">608</td><td class="lf-sign">+</td><td>    public func watchFiles(_ address: WorkspaceAddress) throws -&gt; ServerWatch&lt;SubscriptionFrame&lt;TaskFilesRevision&gt;&gt; {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">All four Workspace file/watch reads share one <code>WorkspaceAddress</code> signature across Desktop, shared <code>PageReader</code>, and Mobile.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="609" data-line="609"><td class="lf-ln lf-ln-old">609</td><td class="lf-ln lf-ln-new">609</td><td class="lf-sign"> </td><td>        try watch(.workspaceFilesWatch(address.workspace, machine: address.machine))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="610" data-line="610"><td class="lf-ln lf-ln-old">610</td><td class="lf-ln lf-ln-new">610</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="611" data-line="611"><td class="lf-ln lf-ln-old">611</td><td class="lf-ln lf-ln-new">611</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="612" data-line="612"><td class="lf-ln lf-ln-old">612</td><td class="lf-ln lf-ln-new">612</td><td class="lf-sign"> </td><td>    /// One page of a Workspace directory&#39;s immediate entries, directories first;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="613" data-line="613"><td class="lf-ln lf-ln-old">613</td><td class="lf-ln lf-ln-new">613</td><td class="lf-sign"> </td><td>    /// `cursor` is the previous page&#39;s `nextCursor`. The empty path is the root.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="614"><td class="lf-ln lf-ln-old">614</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func workspaceFiles(_ workspace: WorkspaceId, machine: String?, directory: String,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="615"><td class="lf-ln lf-ln-old">615</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                               cursor: String? = nil) async throws -&gt; TaskDirectory {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="616"><td class="lf-ln lf-ln-old">616</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await serve(.workspaceFilesLs(workspace, machine: machine, path: directory.isEmpty ? &quot;.&quot; : directory,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="617"><td class="lf-ln lf-ln-old">617</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                            cursor: cursor, showIgnored: false)).decode(TaskDirectory.self)</td></tr>
+<tr class="lf-add lf-code-row" data-line="614"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">614</td><td class="lf-sign">+</td><td>    public func workspaceFiles(_ address: WorkspaceAddress, directory: String, cursor: String? = nil) async throws -&gt; TaskDirectory {</td></tr>
+<tr class="lf-add lf-code-row" data-line="615"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">615</td><td class="lf-sign">+</td><td>        try await serve(.workspaceFilesLs(address.workspace, machine: address.machine,</td></tr>
+<tr class="lf-add lf-code-row" data-line="616"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">616</td><td class="lf-sign">+</td><td>                                          path: directory.isEmpty ? &quot;.&quot; : directory, cursor: cursor, showIgnored: false))</td></tr>
+<tr class="lf-add lf-code-row" data-line="617"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">617</td><td class="lf-sign">+</td><td>            .decode(TaskDirectory.self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="618" data-line="618"><td class="lf-ln lf-ln-old">618</td><td class="lf-ln lf-ln-new">618</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="619" data-line="619"><td class="lf-ln lf-ln-old">619</td><td class="lf-ln lf-ln-new">619</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="620" data-line="620"><td class="lf-ln lf-ln-old">620</td><td class="lf-ln lf-ln-new">620</td><td class="lf-sign"> </td><td>    /// One Work&#39;s complete patch, or the patch for a selected changed file.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -625,16 +625,16 @@ public struct RegistryQuery: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="625" data-line="625"><td class="lf-ln lf-ln-old">625</td><td class="lf-ln lf-ln-new">625</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="626" data-line="626"><td class="lf-ln lf-ln-old">626</td><td class="lf-ln lf-ln-new">626</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="627" data-line="627"><td class="lf-ln lf-ln-old">627</td><td class="lf-ln lf-ln-new">627</td><td class="lf-sign"> </td><td>    /// One file of a Workspace, read on the Machine that holds it.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="628"><td class="lf-ln lf-ln-old">628</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func workspaceFile(_ workspace: WorkspaceId, machine: String?, path: String, at: String? = nil,</td></tr>
+<tr class="lf-add lf-code-row" data-line="628"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">628</td><td class="lf-sign">+</td><td>    public func workspaceFile(_ address: WorkspaceAddress, path: String, at: String? = nil,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="629" data-line="629"><td class="lf-ln lf-ln-old">629</td><td class="lf-ln lf-ln-new">629</td><td class="lf-sign"> </td><td>                              maxBytes: UInt64? = nil) async throws -&gt; TaskFileSnapshot {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="630"><td class="lf-ln lf-ln-old">630</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await serve(.workspaceFileRead(workspace, machine: machine, path: path, at: at, maxBytes: maxBytes))</td></tr>
+<tr class="lf-add lf-code-row" data-line="630"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">630</td><td class="lf-sign">+</td><td>        try await serve(.workspaceFileRead(address.workspace, machine: address.machine, path: path, at: at, maxBytes: maxBytes))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="631" data-line="631"><td class="lf-ln lf-ln-old">631</td><td class="lf-ln lf-ln-new">631</td><td class="lf-sign"> </td><td>            .decode(TaskFileSnapshot.self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="632" data-line="632"><td class="lf-ln lf-ln-old">632</td><td class="lf-ln lf-ln-new">632</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="633" data-line="633"><td class="lf-ln lf-ln-old">633</td><td class="lf-ln lf-ln-new">633</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="634" data-line="634"><td class="lf-ln lf-ln-old">634</td><td class="lf-ln lf-ln-new">634</td><td class="lf-sign"> </td><td>    /// Matching paths across a Workspace.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="635"><td class="lf-ln lf-ln-old">635</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func workspaceFind(_ workspace: WorkspaceId, machine: String?, query: String? = nil,</td></tr>
+<tr class="lf-add lf-code-row" data-line="635"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">635</td><td class="lf-sign">+</td><td>    public func workspaceFind(_ address: WorkspaceAddress, query: String? = nil,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="636" data-line="636"><td class="lf-ln lf-ln-old">636</td><td class="lf-ln lf-ln-new">636</td><td class="lf-sign"> </td><td>                              limit: UInt? = nil) async throws -&gt; TaskFileInventory {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="637"><td class="lf-ln lf-ln-old">637</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        try await serve(.workspaceFilesFind(workspace, machine: machine, query: query, limit: limit))</td></tr>
+<tr class="lf-add lf-code-row" data-line="637"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">637</td><td class="lf-sign">+</td><td>        try await serve(.workspaceFilesFind(address.workspace, machine: address.machine, query: query, limit: limit))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="638" data-line="638"><td class="lf-ln lf-ln-old">638</td><td class="lf-ln lf-ln-new">638</td><td class="lf-sign"> </td><td>            .decode(TaskFileInventory.self)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="639" data-line="639"><td class="lf-ln lf-ln-old">639</td><td class="lf-ln lf-ln-new">639</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="640" data-line="640"><td class="lf-ln lf-ln-old">640</td><td class="lf-ln lf-ln-new">640</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+      </section>
+    </div>
+  </div>
+
+  <h3>Wire &amp; persistence boundaries preserved</h3>
+  <p>Because <code>WorkId</code> intentionally omits <code>CustomStringConvertible</code>, outbound string keys and shell IDs explicitly unwrap <code>.rawValue</code>; <code>MobileControlConnectionTests</code> pins both placement stability across PR metadata changes and the <code>"mobile-task_phone"</code> shell ID.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:220-232</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -208,17 +204,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let shell = try await shell(task: task)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            operation = .workspaceShellStart(shell.0, machine: shell.machine, shellID: shell.shellID,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="222" data-line="218"><td class="lf-ln lf-ln-old">222</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td>                                             rows: size.rows, cols: size.columns)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="223" data-line="219"><td class="lf-ln lf-ln-old">223</td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="224" data-line="220"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>        // Starting a terminal can spawn its holder over SSH; wait for the server</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -227,7 +223,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="227" data-line="223"><td class="lf-ln lf-ln-old">227</td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="228" data-line="224"><td class="lf-ln lf-ln-old">228</td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="229" data-line="225"><td class="lf-ln lf-ln-old">229</td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign"> </td><td>    /// The phone&#39;s one shell in a Work, named the same on every Machine.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="230"><td class="lf-ln lf-ln-old">230</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    static func shellID(task: String) -&gt; String { &quot;mobile-\(task)&quot; }</td></tr>
+<tr class="lf-add lf-code-row" data-line="226"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign">+</td><td>    static func shellID(work: WorkId) -&gt; String { &quot;mobile-\(work.rawValue)&quot; }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Explicit <code>work.rawValue</code> keeps live phone shells (<code>"mobile-task_..."</code>) addressable on running Machines.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="231" data-line="227"><td class="lf-ln lf-ln-old">231</td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="232" data-line="228"><td class="lf-ln lf-ln-old">232</td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign"> </td><td>    public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="233" data-line="229"><td class="lf-ln lf-ln-old">233</td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign"> </td><td>        let move = RepositoryChange.relocate(repository: repository, path: path)</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/MobileControlConnectionTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/MobileControlConnectionTests.swift</span><span class="lf-codeblock-range">:7-26</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -6,6 +6,22 @@ import Testing</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>@MainActor</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>struct MobileControlConnectionTests {</td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    @Test func placementStaysTheSameWhenPullRequestMetadataChanges() async throws {</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>        let peer = PhoneControlPeer(machine: &quot;paired-machine&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>        defer { peer.close() }</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>        let endpoint = ServerEndpoint(</td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>            client: ServerClientIdentity(kind: &quot;mobile&quot;, platform: &quot;ios&quot;, name: &quot;Loopflow&quot;, version: &quot;test&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>            control: { peer }, ticketed: { throw RegistryQueryError(&quot;Unexpected ticket&quot;) })</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>        let client = RemoteMobileClient(</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>            savedMachine: SavedMachine(endpoint: try #require(URL(string: &quot;https://machine.invalid&quot;)), machineID: &quot;paired-machine&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>            endpoint: endpoint)</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>        let work = WorkId(&quot;task_phone&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>        let first = try await client.placement(for: work)</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>        #expect(first.address?.machine == &quot;paired-machine&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>        await peer.clearPullRequest()</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Verifies clearing <code>pull_request</code> metadata leaves <code>WorkPlacement</code> equal so <code>WorkFilesTree.follow()</code> keeps its file watch alive.</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>        #expect(try await client.placement(for: work) == first)</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="25"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>    @Test(arguments: [&quot;redeem&quot;, &quot;expired_again&quot;, &quot;closed&quot;, &quot;ended&quot;])</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="26"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>    func expiredTerminalTicketRetriesAttachOnlyOnce(next: String) async throws {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="27"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>        let peer = PhoneControlPeer(machine: &quot;paired-machine&quot;, terminalEnds: next == &quot;ended&quot;)</td></tr>
+</tbody></table></div></div>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong><code>WorkPlacement</code> over <code>WorkCheckout</code>:</strong> Follows <code>docs/view-ontology.md</code> §2 (retiring <em>Checkout</em> for <em>Workspace</em>), drops the 13-field <code>Workspace</code> payload from watch-equality checks, and stays <code>internal</code> with zero compatibility typealiases.</li>
+    <li><strong><code>WorkNotStarted</code> over <code>NoWorkspaceYet</code>:</strong> Mirrors <code>ServerError.notStarted</code> and preserves the exact <code>"No Workspace yet."</code> error copy and <code>.notStarted</code> terminal/files state without conflating unreachable Machines.</li>
+    <li><strong>On-device recovery files kept byte-identical:</strong> <code>TerminalReplies</code> and <code>SessionTranscriptCache.File.terminal</code> take <code>WorkId</code> in memory while serializing <code>Record.task: String</code> and hashing <code>work.rawValue</code> for <code>terminal-&lt;hex&gt;.json</code> — zero migration risk on existing phones.</li>
+    <li><strong>Dead wrapper removed:</strong> Deleted the single-caller public <code>RemoteMobileClient.primarySession(work:)</code> wrapper; its lone test reads <code>client.work(id: work.id).primarySession</code>.</li>
+    <li><strong>Test fixture note (<code>b5c41215ad</code>):</strong> Audited <code>HeldServer.fileWorkspace</code> in <code>swift/LoopflowiOSTests/WorkFeedTests.swift</code> — accepting <code>"mini"</code> alongside <code>machineID</code> matches <code>HeldServer</code>’s built-in 2-machine topology (local <code>"studio"</code> + peer <code>"mini"</code>, exercised by <code>SessionChatTests.testReturningToReviewWhilePeerIsAway</code>).</li>
+    <li><strong>Security &amp; contract reviews:</strong> No changes to Tailscale auth, credential forwarding, outbound telemetry, SQLite schemas, or wire DTO shapes — neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">1. Migrate shared Loopflow chat/session RPCs and creation/link DTOs from task: String to WorkId</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Bundled follow-up (medium cost, cross-platform):</strong> Quarantined cleanly out of this Mobile-scoped PR:</p>
+    <ul>
+      <li><code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code> (persisted <code>PendingSessionSteer</code> files), <code>ServedRead.session*</code> / <code>.steerGet</code> / <code>.creationGet</code> / <code>.harnessCatalog</code>, and <code>ServerOperation.session*</code> still take <code>task: String?</code>, leaving 10 <code>work?.rawValue</code> unwraps in <code>SessionTranscriptStream</code> and 2 in <code>RemoteMobileClient</code>.</li>
+      <li>Shared wire DTOs <code>TaskCreateReceipt.CreatedTask.id</code>, <code>CreationLookup.taskId</code>, and <code>WorkLink.Target.taskId</code> (pinned in <code>DTOFixtureTests</code> and consumed by Desktop) still decode as <code>String</code> / <code>String?</code>, requiring entry-point <code>WorkId(...)</code> wrapping in Mobile.</li>
+    </ul>
+    <p><button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Migrate shared Loopflow chat, session RPC, and creation DTO task IDs to WorkId","request":null,"flow":null,"session_id":null,"run":false}'>File follow-up Task</button></p>
+  </div>
+  <div data-choice="f1" data-label="1. Migrate shared Loopflow chat/session RPCs and creation/link DTOs from task: String to WorkId">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. Consolidate adjacent Workspace-location shapes across Mobile and Desktop</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Low–medium cost, internal only:</strong> <code>RemoteMobileClient.shell(work:)</code> still unpacks <code>WorkspaceAddress</code> into <code>(workspace: WorkspaceId, machine: String, shellID: String)</code>, <code>LiveWorkTransport.observeFiles(_:on:)</code> takes separate <code>WorkspaceId</code> + <code>String</code>, and Mobile keeps path-based <code>WorkspaceIdentity</code> (<code>MobileWork.workspace</code>, used by <code>MobileLinks</code>) alongside <code>MobileWorkRow.workspace: (machine: String, workspace: Workspace)?</code>. Better folded opportunistically when touching terminal or link routing than as a standalone Task.</p>
+  </div>
+  <div data-choice="f2" data-label="2. Consolidate adjacent Workspace-location shapes across Mobile and Desktop">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <p><strong>Dropped:</strong> Adding <code>CustomStringConvertible</code> to <code>WorkId</code> — omitted uniformly across <code>ContractIdentities</code> so <code>.rawValue</code> boundaries remain explicit in review; revisit only if string-interpolation bugs recur.</p>
+</section>
+</main>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b06c34"},"steer":{"kind":"work","work_id":"b06c34aa-3b30-8f14-ae05-397e6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Migrate shared Loopflow chat, session RPC, and creation DTO task IDs to WorkId"}],"images":[{"src":"screenshots/mobile-files.png","path":".lf/scratch/screenshots/mobile-files.png","sha256":"7582eda005c5483a008c5f66a793118c54593f6b44e5ab131d0dce83b63b1ee5","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-overview-Loopflow-Dark.png","path":".lf/scratch/screenshots/mobile-overview-Loopflow-Dark.png","sha256":"fffdec7c6e13d7d53094cc0b301084d078215c16ad15deac6a0fb1899a380743","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-overview-Loopflow-Light.png","path":".lf/scratch/screenshots/mobile-overview-Loopflow-Light.png","sha256":"859f1c76be19ca7604930235b43561c2c134e19679f1b82a96fdcf87b065b921","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-overview-Terracotta.png","path":".lf/scratch/screenshots/mobile-overview-Terracotta.png","sha256":"7d8c322214d115f0dcfdb1616f02585fee26934df12221b0cb9bad509c92bcf3","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-review-list-Loopflow-Dark.png","path":".lf/scratch/screenshots/mobile-review-list-Loopflow-Dark.png","sha256":"7ac63806444303a93802a74f3f33f9d44d5e53e154a7e133f510f3a9b74b9ee2","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-review-list-Loopflow-Light.png","path":".lf/scratch/screenshots/mobile-review-list-Loopflow-Light.png","sha256":"ac94fa1686e9414b297a479ed0fe04a470e4b47f2434c01485105ed34961c371","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-review-list-Terracotta.png","path":".lf/scratch/screenshots/mobile-review-list-Terracotta.png","sha256":"5686b92abbd0f6386b9d41f496a03f66e81d1b3f01f4b0ef17cc2dc1246253b2","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/mobile-work.png","path":".lf/scratch/screenshots/mobile-work.png","sha256":"7d20273dbb16e394c3dc99664b3296461ca412d3bf353f44e1a0f23fc817f17e","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/work-agents-Loopflow-Dark.png","path":".lf/scratch/screenshots/work-agents-Loopflow-Dark.png","sha256":"6a35bd90fccca3cc4bcfb10c8d03a7be7513a8a45c3de80b77d02e1244eb4430","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/work-agents-Loopflow-Light.png","path":".lf/scratch/screenshots/work-agents-Loopflow-Light.png","sha256":"f5bfd28f1502d33507d28bc8618b300ba06885b679ddc192105641a358c0debe","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/work-agents-Terracotta.png","path":".lf/scratch/screenshots/work-agents-Terracotta.png","sha256":"24ab93784271c8c09720d53c206c71f4f65515e15714b031fb1dd0190e13744d","width":1125,"height":2532,"mime":"image/png"}],"base":"6845ddf3aee5caafe250ee62ac59896af72e24eb","head":"358c4a1fd8","path":".lf/scratch/ship-review.html","build_id":"cf065a3c06456937","controls":[{"kind":"choice","id":"f1","label":"1. Migrate shared Loopflow chat/session RPCs and creation/link DTOs from task: String to WorkId","reference":"`.lf/scratch/ship-review.html` § 1. Migrate shared Loopflow chat/session RPCs and creation/link DTOs from task: String to WorkId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Consolidate adjacent Workspace-location shapes across Mobile and Desktop","reference":"`.lf/scratch/ship-review.html` § 2. Consolidate adjacent Workspace-location shapes across Mobile and Desktop: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":59,"min_revision":59}}</script>
+<script>
+(function () {
+  "use strict";
+
+  const stampEl = document.getElementById("lf-page");
+  if (!stampEl) return;
+  let stamp;
+  try {
+    stamp = JSON.parse(stampEl.textContent || "{}");
+  } catch (_) {
+    return;
+  }
+
+  const pagePath = String(stamp.path || ".lf/scratch/page.html");
+  const buildId = String(stamp.build_id || "0");
+  const work = stamp.work || { kind: "repository" };
+  const protocol =
+    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
+  const protocolRevision = Number(protocol && protocol.revision);
+  const protocolMinRevision = Number(protocol && protocol.min_revision);
+  const storageKey = "lf-page:" + pagePath + ":" + buildId;
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const desktopHandler =
+    window.webkit &&
+    window.webkit.messageHandlers &&
+    window.webkit.messageHandlers.loopflow;
+
+  const captures = new Map();
+
+  // WebKit pages may have a file: base or no base at all. Load each capture
+  // once from its Workspace and use an origin-clean URL for canvas export.
+  async function loadImages() {
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const src = img.dataset.lfSrc;
+      if (!captures.has(src)) captures.set(src, []);
+      captures.get(src).push(img);
+      const layer = el("span", "lf-capture");
+      img.replaceWith(layer);
+      layer.append(img);
+      img.draggable = false;
+    }
+    function unavailable(img) {
+      img.parentElement.replaceWith(el("p", {
+        cls: "lf-image-error",
+        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
+      }));
+    }
+    for (const {src, mime} of stamp.images || []) {
+      const images = captures.get(src);
+      if (!images) continue;
+      let url = src;
+      if (desktopHandler) {
+        try {
+          const reply = await desktopHandler.postMessage({type: "image", src});
+          if (!reply?.content_base64) throw new Error(reply?.error);
+          const raw = atob(reply.content_base64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          url = URL.createObjectURL(new Blob([bytes], {type: mime}));
+        } catch (_) {
+          images.forEach(unavailable);
+          continue;
+        }
+      }
+      for (const img of images) {
+        img.addEventListener("error", () => unavailable(img), {once: true});
+        img.src = url;
+      }
+    }
+  }
+
+  let hostMode = desktopHandler ? "desktop" : "clipboard";
+  let socket = null;
+  let nextReqId = 1;
+  const pending = new Map();
+  const cancelledAction = Symbol("cancelled action");
+  let serverDisconnected = false;
+  let sendingReply = false;
+
+  // Draft & receipt state.
+  // Notes (prose, marks & diff/file lines), choices, multiselects, questions, offline actions,
+  // and optional browser overall direction enter the reply queue.
+  // Executed direct `data-lf` receipts stay separate and only ride as a suffix on ⌘↩.
+  function emptyState() {
+    return {
+      notes: [],
+      nextMark: 1,
+      choices: {},
+      multiselects: {},
+      questions: {},
+      offlineActions: [],
+      overall: "",
+      receipts: [],
+    };
+  }
+
+  let state = emptyState();
+
+  function oneLine(text) {
+    return String(text || "")
+      .replace(/[\r\n\t\x00-\x1f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function buttonValue(btn) {
+    return btn.getAttribute("data-value") || oneLine(btn.textContent);
+  }
+
+  function receiptId(kind, result) {
+    if (kind.startsWith("memory.")) return result && result.id;
+    return result && ((result.task && result.task.identifier) || result.identifier);
+  }
+
+  function errorMessage(err) {
+    return String(err && err.message ? err.message : err);
+  }
+
+  function el(tag, opts, ...children) {
+    const node = document.createElement(tag);
+    if (typeof opts === "string") {
+      if (opts) node.className = opts;
+    } else if (opts) {
+      for (const [k, v] of Object.entries(opts)) {
+        if (v == null || v === false) continue;
+        if (k === "cls") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k === "on") {
+          for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+        } else if (k === "attrs") {
+          for (const [ak, av] of Object.entries(v)) node.setAttribute(ak, av);
+        } else {
+          node[k] = v;
+        }
+      }
+    }
+    for (const child of children) {
+      if (child != null && child !== false) node.append(child);
+    }
+    return node;
+  }
+
+  function makeButton(label, onClick, className) {
+    return el("button", { type: "button", cls: className || "", text: label, on: { click: onClick } });
+  }
+
+  function setPressed(btn, active) {
+    btn.classList.toggle("is-selected", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  const panels = new Map();
+
+  function authoredBindings(attr) {
+    return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
+      (element) => !element.parentElement.closest("pre, code")
+    );
+  }
+
+  function isPanel(element) {
+    return panels.get(element.getAttribute("data-panel")) === element;
+  }
+
+  function panelScope(node) {
+    let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    while (element && element !== mainEl) {
+      if (isPanel(element)) return element;
+      element = element.parentElement;
+    }
+    return mainEl;
+  }
+
+  function panelKeysFor(target) {
+    const keys = [];
+    for (let scope = panelScope(target); scope !== mainEl; scope = panelScope(scope.parentElement)) {
+      keys.unshift(scope.getAttribute("data-panel"));
+    }
+    return keys;
+  }
+
+  function revealElement(target) {
+    const keys = panelKeysFor(target);
+    if (keys.length) selectPanels(keys);
+  }
+
+  function wirePanels(redrawMaps) {
+    const groupOf = (key) => key.split(":", 1)[0];
+    const defaults = new Map();
+    for (const panel of authoredBindings("data-panel")) {
+      const key = panel.getAttribute("data-panel");
+      panels.set(key, panel);
+      const group = groupOf(key);
+      if (!defaults.has(group)) defaults.set(group, key);
+    }
+    if (!panels.size) return;
+
+    const triggers = authoredBindings("data-show").map((element) => ({
+      element,
+      keys: element.getAttribute("data-show").trim().split(/\s+/),
+    }));
+    const active = new Map(defaults);
+    const isActive = (key) => active.get(groupOf(key)) === key;
+    const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);
+
+    function apply(keys) {
+      for (const key of keys) {
+        if (panels.has(key)) active.set(groupOf(key), key);
+      }
+      for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
+      for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
+      redrawMaps();
+      placeElementMarks();
+    }
+
+    function select(keys) {
+      apply(keys);
+      const hash = Array.from(active.values())
+        .filter((key) => key !== defaults.get(groupOf(key)) && isVisible(key))
+        .join("&");
+      try {
+        if (window.location.hash.slice(1) !== hash) {
+          window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);
+        }
+      } catch (_) {
+        // Desktop can host a page at about:blank, where history writes may fail.
+      }
+    }
+
+    for (const { element, keys } of triggers) {
+      element.addEventListener("click", (event) => {
+        if (event.target.closest("[data-show]") !== element) return;
+        event.preventDefault();
+        select(keys);
+      });
+      if (element.tagName === "BUTTON") continue;
+      element.setAttribute("role", "button");
+      if (!element.hasAttribute("tabindex")) element.setAttribute("tabindex", "0");
+      element.addEventListener("keydown", (event) => {
+        if (event.target !== element) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        event.preventDefault();
+        if (!event.repeat) select(keys);
+      });
+    }
+
+    function applyHash() {
+      const hash = window.location.hash.slice(1);
+      const keys = hash.split("&").filter((key) => panels.has(key));
+      if (!hash || keys.length) return apply([...defaults.values(), ...keys]);
+
+      // An anchor changes only the panels that hide its target.
+      let id = hash;
+      try {
+        id = decodeURIComponent(hash);
+      } catch (_) {
+        // A malformed escape can still be part of a literal ID.
+      }
+      const target = document.getElementById(id);
+      const enclosing = target ? panelKeysFor(target) : [];
+      const hidden = !enclosing.every(isActive);
+      apply(enclosing);
+      if (hidden) target.scrollIntoView();
+    }
+    window.addEventListener("hashchange", applyHash);
+    applyHash();
+    return select;
+  }
+
+  function drawMapWires(stage, svg, nodes, wires) {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const boxes = new Map(Array.from(nodes, (node) => [node.getAttribute("data-lf-node"), node.getBoundingClientRect()]));
+    const tier = stage.querySelector(".lf-map-tier").getBoundingClientRect();
+    const gutterWidth = rect.right - tier.right;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const lines = document.createDocumentFragment();
+
+    function portPoint(port) {
+      const box = boxes.get(port.node);
+      const fraction = (port.index + 1) / (port.count + 1);
+      const x = box.left - rect.left;
+      const y = box.top - rect.top;
+      switch (port.side) {
+        case "left": return [x, y + box.height * fraction];
+        case "right": return [x + box.width, y + box.height * fraction];
+        case "top": return [x + box.width * fraction, y];
+        case "bottom": return [x + box.width * fraction, y + box.height];
+      }
+    }
+
+    function arrow(tip, from, diff) {
+      const dx = tip[0] - from[0];
+      const dy = tip[1] - from[1];
+      const length = Math.hypot(dx, dy);
+      const ux = dx / length;
+      const uy = dy / length;
+      const size = Math.min(length, 6);
+      const x = tip[0] - ux * size;
+      const y = tip[1] - uy * size;
+      const wing = size / 2;
+      const head = document.createElementNS(svgNS, "polygon");
+      if (diff) head.setAttribute("data-lf-diff", diff);
+      head.setAttribute("points", `${tip} ${x - uy * wing},${y + ux * wing} ${x + uy * wing},${y - ux * wing}`);
+      lines.append(head);
+    }
+
+    for (const wire of wires) {
+      const a = portPoint(wire.start);
+      const b = portPoint(wire.end);
+      const points = [a];
+      if (wire.kind === "adjacent") {
+        const y = a[1] + (b[1] - a[1]) * (wire.track + 1) / (wire.tracks + 1);
+        points.push([a[0], y], [b[0], y]);
+      } else if (wire.kind === "skip") {
+        const distance = gutterWidth * (wire.lane + 1) / 3;
+        const x = wire.side === "left" ? tier.left - rect.left - distance : tier.right - rect.left + distance;
+        points.push([x, a[1]], [x, b[1]]);
+      }
+      points.push(b);
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("d", "M" + points.join(" L"));
+      if (wire.dashed || wire.diff === "removed") path.setAttribute("stroke-dasharray", "4 3");
+      if (wire.diff) path.setAttribute("data-lf-diff", wire.diff);
+      lines.append(path);
+      if (wire.start_arrow) arrow(a, points[1], wire.diff);
+      if (wire.end_arrow) arrow(b, points[points.length - 2], wire.diff);
+    }
+    svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+    svg.replaceChildren(lines);
+  }
+
+  function wireMaps() {
+    const redraws = [];
+    for (const map of mainEl.querySelectorAll(".lf-map[data-lf-edges]")) {
+      const wires = JSON.parse(map.getAttribute("data-lf-edges"));
+      if (!wires.length) continue;
+      const stage = map.querySelector(".lf-map-stage");
+      const svg = stage.querySelector(".lf-map-wires");
+      const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
+      let scheduled = false;
+      const redraw = () => {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+          scheduled = false;
+          drawMapWires(stage, svg, nodes, wires);
+        });
+      };
+      const observer = new ResizeObserver(redraw);
+      observer.observe(stage);
+      for (const node of nodes) observer.observe(node);
+      redraws.push(redraw);
+    }
+    const redrawMaps = () => redraws.forEach((redraw) => redraw());
+    if (redraws.length) {
+      document.fonts.ready.then(redrawMaps);
+      redrawMaps();
+    }
+    return redrawMaps;
+  }
+
+  function focusEnd(ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  function clearSelection() {
+    try {
+      window.getSelection().removeAllRanges();
+    } catch (_) {}
+  }
+
+  function randomId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "lf-" + Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
+  }
+
+  function shortPath(path) {
+    const parts = String(path || "").split("/");
+    return parts[parts.length - 1] || path;
+  }
+
+  function truncate(text, max) {
+    const s = oneLine(text);
+    return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  }
+
+  function nearestSection(node) {
+    const scope = panelScope(node);
+    if (scope !== mainEl) {
+      const label = oneLine(scope.getAttribute("data-panel-label"));
+      if (label) return label;
+      for (const heading of scope.querySelectorAll("h1, h2, h3, h4")) {
+        if (panelScope(heading) === scope) return oneLine(heading.textContent);
+      }
+    }
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== document.body) {
+      let prev = cur.previousElementSibling;
+      while (prev) {
+        if (/^H[1-4]$/.test(prev.tagName)) return oneLine(prev.textContent);
+        prev = prev.previousElementSibling;
+      }
+      cur = cur.parentElement;
+    }
+    const h1 = document.querySelector("h1");
+    return h1 ? oneLine(h1.textContent) : "Top";
+  }
+
+  function formatLineSpan(note) {
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const span = start === end ? String(start) : start + "–" + end;
+    return note.side === "old" ? "old:" + span : span;
+  }
+
+  function formatLineAnchor(note) {
+    const scope = panels.get(note.panel);
+    const label = scope ? nearestSection(scope) + " · " : "";
+    return label + oneLine(note.path) + ":" + formatLineSpan(note);
+  }
+
+  function formatNoteAnchorLabel(note) {
+    if (note.kind === "mark") return markLabel(note) + " " + markTarget(note);
+    if (note.kind === "line") return formatLineAnchor(note);
+    return "§ " + oneLine(note.section) + ' · "' + truncate(note.quote, 46) + '"';
+  }
+
+  function pulseElement(target) {
+    if (!target) return;
+    revealElement(target);
+    try {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (_) {}
+    target.classList.add("lf-pulse-ring");
+    setTimeout(() => target.classList.remove("lf-pulse-ring"), 950);
+  }
+
+  function rowsForLineNote(note) {
+    const attr = note.side === "old" ? "data-old-line" : "data-line";
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const selector = '.lf-codeblock[data-path="' + CSS.escape(note.path) + '"] tr.lf-code-row[' + attr + ']';
+    function rowsIn(root) {
+      return Array.from(root.querySelectorAll(selector)).filter((row) => {
+        const line = Number(row.getAttribute(attr));
+        return line >= start && line <= end;
+      });
+    }
+    const scope = panels.get(note.panel) || mainEl;
+    const scoped = rowsIn(scope).filter((row) => panelScope(row) === scope);
+    // Older drafts or removed panels may only match by path and line.
+    return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
+  }
+
+  function jumpToNote(note) {
+    const mark = elementMarks.get(note.id);
+    if (mark) revealElement(mark.node);
+    pulseElement(mark ? mark.shape : noteAnchorElement(note));
+  }
+
+  function noteAnchorElement(note) {
+    if (note.target?.selector) return elementMarks.get(note.id)?.node || null;
+    if (note.kind === "line") return rowsForLineNote(note)[0] || null;
+    const scope = panels.get(note.panel) || mainEl;
+    return scope.querySelector('[data-lf-note-id="' + CSS.escape(note.id) + '"]');
+  }
+
+  function notesInDocumentOrder() {
+    if (state.notes.length <= 1) return state.notes.slice();
+    return state.notes
+      .map((note, idx) => ({ note, idx, el: noteAnchorElement(note) }))
+      .sort((a, b) => {
+        if (a.el && b.el && a.el !== b.el) {
+          const pos = a.el.compareDocumentPosition(b.el);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+          if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        }
+        if (a.el !== b.el) return a.el ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.note);
+  }
+
+  function deleteNote(id) {
+    state.notes = state.notes.filter((n) => n.id !== id);
+    if (sidebarEditingId === id) sidebarEditingId = null;
+    hideHoverCard();
+    refresh(true);
+  }
+
+  function saveNote(note) {
+    if (note.id) {
+      // Replace the object so an in-flight send only clears the version it sent.
+      state.notes = state.notes.map((old) => old.id === note.id ? note : old);
+      sidebarEditingId = null;
+    } else {
+      if (note.kind === "mark") note.n = state.nextMark++;
+      if (note.kind === "prose") {
+        pendingSelection = null;
+        clearSelection();
+      }
+      state.notes.push({ ...note, id: randomId() });
+    }
+    refresh(true);
+  }
+
+  function queueEntries() {
+    const entries = [];
+    for (const note of notesInDocumentOrder()) {
+      const text = oneLine(note.text);
+      const jump = () => jumpToNote(note);
+      const remove = () => deleteNote(note.id);
+      if (note.kind === "mark") {
+        const suffix = text ? " — " + text : "";
+        const title = formatNoteAnchorLabel(note) + suffix;
+        entries.push({
+          tag: "mark",
+          summary: markLabel(note) + suffix,
+          title,
+          ref: "`" + pagePath + "` " + title,
+          jump,
+          remove,
+        });
+      } else if (note.kind === "line") {
+        const anchor = formatLineAnchor(note);
+        entries.push({
+          tag: "lines",
+          summary: shortPath(note.path) + ":" + formatLineSpan(note) + " — " + text,
+          title: anchor + " — " + text,
+          ref: "`" + pagePath + "` § " + anchor + " — " + text,
+          jump,
+          remove,
+        });
+      } else {
+        const section = oneLine(note.section);
+        const quote = oneLine(note.quote);
+        entries.push({
+          tag: "note",
+          summary: '"' + truncate(quote, 26) + '" — ' + text,
+          title: section + ' › "' + quote + '" — ' + text,
+          ref: "`" + pagePath + "` § " + section + ' › "' + quote + '" ' + text,
+          jump,
+          remove,
+        });
+      }
+    }
+
+    function pushControl(tag, attr, key, label, val, remove) {
+      const summary = label + ": " + val;
+      entries.push({
+        tag,
+        summary,
+        title: summary,
+        ref: "`" + pagePath + "` § " + summary,
+        jump: () => pulseElement(document.querySelector("[" + attr + '="' + CSS.escape(key) + '"]')),
+        remove: () => {
+          remove();
+          refresh(true);
+        },
+      });
+    }
+
+    for (const [group, entry] of Object.entries(state.choices)) {
+      if (!entry || !entry.value) continue;
+      pushControl(
+        "choice",
+        "data-choice",
+        group,
+        oneLine(entry.label || group),
+        oneLine(entry.value),
+        () => delete state.choices[group]
+      );
+    }
+    for (const [group, entry] of Object.entries(state.multiselects)) {
+      if (!entry || !Array.isArray(entry.values) || entry.values.length === 0) continue;
+      pushControl(
+        "choice",
+        "data-multiselect",
+        group,
+        oneLine(entry.label || group),
+        entry.values.map(oneLine).join(", "),
+        () => delete state.multiselects[group]
+      );
+    }
+    for (const [qid, entry] of Object.entries(state.questions)) {
+      const ans = entry && oneLine(entry.answer);
+      if (!ans) continue;
+      pushControl(
+        "answer",
+        "data-question",
+        qid,
+        oneLine(entry.label || qid),
+        ans,
+        () => delete state.questions[qid]
+      );
+    }
+    for (const act of state.offlineActions) {
+      const summary = oneLine(act.summary);
+      entries.push({
+        tag: "run",
+        summary,
+        title: "Run: " + summary,
+        ref: "`" + pagePath + "` Run: " + summary,
+        jump: () => {
+          const found = actions.find((a) => a.key === act.key);
+          if (found) pulseElement(found.slot);
+        },
+        remove: () => {
+          state.offlineActions = state.offlineActions.filter((a) => a.id !== act.id);
+          refresh(true);
+        },
+      });
+    }
+    return entries;
+  }
+
+  function queueItems(entries) {
+    const items = (entries || queueEntries()).map((e) => e.ref);
+    const overall = oneLine(state.overall);
+    if (!desktopHandler && overall) {
+      items.push("`" + pagePath + "` Overall: " + overall);
+    }
+    return items;
+  }
+
+  function formatReplyMessage(items) {
+    if (!items.length) return "";
+    let message = items.map((ref, idx) => "(" + (idx + 1) + ") " + oneLine(ref)).join(" ");
+    const unreported = state.receipts.filter((r) => !r.reported);
+    if (unreported.length > 0) {
+      const ran = unreported
+        .map((r) => oneLine(r.kind + (r.summary ? " → " + r.summary : "")))
+        .join("; ");
+      message += " [already ran: " + ran + "]";
+    }
+    return oneLine(message);
+  }
+
+  // A saved mark's number and geometry are immutable. Text edits need no PNG.
+  function imageMarkIds() {
+    return state.notes.filter(isImageMark).map((note) => note.id).join(",");
+  }
+
+  let syncedImageIds = "";
+  const syncError = el("p", "lf-image-error");
+
+  function saveState() {
+    if (desktopHandler) {
+      const ids = imageMarkIds();
+      const edit = { type: "sync", build_id: buildId, state, items: queueItems() };
+      function failed(error) {
+        syncedImageIds = null;
+        syncError.textContent = "Chat did not receive this edit. " + errorMessage(error);
+        document.body.prepend(syncError);
+      }
+      try {
+        // WebKit edits must post in order, before the next input or Send.
+        // Mark gestures already require a loaded image.
+        if (ids !== syncedImageIds) {
+          edit.composites = Array.from(imageMarks(state.notes), ([src, marks]) => {
+            const { name, canvas } = drawComposite(src, marks);
+            const url = canvas.toDataURL("image/png");
+            canvas.width = canvas.height = 0;
+            if (!url.startsWith("data:image/png;base64,")) throw new Error("Cannot render " + src);
+            return { src, name, content_base64: url.split(",")[1] };
+          });
+        }
+        const reply = desktopHandler.postMessage(edit);
+        syncedImageIds = ids;
+        syncError.remove();
+        reply?.then((result) => { if (result?.error) failed(result.error); }, failed);
+      } catch (error) { failed(error); }
+      return;
+    }
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  function loadBrowserState() {
+    if (desktopHandler) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") applyState(parsed);
+    } catch (_) {}
+  }
+
+  // `persist` marks an edit: the last send's sentence no longer describes the queue.
+  function refresh(persist) {
+    if (persist) setStatus("", "");
+    syncControlsFromState();
+    renderHighlights();
+    renderMarks();
+    renderSidebar();
+    if (persist) saveState();
+    renderDock();
+  }
+
+  function applyState(loaded) {
+    if (!loaded || typeof loaded !== "object") {
+      state = emptyState();
+    } else {
+      state = {
+        nextMark: loaded.nextMark || 1,
+        notes: Array.isArray(loaded.notes) ? loaded.notes : [],
+        choices: loaded.choices && typeof loaded.choices === "object" ? loaded.choices : {},
+        multiselects:
+          loaded.multiselects && typeof loaded.multiselects === "object" ? loaded.multiselects : {},
+        questions: loaded.questions && typeof loaded.questions === "object" ? loaded.questions : {},
+        offlineActions: Array.isArray(loaded.offlineActions) ? loaded.offlineActions : [],
+        overall: typeof loaded.overall === "string" ? loaded.overall : "",
+        receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
+      };
+    }
+    if (desktopHandler) syncedImageIds = imageMarkIds();
+    refresh(false);
+  }
+
+  // Desktop applies the remaining state (receipts and numbering) after Send.
+  // Swift already owns this state, so do not echo it back.
+  window.__lfDesktopApplyState = function (loaded) {
+    if (loaded) applyState(loaded);
+    else {
+      syncedImageIds = "";
+      clearDrafts({ markReported: true, persist: false });
+    }
+  };
+
+  // --- Loopback WebSocket carrier ---
+
+  function loopbackPath() {
+    if (window.location.protocol !== "http:" || window.location.hostname !== "127.0.0.1") return null;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[1] !== "f" || !/^[A-Za-z0-9_-]{43}$/.test(parts[0])) return null;
+    return "/" + parts[0];
+  }
+
+  function markDisconnected(reason) {
+    hostMode = "clipboard";
+    serverDisconnected = true;
+    showBanner(reason || "Loopflow server disconnected — run lf page show " + pagePath);
+    renderDock();
+  }
+
+  function connectLoopback() {
+    if (desktopHandler) return;
+    const path = loopbackPath();
+    if (!path) return;
+    if (!Number.isInteger(protocolRevision) || !Number.isInteger(protocolMinRevision)) {
+      markDisconnected("Review page is missing server protocol version — rebuild with lf page build");
+      return;
+    }
+    let ws;
+    try {
+      ws = new WebSocket("ws://" + window.location.host + path + "/machine");
+    } catch (_) {
+      markDisconnected("");
+      return;
+    }
+    let handshakeError = "";
+    let closingForUnload = false;
+    ws.addEventListener("open", () => {
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          revision: protocolRevision,
+          min_revision: protocolMinRevision,
+          client: { kind: "page", platform: "browser", name: "review-page", version: "1" },
+        })
+      );
+    });
+    ws.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return;
+      }
+      if (msg.type === "welcome") {
+        socket = ws;
+        hostMode = "loopback";
+        serverDisconnected = false;
+        hideBanner();
+        renderDock();
+        return;
+      }
+      if (msg.type === "error" && !msg.id) {
+        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        showBanner(handshakeError);
+        return;
+      }
+      if ((msg.type === "response" || msg.type === "error") && msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.type === "response") entry.resolve(msg.result);
+        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (socket === ws) socket = null;
+      for (const [, entry] of pending) entry.reject(new Error("Connection closed"));
+      pending.clear();
+      if (!closingForUnload) markDisconnected(handshakeError);
+    });
+    window.addEventListener("pagehide", () => {
+      closingForUnload = true;
+      try {
+        ws.close();
+      } catch (_) {}
+    });
+  }
+
+  function sendOperation(operation, key) {
+    // A creation names itself in its body; the server takes no key for it.
+    const idempotencyKey = operation.creation_id ? null : key || null;
+    if (desktopHandler) {
+      try {
+        return Promise.resolve(
+          desktopHandler.postMessage({
+            type: "operation",
+            operation,
+            idempotency_key: idempotencyKey,
+          })
+        ).then((result) => {
+          if (result && result.error) throw new Error(result.error);
+          if (result && result.cancelled) return cancelledAction;
+          return result && result.result !== undefined ? result.result : result;
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("Loopflow server is not connected"));
+    }
+    return new Promise((resolve, reject) => {
+      const id = "req-" + nextReqId++;
+      pending.set(id, { resolve, reject });
+      try {
+        socket.send(JSON.stringify({
+          type: "request",
+          id,
+          operation,
+          idempotency_key: idempotencyKey,
+        }));
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  // --- Banner ---
+
+  let bannerEl = null;
+  function showBanner(text) {
+    if (!bannerEl) {
+      bannerEl = el("div", "lf-banner");
+      mainEl.insertBefore(bannerEl, mainEl.firstChild);
+    }
+    bannerEl.textContent = text;
+    bannerEl.hidden = false;
+  }
+
+  function hideBanner() {
+    if (bannerEl) bannerEl.hidden = true;
+  }
+
+  // --- Controls & direct `data-lf` actions ---
+
+  // Each `data-lf` button and the element now standing in its place.
+  const actions = [];
+
+  function showInSlot(action, node) {
+    if (action.slot !== node) action.slot.replaceWith(node);
+    action.slot = node;
+  }
+
+  function wireControls() {
+    document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const block = btn.closest(".lf-codeblock");
+        if (!block) return;
+        const hidden = block.classList.toggle("lf-notes-hidden");
+        btn.textContent = hidden ? "Show line notes" : "Hide line notes";
+      });
+    });
+
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-choice");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          if (state.choices[group] && state.choices[group].value === value) {
+            delete state.choices[group];
+          } else {
+            state.choices[group] = { label, value };
+          }
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-multiselect");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          const current = (state.multiselects[group] && state.multiselects[group].values) || [];
+          const next = current.includes(value)
+            ? current.filter((v) => v !== value)
+            : current.concat([value]);
+          if (next.length === 0) delete state.multiselects[group];
+          else state.multiselects[group] = { label, values: next };
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      const qid = box.getAttribute("data-question");
+      const label = box.getAttribute("data-label") || qid;
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      input.addEventListener("input", () => {
+        const answer = input.value;
+        if (!oneLine(answer)) delete state.questions[qid];
+        else state.questions[qid] = { label, answer };
+        setStatus("", "");
+        saveState();
+        renderDock();
+      });
+    });
+
+    document.querySelectorAll("[data-lf]").forEach((btn, idx) => {
+      let template;
+      try {
+        template = JSON.parse(btn.getAttribute("data-lf") || "{}");
+      } catch (_) {
+        return;
+      }
+      const action = {
+        key: btn.getAttribute("data-lf-id") || "action-" + idx,
+        btn,
+        template,
+        slot: btn,
+      };
+      actions.push(action);
+      btn.addEventListener("click", (event) => {
+        if (event.isTrusted) openActionConfirm(action);
+      });
+    });
+  }
+
+  // Receipts and offline-queued actions outlive reloads; an action with neither shows its button.
+  function syncActionsFromState() {
+    for (const action of actions) {
+      const receipt = state.receipts.find((r) => r.key === action.key);
+      const offline = state.offlineActions.find((a) => a.key === action.key);
+      if (receipt) {
+        showInSlot(action, el("span", { cls: "lf-action-receipt", text: receipt.text || receipt.summary }));
+      } else if (offline) {
+        showInSlot(action, el("span", { cls: "lf-action-summary", text: "Offline — added to reply" }));
+      } else if (
+        action.slot.classList.contains("lf-action-receipt") ||
+        action.slot.classList.contains("lf-action-summary")
+      ) {
+        showInSlot(action, action.btn);
+      }
+    }
+  }
+
+  function syncControlsFromState() {
+    syncActionsFromState();
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const selected =
+        state.choices[groupEl.getAttribute("data-choice")] &&
+        state.choices[groupEl.getAttribute("data-choice")].value;
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, selected === buttonValue(btn)));
+    });
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const entry = state.multiselects[groupEl.getAttribute("data-multiselect")];
+      const values = (entry && entry.values) || [];
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, values.includes(buttonValue(btn))));
+    });
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      const entry = state.questions[box.getAttribute("data-question")];
+      const saved = entry ? entry.answer : "";
+      if (input.value !== saved) input.value = saved;
+    });
+  }
+
+  function summarizeOperation(op) {
+    const parts = [op.kind || "operation"];
+    for (const [k, v] of Object.entries(op)) {
+      if (k === "kind" || k === "repository" || k === "creation_id" || k === "parent_id" || v === null || v === false || v === "") {
+        continue;
+      }
+      if (Array.isArray(v) && v.length === 0) continue;
+      parts.push(k + "=" + (typeof v === "string" ? v : JSON.stringify(v)));
+    }
+    return parts.join(" ");
+  }
+
+  function materializeOperation(template, requestId) {
+    const copy = JSON.parse(JSON.stringify(template));
+    if (copy.creation_id === "__LF_CREATION_ID__") copy.creation_id = requestId;
+    return copy;
+  }
+
+  function formatReceipt(kind, result) {
+    if (result && typeof result === "object") {
+      const id = receiptId(kind, result);
+      if (kind === "work.create" && id) return "Filed " + id;
+      if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
+      if (id) return kind + " → " + id;
+      if (result.sentence) return result.sentence;
+    }
+    return "Ran " + kind;
+  }
+
+  function openActionConfirm(action) {
+    const template = action.template;
+    if (hostMode === "clipboard") {
+      state.offlineActions.push({ id: randomId(), key: action.key, summary: summarizeOperation(template) });
+      refresh(true);
+      return;
+    }
+
+    const requestId = randomId();
+    if (desktopHandler) execute();
+    else {
+      showInSlot(action, el(
+        "span",
+        "lf-action-confirm",
+        el("span", { cls: "lf-action-summary", text: summarizeOperation(template) }),
+        makeButton("Run", execute, "lf-btn-accent"),
+        makeButton("Cancel", () => showInSlot(action, action.btn))
+      ));
+    }
+
+    function execute(event) {
+      if (event && !event.isTrusted) return;
+      showInSlot(action, el("span", { cls: "lf-action-confirm", text: "Running…" }));
+      const op = materializeOperation(template, requestId);
+      sendOperation(op, requestId).then(
+        (result) => {
+          if (result === cancelledAction) {
+            showInSlot(action, action.btn);
+            return;
+          }
+          const text = formatReceipt(op.kind, result);
+          state.receipts.push({ key: action.key, kind: op.kind, summary: receiptId(op.kind, result) || text, text });
+          refresh(true);
+        },
+        (err) => {
+          showInSlot(
+            action,
+            el("span", "lf-action-error", el("span", { text: errorMessage(err) }), makeButton("Retry", execute))
+          );
+        }
+      );
+    }
+  }
+
+  // --- Cross-element prose highlight anchoring ---
+
+  const EXCLUDED_TEXT_SELECTOR =
+    "button, textarea, input, script, style, .lf-gutter-plus, .lf-ln, .lf-sign, " +
+    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, " +
+    ".lf-comments-toggle, .lf-banner, .lf-action-confirm, .lf-action-receipt, .lf-action-error";
+
+  const BLOCK_TAGS = new Set([
+    "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6",
+    "PRE", "BLOCKQUOTE", "SECTION", "ARTICLE", "ASIDE", "HEADER", "FOOTER", "DT", "DD",
+  ]);
+
+  function nearestBlock(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== mainEl) {
+      if (BLOCK_TAGS.has(cur.tagName)) return cur;
+      cur = cur.parentElement;
+    }
+    return mainEl;
+  }
+
+  function* scopedTextNodes(scope) {
+    for (let ancestor = scope; ancestor; ancestor = ancestor.parentElement) {
+      if ((ancestor.hasAttribute("hidden") && !isPanel(ancestor)) || ancestor.matches(EXCLUDED_TEXT_SELECTOR)) return;
+    }
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        return isPanel(node) || node.matches(EXCLUDED_TEXT_SELECTOR + ", [hidden], .lf-notes-hidden .lf-line-note")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      },
+    });
+    let node;
+    while ((node = walker.nextNode())) yield node;
+  }
+
+  function buildNormalizedIndex(scope) {
+    let flat = "";
+    const positions = [];
+    let lastWasSpace = true;
+    let lastBlock = null;
+    for (const node of scopedTextNodes(scope)) {
+      const block = nearestBlock(node);
+      if (lastBlock && block !== lastBlock && !lastWasSpace) {
+        flat += " ";
+        positions.push(null);
+        lastWasSpace = true;
+      }
+      lastBlock = block;
+      const val = node.nodeValue;
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i];
+        if (/\s/.test(ch)) {
+          if (!lastWasSpace) {
+            flat += " ";
+            positions.push({ node, offset: i });
+            lastWasSpace = true;
+          }
+        } else {
+          flat += ch;
+          positions.push({ node, offset: i });
+          lastWasSpace = false;
+        }
+      }
+    }
+    if (flat.endsWith(" ")) {
+      flat = flat.slice(0, -1);
+      positions.pop();
+    }
+    return { flat, positions };
+  }
+
+  function findOccurrenceForRange(scope, range, needle) {
+    if (!needle) return 0;
+    const index = buildNormalizedIndex(scope);
+    let rangeFlatPos = -1;
+    for (let i = 0; i < index.positions.length; i++) {
+      const p = index.positions[i];
+      if (!p) continue;
+      try {
+        if (range.comparePoint(p.node, p.offset) === 0) {
+          rangeFlatPos = i;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (rangeFlatPos < 0) return 0;
+    let count = 0;
+    let from = 0;
+    while (from < rangeFlatPos) {
+      const hit = index.flat.indexOf(needle, from);
+      if (hit < 0 || hit >= rangeFlatPos) break;
+      count++;
+      from = hit + 1;
+    }
+    return count;
+  }
+
+  function findNormalizedRange(scope, needle, occurrence) {
+    if (!needle) return null;
+    const index = buildNormalizedIndex(scope);
+    let hit = -1;
+    let from = 0;
+    const targetOcc = Math.max(0, Number(occurrence) || 0);
+    for (let occ = 0; occ <= targetOcc; occ++) {
+      const next = index.flat.indexOf(needle, from);
+      if (next < 0) break;
+      hit = next;
+      from = next + 1;
+    }
+    if (hit < 0) return null;
+    let s = hit;
+    let e = hit + needle.length - 1;
+    while (s <= e && !index.positions[s]) s++;
+    while (e >= s && !index.positions[e]) e--;
+    if (s > e || !index.positions[s] || !index.positions[e]) return null;
+    try {
+      const range = document.createRange();
+      range.setStart(index.positions[s].node, index.positions[s].offset);
+      range.setEnd(index.positions[e].node, index.positions[e].offset + 1);
+      return range;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wrapRange(scope, range, noteId) {
+    const hits = [];
+    for (const node of scopedTextNodes(scope)) {
+      try {
+        if (!range.intersectsNode(node)) continue;
+      } catch (_) {
+        continue;
+      }
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+      if (end > start && node.nodeValue.slice(start, end).trim()) {
+        hits.push({ node, start, end });
+      }
+    }
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const { node: tn, start, end } = hits[i];
+      const text = tn.nodeValue;
+      const frag = document.createDocumentFragment();
+      if (start > 0) frag.append(text.slice(0, start));
+      frag.append(el("span", { cls: "lf-hl", text: text.slice(start, end), attrs: { "data-lf-note-id": noteId } }));
+      if (end < text.length) frag.append(text.slice(end));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+  }
+
+  function unwrapAllHighlights() {
+    const spans = Array.from(mainEl.querySelectorAll("span.lf-hl[data-lf-note-id]"));
+    const parents = new Set();
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const span = spans[i];
+      const parent = span.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    for (const parent of parents) {
+      if (parent.isConnected) parent.normalize();
+    }
+  }
+
+  let lastHighlightSig = "";
+
+  function renderHighlights() {
+    const notes = state.notes.filter((note) => note.kind !== "mark");
+    const sig = JSON.stringify(
+      notes.map((n) =>
+        n.kind === "line"
+          ? [n.id, "line", n.panel, n.path, n.side, n.lineStart, n.lineEnd]
+          : [n.id, "prose", n.panel, n.match || n.quote, n.occurrence || 0]
+      )
+    );
+    if (sig === lastHighlightSig) return;
+    lastHighlightSig = sig;
+
+    unwrapAllHighlights();
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-has-note").forEach((tr) => {
+      tr.classList.remove("lf-row-has-note");
+      tr.removeAttribute("data-lf-line-note-ids");
+    });
+
+    for (const note of notes) {
+      if (note.kind === "line") {
+        for (const tr of rowsForLineNote(note)) {
+          tr.classList.add("lf-row-has-note");
+          const existing = tr.getAttribute("data-lf-line-note-ids");
+          const list = existing ? existing.split(",") : [];
+          if (!list.includes(note.id)) list.push(note.id);
+          tr.setAttribute("data-lf-line-note-ids", list.join(","));
+        }
+      } else {
+        const scope = note.panel ? panels.get(note.panel) : mainEl;
+        if (!scope) continue;
+        const range = findNormalizedRange(scope, oneLine(note.match || note.quote), note.occurrence || 0);
+        if (range) wrapRange(scope, range, note.id);
+      }
+    }
+  }
+
+  // Image marks share the page's note numbers. Repeated views of a capture
+  // show the same marks and produce a single attachment.
+  const markTags = ["Incorporate", "Like", "Iterate", "Cut"];
+
+  function markLabel(note) {
+    return "#" + note.n + (note.tag ? " [" + note.tag + "]" : "");
+  }
+
+  function formatRect({ x, y, w, h }) {
+    const xy = (v) => Number(v.toFixed(3));
+    return w || h
+      ? "box x " + xy(x) + "–" + xy(x + w) + " y " + xy(y) + "–" + xy(y + h)
+      : "pin x " + xy(x) + " y " + xy(y);
+  }
+
+  function markTarget(note) {
+    const { src, selector, region, label } = note.target;
+    if (src) return "`" + src + "` " + formatRect(note.rect);
+    const css = "`" + selector + "`";
+    const location = region ? '`data-region="' + region + '"` (' + css + ')' : css;
+    const box = note.rect.w === 1 && note.rect.h === 1 ? "" : " " + formatRect(note.rect);
+    return location + box + (label ? ' “' + label + '”' : "");
+  }
+
+  function isImageMark(note) {
+    return note.kind === "mark" && note.target.src;
+  }
+
+  function imageMarks(notes) {
+    const groups = new Map();
+    for (const note of notes) {
+      if (!isImageMark(note)) continue;
+      const src = note.target.src;
+      if (!groups.has(src)) groups.set(src, []);
+      groups.get(src).push(note);
+    }
+    return groups;
+  }
+
+  function normalizedRect(bounds, start, end) {
+    const fraction = (v) => Math.max(0, Math.min(1, v));
+    const x = (point) => fraction((point.clientX - bounds.left) / bounds.width);
+    const y = (point) => fraction((point.clientY - bounds.top) / bounds.height);
+    return {
+      x: Math.min(x(start), x(end)), y: Math.min(y(start), y(end)),
+      w: Math.abs(x(end) - x(start)), h: Math.abs(y(end) - y(start)),
+    };
+  }
+
+  function positionMark(shape, { x, y, w, h }, bounds) {
+    const pct = (v) => (100 * v) + "%";
+    Object.assign(shape.style, bounds ? {
+      left: scrollX + bounds.left + x * bounds.width + "px",
+      top: scrollY + bounds.top + y * bounds.height + "px",
+      width: w * bounds.width + "px",
+      height: h * bounds.height + "px",
+    } : { left: pct(x), top: pct(y), width: pct(w), height: pct(h) });
+    shape.classList.toggle("is-box", Boolean(w || h));
+  }
+
+  function drawMark(layer, note) {
+    const shape = el("span", "lf-mark");
+    if (note.target.src) positionMark(shape, note.rect);
+    const badge = makeButton(String(note.n), (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      showHoverCard(badge, note);
+    }, "lf-mark-number");
+    badge.setAttribute("aria-label", formatNoteAnchorLabel(note));
+    badge.dataset.lfNoteId = note.id;
+    shape.append(badge);
+    layer.append(shape);
+    return shape;
+  }
+
+  // Skip the transient spans inserted by prose highlighting. A selector must
+  // keep finding the authored element after a reload or deleting another note.
+  function elementSelector(node) {
+    const parts = [];
+    while (node !== mainEl) {
+      const id = node.id && "#" + CSS.escape(node.id);
+      if (id && document.querySelectorAll(id).length === 1) return [id, ...parts].join(" > ");
+      const tag = CSS.escape(node.localName);
+      const siblings = Array.from(node.parentElement.children).filter(
+        (child) => child.localName === node.localName && !child.matches(".lf-hl")
+      );
+      let part = tag === "span" ? "span:not(.lf-hl)" : tag;
+      if (siblings.length > 1) {
+        const i = siblings.indexOf(node) + 1;
+        part = tag + (tag === "span" ? ":nth-child(" + i + " of span:not(.lf-hl))" : ":nth-of-type(" + i + ")");
+      }
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return ["main.lf-page", ...parts].join(" > ");
+  }
+
+  function elementTarget(node) {
+    return {
+      selector: elementSelector(node),
+      region: node.closest("[data-region]")?.dataset.region || "",
+      label: truncate(node.getAttribute("aria-label") || node.innerText, 60),
+    };
+  }
+
+  // Keep badges out of authored controls, table rows and text selections.
+  // Use document coordinates so ordinary scrolling requires no layout work.
+  const elementMarks = new Map();
+  const markObserver = new ResizeObserver(placeElementMarks);
+  function placeElementMarks() {
+    for (const { node, shape, rect } of elementMarks.values()) {
+      const bounds = node.getBoundingClientRect();
+      shape.hidden = !bounds.width || !bounds.height;
+      if (!shape.hidden) positionMark(shape, rect, bounds);
+    }
+  }
+
+  let lastMarks = "";
+  function renderMarks() {
+    const marks = state.notes.filter((note) => note.kind === "mark");
+    const signature = JSON.stringify(marks);
+    if (signature === lastMarks) return;
+    lastMarks = signature;
+    mainEl.querySelectorAll(".lf-mark").forEach((node) => node.remove());
+    markObserver.disconnect();
+    for (const { shape } of elementMarks.values()) shape.remove();
+    elementMarks.clear();
+    for (const note of marks) {
+      if (note.target.src) {
+        for (const img of captures.get(note.target.src) || []) {
+          if (img.isConnected) drawMark(img.parentElement, note);
+        }
+      } else {
+        const node = document.querySelector(note.target.selector);
+        if (!node || !mainEl.contains(node)) continue;
+        const shape = drawMark(document.body, note);
+        elementMarks.set(note.id, { node, shape, rect: note.rect });
+        markObserver.observe(node);
+      }
+    }
+    if (elementMarks.size) markObserver.observe(mainEl);
+    placeElementMarks();
+  }
+
+  let pendingShape = null;
+  function composeMark(anchor, target, rect, preview) {
+    const note = {
+      kind: "mark", n: state.nextMark, target, rect, tag: "",
+      panel: panelScope(anchor).getAttribute("data-panel") || undefined,
+    };
+    openFloatingComposer(preview.getBoundingClientRect(), note, {
+      placeholder: "Add a note or choose a tag",
+    });
+    pendingShape = preview;
+  }
+
+  let marking = false;
+  const markToggle = makeButton("Mark", () => setMarking(!marking), "lf-mark-toggle");
+  markToggle.title = "Mark an element or drag a box (M)";
+  markToggle.setAttribute("aria-keyshortcuts", "m");
+  setPressed(markToggle, false);
+  const outline = el("span", "lf-mark-outline");
+  let hovered = null;
+
+  function highlight(node) {
+    if (node === hovered) return;
+    hovered = node;
+    if (!node) return outline.remove();
+    outline.dataset.label = node.closest("[data-region]")?.dataset.region || elementSelector(node);
+    document.body.append(outline);
+    const bounds = node.getBoundingClientRect();
+    positionMark(outline, wholeElement, bounds);
+    outline.style.setProperty("--label-width", Math.max(0, innerWidth - bounds.left - 8) + "px");
+  }
+
+  function setMarking(active) {
+    marking = active;
+    setPressed(markToggle, active);
+    mainEl.classList.toggle("lf-marking", active);
+    highlight(null);
+    dismissFloats();
+    hideHoverCard();
+    clearPendingSelection();
+    clearSelection();
+  }
+
+  const wholeElement = { x: 0, y: 0, w: 1, h: 1 };
+
+  function markableElement(target) {
+    if (!marking || target.closest("img, .lf-capture, .lf-gutter-plus, .lf-action-confirm, .lf-image-error")) return null;
+    return target.closest(".lf-hl")?.parentElement || target;
+  }
+
+  function containingElement(node, start, end) {
+    while (node !== mainEl) {
+      const b = node.getBoundingClientRect();
+      const inside = (p) => p.clientX >= b.left && p.clientX <= b.right && p.clientY >= b.top && p.clientY <= b.bottom;
+      if (inside(start) && inside(end)) break;
+      node = node.parentElement;
+    }
+    return node;
+  }
+
+  function wireMarks() {
+    let start, preview, node, image;
+    function cancel() {
+      preview?.remove();
+      preview = start = null;
+    }
+    document.addEventListener("keydown", (e) => {
+      if (start && e.key === "Escape") {
+        e.stopImmediatePropagation();
+        cancel();
+      }
+    }, true);
+    mainEl.addEventListener("pointerleave", () => highlight(null));
+    mainEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      image = e.target.matches("img[data-lf-src]") && e.target.naturalWidth > 0;
+      node = image ? e.target : markableElement(e.target);
+      if (!node) return;
+      e.preventDefault();
+      highlight(null);
+      dismissFloats();
+      clearPendingSelection();
+      clearSelection();
+      hideHoverCard();
+      mainEl.setPointerCapture(e.pointerId);
+      start = e;
+      preview = el("span", "lf-mark-preview");
+      (image ? node.parentElement : document.body).append(preview);
+      update(e);
+    });
+
+    function update(e) {
+      const drag = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) >= 6;
+      if (drag && e.pointerType === "touch") return cancel();
+      const anchor = image || !drag ? node : containingElement(node, start, e);
+      const bounds = anchor.getBoundingClientRect();
+      const rect = image || drag ? normalizedRect(bounds, start, drag ? e : start) : wholeElement;
+      positionMark(preview, rect, image ? null : bounds);
+      return { anchor, rect };
+    }
+    mainEl.addEventListener("pointermove", (e) => {
+      if (start?.pointerId === e.pointerId) update(e);
+      else if (!start && e.pointerType !== "touch" && !floatComposer) highlight(markableElement(e.target));
+    });
+    mainEl.addEventListener("pointerup", (e) => {
+      if (start?.pointerId !== e.pointerId) return;
+      const result = update(e);
+      if (!result) return;
+      const target = image ? { src: node.dataset.lfSrc } : elementTarget(result.anchor);
+      composeMark(result.anchor, target, result.rect, preview);
+      preview = start = null;
+    });
+    mainEl.addEventListener("lostpointercapture", cancel);
+    // A mark on a link, panel switch or action must never activate it.
+    mainEl.addEventListener("click", (e) => {
+      if (markableElement(e.target) || e.target.matches("img[data-lf-src]")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+    mainEl.addEventListener("scroll", placeElementMarks, true);
+    window.addEventListener("resize", () => {
+      highlight(null);
+      placeElementMarks();
+    });
+    mainEl.addEventListener("toggle", placeElementMarks, true);
+  }
+
+  function drawComposite(src, notes) {
+    const img = captures.get(src)?.find((image) => image.isConnected && image.naturalWidth);
+    if (!img) throw new Error("Cannot render " + src + ". Rebuild with lf page build.");
+    const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = el("canvas", { width, height });
+    const ctx = canvas.getContext("2d");
+    const ink = "#8b1e2d";
+    const size = Math.max(18, Math.round(Math.max(width, height) / 52));
+    const stroke = Math.round(size / 10);
+    ctx.drawImage(img, 0, 0, width, height);
+    ctx.font = "bold " + Math.round(size * 0.68) + "px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const { rect } of notes) {
+      if (!rect.w && !rect.h) continue;
+      for (const [color, lineWidth] of [["white", stroke + 2], [ink, stroke]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.strokeRect(rect.x * width, rect.y * height, rect.w * width, rect.h * height);
+      }
+    }
+    for (const { n, rect } of notes) {
+      const w = Math.max(size, Math.ceil(ctx.measureText(String(n)).width) + 6);
+      const x = Math.max(1, Math.min(width - w - 1, Math.round(rect.x * width - w / 2)));
+      const y = Math.max(1, Math.min(height - size - 1, Math.round(rect.y * height - size / 2)));
+      ctx.fillStyle = "white";
+      ctx.fillRect(x - 1, y - 1, w + 2, size + 2);
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, w, size);
+      ctx.fillStyle = "white";
+      ctx.fillText(String(n), x + w / 2, y + size / 2);
+    }
+    return { name: shortPath(src).replace(/\.[^.]+$/, "").slice(0, 57) + "-marked", canvas };
+  }
+
+  async function sendReview(notes, message) {
+    const paths = [];
+    for (const [src, marks] of imageMarks(notes)) {
+      const img = captures.get(src)?.find((image) => image.isConnected);
+      const unavailable = "Cannot render " + src + ". Rebuild with lf page build.";
+      try {
+        await img.decode();
+      } catch (_) {
+        throw new Error(unavailable);
+      }
+      const { name, canvas } = drawComposite(src, marks);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      canvas.width = canvas.height = 0;
+      if (!blob) throw new Error(unavailable);
+      const url = loopbackPath() + "/attachments?name=" + encodeURIComponent(name);
+      const response = await fetch(url, { method: "POST", body: blob, mode: "same-origin", redirect: "error" });
+      if (response.status === 429) throw new Error("64 images saved. Reopen with lf page show " + pagePath);
+      if (!response.ok) throw new Error("Cannot attach " + src + " (HTTP " + response.status + ").");
+      const { path } = await response.json();
+      paths.push(path);
+    }
+    const operation = buildSteerOperation([...paths, message].join("\n\n"));
+    return formatReceipt(operation.kind, await sendOperation(operation, randomId()));
+  }
+
+  // --- Floating selection pill, composer, and hover cards (1c) ---
+
+  let floatPill = null;
+  let floatComposer = null;
+  let pendingSelection = null; // { scope, range, rect, section, quote, match }
+  let hoverCardEl = null;
+  let hoverHideTimer = null;
+
+  function dismissFloatPill() {
+    if (floatPill) {
+      floatPill.remove();
+      floatPill = null;
+    }
+  }
+
+  function clearPendingSelection() {
+    pendingSelection = null;
+    dismissFloatPill();
+  }
+
+  function dismissFloatComposer() {
+    pendingShape?.remove();
+    pendingShape = null;
+    if (floatComposer) {
+      floatComposer.remove();
+      floatComposer = null;
+    }
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-selecting").forEach((tr) => {
+      tr.classList.remove("lf-row-selecting");
+    });
+  }
+
+  function dismissFloats() {
+    dismissFloatPill();
+    dismissFloatComposer();
+  }
+
+  function hideHoverCard() {
+    clearTimeout(hoverHideTimer);
+    if (hoverCardEl) {
+      hoverCardEl.remove();
+      hoverCardEl = null;
+    }
+  }
+
+  function clampFixedBox(box, rect, preferAbove) {
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const dockAllowance = desktopHandler ? 12 : 96;
+    let top;
+    if (preferAbove) {
+      top = rect.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - dockAllowance, rect.bottom + 8);
+    } else {
+      top = rect.bottom + 8;
+      if (top + h > window.innerHeight - dockAllowance) {
+        top = Math.max(8, rect.top - h - 8);
+      }
+    }
+    top = Math.max(8, Math.min(window.innerHeight - h - 8, top));
+    const centered = preferAbove ? rect.left + rect.width / 2 - w / 2 : rect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, centered));
+    box.style.top = top + "px";
+    box.style.left = left + "px";
+  }
+
+  function buildNoteEditor(note, { placeholder, onSave, onCancel, stopProp }) {
+    const draft = { ...note };
+    const ta = el("textarea", { rows: 2, placeholder, value: draft.text || "" });
+    const commit = () => {
+      draft.text = oneLine(ta.value);
+      if (draft.text || draft.tag) onSave(draft);
+    };
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    };
+    ta.addEventListener("keydown", onKey);
+    const wrap = (fn) => (e) => {
+      if (stopProp) e.stopPropagation();
+      fn();
+    };
+    const save = makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent");
+    const actionsEl = el(
+      "div",
+      "lf-card-actions",
+      makeButton("Cancel", wrap(onCancel), "lf-btn-quiet"),
+      save
+    );
+    const fields = [ta];
+    if (draft.kind === "mark") {
+      const tags = el("div", "lf-mark-tags");
+      tags.addEventListener("keydown", onKey);
+      const update = () => {
+        save.disabled = !draft.tag && !oneLine(ta.value);
+        for (const button of tags.children) setPressed(button, draft.tag === button.textContent);
+      };
+      for (const label of markTags) {
+        tags.append(makeButton(label, wrap(() => {
+          draft.tag = label === draft.tag ? "" : label;
+          update();
+        }), "lf-btn-quiet"));
+      }
+      ta.addEventListener("input", update);
+      update();
+      fields.push(tags);
+    }
+    fields.push(actionsEl);
+    return { ta, fields };
+  }
+
+  function showFloatPill(rect, buttons) {
+    dismissFloatPill();
+    floatPill = el("div", "lf-float-pill");
+    buttons.forEach((b, idx) => {
+      if (idx > 0) floatPill.append(el("span", "lf-float-pill-sep"));
+      floatPill.append(
+        el("button", {
+          type: "button",
+          text: b.label,
+          on: {
+            mousedown: (e) => e.preventDefault(),
+            click: () => {
+              dismissFloatPill();
+              b.onClick();
+            },
+          },
+        })
+      );
+    });
+    document.body.append(floatPill);
+    clampFixedBox(floatPill, rect, true);
+  }
+
+  function proseNote({ scope, range, section, quote, match }) {
+    return {
+      kind: "prose",
+      panel: scope.getAttribute("data-panel") || undefined,
+      section, quote, match,
+      occurrence: findOccurrenceForRange(scope, range, match),
+    };
+  }
+
+  function openFloatingComposer(rect, note, { selectedRows = [], placeholder = "Add comment… (⌘↩ to save)" } = {}) {
+    dismissFloats();
+    hideHoverCard();
+    for (const tr of selectedRows) tr.classList.add("lf-row-selecting");
+
+    const { ta, fields } = buildNoteEditor(note, {
+      placeholder,
+      onSave: (draft) => {
+        dismissFloatComposer();
+        saveNote(draft);
+      },
+      onCancel: dismissFloatComposer,
+    });
+
+    floatComposer = el(
+      "div",
+      "lf-float-composer",
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      ...fields
+    );
+    document.body.append(floatComposer);
+    clampFixedBox(floatComposer, rect, false);
+    focusEnd(ta);
+  }
+
+  function showHoverCard(targetEl, note) {
+    if (floatComposer) return;
+    hideHoverCard();
+
+    const editBtn = makeButton("Edit", () => {
+      const r = targetEl.getBoundingClientRect();
+      hideHoverCard();
+      openFloatingComposer(r, note);
+    }, "lf-btn-quiet");
+
+    hoverCardEl = el(
+      "div",
+      {
+        cls: "lf-hover-card",
+        on: {
+          mouseenter: () => clearTimeout(hoverHideTimer),
+          mouseleave: () => {
+            hoverHideTimer = setTimeout(hideHoverCard, 200);
+          },
+        },
+      },
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      el("div", { cls: "lf-card-body", text: note.text }),
+      el("div", "lf-card-actions", editBtn, makeButton("Delete", () => deleteNote(note.id), "lf-btn-quiet"))
+    );
+    document.body.append(hoverCardEl);
+    clampFixedBox(hoverCardEl, targetEl.getBoundingClientRect(), false);
+  }
+
+  function wireSelectionNotes() {
+    document.addEventListener("mouseup", (event) => {
+      if (
+        event.target.closest(
+          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
+        )
+      ) {
+        return;
+      }
+
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return clearPendingSelection();
+      const quote = oneLine(sel.toString());
+      if (!quote) return clearPendingSelection();
+
+      const range = sel.getRangeAt(0).cloneRange();
+      const containerEl =
+        range.commonAncestorContainer.nodeType === 1
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      if (!containerEl || !mainEl.contains(containerEl)) return clearPendingSelection();
+
+      const scope = panelScope(containerEl);
+      if (panelScope(range.startContainer) !== scope || panelScope(range.endContainer) !== scope) {
+        return clearPendingSelection();
+      }
+
+      const selInfo = {
+        scope,
+        range,
+        rect: range.getBoundingClientRect(),
+        section: nearestSection(containerEl),
+        quote: quote.slice(0, 140),
+        match: quote.slice(0, 240),
+      };
+      pendingSelection = selInfo;
+
+      showFloatPill(selInfo.rect, [
+        { label: "Comment (c)", onClick: () => openFloatingComposer(selInfo.rect, proseNote(selInfo)) },
+        { label: "Flag", onClick: () => saveNote({ ...proseNote(selInfo), text: "Flagged for follow-up" }) },
+        {
+          label: "Copy",
+          onClick: () => {
+            copyText(quote).catch(() => {});
+            pendingSelection = null;
+            clearSelection();
+          },
+        },
+      ]);
+    });
+
+    document.addEventListener("mousedown", (event) => {
+      if (
+        floatComposer &&
+        !floatComposer.contains(event.target) &&
+        !event.target.closest(".lf-float-pill, .lf-gutter-plus, td.lf-ln")
+      ) {
+        dismissFloatComposer();
+      }
+    });
+
+    document.addEventListener("mouseover", (event) => {
+      if (marking && !event.target.closest(".lf-mark-number")) return;
+      const hl = event.target.closest("[data-lf-note-id]");
+      if (hl) {
+        const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
+        if (note) showHoverCard(hl, note);
+        return;
+      }
+      const lnCell = event.target.closest("tr.lf-code-row.lf-row-has-note td.lf-ln");
+      if (lnCell) {
+        const tr = lnCell.closest("tr.lf-code-row");
+        const firstId = (tr.getAttribute("data-lf-line-note-ids") || "").split(",")[0];
+        const note = firstId ? state.notes.find((n) => n.id === firstId) : null;
+        if (note) showHoverCard(lnCell, note);
+      }
+    });
+
+    document.addEventListener("mouseout", (event) => {
+      if (event.target.closest("[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
+        hoverHideTimer = setTimeout(hideHoverCard, 220);
+      }
+    });
+
+    mainEl.addEventListener("click", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (!hl) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      openSidebar(hl.getAttribute("data-lf-note-id"));
+    });
+  }
+
+  // --- Diff & file gutter `+` and Shift+click line ranges (2a) ---
+
+  let lastGutterAnchor = null; // { block, newLine, oldLine }
+
+  function rowLineInfo(tr) {
+    const n = tr.getAttribute("data-line");
+    const o = tr.getAttribute("data-old-line");
+    const newLine = n !== null && n !== "" ? Number(n) : null;
+    const oldLine = o !== null && o !== "" ? Number(o) : null;
+    return newLine !== null || oldLine !== null ? { newLine, oldLine } : null;
+  }
+
+  function wireCodeBlocks() {
+    mainEl.querySelectorAll(".lf-codeblock[data-path]").forEach((block) => {
+      const path = block.getAttribute("data-path") || "";
+      if (!path) return;
+
+      block.querySelectorAll("tr.lf-code-row").forEach((tr) => {
+        const info = rowLineInfo(tr);
+        if (!info) return;
+        const firstLn = tr.querySelector("td.lf-ln");
+        if (!firstLn || firstLn.querySelector(".lf-gutter-plus")) return;
+        const label = info.newLine !== null ? "line " + info.newLine : "old line " + info.oldLine;
+        firstLn.insertBefore(
+          el("button", {
+            type: "button",
+            cls: "lf-gutter-plus",
+            text: "+",
+            title: "Comment on " + label + " (Shift+click for range)",
+            attrs: { "aria-label": "Comment on " + path + " " + label },
+          }),
+          firstLn.firstChild
+        );
+      });
+
+      block.addEventListener("mousedown", (event) => {
+        if (event.shiftKey && event.target.closest("td.lf-ln")) event.preventDefault();
+      });
+
+      block.addEventListener("click", (event) => {
+        const trigger = event.target.closest(".lf-gutter-plus, td.lf-ln");
+        if (!trigger) return;
+        const tr = trigger.closest("tr.lf-code-row");
+        const info = tr && rowLineInfo(tr);
+        if (!info) return;
+        event.preventDefault();
+        dismissFloatPill();
+        hideHoverCard();
+
+        let rangeSide = info.newLine !== null ? "new" : "old";
+        let lineStart = info.newLine !== null ? info.newLine : info.oldLine;
+        let lineEnd = lineStart;
+
+        if (event.shiftKey && lastGutterAnchor && lastGutterAnchor.block === block) {
+          if (lastGutterAnchor.newLine !== null && info.newLine !== null) {
+            rangeSide = "new";
+            lineStart = Math.min(lastGutterAnchor.newLine, info.newLine);
+            lineEnd = Math.max(lastGutterAnchor.newLine, info.newLine);
+          } else if (lastGutterAnchor.oldLine !== null && info.oldLine !== null) {
+            rangeSide = "old";
+            lineStart = Math.min(lastGutterAnchor.oldLine, info.oldLine);
+            lineEnd = Math.max(lastGutterAnchor.oldLine, info.oldLine);
+          }
+        }
+        lastGutterAnchor = { block, newLine: info.newLine, oldLine: info.oldLine };
+
+        const panel = panelScope(block).getAttribute("data-panel") || undefined;
+        const previewNote = { kind: "line", panel, path, side: rangeSide, lineStart, lineEnd };
+        const selectedRows = rowsForLineNote(previewNote);
+        // Span the whole range so a composer that flips above it never covers it.
+        const firstRect = (selectedRows[0] || tr).getBoundingClientRect();
+        const anchorRow = selectedRows[selectedRows.length - 1] || tr;
+        const rowRect = anchorRow.getBoundingClientRect();
+        const codeCell = anchorRow.lastElementChild;
+        const codeLeft = codeCell ? codeCell.getBoundingClientRect().left : rowRect.left + 110;
+        const composerRect = {
+          top: firstRect.top,
+          bottom: rowRect.bottom,
+          left: codeLeft + 12,
+          right: rowRect.right,
+          width: Math.max(0, rowRect.right - codeLeft - 12),
+        };
+
+        openFloatingComposer(composerRect, previewNote, {
+          placeholder: lineStart === lineEnd ? "Add comment… (Shift+click another line for range, ⌘↩ to save)" : undefined,
+          selectedRows: selectedRows.length ? selectedRows : [tr],
+        });
+      });
+    });
+  }
+
+  // --- Collapsible slide-over Comments sidebar (1c) ---
+
+  let commentsToggleBtn = null;
+  let commentsCountEl = null;
+  let sidebarEl = null;
+  let sidebarTitleEl = null;
+  let sidebarListEl = null;
+  let sidebarOpen = false;
+  let sidebarEditingId = null;
+
+  function closeSidebar() {
+    sidebarOpen = false;
+    sidebarEditingId = null;
+    renderSidebar();
+  }
+
+  function ensureSidebar() {
+    if (sidebarEl) return;
+
+    commentsCountEl = el("span", { cls: "lf-comments-count", hidden: true });
+    commentsToggleBtn = el(
+      "button",
+      {
+        type: "button",
+        cls: "lf-comments-toggle",
+        on: {
+          click: () => {
+            sidebarOpen = !sidebarOpen;
+            renderSidebar();
+          },
+        },
+      },
+      el("span", { text: "Comments" }),
+      commentsCountEl
+    );
+
+    sidebarTitleEl = el("span");
+    sidebarListEl = el("div", "lf-sidebar-list");
+    sidebarEl = el(
+      "aside",
+      { cls: "lf-sidebar", attrs: { "aria-label": "Comments sidebar" } },
+      el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
+      sidebarListEl
+    );
+    document.body.append(el("div", "lf-review-tools", markToggle, commentsToggleBtn), sidebarEl);
+  }
+
+  function openSidebar(focusNoteId) {
+    ensureSidebar();
+    sidebarOpen = true;
+    renderSidebar();
+    if (focusNoteId && sidebarListEl) {
+      const card = sidebarListEl.querySelector('[data-lf-sidebar-note="' + CSS.escape(focusNoteId) + '"]');
+      if (card) pulseElement(card);
+    }
+  }
+
+  function renderSidebar() {
+    ensureSidebar();
+    const ordered = notesInDocumentOrder();
+    const count = ordered.length;
+
+    commentsCountEl.textContent = String(count);
+    commentsCountEl.hidden = count === 0;
+    commentsToggleBtn.classList.toggle("has-notes", count > 0);
+    commentsToggleBtn.setAttribute("aria-expanded", sidebarOpen ? "true" : "false");
+
+    sidebarEl.classList.toggle("is-open", sidebarOpen);
+    sidebarTitleEl.textContent = count > 0 ? "Comments (" + count + ")" : "Comments";
+
+    sidebarListEl.innerHTML = "";
+    if (!count) {
+      sidebarListEl.append(
+        el("div", {
+          cls: "lf-sidebar-empty",
+          text: "Select text, click + on a code line, or use Mark to leave a comment.",
+        })
+      );
+      return;
+    }
+
+    for (const note of ordered) {
+      const item = el(
+        "div",
+        {
+          cls: "lf-sidebar-item",
+          attrs: { "data-lf-sidebar-note": note.id },
+          on: {
+            click: (e) => {
+              if (!e.target.closest("button, textarea")) jumpToNote(note);
+            },
+          },
+        },
+        el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) })
+      );
+
+      if (sidebarEditingId === note.id) {
+        const { ta, fields } = buildNoteEditor(note, {
+          placeholder: "Edit comment… (⌘↩ to save)",
+          stopProp: true,
+          onSave: saveNote,
+          onCancel: () => {
+            sidebarEditingId = null;
+            renderSidebar();
+          },
+        });
+        item.append(...fields);
+        setTimeout(() => focusEnd(ta), 0);
+      } else {
+        item.append(
+          el("div", { cls: "lf-card-body", text: note.text }),
+          el(
+            "div",
+            "lf-card-actions",
+            makeButton(
+              "Edit",
+              (e) => {
+                e.stopPropagation();
+                sidebarEditingId = note.id;
+                renderSidebar();
+              },
+              "lf-btn-quiet"
+            ),
+            makeButton(
+              "Delete",
+              (e) => {
+                e.stopPropagation();
+                deleteNote(note.id);
+              },
+              "lf-btn-quiet"
+            )
+          )
+        );
+      }
+      sidebarListEl.append(item);
+    }
+  }
+
+  // --- Browser T3 Code attached-chip composer dock (3b; hidden in Desktop) ---
+
+  let dockEl = null;
+  let dockChipsEl = null;
+  let dockPreviewEl = null;
+  let dockStatusEl = null;
+  let dockOverallInput = null;
+  let dockPreviewBtn = null;
+  let dockClearBtn = null;
+  let dockSendBtn = null;
+  let dockPreviewOpen = false;
+  let statusText = "";
+  let statusKind = "";
+
+  function setStatus(text, kind) {
+    statusText = text;
+    statusKind = kind || "";
+  }
+
+  function steerTargetLabel() {
+    if (work.kind === "task" && work.issue) return work.issue;
+    if (work.kind === "wave" && work.wave) return "wave " + work.wave;
+    if (work.kind === "session" && work.session) return "session";
+    return "repository";
+  }
+
+  function buildSteerOperation(message) {
+    return {
+      kind: "steer.send",
+      sender_session_id: null,
+      target: stamp.steer,
+      body: message,
+      delivery: "immediate",
+      work_id: null,
+      machine: null,
+    };
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = el("textarea", { value: text });
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      try {
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("Clipboard is unavailable"));
+      } catch (err) {
+        reject(err);
+      } finally {
+        ta.remove();
+      }
+    });
+  }
+
+  // Drop unsent drafts while keeping rendered receipts; mark receipts reported only after a reply is sent.
+  function clearDrafts(options) {
+    const markReported = Boolean(options && options.markReported);
+    const persist = !options || options.persist !== false;
+    const receipts = markReported
+      ? state.receipts.map((r) => Object.assign({}, r, { reported: true }))
+      : state.receipts.slice();
+    state = { ...emptyState(), nextMark: state.nextMark, receipts };
+    sidebarEditingId = null;
+    hideHoverCard();
+    refresh(persist);
+  }
+
+  function submitReply() {
+    if (desktopHandler || sendingReply) return;
+    const items = queueItems();
+    if (!items.length) return;
+    const message = formatReplyMessage(items);
+
+    if (hostMode === "loopback") {
+      // Retain edits made after the send, including receipts from actions
+      // that finish while the steer is in flight.
+      const sent = {
+        notes: new Set(state.notes),
+        choices: { ...state.choices },
+        multiselects: { ...state.multiselects },
+        questions: { ...state.questions },
+        offlineActions: new Set(state.offlineActions),
+        overall: state.overall,
+        receipts: new Set(state.receipts),
+      };
+      sendingReply = true;
+      setStatus("Sending…", "");
+      renderDock();
+      sendReview(sent.notes, message).then(
+        (receiptText) => {
+          sendingReply = false;
+          state.notes = state.notes.filter((note) => !sent.notes.has(note));
+          state.offlineActions = state.offlineActions.filter((action) => !sent.offlineActions.has(action));
+          for (const group of ["choices", "multiselects", "questions"]) {
+            for (const [key, value] of Object.entries(sent[group])) {
+              if (state[group][key] === value) delete state[group][key];
+            }
+          }
+          if (state.overall === sent.overall) state.overall = "";
+          for (const receipt of state.receipts) {
+            if (sent.receipts.has(receipt)) receipt.reported = true;
+          }
+          setStatus(receiptText, "ok");
+          saveState();
+          refresh(false);
+        },
+        (err) => {
+          sendingReply = false;
+          setStatus(errorMessage(err), "error");
+          renderDock();
+        }
+      );
+      return;
+    }
+
+    const marked = state.notes.some(isImageMark);
+    copyText(message).then(
+      () => {
+        setStatus(marked
+          ? "Copied reply (marked-up images not attached — run lf page show " + pagePath + ")"
+          : serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
+        renderDock();
+      },
+      (err) => {
+        setStatus("Copy failed: " + errorMessage(err), "error");
+        renderDock();
+      }
+    );
+  }
+
+  function ensureDock() {
+    if (desktopHandler || dockEl) return;
+
+    dockChipsEl = el("div", "lf-dock-chips");
+    dockPreviewEl = el("div", { cls: "lf-dock-preview", hidden: true });
+    dockStatusEl = el("div", { cls: "lf-dock-status", hidden: true });
+
+    dockOverallInput = el("input", {
+      type: "text",
+      cls: "lf-dock-input",
+      placeholder: "Overall direction (optional)…",
+      attrs: { "aria-label": "Overall direction" },
+      on: {
+        input: () => {
+          state.overall = dockOverallInput.value;
+          setStatus("", "");
+          saveState();
+          updateDockMeta();
+        },
+      },
+    });
+
+    dockPreviewBtn = makeButton("Preview", () => {
+      dockPreviewOpen = !dockPreviewOpen;
+      updateDockMeta();
+    }, "lf-btn-quiet");
+    dockClearBtn = makeButton("Clear", () => clearDrafts({ markReported: false }), "lf-btn-quiet");
+    dockSendBtn = makeButton("", submitReply, "lf-btn-accent");
+
+    dockEl = el(
+      "div",
+      "lf-dock",
+      dockChipsEl,
+      dockPreviewEl,
+      dockStatusEl,
+      el("div", "lf-dock-row", dockOverallInput, el("div", "lf-dock-actions", dockPreviewBtn, dockClearBtn, dockSendBtn))
+    );
+    document.body.append(dockEl);
+    // Reserve the dock's height below the page so the last control stays reachable.
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--lf-dock-room", dockEl.offsetHeight + 40 + "px");
+    }).observe(dockEl);
+  }
+
+  function updateDockMeta(entries) {
+    if (desktopHandler || !dockEl) return;
+    const items = queueItems(entries);
+    const hasItems = items.length > 0;
+
+    if (dockOverallInput.value !== state.overall) dockOverallInput.value = state.overall;
+
+    dockPreviewBtn.hidden = !hasItems;
+    setPressed(dockPreviewBtn, dockPreviewOpen && hasItems);
+    dockClearBtn.hidden = !hasItems;
+
+    dockSendBtn.disabled = !hasItems || sendingReply;
+    dockSendBtn.textContent =
+      hostMode === "loopback" ? "Steer " + steerTargetLabel() + " ⌘↩" : "Copy reply ⌘↩";
+
+    dockPreviewEl.hidden = !(dockPreviewOpen && hasItems);
+    if (dockPreviewOpen && hasItems) dockPreviewEl.textContent = formatReplyMessage(items);
+
+    dockStatusEl.hidden = !statusText;
+    if (statusText) {
+      dockStatusEl.textContent = statusText;
+      dockStatusEl.className =
+        "lf-dock-status" + (statusKind === "error" ? " is-error" : statusKind === "ok" ? " is-ok" : "");
+    }
+  }
+
+  function renderDock() {
+    if (desktopHandler) return;
+    ensureDock();
+
+    const entries = queueEntries();
+    dockChipsEl.innerHTML = "";
+    dockChipsEl.hidden = entries.length === 0;
+    for (const entry of entries) {
+      dockChipsEl.append(
+        el(
+          "span",
+          { cls: "lf-chip", title: entry.title, on: { click: () => entry.jump() } },
+          el("span", { cls: "lf-chip-tag tag-" + entry.tag, text: entry.tag[0].toUpperCase() + entry.tag.slice(1) }),
+          el("span", { cls: "lf-chip-text", text: entry.summary }),
+          el("button", {
+            type: "button",
+            cls: "lf-chip-x",
+            text: "×",
+            title: "Remove",
+            attrs: { "aria-label": "Remove " + entry.tag },
+            on: {
+              click: (e) => {
+                e.stopPropagation();
+                entry.remove();
+              },
+            },
+          })
+        )
+      );
+    }
+
+    updateDockMeta(entries);
+  }
+
+  // --- Global keyboard shortcuts ---
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      if (floatComposer && floatComposer.contains(document.activeElement)) return;
+      if (sidebarEl && sidebarEl.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") {
+        return;
+      }
+      if (!desktopHandler && queueItems().length > 0) {
+        event.preventDefault();
+        submitReply();
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (floatComposer || floatPill) {
+        dismissFloats();
+        hideHoverCard();
+      } else if (sidebarOpen) {
+        closeSidebar();
+      } else if (marking) {
+        setMarking(false);
+      } else {
+        hideHoverCard();
+      }
+      return;
+    }
+
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.target.closest("input, textarea, select, [contenteditable]")
+    ) {
+      if (event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        setMarking(!marking);
+        return;
+      }
+      if (event.key.toLowerCase() !== "c" || !pendingSelection) return;
+      event.preventDefault();
+      const selInfo = pendingSelection;
+      dismissFloatPill();
+      openFloatingComposer(selInfo.rect, proseNote(selInfo));
+    }
+  });
+
+  loadImages();
+  const selectPanels = wirePanels(wireMaps());
+  wireControls();
+  wireCodeBlocks();
+  wireSelectionNotes();
+  wireMarks();
+  renderSidebar();
+
+  if (desktopHandler) {
+    try {
+      const reply = desktopHandler.postMessage({
+        type: "ready",
+        build_id: buildId,
+      });
+      if (reply && typeof reply.then === "function") {
+        reply.then((loaded) => applyState(loaded), () => {});
+      }
+    } catch (_) {}
+  } else {
+    renderDock();
+    loadBrowserState();
+    connectLoopback();
+  }
+})();
+
+</script>
+</body>
+</html>

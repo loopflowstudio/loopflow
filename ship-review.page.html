@@ -1,0 +1,161 @@
+<h1>Ship Review: Mobile Speaks <code>WorkId</code> &amp; <code>WorkPlacement</code></h1>
+
+<p><strong>Task:</strong> <code>b06c34</code> · <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2430">#2430</a> · <strong>HEAD:</strong> <code>358c4a1fd8</code> · <strong>Scope:</strong> Pure Swift type, Workspace-placement, and naming refactor across <code>Loopflow</code>, <code>LoopflowMobile</code>, <code>LoopflowiOS</code>, and <code>LoopflowMac</code>. Zero wire-format, SQLite schema, cache-file, or visual changes.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p>On iPhone, opening a Work’s <strong>Files</strong> tab no longer restarts <code>workspace.files.watch</code> whenever unrelated PR, CI, or Run metadata updates on the same Workspace. Everywhere else on Mobile and Desktop behaves identically, keeping existing shell IDs (<code>"mobile-&lt;work-id&gt;"</code>) and on-device reply recovery files byte-for-byte compatible with running Machines.</p>
+
+  <p>Verify the branch invariants locally in one line:</p>
+  <pre><code>rg -n 'WorkId\((work\.id|issue|\$0)\)|TaskCheckout|TaskNotStarted' swift/LoopflowMobile swift/LoopflowiOS swift/LoopflowTests swift/LoopflowiOSTests</code></pre>
+  <p>Returns zero hits; every remaining string interpolation in <code>LoopflowMobile</code> / <code>LoopflowiOS</code> explicitly uses <code>.rawValue</code> (<code>RemoteMobileClient.shellID</code>, <code>WorkPanelsView.sessionsFailed</code>, and <code>WorkListView.complete</code>).</p>
+
+  <h3>Visual verification across themes (Simulator QA captures)</h3>
+  <p>Inspected the rendered Simulator PNGs in <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+  <ul>
+    <li><strong>Pane alignment &amp; layout:</strong> Top header bar, thumb-zone <code>ModeStrip</code>, <code>DeckTabBar</code>, 2-column <code>AgentsGrid</code> tiles, and <code>WorkListView</code> / <code>MobileReviewView</code> rows keep clean gutters and alignment with zero overlap or clipping in all three themes.</li>
+    <li><strong><code>LoopflowDesign</code> controls &amp; hierarchy:</strong> Active tabs, segmented headers, <code>BorderedSurface</code> tiles, and status indicators render strictly with shared design tokens — crisp contrast in Dark, Light, and Terracotta, no stray chrome or accent bars.</li>
+    <li><strong>No leaked internal IDs or raw paths:</strong> Work list, Overview, Agents, Files, and Review screens show human titles and workspace-relative filenames (<code>AGENTS.md</code>, <code>Reconnect.swift</code>, <code>Version.swift</code>) with zero <code>WorkId(rawValue: ...)</code>, <code>task_*</code>, <code>ws_*</code>, or filesystem path leaks.</li>
+  </ul>
+
+  <h4>Files &amp; Work list (Loopflow Dark)</h4>
+  <p>
+    <img src="screenshots/mobile-files.png" alt="Mobile Files tab listing Workspace files over the served WorkspaceAddress watch in Loopflow Dark">
+    <img src="screenshots/mobile-work.png" alt="Mobile Work list showing repositories and waiting indicator in Loopflow Dark">
+  </p>
+
+  <h4>Overview across Loopflow Dark, Loopflow Light, and Terracotta</h4>
+  <p>
+    <img src="screenshots/mobile-overview-Loopflow-Dark.png" alt="Mobile Overview panel in Loopflow Dark">
+    <img src="screenshots/mobile-overview-Loopflow-Light.png" alt="Mobile Overview panel in Loopflow Light">
+    <img src="screenshots/mobile-overview-Terracotta.png" alt="Mobile Overview panel in Terracotta">
+  </p>
+
+  <h4>Agents grid across Loopflow Dark, Loopflow Light, and Terracotta</h4>
+  <p>
+    <img src="screenshots/work-agents-Loopflow-Dark.png" alt="Mobile Agents grid in Loopflow Dark">
+    <img src="screenshots/work-agents-Loopflow-Light.png" alt="Mobile Agents grid in Loopflow Light">
+    <img src="screenshots/work-agents-Terracotta.png" alt="Mobile Agents grid in Terracotta">
+  </p>
+
+  <h4>Review list across Loopflow Dark, Loopflow Light, and Terracotta</h4>
+  <p>
+    <img src="screenshots/mobile-review-list-Loopflow-Dark.png" alt="Mobile Review list in Loopflow Dark">
+    <img src="screenshots/mobile-review-list-Loopflow-Light.png" alt="Mobile Review list in Loopflow Light">
+    <img src="screenshots/mobile-review-list-Terracotta.png" alt="Mobile Review list in Terracotta">
+  </p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="seam">
+        <lf-node key="ios" title="LoopflowiOS" kicker="Views &amp; Perf" delta="WorkId everywhere" diff="changed">Drops <code>WorkPanelsView.workID</code> and raw string comparisons across list, agents, review, and perf.</lf-node>
+        <lf-node key="mobile" title="LoopflowMobile" kicker="WorkPlacement &amp; Client" delta="TaskCheckout → WorkPlacement" diff="changed">Carries <code>WorkId</code>, internal <code>WorkPlacement</code>, and <code>WorkNotStarted</code>; watches <code>WorkspaceAddress</code>.</lf-node>
+        <lf-node key="mac" title="LoopflowMac" kicker="Desktop callers" delta="WorkspaceAddress &amp; WorkId" diff="changed">Drops <code>.rawValue</code> unwraps in <code>LiveWorkTransport</code> and passes <code>WorkspaceAddress</code> to file reads.</lf-node>
+        <lf-node key="registry" title="RegistryQuery" kicker="Shared RPC seam" delta="4 WorkId + 4 WorkspaceAddress" diff="changed">Types <code>workShow</code>, <code>workProof</code>, <code>runShow</code>, and <code>repoPath</code> as <code>WorkId</code>; unifies file/watch reads on <code>WorkspaceAddress</code>.</lf-node>
+        <lf-tier label="Mobile UI">ios</lf-tier>
+        <lf-tier label="App clients">mobile mac</lf-tier>
+        <lf-tier label="Shared RPC">registry</lf-tier>
+        <lf-edge from="ios" to="mobile" diff="changed"/>
+        <lf-edge from="mobile" to="registry" diff="changed"/>
+        <lf-edge from="mac" to="registry" diff="changed"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="seam:ios">
+        <h3><code>LoopflowiOS</code> — typed Work identity through every screen</h3>
+        <p><code>MobileWork.id</code> is now <code>WorkId</code>, eliminating <code>WorkPanelsView.workID</code> and every downstream <code>WorkId(work.id)</code> rewrap. <code>WorkListView.active</code>, <code>AgentsGrid.active</code>, and <code>Perf.opening</code> / <code>takeOpening</code> hold <code>WorkId</code> directly, while <code>@AppStorage("scope")</code> and <code>WorkLink.Target.taskId</code> normalize once at the persistence/deep-link boundary.</p>
+        <lf-diff path="swift/LoopflowiOS/WorkPanelsView.swift" lines="525-596">
+          <lf-note line="535"><code>work.id</code> flows directly to <code>MobileWorkflowView</code>, <code>MobileReviewView</code>, <code>client.file(work:)</code>, and <code>workDiff</code> without rewrapping.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="seam:mobile">
+        <h3><code>LoopflowMobile</code> — <code>WorkPlacement</code> replaces <code>TaskCheckout</code></h3>
+        <p><code>WorkPlacement</code> holds only <code>(machine: String, workspace: WorkspaceId?)</code> and derives <code>WorkspaceAddress?</code>. Comparing <code>WorkPlacement</code> in <code>WorkFilesTree.follow()</code> ignores unrelated 13-field <code>Workspace</code> metadata churn (PR/CI/run updates) while still reacting when a Workspace opens, closes, or moves Machines.</p>
+        <lf-component name="before-after">
+          <div slot="before">
+            <h4>Before (<code>TaskCheckout.swift</code>)</h4>
+            <lf-file path="swift/LoopflowMobile/TaskCheckout.swift" rev="base" lines="1-42">
+              <lf-note line="6">Stored the full 13-field <code>Workspace</code> DTO, restarting watches whenever PR/CI metadata changed.</lf-note>
+              <lf-note line="25">Unpacked ad-hoc <code>(WorkspaceId, machine: String)</code> tuples instead of <code>WorkspaceAddress</code>.</lf-note>
+            </lf-file>
+          </div>
+          <div slot="after">
+            <h4>After (<code>WorkPlacement.swift</code>)</h4>
+            <lf-file path="swift/LoopflowMobile/WorkPlacement.swift" lines="1-40">
+              <lf-note line="5">Narrow internal placement value: only <code>machine</code> + <code>workspace: WorkspaceId?</code>.</lf-note>
+              <lf-note line="32">Passes <code>WorkspaceAddress</code> straight into <code>query.workspaceFile</code>.</lf-note>
+            </lf-file>
+          </div>
+        </lf-component>
+        <lf-diff path="swift/LoopflowMobile/WorkFilesTree.swift" lines="120-169">
+          <lf-note line="128">Compares <code>WorkPlacement</code> equality before cancelling and restarting <code>client.query.watchFiles(address)</code>.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="seam:mac">
+        <h3><code>LoopflowMac</code> — shared <code>WorkspaceAddress</code> &amp; <code>WorkId</code> adoption</h3>
+        <p>Desktop file/find views (<code>WorkFilesView</code>, <code>WorkPalette</code>, <code>WorkReviewView</code>, <code>WorkSessionDeckView</code>, <code>WorkWindow</code>) now pass <code>WorkspaceAddress</code> directly to <code>RegistryQuery</code>, and <code>LiveWorkTransport</code> drops <code>.rawValue</code> unwraps on <code>workShow</code>, <code>workProof</code>, and <code>repoPath</code> (typing <code>repositoryPaths: [WorkId: String]</code>).</p>
+        <lf-diff path="swift/LoopflowMac/Work/LiveWorkTransport.swift" lines="24-48">
+          <lf-note line="28">Passes typed <code>WorkId</code> straight to <code>.workShow</code> and <code>.workProof</code> without <code>.rawValue</code> unwraps.</lf-note>
+        </lf-diff>
+        <lf-diff path="swift/LoopflowMac/Work/WorkFilesView.swift" lines="33-42">
+          <lf-note line="37">Passes <code>WorkspaceAddress</code> directly to <code>query.workspaceFiles</code> (and <code>workspaceFind</code> / <code>workspaceFile</code>).</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="seam:registry">
+        <h3><code>RegistryQuery</code> — typed Work &amp; Workspace reads</h3>
+        <p><code>ServedRead.workShow</code>, <code>.workProof</code>, <code>.runShow</code>, and <code>.repoPath</code> take <code>WorkId</code> (encoding identically as a single JSON string via <code>SingleValueEncodingContainer</code>), and <code>watchFiles</code> / <code>workspaceFiles</code> / <code>workspaceFile</code> / <code>workspaceFind</code> all take <code>WorkspaceAddress</code>.</p>
+        <lf-diff path="swift/Loopflow/Services/RegistryQuery.swift" lines="605-642">
+          <lf-note line="608">All four Workspace file/watch reads share one <code>WorkspaceAddress</code> signature across Desktop, shared <code>PageReader</code>, and Mobile.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+
+  <h3>Wire &amp; persistence boundaries preserved</h3>
+  <p>Because <code>WorkId</code> intentionally omits <code>CustomStringConvertible</code>, outbound string keys and shell IDs explicitly unwrap <code>.rawValue</code>; <code>MobileControlConnectionTests</code> pins both placement stability across PR metadata changes and the <code>"mobile-task_phone"</code> shell ID.</p>
+  <lf-diff path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="220-232">
+    <lf-note line="226">Explicit <code>work.rawValue</code> keeps live phone shells (<code>"mobile-task_..."</code>) addressable on running Machines.</lf-note>
+  </lf-diff>
+  <lf-diff path="swift/LoopflowTests/MobileControlConnectionTests.swift" lines="7-26">
+    <lf-note line="21">Verifies clearing <code>pull_request</code> metadata leaves <code>WorkPlacement</code> equal so <code>WorkFilesTree.follow()</code> keeps its file watch alive.</lf-note>
+  </lf-diff>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong><code>WorkPlacement</code> over <code>WorkCheckout</code>:</strong> Follows <code>docs/view-ontology.md</code> §2 (retiring <em>Checkout</em> for <em>Workspace</em>), drops the 13-field <code>Workspace</code> payload from watch-equality checks, and stays <code>internal</code> with zero compatibility typealiases.</li>
+    <li><strong><code>WorkNotStarted</code> over <code>NoWorkspaceYet</code>:</strong> Mirrors <code>ServerError.notStarted</code> and preserves the exact <code>"No Workspace yet."</code> error copy and <code>.notStarted</code> terminal/files state without conflating unreachable Machines.</li>
+    <li><strong>On-device recovery files kept byte-identical:</strong> <code>TerminalReplies</code> and <code>SessionTranscriptCache.File.terminal</code> take <code>WorkId</code> in memory while serializing <code>Record.task: String</code> and hashing <code>work.rawValue</code> for <code>terminal-&lt;hex&gt;.json</code> — zero migration risk on existing phones.</li>
+    <li><strong>Dead wrapper removed:</strong> Deleted the single-caller public <code>RemoteMobileClient.primarySession(work:)</code> wrapper; its lone test reads <code>client.work(id: work.id).primarySession</code>.</li>
+    <li><strong>Test fixture note (<code>b5c41215ad</code>):</strong> Audited <code>HeldServer.fileWorkspace</code> in <code>swift/LoopflowiOSTests/WorkFeedTests.swift</code> — accepting <code>"mini"</code> alongside <code>machineID</code> matches <code>HeldServer</code>’s built-in 2-machine topology (local <code>"studio"</code> + peer <code>"mini"</code>, exercised by <code>SessionChatTests.testReturningToReviewWhilePeerIsAway</code>).</li>
+    <li><strong>Security &amp; contract reviews:</strong> No changes to Tailscale auth, credential forwarding, outbound telemetry, SQLite schemas, or wire DTO shapes — neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Migrate shared Loopflow chat/session RPCs and creation/link DTOs from task: String to WorkId" recommendation="File Task">
+    <p><strong>Bundled follow-up (medium cost, cross-platform):</strong> Quarantined cleanly out of this Mobile-scoped PR:</p>
+    <ul>
+      <li><code>SessionContinuityController</code>, <code>SessionLiveTailController</code>, <code>ChatDraftFile</code> (persisted <code>PendingSessionSteer</code> files), <code>ServedRead.session*</code> / <code>.steerGet</code> / <code>.creationGet</code> / <code>.harnessCatalog</code>, and <code>ServerOperation.session*</code> still take <code>task: String?</code>, leaving 10 <code>work?.rawValue</code> unwraps in <code>SessionTranscriptStream</code> and 2 in <code>RemoteMobileClient</code>.</li>
+      <li>Shared wire DTOs <code>TaskCreateReceipt.CreatedTask.id</code>, <code>CreationLookup.taskId</code>, and <code>WorkLink.Target.taskId</code> (pinned in <code>DTOFixtureTests</code> and consumed by Desktop) still decode as <code>String</code> / <code>String?</code>, requiring entry-point <code>WorkId(...)</code> wrapping in Mobile.</li>
+    </ul>
+    <p><button data-lf='{"kind":"work.create","title":"Migrate shared Loopflow chat, session RPC, and creation DTO task IDs to WorkId"}'>File follow-up Task</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Consolidate adjacent Workspace-location shapes across Mobile and Desktop" recommendation="Drop">
+    <p><strong>Low–medium cost, internal only:</strong> <code>RemoteMobileClient.shell(work:)</code> still unpacks <code>WorkspaceAddress</code> into <code>(workspace: WorkspaceId, machine: String, shellID: String)</code>, <code>LiveWorkTransport.observeFiles(_:on:)</code> takes separate <code>WorkspaceId</code> + <code>String</code>, and Mobile keeps path-based <code>WorkspaceIdentity</code> (<code>MobileWork.workspace</code>, used by <code>MobileLinks</code>) alongside <code>MobileWorkRow.workspace: (machine: String, workspace: Workspace)?</code>. Better folded opportunistically when touching terminal or link routing than as a standalone Task.</p>
+  </lf-component>
+
+  <p><strong>Dropped:</strong> Adding <code>CustomStringConvertible</code> to <code>WorkId</code> — omitted uniformly across <code>ContractIdentities</code> so <code>.rawValue</code> boundaries remain explicit in review; revisit only if string-interpolation bugs recur.</p>
+</section>

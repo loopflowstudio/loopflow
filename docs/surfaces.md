@@ -559,20 +559,19 @@ workflow alongside it.
     or Session, Changes defaults to its Machine when the Work has a checkout
     there. Changes needs a bound Work and cannot distinguish two of its active
     Workspaces on the same Machine.
-  - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
-    filenames, click a file reference in Chat, or **⌘-click** a checkout path
-    in a Session TUI or Shell pane to jump to the cited line. The reader flags
-    binary, missing and truncated files and drafts retained after an incomplete
-    save. Files and Shell use the Session’s own live Workspace. A bound
-    Session without one falls back to its Work’s live checkouts.
+  - **Files (⌥⌘3)** works in any live Workspace, including one opened from
+    an unbound Session. Expand folders to browse, press **⌘P** or **⌘K** to
+    find a file, or follow a file reference in Chat. **⌘-click** a checkout
+    path in a Session TUI or Shell pane to jump to the cited line. The reader
+    flags binary, missing and truncated files.
 
-    Browsing, opening files, following live edits, and finding files through
-    **⌘P** or **⌘K** work in any live Workspace, bound or unbound—whether
-    opened directly or from an unbound Session. Binding the Workspace to Work
-    keeps open files and live updates running without dropping the checkout. If
-    the file watch fails or takes over two seconds to start, **Files** shows
-    **Live updates unavailable** and keeps the tree browsable. Live updates
-    resume automatically when watching recovers or a missing checkout returns.
+    Files and Shell use the Session’s own live Workspace. A bound Session
+    without one falls back to its Work’s live checkouts. Binding or unbinding
+    a Workspace keeps the file open and live updates running.
+
+    If the watch fails or takes over two seconds to start, **Files** shows
+    **Live updates unavailable** and keeps the tree browsable. Updates resume
+    automatically when the watch recovers or a missing checkout returns.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.

@@ -954,10 +954,10 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 assert!(!diff.patch.contains(".lf/scratch/note.md"));
                 assert!(diff.patch.contains("scratch/catalog.md"));
             }
-            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
+            let file = super::task_file(&record, ".lf/scratch/note.md", None, None).unwrap();
             assert_eq!(file.content.as_deref(), Some("local note\n"));
-            let saved = super::file_save::task_save(
-                &record,
+            let saved = super::task_save(
+                &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "saved\n",
@@ -997,9 +997,9 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 .workspace_at(&repo.path().canonicalize().unwrap())
                 .unwrap()
                 .unwrap();
-            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
+            let file = super::task_file(&record, ".lf/scratch/note.md", None, None).unwrap();
             let saved = super::task_save(
-                &record,
+                &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "no PR needed\n",
@@ -1013,7 +1013,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
             let conflict = super::task_save(
-                &record,
+                &record.path,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "stale",

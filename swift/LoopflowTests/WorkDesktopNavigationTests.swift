@@ -238,10 +238,7 @@ struct WorkDesktopNavigationTests {
         let path = ".lf/scratch/design.html"
         let query = RegistryQuery(serve: { read in
             #expect(read == .workspaceFileRead(checkout.id, machine: local, path: path, at: nil, maxBytes: 1024))
-            return ReadOutput("""
-                {"path":"\(path)","data":null,"revision":"1","read_only_reason":null,
-                 "state":"text","content":"demo","size_bytes":4,"recoveries":[]}
-                """)
+            return try CompanionFixture.textFile(path, content: "demo", recovery: nil)
         }, operate: { operation in
             guard case .command(let write) = operation else { throw RegistryQueryError("Expected a fork command") }
             #expect(write == .sessionTurnFork(session: session.id, afterOID: "abc", task: task, machine: local))
@@ -571,10 +568,9 @@ struct WorkDesktopNavigationTests {
                 case "swift/offline.txt": throw RegistryQueryError("Machine unavailable")
                 default: throw RegistryQueryError("Unexpected path \(path)")
                 }
-                return ReadOutput("""
-                    {"path":"\(path)","content":null,"data":null,"revision":null,"read_only_reason":null,"state":"\(state.rawValue)",
-                     "recoveries":[],"size_bytes":0}
-                    """)
+                let file = TaskFileSnapshot(recoveries: [], path: path, content: nil, data: nil,
+                                            state: state, revision: nil, readOnlyReason: nil, sizeBytes: 0)
+                return ReadOutput(try JSONEncoder().encode(file))
             })
             let window = store.fixtureWindow(for: WorkWindowID(), query: query)
             @MainActor func click(_ target: String) {

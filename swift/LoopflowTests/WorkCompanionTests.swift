@@ -102,7 +102,7 @@ struct WorkCompanionTests {
             let address = ViewAddress.Place.session(machineId: machine, id: session.id)
             window.navigate(to: .init(place: address, target: .changes()))
             host.rootView = WorkDetailView(window: window, selection: address)
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await host.waitForAX(Fixture.signature)
             #expect(await log.reads.first == .workChanges(work: work.workId, base: "parent", head: nil, machine: machine))
         }
     }
@@ -147,11 +147,11 @@ struct WorkCompanionTests {
             let view = WorkPage(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view, width: 644, height: 670)
             defer { window.contentView = nil }
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await host.waitForAX(Fixture.signature)
             #expect(await transport.fileWatches == [remote.value.id])
             try await transport.reportWorkspace(remote.value, on: remote.machine, for: work)
             try await awaitWorkChange { workWindow.store.projection.workID(for: place) == work }
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await host.waitForAX(Fixture.signature)
             #expect(await log.reads == [
                 .workspaceFileRead(remote.value.id, machine: remote.machine, path: Fixture.path, at: nil, maxBytes: 1_048_576)
             ])
@@ -185,7 +185,7 @@ struct WorkCompanionTests {
                 return ReadOutput(#"{"paths":["Sources/Transport.swift"],"truncated":false}"#)
             }))
             window.switcher.commit(in: window)
-            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            try await host.waitForAX(Fixture.signature)
             #expect(await transport.fileWatches == [workspace.id])
             let chat = try await sessionActions(window, on: address.place, for: address)
             if !workspaceBound {
@@ -369,7 +369,7 @@ struct WorkCompanionTests {
             workWindow.navigate(to: .init(place: place, target: .changes(machineId: machine)))
             let (window, host) = Fixture.mount(WorkDetailView(window: workWindow, selection: place))
             defer { window.contentView = nil }
-            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            let line = Fixture.signature
             try await host.waitForAX(line)
             await outage.fail(.patch)
             try await host.pressAX("Refresh changes")
@@ -399,7 +399,7 @@ struct WorkCompanionTests {
             let view = WorkDetailView(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            let line = Fixture.signature
             try await host.waitForAX(line)
             await outage.fail(.patch)
             try await host.pressAX("Refresh changes")
@@ -937,14 +937,24 @@ enum CompanionFixture {
     static let machine = "home_studio"
     static let path = "Sources/Transport.swift"
 
+    static let signature = "func reconnect(to machine: Machine) async throws -> Connection {"
     static let source = """
         import Foundation
 
-        func reconnect(to machine: Machine) async throws -> Connection {
+        \(signature)
             let connection = try await machine.connect()
             return try await connection.handshake()
         }
         """
+
+    static func textFile(_ path: String, content: String, recovery: String?) throws -> ReadOutput {
+        let recoveries = recovery.map {
+            [TaskFileRecovery(directory: ".git/loopflow-file-recovery/ab12/34cd", changed: true, message: $0)]
+        } ?? []
+        let file = TaskFileSnapshot(recoveries: recoveries, path: path, content: content, data: nil,
+                                    state: .text, revision: "1", readOnlyReason: nil, sizeBytes: UInt64(content.utf8.count))
+        return ReadOutput(try JSONEncoder().encode(file))
+    }
 
     static func diff(path: String?, base: String, head: String?, patch: String,
                      binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
@@ -1001,18 +1011,9 @@ enum CompanionFixture {
                     <h2>Two viewers</h2>
                     <p>Send once from the laptop. Both machines show the same message, with a single receipt.</p>
                     """
-                let file: [String: Any] = ["path": path, "data": NSNull(), "revision": "1", "read_only_reason": NSNull(),
-                    "content": html, "state": "text", "recoveries": [], "size_bytes": html.utf8.count]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+                return try textFile(path, content: html, recovery: nil)
             case .workspaceFileRead(_, _, path, _, _):
-                let recoveries: [[String: Any]] = recovery.map {
-                    [["directory": ".git/loopflow-file-recovery/ab12/34cd", "changed": true, "message": $0]]
-                } ?? []
-                let file: [String: Any] = [
-                    "path": path, "data": NSNull(), "revision": "1", "read_only_reason": NSNull(),
-                    "content": source, "state": "text", "recoveries": recoveries, "size_bytes": source.utf8.count
-                ]
-                return ReadOutput(String(decoding: try JSONSerialization.data(withJSONObject: file), as: UTF8.self))
+                return try textFile(path, content: source, recovery: recovery)
             case .workChanges where stage == .kickoff:
                 return ReadOutput("""
                     {"identifier":"LOO-12","work_id":"work_review","base_commit":"abc","head_commit":"abc",
@@ -1035,7 +1036,7 @@ enum CompanionFixture {
                     @@ -1,5 +1,6 @@
                      import Foundation
                     \u{20}
-                     func reconnect(to machine: Machine) async throws -> Connection {
+                     \(signature)
                     -    try await machine.connect()
                     +    let connection = try await machine.connect()
                     +    return try await connection.handshake()

@@ -1181,7 +1181,6 @@ impl Read {
                 path,
                 at.as_deref(),
                 *max_bytes,
-                false,
             )?),
             Self::WorkspaceFind {
                 workspace_id,

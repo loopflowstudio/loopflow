@@ -38,20 +38,24 @@ use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
 /// A live Workspace on this Machine: the checkout its ID names.
 pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
+    let (_, record) = open_live(id)?;
+    Ok(record)
+}
+
+pub(super) fn open_live(id: &WorkspaceId) -> anyhow::Result<(SqliteStore, WorkspaceRecord)> {
     let path = crate::store::database_path_from_env()?;
-    let record = if path.try_exists()? {
-        crate::store::opening::open_read_only_validated(&path)?.live_workspace(id)?
-    } else {
-        None
-    };
-    record.ok_or_else(|| {
-        crate::engine::Error::new(
-            crate::engine::ErrorCode::NotFound,
-            format!("Workspace {id} was not found"),
-        )
-        .with(serde_json::json!({ "workspace_id": id }))
-        .into()
-    })
+    if path.try_exists()? {
+        let store = crate::store::opening::open_read_only_validated(&path)?;
+        if let Some(record) = store.live_workspace(id)? {
+            return Ok((store, record));
+        }
+    }
+    Err(crate::engine::Error::new(
+        crate::engine::ErrorCode::NotFound,
+        format!("Workspace {id} was not found"),
+    )
+    .with(serde_json::json!({ "workspace_id": id }))
+    .into())
 }
 
 /// All live managed Workspaces on this Machine. No Git or GitHub reads.

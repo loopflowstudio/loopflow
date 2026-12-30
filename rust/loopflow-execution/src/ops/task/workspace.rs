@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::file_store;
 use crate::git::scratch;
 use crate::observe::Cache;
 use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkspaceId;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// A scratch page or the review tour with a metadata stamp
@@ -35,7 +35,7 @@ pub struct TaskFilesRevision {
 
 /// Follow the requested Workspace, even if its Work has other checkouts.
 pub struct TaskFilesWatch {
-    workspace: loopflow_model::id::WorkspaceId,
+    workspace: WorkspaceId,
     store: SqliteStore,
     observations: Arc<Cache>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -99,20 +99,17 @@ struct PendingPaths {
 }
 
 impl TaskFilesWatch {
-    pub fn open(
-        record: loopflow_storage::sqlite::workspaces::WorkspaceRecord,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> Result<Self> {
-        let store = file_store()?;
-        let machine = crate::store::machines::local_machine(&store)?;
+    pub fn open(workspace: WorkspaceId, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+        let (store, _) = crate::ops::workspace::open_live(&workspace)?;
+        let machine_id = store.saved_local_machine()?.id;
         Ok(Self {
-            workspace: record.id,
+            workspace,
             store,
             observations: Cache::shared(),
             wake: Arc::new(wake),
             checkout: Checkout::Ended,
             current: TaskFilesRevision {
-                machine_id: machine.id,
+                machine_id,
                 checkout: None,
                 revision: None,
                 scratch_files: Vec::new(),
@@ -148,13 +145,13 @@ impl TaskFilesWatch {
         }
         // The first successful callback is the install rescan, even if
         // subsequent changes have already coalesced into the same batch.
-        if batch.paths.is_empty() && self.current.checkout.is_none() {
-            return Ok(TaskFilesReading::Installing);
-        }
-        if self.current.checkout.is_none() {
-            self.current.checkout = Some(watching.identity.path.clone());
-        }
         let checkout = &watching.identity.path;
+        if self.current.checkout.is_none() {
+            if batch.paths.is_empty() {
+                return Ok(TaskFilesReading::Installing);
+            }
+            self.current.checkout = Some(checkout.clone());
+        }
         let changes = classify_changes(checkout, &batch.paths, &mut watching.ignore_failed);
         if changes.tree {
             self.current.revision = Some(uuid::Uuid::new_v4().to_string());

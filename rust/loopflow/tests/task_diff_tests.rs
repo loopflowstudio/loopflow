@@ -180,11 +180,8 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .workspace_at(&repo.path().canonicalize().unwrap())
         .unwrap()
         .unwrap();
-    let read_file = || {
-        let file = loopflow_execution::ops::task::task_file(&record, "edit.txt", None, None, false)
-            .unwrap();
-        serde_json::to_value(file).unwrap()
-    };
+    let read_file =
+        || loopflow_execution::ops::task::task_file(&record, "edit.txt", None, None).unwrap();
     let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
@@ -198,16 +195,15 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
     );
     assert_eq!(file, read_file());
     let saved = loopflow_execution::ops::task::task_save(
-        &record,
+        &record.path,
         "edit.txt",
-        file["revision"].as_str().unwrap(),
+        file.revision.as_deref().unwrap(),
         "draft\n",
     )
     .unwrap();
-    let saved = serde_json::to_value(saved).unwrap();
-    assert_eq!(saved["published"], true);
-    assert_eq!(saved["file"]["content"], "draft\n");
-    assert_ne!(saved["file"]["revision"], file["revision"]);
+    assert!(saved.published);
+    assert_eq!(saved.file.content.as_deref(), Some("draft\n"));
+    assert_ne!(saved.file.revision, file.revision);
 }
 
 #[test]
@@ -276,7 +272,7 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         "fn selected() {}\n"
     );
     let saved = task_save(
-        &record,
+        &record.path,
         "selected.rs",
         file["revision"].as_str().unwrap(),
         "fn saved() {}\n",
@@ -286,7 +282,7 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     assert_eq!(read(None).unwrap()["content"], "fn saved() {}\n");
 
     let (wake, wakes) = std::sync::mpsc::channel();
-    let mut watch = TaskFilesWatch::open(record.clone(), move || {
+    let mut watch = TaskFilesWatch::open(id.clone(), move || {
         let _ = wake.send(());
     })
     .unwrap();
@@ -310,11 +306,10 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     )
     .unwrap();
     assert_eq!(read(None).unwrap()["content"], "fn saved() {}\n");
-    let before_edit = revision(&mut watch);
-    assert_eq!(before_edit, initial);
+    assert_eq!(revision(&mut watch), initial);
     other.create_file("selected.rs", "fn edited() {}\n");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while revision(&mut watch) == before_edit {
+    while revision(&mut watch) == initial {
         wakes
             .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
             .unwrap();
@@ -330,12 +325,15 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         [id.as_str()],
     )
     .unwrap();
-    assert!(
-        matches!(watch.reading().unwrap(), TaskFilesReading::Current(body) if body.checkout.is_none() && body.revision.is_none() && body.scratch_files.is_empty())
-    );
-    assert!(listing().is_err());
-    assert_eq!(
-        read(None).unwrap_err().downcast::<Error>().unwrap().code,
-        ErrorCode::NotFound
-    );
+    let TaskFilesReading::Current(ended) = watch.reading().unwrap() else {
+        panic!("expected the final watch reading")
+    };
+    assert!(ended.checkout.is_none() && ended.revision.is_none() && ended.scratch_files.is_empty());
+    for error in [
+        TaskFilesWatch::open(id.clone(), || {}).unwrap_err(),
+        listing().unwrap_err(),
+        read(None).unwrap_err(),
+    ] {
+        assert_eq!(error.downcast::<Error>().unwrap().code, ErrorCode::NotFound);
+    }
 }

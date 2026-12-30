@@ -86,10 +86,9 @@ and `target.task_id`. Every field on `CreationAnswer`, `CreationTask`, and
 `workspace.files.find` returns `TaskFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
 `workspace.file.read`, `workspace.file.save`, and `workspace.files.watch` serve
-any live Workspace (bound or unbound). Every field on `TaskFileSnapshot` and
-`TaskFilesRevision` is required, including explicit nulls (`content`, `data`,
-`revision`, `read_only_reason`, `checkout`); neither carries Work ownership or
-`machine_label`.
+any live Workspace. Clients must accept explicit nulls and reject missing
+keys on `TaskFileSnapshot` (`content`, `data`, `revision`, `read_only_reason`)
+and `TaskFilesRevision` (`checkout`, `revision`).
 
 For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
 release the blocking thread, cache lock and `Materializing` permit before

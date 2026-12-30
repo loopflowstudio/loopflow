@@ -35,11 +35,11 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | Restart the server to pick up shell startup changes | `lf server restart` |
 | Install or update Loopflow and its server | `lf install` |
 
-Machine commands choose **where work runs**. The server opens a Task's files,
-changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
-connections for a minute. To check reachability before dispatch, `run.admit`,
-`run.answer`, `run.continue`, `run.pause`, `work.auto`, `work.claim`, and
-`work.unassign` each open a fresh connection.
+Machine commands choose **where work runs**. The server opens files and
+shells on the Machine hosting the Workspace. It keeps idle SSH connections
+for a minute. To check reachability before dispatch, `run.admit`, `run.answer`,
+`run.continue`, `run.pause`, `work.auto`, `work.claim`, and `work.unassign` each
+open a fresh connection.
 
 Work trees and the board read this Machine's store (`work.ls`).
 `machines.state` (`lf machine state`, and `lf ready` with
@@ -280,7 +280,8 @@ decoding with `invalid` before touching storage:
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
-| `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse, edit, and watch checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File listing, search, reads, saves, and watches work in any live Workspace, bound or unbound. |
+| `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
+| `workspace.files.{ls,find,grep,symbols,watch}`, `workspace.file.{read,save}` | The hosting Machine resolves `workspace_id` to its live checkout, bound or unbound. Use `max_bytes` to cap reads and the returned `revision` to save edits. |
 | `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
 | `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `TaskFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
@@ -876,22 +877,23 @@ tracker and Tasks canceled only upstream stay open here.
 
 ### Watching Workspace files
 
-`workspace.files.watch` confirms any live Workspace—bound or unbound—immediately
-and follows it across bind, unbind, and checkout moves until the Workspace ends.
-An unknown or ended Workspace fails at open with `not_found`.
+`workspace.files.watch` confirms a live Workspace immediately. The subscription
+follows its ID through binding, unbinding and checkout moves. Opening a watch
+on an unknown or ended Workspace returns `not_found`.
 
 ```json
 {"type":"subscribe","id":"wf-1","operation":{"kind":"workspace.files.watch","workspace_id":"ws_00000000000000000000000000000001","machine":null},"resume":null}
 ```
 
+The first live reading waits for watch installation. In its `body`, `revision`
+tracks working-tree and Git changes. Scratch pages carry independent stamps.
+
 ```json
 {"machine_id":"home_peer","checkout":"/peer/checkout","revision":"r1","scratch_files":[{"path":".lf/scratch/notes.md","stamp":"1732500000.0:10"}]}
 ```
 
-The first live checkout reading waits for watch installation. Its `revision`
-tracks working-tree changes and `scratch_files` carries scratch page stamps.
-Every field on `TaskFilesRevision` and `TaskFileSnapshot` is required, including
-explicit `null` values; neither carries Work ownership fields.
+`TaskFilesRevision` and `TaskFileSnapshot` omit Work identity. Every key is
+required, even when its value is `null`.
 
 Direct and relayed subscriptions stay open through these interruptions.
 
@@ -902,9 +904,9 @@ Direct and relayed subscriptions stay open through these interruptions.
 | Checkout missing at open or moved aside | The body has `checkout: null`, `revision: null`, and `scratch_files: []`. The server checks `<checkout>/.git` once per second until the checkout returns or the Workspace ends. |
 
 When watching resumes, the same stream delivers a fresh revision with
-`unavailable: null`. Binding or unbinding the Workspace keeps the open stream
-and active watch intact. Ending the Workspace clears `checkout` to `null` and
-stops polling. Other errors, including store version mismatches, end the stream.
+`unavailable: null`. When the Workspace ends, the server sends the same empty
+reading as for a missing checkout and stops polling. Other errors, including
+store version mismatches, end the stream.
 
 ### Repositories and usage
 

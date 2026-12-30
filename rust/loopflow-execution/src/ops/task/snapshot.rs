@@ -1,11 +1,11 @@
 //! Read-only Task views: status snapshot, changed files, diffs and file contents.
 
 use super::{
-    block_on_task, comparison_context, completion_pending, completion_refusal, file_save,
-    repository_for_task, resolve_task_agent, task_configuration_refusal, task_error,
-    task_event_process_refusal, task_store, task_worktree_blocker, ChangedLines, TaskChangedFile,
-    TaskChangesSnapshot, TaskCommit, TaskComparison, TaskDiffSnapshot, TaskFileSnapshot,
-    TaskFileState, TaskSnapshot, TaskWorkspace,
+    block_on_task, comparison_context, completion_pending, completion_refusal, repository_for_task,
+    resolve_task_agent, task_configuration_refusal, task_error, task_event_process_refusal,
+    task_store, task_worktree_blocker, ChangedLines, TaskChangedFile, TaskChangesSnapshot,
+    TaskCommit, TaskComparison, TaskDiffSnapshot, TaskFileSnapshot, TaskFileState, TaskSnapshot,
+    TaskWorkspace,
 };
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -706,17 +706,12 @@ pub fn task_file(
     path: &str,
     at: Option<&str>,
     max_bytes: Option<usize>,
-    inspect_recovery: bool,
 ) -> OpsResult<TaskFileSnapshot> {
     if let Some(at) = at {
         let commit = resolve_file_base(&record.path, &record.base_commit, at)?;
         return committed_file_snapshot(&record.path, &commit, path, max_bytes);
     }
-    let mut file = file_snapshot(&record.path, path, max_bytes)?;
-    if inspect_recovery {
-        file.recoveries = file_save::recoveries(&record.path, &file.path)?;
-    }
-    Ok(file)
+    file_snapshot(&record.path, path, max_bytes)
 }
 
 fn missing_snapshot(path: String) -> TaskFileSnapshot {
@@ -817,8 +812,7 @@ pub(super) fn file_snapshot(
     };
     snapshot.size_bytes = size;
     read_contents(&mut snapshot, bytes, max_bytes, || {
-        let (full_size, full_bytes) = read(MAX_BINARY_DATA_BYTES + 1)?;
-        Ok((full_size, full_bytes))
+        read(MAX_BINARY_DATA_BYTES + 1)
     })?;
     Ok(snapshot)
 }
@@ -1078,24 +1072,18 @@ pub(super) fn draft_snapshot(
 pub(super) fn validate_task_relative_path(path: &str) -> OpsResult<String> {
     let path = Path::new(path);
     if path.as_os_str().is_empty() || path.is_absolute() {
-        return Err(task_error(
-            "Task paths must stay relative to the Task worktree",
-        ));
+        return Err(task_error("File paths must stay relative to the checkout"));
     }
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {
             Component::Normal(value) => normalized.push(value),
             Component::CurDir => {}
-            _ => {
-                return Err(task_error(
-                    "Task paths must stay relative to the Task worktree",
-                ))
-            }
+            _ => return Err(task_error("File paths must stay relative to the checkout")),
         }
     }
     if normalized.as_os_str().is_empty() {
-        return Err(task_error("Task paths must name a file"));
+        return Err(task_error("Expected a file path"));
     }
     Ok(normalized.to_string_lossy().to_string())
 }
@@ -1158,7 +1146,6 @@ pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsRes
 
 #[cfg(test)]
 mod tests {
-
     use super::{file_snapshot, TaskFileState, MAX_FILE_BYTES};
     use crate::engine::{Error, ErrorCode};
     use crate::ops::error::OpsError;

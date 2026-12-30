@@ -21,21 +21,15 @@ struct DTOFixtureTests {
 
     @Test func workspaceFilesRequireEveryKeyIncludingNulls() throws {
         let files = try loadFixture("task_files.json")
-        for key in ["file", "image"] {
-            let file = try #require(files[key] as? [String: Any])
-            _ = try roundTrip(TaskFileSnapshot.self, file)
-            try requireKeys(TaskFileSnapshot.self, in: file, Array(file.keys))
+        func check<T: Codable>(_ key: String, _ type: T.Type) throws {
+            let fields = try #require(files[key] as? [String: Any])
+            _ = try roundTrip(type, fields)
+            try requireKeys(type, in: fields, Array(fields.keys))
         }
-        let watch = try #require(files["watch"] as? [String: Any])
-        _ = try roundTrip(TaskFilesRevision.self, watch)
-        try requireKeys(TaskFilesRevision.self, in: watch, Array(watch.keys))
-    }
-
-    @Test func fileInventoryRequiresPathsAndTruncation() throws {
-        let files = try loadFixture("task_files.json")
-        let find = try #require(files["find"] as? [String: Any])
-        _ = try roundTrip(TaskFileInventory.self, find)
-        try requireKeys(TaskFileInventory.self, in: find, ["paths", "truncated"])
+        try check("file", TaskFileSnapshot.self)
+        try check("image", TaskFileSnapshot.self)
+        try check("watch", TaskFilesRevision.self)
+        try check("find", TaskFileInventory.self)
     }
 
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {

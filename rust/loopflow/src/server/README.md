@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 60 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 61 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -73,10 +73,13 @@ Operations use typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`,
 and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
 accept explicit nulls and reject missing keys for `files[].old_path` and
 `files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.
-`work.create` returns `CreationAnswer<CreationTask>` (including required-nullable
-`launch_error`, populated when `run: true` filed the Task but conversation
-launch failed) so clients can open or reopen the saved Work without filing
-twice.
+`work.create` returns `CreationAnswer<CreationTask>` (all nullable fields on
+the answer and `task` are required-nullable, including `launch_error`,
+populated when `run: true` filed the Task but conversation launch failed) so
+clients can open or reopen the saved Work without filing twice.
+`work.link.resolve` returns `WorkLink` with typed `WorkId` values in
+`target.repo_id` and `target.task_id`, and required-nullable keys for every
+nullable field on `target`.
 
 `workspace.files.find` returns `TaskFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
@@ -159,8 +162,10 @@ or `{"kind":"inline","yaml":"..."}`.
   Run is already active on the Workspace, `run.admit` returns `conflict` naming
   that Run without advancing it.
 - **Receipt inspection and live replay.** `creation.get` takes `creation_id`,
-  `work_id`, and `machine`. It returns `null` or a `CreationReceipt` of kind
-  `work.create`, `run.admit`, or `session.new`. Replaying a completed
+  `work_id` (`WorkId | null`; non-WorkId selectors like `"LOO-1"` return
+  `invalid`), and `machine`. It returns `null` or a `CreationReceipt` (with
+  `task_id: WorkId | null`) of kind `work.create`, `run.admit`, or
+  `session.new`. Replaying a completed
   `creation_id` for `run.admit` after its Run was replaced or its Workspace
   retired looks up `(workspace_id, run_id)` directly and returns the live
   `RunAdmitResult` (`state: "ended"`, `workspace.ended_at` set when retired, and

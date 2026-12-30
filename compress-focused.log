@@ -1,0 +1,49 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 20:38:48.384.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 20:38:48.386.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 20:38:48.386.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 20:38:48.386.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MobileControlConnectionTests started.
+◇ Test placementStaysTheSameWhenPullRequestMetadataChanges() started.
+✔ Test placementStaysTheSameWhenPullRequestMetadataChanges() passed after 0.011 seconds.
+◇ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "redeem" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "expired_again" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "closed" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "ended" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+✔ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) with 4 test cases passed after 0.014 seconds.
+✔ Suite MobileControlConnectionTests passed after 0.026 seconds.
+◇ Suite "Work on another Machine through the phone" started.
+◇ Test everyViewOpensOnTheOwningMachine() started.
+✔ Test everyViewOpensOnTheOwningMachine() passed after 35.885 seconds.
+◇ Test aMoveIsFollowedAndAnOldShellAsksForANewOne() started.
+✔ Test aMoveIsFollowedAndAnOldShellAsksForANewOne() passed after 38.862 seconds.
+✔ Suite "Work on another Machine through the phone" passed after 74.748 seconds.
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test reviewNotesFollowWorkUntilThePairingIsInvalidated() started.
+✔ Test reviewNotesFollowWorkUntilThePairingIsInvalidated() passed after 0.002 seconds.
+◇ Test readyOpensAndPagesTheReportedMachineTranscript() started.
+✔ Test readyOpensAndPagesTheReportedMachineTranscript() passed after 0.298 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.300 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() started.
+✔ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() passed after 0.001 seconds.
+✔ Suite WorkCompanionTests passed after 0.001 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() started.
+✔ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() passed after 0.261 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.262 seconds.
+◇ Suite WorkPaletteShellTests started.
+◇ Test fileSearchUsesTheCurrentCheckoutAndIgnoresStaleHits() started.
+✔ Test fileSearchUsesTheCurrentCheckoutAndIgnoresStaleHits() passed after 0.388 seconds.
+✔ Suite WorkPaletteShellTests passed after 0.388 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 0.580 seconds.
+✔ Suite WorkReviewTests passed after 0.580 seconds.
+✔ Test run with 10 tests in 7 suites passed after 76.309 seconds.

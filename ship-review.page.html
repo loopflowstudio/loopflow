@@ -1,0 +1,141 @@
+<h1>Ship review: track lost-link state on RegistryQueryError</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2458">#2458</a> · Task <code>b83bb7</code> ·
+<code>31f67f3535</code> (10 Swift files, +107/&minus;50). Replaces display-text matching in
+<code>ServerLink.lostLink(_:)</code> with a typed <code>LinkLoss?</code> field on
+<code>RegistryQueryError</code>. No wire, SQLite, or Swift UI changes.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Every user-facing sentence, view, and retry budget stays identical. What changes is failure behavior when a
+diagnostic is attached to a disconnect or timeout:</p>
+
+<ul>
+  <li><strong>Diagnostics keep retry alive:</strong> throwing
+    <code>RegistryQueryError(lost: .disconnected, machine: "Connection reset by peer")</code> preserves write resend
+    under the same request ID, watch resume, and Mobile link-loss handling. Previously, appending
+    <code>machine:</code> changed <code>error.message</code> and silently disabled retries.</li>
+  <li><strong>Matching prose no longer retries:</strong> a plain <code>RegistryQueryError</code> whose text happens
+    to equal a lost-link sentence — or an error rebuilt through <code>FailureText</code> — returns <code>false</code>
+    from <code>ServerLink.lostLink(_:)</code>, alongside <code>ServerLink.closed</code> and
+    <code>ServerError</code>.</li>
+</ul>
+
+<p>Try the focused verification check locally:</p>
+
+<pre><code>scripts/test_desktop.sh --filter 'ServerClientTests/linkLoss|PendingChangesTests/aLostLink'</code></pre>
+
+<h2>How it works</h2>
+
+<p><code>LinkLoss</code> owns both the lost-link identity and its three verbatim sentences. Deleting the old
+<code>ServerLink.disconnected</code>, <code>.unanswered</code>, and <code>.handshakeExpired</code> string constants
+turned every producer and test double across Desktop and Mobile into a compile-time checklist (13 production sites,
+plus 2 display-only sentence sites that do not flow into <code>lostLink</code>).</p>
+
+<lf-diff path="swift/Loopflow/Services/RegistryQuery.swift">
+  <lf-note line="5"><code>nil</code> for every non-loss initializer so plain guidance and <code>FailureText</code> round-trips never trigger retries.</lf-note>
+  <lf-note line="18">Single entry point for lost-link errors: sets both the typed cause and the verbatim sentence while allowing an optional <code>machine:</code> diagnostic.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Services/ServerLink.swift" lines="29-105">
+  <lf-note line="33">Closed enum (<code>CaseIterable</code> drives exhaustive tests). Keeps the three existing sentences verbatim.</lf-note>
+  <lf-note line="89">Replaces the 3-string <code>contains(error.message)</code> scan with a typed optional check; <code>URLError</code> and <code>NSPOSIXErrorDomain</code> branches stay unchanged.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Services/ServerLink.swift" lines="490-510">
+  <lf-note line="496"><code>bounded</code> now accepts a typed <code>LinkLoss</code> and only replaces the thrown error when its expiry timer fired, letting other body errors pass through untouched.</lf-note>
+</lf-diff>
+
+<h3>Contracts future work builds on</h3>
+
+<table>
+  <thead>
+    <tr><th>Symbol / doc</th><th>Contract</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>LinkLoss</code> (<code>ServerLink.swift</code>)</td>
+      <td>Closed <code>Hashable, Sendable, CaseIterable</code> enum (<code>.disconnected</code>, <code>.unanswered</code>, <code>.handshakeExpired</code>); <code>.sentence</code> holds display copy.</td>
+    </tr>
+    <tr>
+      <td><code>RegistryQueryError.loss</code> &amp; <code>init(lost:machine:)</code></td>
+      <td>Typed cause on <code>RegistryQueryError</code>; survives <code>machine:</code> diagnostics, does not survive <code>FailureText</code> round-trips.</td>
+    </tr>
+    <tr>
+      <td><code>ServerLink.lostLink(_:)</code></td>
+      <td>Canonical retry/resume predicate across Desktop and Mobile (9 consumers). Checks <code>URLError</code>, <code>error.loss != nil</code>, and <code>NSPOSIXErrorDomain</code>.</td>
+    </tr>
+    <tr>
+      <td><code>ServerLink.closed</code></td>
+      <td>Remains a plain <code>String</code> constant (<code>loss == nil</code>); intentional close must never retry.</td>
+    </tr>
+    <tr>
+      <td><code>swift/README.md</code></td>
+      <td>Documents <code>RegistryQueryError(lost:)</code> and warns that rebuilding an error from message text drops retry semantics.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Field on <code>RegistryQueryError</code> vs. dedicated thrown error type:</strong> throwing
+    <code>LinkLoss</code> directly (like <code>ServerWatchUnavailable</code>) would save ~10 lines, but
+    <code>machineConnectionMessage(_:)</code> (<code>MachineConnection.swift:193</code>) only passes through copy for
+    <code>RegistryQueryError</code> and <code>ServerError</code>. Keeping the field matches the Task brief and leaves
+    every <code>is RegistryQueryError</code> check true without risking generic Tailscale outage copy on Mobile.</li>
+  <li><strong><code>loss: LinkLoss?</code> vs. <code>isLostLink: Bool</code>:</strong> one typed value selects both
+    the retry fact and the sentence, preventing the two from drifting.</li>
+  <li><strong>Intentional boundary at <code>FailureText</code>:</strong> three sites rebuild a
+    <code>RegistryQueryError</code> from stored text or <code>FailureText</code>
+    (<code>WorkListView.swift:80</code>, <code>RemoteMobileClient.swift:393,402</code>,
+    <code>ServerClient.swift:225</code>). None flows into <code>ServerLink.lostLink(_:)</code>, so nothing visible
+    changes; <code>init(failure:)</code> deliberately keeps <code>loss = nil</code>.</li>
+  <li><strong>Security &amp; review scope:</strong> internal Swift error-model change only — no wire schemas,
+    migrations, auth, credential forwarding, telemetry, or UI views changed. Neither <code>lf security-review</code> nor
+    <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>Concept review and QA found nothing blocking delivery. Two pre-existing follow-up calls remain outside this PR, plus
+three clear drops:</p>
+
+<section data-region="findings">
+  <lf-component name="decision" id="f1" title="1. Narrow POSIX lost-link matching in ServerLink.lostLink" recommendation="Drop">
+    <p><code>ServerLink.lostLink(_:)</code> accepts any <code>NSPOSIXErrorDomain</code> error, so a local socket setup
+    or permission error thrown from <code>ServerConnection.swift:97,108</code> (for example <code>EACCES</code>)
+    retries for the full 60-second window instead of failing immediately. Pre-existing and unreported; recommend
+    dropping unless observed in practice.</p>
+    <p><button data-lf='{"kind":"work.create","title":"Narrow POSIX lost-link matching in ServerLink.lostLink"}'>File Task</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Unify URLError and POSIX transport errors at the carriers" recommendation="Drop">
+    <p>A lost link still has three encodings (<code>URLError</code> codes, <code>NSPOSIXErrorDomain</code>, and
+    <code>RegistryQueryError.loss</code>). Translating transport errors at the Mac and Mobile carriers (~60 lines)
+    would let <code>lostLink</code> read one field, but Mobile's <code>machineConnectionMessage(_:)</code> branches on
+    raw <code>URLError.Code</code> values to distinguish offline, DNS, and unreachable states. Recommend dropping
+    unless a fourth encoding appears.</p>
+    <p><button data-lf='{"kind":"work.create","title":"Translate carrier URLError and POSIX disconnects into typed LinkLoss"}'>File Task</button></p>
+  </lf-component>
+</section>
+
+<p><strong>Dropped without cards:</strong></p>
+<ul>
+  <li><strong>Dedicated <code>LinkLoss</code> error type instead of a field</strong> — dropped; brief asks for a field
+    on <code>RegistryQueryError</code>, and a separate type breaks <code>machineConnectionMessage</code>'s
+    <code>is RegistryQueryError</code> pass-through.</li>
+  <li><strong>Unreachable <code>"Machine connection closed"</code> in <code>MachineSocket.connectionError</code></strong>
+    (<code>MachineConnection.swift:132,150</code>) — dropped; pre-existing and harmless because
+    <code>RemoteMobileClient</code> checks <code>invalidated</code> first and throws <code>ServerLink.closed</code>.</li>
+  <li><strong>No production caller yet for <code>init(lost:machine:)</code>'s <code>machine:</code> parameter</strong>
+    — dropped; it is the exact supported surface for attaching diagnostics without losing retries, covered by
+    <code>ServerClientTests</code> and <code>PendingChangesTests</code>.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<ol>
+  <li><strong>POSIX domain matching (<code>f1</code>):</strong> <code>1a</code> Drop (recommended) · <code>1b</code> File Task to restrict <code>NSPOSIXErrorDomain</code> matching to transient connection codes.</li>
+  <li><strong>Carrier-level transport translation (<code>f2</code>):</strong> <code>2a</code> Drop (recommended) · <code>2b</code> File Task to normalize <code>URLError</code>/POSIX into <code>LinkLoss</code>.</li>
+</ol>

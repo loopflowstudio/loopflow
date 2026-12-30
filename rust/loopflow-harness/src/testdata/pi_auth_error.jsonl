@@ -1,0 +1,2 @@
+{"type":"message_end","message":{"role":"assistant","content":[],"provider":"google","stopReason":"error","errorMessage":"{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\"}]}}"}}
+{"type":"agent_settled","aborted":false}

@@ -10,6 +10,31 @@ use crate::fact::{Decoded, ProviderFact, ProviderTurn, Signal};
 use loopflow_model::chat::types::{ConversationEvent, ConversationItem, Lifecycle, TurnUsage};
 use loopflow_model::id::AgentSessionId;
 
+mod failure;
+pub use failure::{classify, Failure};
+
+#[derive(Debug, serde::Serialize)]
+pub struct TurnError {
+    code: &'static str,
+    message: String,
+}
+
+impl TurnError {
+    pub fn new(code: &'static str, message: &str) -> Self {
+        Self {
+            code,
+            message: crate::redact::sanitize_error_message(message),
+        }
+    }
+
+    fn model(message: &str) -> Self {
+        Self::new(
+            classify(message).map_or("pi_model_error", Failure::code),
+            message,
+        )
+    }
+}
+
 /// One Loopflow turn in a Pi conversation.
 #[derive(Debug)]
 pub struct Turn {
@@ -18,7 +43,7 @@ pub struct Turn {
     usage: TurnUsage,
     messages: usize,
     /// Why the turn failed so far; a later message Pi answers clears it.
-    error: Option<Value>,
+    error: Option<TurnError>,
     answered: bool,
     final_text: String,
     streamed_text: bool,
@@ -89,7 +114,7 @@ impl Turn {
 
     /// End the turn, as Pi settled it or as its stream died with `error`.
     /// A failure Pi already reported stays the turn's error.
-    pub fn finish(&mut self, status: Lifecycle, error: Option<Value>) -> Vec<Decoded> {
+    pub fn finish(&mut self, status: Lifecycle, error: Option<TurnError>) -> Vec<Decoded> {
         if self.error.is_none() {
             self.error = error;
         }
@@ -138,7 +163,7 @@ impl Turn {
                     let reason = message["errorMessage"]
                         .as_str()
                         .unwrap_or("Pi model request failed");
-                    out.push(self.fail("pi_model_error", reason));
+                    self.error = Some(TurnError::model(reason));
                 }
                 let usage = message_usage(message);
                 if let Some(input_tokens) = usage.total_input_tokens {
@@ -224,9 +249,19 @@ impl Turn {
                     });
                 }
             }
+            Some("auto_retry_end") => {
+                if event["success"] == true {
+                    self.error = None;
+                } else if let Some(reason) = event["finalError"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    self.error = Some(TurnError::model(reason));
+                }
+            }
             Some("agent_settled") => {
                 if !self.answered && self.error.is_none() && event["aborted"] != true {
-                    out.push(self.fail(
+                    self.error = Some(TurnError::new(
                         "pi_empty_turn",
                         "Pi settled without a nonempty final answer",
                     ));
@@ -264,16 +299,6 @@ impl Turn {
         self.usage.model = usage.model;
     }
 
-    /// Record why the turn failed and say it.
-    fn fail(&mut self, code: &str, message: &str) -> ConversationEvent {
-        self.error = Some(loopflow_model::chat::types::turn_error(code, message));
-        ConversationEvent::Error {
-            code: code.into(),
-            message: message.into(),
-            evidence: None,
-        }
-    }
-
     fn settle(&mut self, status: Lifecycle, facts: &mut Vec<Decoded>) -> Vec<ConversationEvent> {
         let mut out = Vec::new();
         facts.push(ProviderFact::Activity(Signal::Yielded(status == Lifecycle::Completed)).into());
@@ -305,6 +330,16 @@ impl Turn {
                 turn_id: self.id.clone(),
                 usage: self.usage.clone(),
                 final_receipt: true,
+            });
+        }
+        if status != Lifecycle::Failed {
+            self.error = None;
+        }
+        if let Some(error) = &self.error {
+            out.push(ConversationEvent::Error {
+                code: error.code.into(),
+                message: error.message.clone(),
+                evidence: None,
             });
         }
         facts.push(
@@ -421,4 +456,202 @@ pub fn native(thread: &AgentSessionId, value: &Value) -> Result<Vec<Decoded>> {
         .into(),
     );
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Failure::*;
+
+    fn turn() -> Turn {
+        Turn::new(ProviderTurn {
+            thread: "session.jsonl".into(),
+            turn: "1".into(),
+        })
+    }
+
+    // Trimmed Pi RPC probe events, plus a synthetic answer quoting diagnostics.
+    #[test]
+    fn only_the_settled_failure_is_reported_before_completion() {
+        for (trace, expected) in [
+            (
+                include_str!("testdata/pi_usage_limit.jsonl"),
+                Some(UsageLimit),
+            ),
+            (
+                include_str!("testdata/pi_auth_error.jsonl"),
+                Some(CredentialInvalidated),
+            ),
+            (
+                include_str!("testdata/pi_model_not_found.jsonl"),
+                Some(ModelUnavailable),
+            ),
+            (
+                include_str!("testdata/pi_transient_retry_exhausted.jsonl"),
+                Some(Capacity),
+            ),
+            (include_str!("testdata/pi_prose_not_error.jsonl"), None),
+        ] {
+            let mut turn = turn();
+            let events: Vec<_> = trace
+                .lines()
+                .flat_map(|line| turn.event(&serde_json::from_str(line).unwrap()))
+                .filter_map(|d| match d {
+                    Decoded::Display(
+                        e @ (ConversationEvent::Error { .. }
+                        | ConversationEvent::TurnCompleted { .. }),
+                    ) => Some(e),
+                    _ => None,
+                })
+                .collect();
+            if let Some(failure) = expected {
+                assert!(
+                    matches!(events.as_slice(), [
+                    ConversationEvent::Error { code, .. },
+                    ConversationEvent::TurnCompleted { status: Lifecycle::Failed, .. }
+                ] if code == failure.code()),
+                    "{events:?}"
+                );
+            } else {
+                assert!(matches!(
+                    events.as_slice(),
+                    [ConversationEvent::TurnCompleted {
+                        status: Lifecycle::Completed,
+                        ..
+                    }]
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn retry_can_recover_be_interrupted_or_supply_a_new_final_error() {
+        for status in [
+            Lifecycle::Interrupted,
+            Lifecycle::Completed,
+            Lifecycle::Failed,
+        ] {
+            let mut turn = turn();
+            let mut events = turn.event(&json!({"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"Connection error."}}));
+            if status == Lifecycle::Completed {
+                events.extend(turn.event(&json!({"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":"done"}})));
+                events.extend(turn.event(&json!({"type":"auto_retry_end","success":true})));
+            } else {
+                events.extend(turn.event(&json!({"type":"auto_retry_end","success":false,"finalError":"401 Incorrect API key provided: sensitive-key, Bearer sensitive-token"})));
+            }
+            events.extend(turn.event(
+                &json!({"type":"agent_settled","aborted":status == Lifecycle::Interrupted}),
+            ));
+            assert!(!format!("{events:?}").contains("sensitive"));
+            let errors: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    Decoded::Display(ConversationEvent::Error { code, .. }) => Some(code.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                matches!(events.last(), Some(Decoded::Display(ConversationEvent::TurnCompleted {status: actual, ..})) if *actual == status)
+            );
+            if status == Lifecycle::Failed {
+                assert_eq!(errors, [CredentialInvalidated.code()]);
+            } else {
+                assert!(errors.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn provider_diagnostics_distinguish_refusals_from_retryable_errors() {
+        for (kind, messages) in [
+            (
+                CredentialInvalidated,
+                &[
+                    "401 authentication_error",
+                    "OpenAI API error (401): invalid_api_key",
+                    "Authentication failed for \"anthropic\". Credentials may have expired",
+                    "invalid_grant",
+                    "token refresh failed",
+                    "429 quota exceeded\nHTTP 401",
+                ][..],
+            ),
+            (
+                SignedOut,
+                &[
+                    "No API key found for the selected model",
+                    "No API key for anthropic",
+                    "No models available",
+                ],
+            ),
+            (
+                UsageLimit,
+                &[
+                    "OpenAI API error (429): insufficient_quota",
+                    "You have hit your ChatGPT usage limit (plus plan)",
+                    "subscription_sharing_workplace_individual_usage_limit_exceeded",
+                    "GoUsageLimitError",
+                    "FreeUsageLimitError",
+                    "Monthly usage limit reached",
+                    "Monthly Google AI Ultra allowance reached",
+                    "429 RESOURCE_EXHAUSTED quota exceeded",
+                ],
+            ),
+            (
+                ModelUnavailable,
+                &[
+                    "Error: Model \"foo\" not found. Use --list-models to see available models.",
+                    "Unknown provider: foo",
+                    "404 not_found_error model: claude",
+                    r#"{"code":404,"message":"models/foo","status":"NOT_FOUND"}"#,
+                    "foo is not available on the Google AI Ultra plan",
+                ],
+            ),
+            (
+                Capacity,
+                &["429: engine_overloaded_error", "529 overloaded_error"],
+            ),
+            (
+                RateLimit,
+                &[
+                    "429 rate_limit_error",
+                    r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}"#,
+                    "status code 429",
+                ],
+            ),
+            (
+                Unavailable,
+                &[
+                    "OpenAI API error (503): server_error",
+                    r#"{"code":503,"status":"UNAVAILABLE"}"#,
+                    "status 502",
+                    "HTTP 500",
+                    "504: gateway",
+                    "520 unknown",
+                    "524 timeout",
+                    "525 handshake",
+                ],
+            ),
+            (
+                Transport,
+                &[
+                    "Connection error.",
+                    "Connection error.: other side closed (UND_ERR_SOCKET)",
+                ],
+            ),
+        ] {
+            for message in messages {
+                assert_eq!(classify(message), Some(kind), "{message}");
+            }
+        }
+        for message in [
+            "content_filter",
+            "context_length_exceeded: 503 tokens",
+            "expected 429 bytes",
+            "404 not_found_error\nmodel: abc",
+            "4290",
+            "Pi model request failed",
+        ] {
+            assert_eq!(classify(message), None, "{message}");
+        }
+    }
 }

@@ -308,8 +308,9 @@ impl Driver {
             let mut code = "pi_disconnected";
             let outcome: Result<()> = async {
                 while let Some(line) = lines.next_line().await? {
-                    let value: Value =
-                        serde_json::from_str(&line).context("Invalid Pi RPC JSON")?;
+                    let value: Value = serde_json::from_str(&line)
+                        .inspect_err(|_| code = "pi_protocol_error")
+                        .context("Invalid Pi RPC JSON")?;
                     let mut state = state.lock().expect("Pi state lock poisoned");
                     if value["type"] == "response" {
                         if let Some(tx) = value["id"]
@@ -321,6 +322,7 @@ impl Driver {
                         continue;
                     }
                     if value["type"] == "extension_error" {
+                        code = "pi_extension_error";
                         bail!(
                             "Pi extension failed: {}",
                             value["error"].as_str().unwrap_or("unknown extension error")
@@ -370,7 +372,7 @@ impl Driver {
                 let decoded = if interrupted {
                     turn.finish(Lifecycle::Interrupted, None)
                 } else {
-                    let error = loopflow_model::chat::types::turn_error(code, &message);
+                    let error = pi_decode::TurnError::new(code, &message);
                     turn.finish(Lifecycle::Failed, Some(error))
                 };
                 let mapped = display(&decoded);
@@ -380,13 +382,14 @@ impl Driver {
                 for event in mapped {
                     let _ = events.send(event);
                 }
+                return;
             }
             if interrupted {
                 return;
             }
             let _ = events.send(ConversationEvent::Error {
                 code: code.into(),
-                message,
+                message: loopflow_harness::sanitize_error_message(&message),
                 evidence: None,
             });
         })

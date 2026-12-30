@@ -325,7 +325,7 @@ async fn pi_headless_dialogs_and_extension_failures_do_not_hang_or_succeed() {
         ),
         (
             "extension error",
-            "pi_disconnected",
+            "pi_extension_error",
             "context delivery failed",
         ),
     ] {
@@ -343,16 +343,11 @@ async fn pi_headless_dialogs_and_extension_failures_do_not_hang_or_succeed() {
         );
         pi.start().await.unwrap();
         pi.send_input(input).await.unwrap();
-        assert!(matches!(
-            completed(&mut rx).await.last(),
-            Some(ConversationEvent::TurnCompleted {
-                status: Lifecycle::Failed,
-                ..
-            })
-        ));
-        assert!(
-            matches!(rx.recv().await.unwrap(), ConversationEvent::Error { code, message, .. } if code == failed && message.contains(reason))
-        );
+        let events = completed(&mut rx).await;
+        assert!(matches!(events.as_slice(), [..,
+            ConversationEvent::Error { code, message, .. },
+            ConversationEvent::TurnCompleted { status: Lifecycle::Failed, .. }
+        ] if code == failed && message.contains(reason)));
         pi.stop().await.unwrap();
     }
 }
@@ -518,7 +513,7 @@ fn a_failed_pi_turn_keeps_why_on_its_completion() {
     let settled = turn.event(&json!({"type":"agent_settled","aborted":false}));
     assert_eq!(
         completed_error(settled),
-        json!({"code":"pi_model_error","message":"429 quota exceeded"})
+        json!({"code":"provider_usage_limit","message":"429 quota exceeded"})
     );
 
     let mut turn = Turn::new(provider_turn());
@@ -530,9 +525,12 @@ fn a_failed_pi_turn_keeps_why_on_its_completion() {
     turn.event(&json!({"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"overloaded"}}));
     let died = turn.finish(
         Lifecycle::Failed,
-        Some(json!({"code":"pi_disconnected","message":"Pi RPC stream closed"})),
+        Some(loopflow_harness::pi_decode::TurnError::new(
+            "pi_disconnected",
+            "Pi RPC stream closed",
+        )),
     );
-    assert_eq!(completed_error(died)["code"], "pi_model_error");
+    assert_eq!(completed_error(died)["code"], "provider_capacity");
 }
 
 #[test]

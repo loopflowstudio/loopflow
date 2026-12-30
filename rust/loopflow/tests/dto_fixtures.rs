@@ -247,6 +247,22 @@ fn roadmap_requires_lifecycle_and_working_group() {
 }
 
 #[test]
+fn roadmap_rejects_selectors_in_work_ids() {
+    use loopflow::lf::commands::waves::RoadmapTask;
+
+    let wire: serde_json::Value = serde_json::from_str(ROADMAP).unwrap();
+    let row = &wire["tasks"]["items"][0];
+    for path in ["/task/id", "/task/parent_id", "/runtime/work_id"] {
+        let mut invalid = row.clone();
+        *invalid.pointer_mut(path).unwrap() = "LOO-1".into();
+        assert!(
+            serde_json::from_value::<RoadmapTask>(invalid).is_err(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn task_comments_keep_authorship_and_require_every_field() {
     use loopflow_execution::work::task::comment::TaskCommentAuthor;
     use loopflow_execution::work::task::comment::TaskComments;
@@ -289,7 +305,7 @@ fn roadmap_round_trips_and_keeps_workspace_facts() {
     let Evidence::Ok { items, .. } = roadmap.wave_tasks(&roadmap.waves[0]) else {
         panic!("fixture has Project evidence")
     };
-    assert!(!items.is_empty());
+    assert_eq!(items[0].task.id, items[0].runtime.as_ref().unwrap().work_id);
     assert_eq!(
         items[0]
             .reference
@@ -383,6 +399,8 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();
     assert_eq!(files.changes.work_id, files.diff.work_id);
+    assert_eq!(files.file.task_id, files.changes.work_id);
+    assert_eq!(files.watch.task_id, files.file.task_id);
     assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
     assert_all_keys_required(&files.find);
@@ -399,6 +417,22 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
         serde_json::to_value(files).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
+}
+
+#[test]
+fn session_workspace_requires_a_nullable_work_id() {
+    use loopflow_execution::ops::session::SessionWorkspace;
+    use serde_json::{from_value, to_value, Value};
+
+    let session: Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/dto/session.json")).unwrap();
+    let mut workspace = session["workspace"].clone();
+    workspace["task_id"] = Value::Null;
+    let unbound: SessionWorkspace = from_value(workspace.clone()).unwrap();
+    assert_eq!(unbound.task_id, None);
+    assert_eq!(to_value(unbound).unwrap(), workspace);
+    workspace.as_object_mut().unwrap().remove("task_id");
+    assert!(from_value::<SessionWorkspace>(workspace).is_err());
 }
 
 #[test]
@@ -556,7 +590,7 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
     let link = &pane.plan.links[0];
     assert_eq!(link.kind, "project");
     assert_eq!(link.external_id, "project-gmail");
-    assert_ne!(link.work_id.as_str(), task.id);
+    assert_ne!(link.work_id, task.id);
     assert_eq!(pane.tracker_state.synced_at, Some(1790683200));
     assert_eq!(
         pane.tracker_state.state,

@@ -2198,7 +2198,7 @@ pub async fn bind(store: &SharedStore, id: &str, task: &str) -> Result<SessionRe
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionBindingPreview {
     pub session_id: loopflow_model::id::LfSessionId,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub identifier: String,
     pub title: String,
 }
@@ -2211,7 +2211,7 @@ pub async fn preview_binding(
     let (session, task) = binding_target(store, id, task).await?;
     Ok(SessionBindingPreview {
         session_id: session.id.clone(),
-        task_id: task.id.to_string(),
+        task_id: task.id,
         identifier: task.identifier,
         title: task.title,
     })

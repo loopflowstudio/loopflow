@@ -201,7 +201,7 @@ pub struct TaskCreateInput {
 )]
 pub struct TaskControlResult {
     pub issue_id: String,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub receipt: super::child::WorkControlReceipt,
     pub observation: Observation,
 }
@@ -211,7 +211,7 @@ pub struct TaskSnapshot {
     pub machine_id: Option<loopflow_model::durable::MachineId>,
     pub issue_id: Option<String>,
     pub issue_identifier: String,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub external_project_id: Option<String>,
     pub project: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -356,7 +356,7 @@ pub enum TaskFileState {
 pub struct TaskFileSnapshot {
     pub recoveries: Vec<TaskFileRecovery>,
     pub issue_identifier: String,
-    pub task_id: String,
+    pub task_id: WorkId,
     pub path: String,
     pub content: Option<String>,
     /// A `binary` file's bytes, base64, up to `MAX_BINARY_DATA_BYTES`.
@@ -3387,7 +3387,7 @@ pub fn task_interrupt(issue: &str) -> OpsResult<TaskControlResult> {
         };
         Ok(TaskControlResult {
             issue_id: task.identifier.clone(),
-            task_id: task.id.to_string(),
+            task_id: task.id,
             receipt,
             observation: task.observation.clone(),
         })

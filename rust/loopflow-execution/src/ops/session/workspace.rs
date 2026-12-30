@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{observe, session::SessionSummaryWorkspace};
 use loopflow_model::durable::MachineId;
-use loopflow_storage::work::task::TaskId;
+use loopflow_model::id::WorkId;
 
 use super::SessionRecord;
 
@@ -14,7 +14,8 @@ const MISSING: &str = "Checkout is missing on disk";
 pub struct SessionWorkspace {
     pub machine_id: MachineId,
     pub worktree: PathBuf,
-    pub task_id: Option<TaskId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub task_id: Option<WorkId>,
     pub unavailable: Option<String>,
 }
 
@@ -137,7 +138,7 @@ mod tests {
                      cwd: &std::path::Path,
                      membership: Option<&loopflow_model::id::WorkspaceId>,
                      display: Option<&std::path::Path>,
-                     owner: Option<&super::TaskId>| {
+                     owner: Option<&super::WorkId>| {
             db.execute(
                 "UPDATE agent_sessions SET cwd=?1 WHERE id=?2",
                 [cwd.to_str().unwrap(), id],

@@ -930,7 +930,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
         || {
             let snapshot = super::task_snapshot(&fixture.task, |_| false).unwrap();
             assert_eq!(snapshot.machine_id, Some(local.clone()));
-            assert_eq!(snapshot.task_id, fixture.task.id.as_str());
+            assert_eq!(snapshot.task_id, fixture.task.id);
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
             let record = fixture
                 .store
@@ -2108,11 +2108,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
                 let status = super::task_status(&repo, Some("HISTORY-1"), |_| false).unwrap();
                 let snapshot = status.execution.as_ref().unwrap();
                 assert_eq!(
-                    super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
-                    status
-                );
-                assert_eq!(
-                    super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
+                    super::task_status(&repo, Some(snapshot.task_id.as_str()), |_| false).unwrap(),
                     status
                 );
                 assert_eq!(snapshot.status, TaskState::Done);

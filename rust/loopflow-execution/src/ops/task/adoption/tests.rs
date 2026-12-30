@@ -534,7 +534,7 @@ fn binding_selects_the_task_conversation() {
         ))
         .unwrap();
     assert_eq!(preview.session_id, session.id);
-    assert_eq!(preview.task_id, filed.id.as_str());
+    assert_eq!(preview.task_id, filed.id);
     assert_eq!(table.session(&session).task_id, None);
     let artifact = session.artifact_key.clone().unwrap();
     assert!(refusal(table.bind(&artifact, &filed)).contains("was not found"));

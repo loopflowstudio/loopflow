@@ -113,7 +113,7 @@ fn task_wait_reuses_its_store_and_builds_status_only_on_return() {
     let (immediate, body) = volume(home.path(), repo.path(), &args("0s"));
     let initial: loopflow_execution::engine::task::Waited = serde_json::from_str(&body).unwrap();
     assert!(!initial.reached);
-    assert_eq!(initial.task.task_id, id);
+    assert_eq!(initial.task.task_id.as_str(), id);
     let (waited, body) = volume(home.path(), repo.path(), &args("2s"));
     let last: loopflow_execution::engine::task::Waited = serde_json::from_str(&body).unwrap();
     assert!(!last.reached);

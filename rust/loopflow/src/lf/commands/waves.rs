@@ -176,7 +176,7 @@ fn serialize_next_move_owner<S: serde::Serializer>(
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRuntimeSnapshot {
-    pub work_id: String,
+    pub work_id: WorkId,
     /// Completion and abandonment are independent of Graph position.
     pub status: TaskState,
     /// A durable completion request awaiting settlement.
@@ -1127,7 +1127,7 @@ pub(crate) struct TaskFamily {
 /// Read the Work, its direct parent, and its children with their execution evidence.
 pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result<TaskFamily> {
     let saved = saved_row(&store.sqlite, &task.id)?;
-    let parent_id = saved.parent_id.as_deref().map(WorkId::parse).transpose()?;
+    let parent_id = saved.parent_id;
     let parent_task = parent_id
         .as_ref()
         .map(|id| store.sqlite.task(id))
@@ -1189,10 +1189,7 @@ pub(crate) fn task_completed(
 ) -> Result<TaskCompleted> {
     use loopflow_storage::sqlite::children::ChildCompletion;
 
-    fn ids<'a>(
-        children: &'a [ChildCompletion],
-        into: &mut Vec<&'a loopflow_storage::work::task::TaskId>,
-    ) {
+    fn ids<'a>(children: &'a [ChildCompletion], into: &mut Vec<&'a WorkId>) {
         for child in children {
             into.push(&child.task.id);
             ids(&child.children, into);
@@ -1200,14 +1197,14 @@ pub(crate) fn task_completed(
     }
     fn join(
         children: &[ChildCompletion],
-        rows: &mut HashMap<String, RelatedWork>,
+        rows: &mut HashMap<WorkId, RelatedWork>,
     ) -> Result<Vec<CompletedChild>> {
         children
             .iter()
             .map(|child| {
                 Ok(CompletedChild {
                     task: rows
-                        .remove(child.task.id.as_str())
+                        .remove(&child.task.id)
                         .ok_or_else(|| anyhow!("{} has no row", child.task.identifier))?,
                     outcome: child.outcome,
                     children: join(&child.children, rows)?,
@@ -1620,7 +1617,7 @@ fn snapshot_task_runtime(
     provider: Option<String>,
 ) -> TaskRuntimeSnapshot {
     TaskRuntimeSnapshot {
-        work_id: task.id.to_string(),
+        work_id: task.id.clone(),
         reason: if status.is_terminal() {
             status.label().to_string()
         } else {
@@ -2687,6 +2684,7 @@ mod tests {
     use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
     use loopflow_execution::work::wave::Wave;
     use loopflow_model::durable::WorkStatus;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::work::task::{
         CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase,
     };
@@ -3341,7 +3339,7 @@ mod tests {
     fn a_finished_task_stays_current_only_while_execution_is_unresolved() {
         let unresolved = |status, execution: Option<&TaskExecutionSnapshot>, state, unsettled| {
             let runtime = TaskRuntimeSnapshot {
-                work_id: "task-1".to_string(),
+                work_id: WorkId::new(),
                 status,
                 reason: "settled".to_string(),
                 updated_at: "2026-07-21T00:00:00Z".to_string(),
@@ -3426,7 +3424,7 @@ mod tests {
     #[test]
     fn task_condition_distinguishes_clear_work_from_external_waits() {
         let runtime = TaskRuntimeSnapshot {
-            work_id: "task-1".to_string(),
+            work_id: WorkId::new(),
             status: TaskState::Moving,
             reason: "ready".to_string(),
             updated_at: "2026-07-21T00:00:00Z".to_string(),
@@ -3577,7 +3575,7 @@ mod tests {
             ] {
                 let status = TaskState::Idle;
                 let runtime = TaskRuntimeSnapshot {
-                    work_id: "task-1".into(),
+                    work_id: WorkId::new(),
                     status,
                     reason: String::new(),
                     updated_at: "2026-07-21T00:00:00Z".into(),
@@ -3685,7 +3683,7 @@ mod tests {
             if state == TaskExecutionState::Blocked {
                 for status in [TaskState::Done, TaskState::Abandoned] {
                     let runtime = TaskRuntimeSnapshot {
-                        work_id: "task-1".into(),
+                        work_id: WorkId::new(),
                         status,
                         reason: "terminal".into(),
                         updated_at: "2026-07-21T00:00:00Z".into(),
@@ -3749,7 +3747,7 @@ mod tests {
             (TaskState::Abandoned, "Task is abandoned"),
         ] {
             let runtime = TaskRuntimeSnapshot {
-                work_id: "task-1".into(),
+                work_id: WorkId::new(),
                 status,
                 reason: "terminal".into(),
                 updated_at: "2026-07-21T00:00:00Z".into(),

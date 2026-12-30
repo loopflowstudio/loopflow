@@ -9,8 +9,6 @@ at handshake. No SQLite migration or manual cleanup is required.
   prefix) in `work_id` on `tracker.sync` (`target.kind: "claim"`) and
   `rental.place`. Tracker identifiers such as `LOO-1` and other non-ID strings
   return `invalid` at decode before touching storage.
-- `lf server describe --json` unifies `$defs.TaskId` into `$defs.WorkId` and
-  types `TaskRow` (`id`, `parent_id`), `TaskSnapshot.task_id`,
-  `TaskControlResult.task_id`, `TaskFileSnapshot.task_id`,
-  `TaskRuntimeSnapshot.work_id`, and `SessionBindingPreview.task_id` as
-  `WorkId`. Emitted JSON strings are unchanged for valid IDs.
+- Schema consumers should reference `$defs.WorkId` for all Work IDs in
+  `lf server describe --json`. Existing JSON keys stay the same. A Session
+  workspace without an owner carries an explicit `"task_id": null`.

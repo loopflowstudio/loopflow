@@ -2,7 +2,7 @@
   "machine_id": "home_00000000000000000000000000000001",
   "issue_id": "issue-prepared",
   "issue_identifier": "LOO-1",
-  "task_id": "ts_11111111111111111111111111111111",
+  "task_id": "task_11111111111111111111111111111111",
   "external_project_id": "project-external",
   "project": "workspace",
   "tracker_synced_at": 1,

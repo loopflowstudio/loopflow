@@ -2,7 +2,7 @@
   "tasks": [
     {
       "task": {
-        "id": "ts_22222222222222222222222222222222",
+        "id": "task_22222222222222222222222222222222",
         "identifier": "INF-123",
         "description": "Surface one focused failure.",
         "rank": 1,
@@ -14,7 +14,7 @@
               "id": "create-task",
               "seq": 1,
               "owner_kind": "task",
-              "owner_id": "ts_22222222222222222222222222222222",
+              "owner_id": "task_22222222222222222222222222222222",
               "kind": "create",
               "change": "create",
               "subject": null,
@@ -30,7 +30,7 @@
               "id": "order-project",
               "seq": 2,
               "owner_kind": "project",
-              "owner_id": "ts_22222222222222222222222222222222",
+              "owner_id": "task_22222222222222222222222222222222",
               "kind": "order",
               "change": "order",
               "subject": null,
@@ -47,7 +47,7 @@
               "id": "title-task",
               "seq": 3,
               "owner_kind": "task",
-              "owner_id": "ts_22222222222222222222222222222222",
+              "owner_id": "task_22222222222222222222222222222222",
               "kind": "field",
               "change": "title",
               "subject": "task_title",
@@ -61,7 +61,7 @@
               "id": "assignee-task",
               "seq": 4,
               "owner_kind": "task",
-              "owner_id": "ts_22222222222222222222222222222222",
+              "owner_id": "task_22222222222222222222222222222222",
               "kind": "field",
               "change": "assignee",
               "subject": "task_assignee",
@@ -75,7 +75,7 @@
               "id": "comment-task",
               "seq": 5,
               "owner_kind": "task",
-              "owner_id": "ts_22222222222222222222222222222222",
+              "owner_id": "task_22222222222222222222222222222222",
               "kind": "comment",
               "change": "comment",
               "subject": null,
@@ -95,15 +95,15 @@
           ]
         },
         "tracker_id": "issue-1",
-        "parent_id": "wave-1",
+        "parent_id": "00000000-0000-4000-8000-000000000005",
         "tracker_state": {
           "state": "available",
           "synced_at": null
         },
         "repo_id": "repo_00000000000040008000000000000001",
         "repo": "/src/loopflow",
-        "area_id": "wave-1",
-        "rank_area_id": "wave-1",
+        "area_id": "00000000-0000-4000-8000-000000000005",
+        "rank_area_id": "00000000-0000-4000-8000-000000000005",
         "short_name": null,
         "pinned": false,
         "links": [
@@ -141,7 +141,7 @@
         }
       },
       "runtime": {
-        "work_id": "ts_22222222222222222222222222222222",
+        "work_id": "task_22222222222222222222222222222222",
         "status": "done",
         "completion_pending": null,
         "reason": "done",
@@ -388,5 +388,5 @@
       "breakpoint_arrival": null
     }
   ],
-  "next": "ts_22222222222222222222222222222222"
+  "next": "task_22222222222222222222222222222222"
 }

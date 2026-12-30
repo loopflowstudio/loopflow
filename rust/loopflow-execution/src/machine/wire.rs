@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 61 requires Work IDs on routed reads, creation receipts, links and turn forks.
-pub const REVISION: u32 = 61;
-pub const MIN_REVISION: u32 = 61;
+/// Revision 62 requires Work IDs on tracker claims and rental placement.
+pub const REVISION: u32 = 62;
+pub const MIN_REVISION: u32 = 62;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

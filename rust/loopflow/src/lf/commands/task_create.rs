@@ -361,9 +361,7 @@ fn print_filed(id: &loopflow_model::id::WorkId, io: &mut CommandIo<'_>) -> Resul
     let work = super::waves::saved_row(&store.sqlite, id)?;
     writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     if let Some(parent) = work.parent_id {
-        let label = store
-            .sqlite
-            .work_label(&loopflow_model::id::WorkId::parse(&parent)?)?;
+        let label = store.sqlite.work_label(&parent)?;
         writeln!(io.output, "  parent: {label}")?;
     }
     Ok(())

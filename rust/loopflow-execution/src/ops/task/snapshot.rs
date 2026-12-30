@@ -223,7 +223,7 @@ pub(super) async fn snapshot_here(
         machine_id,
         issue_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
         issue_identifier: task.identifier,
-        task_id: task.id.to_string(),
+        task_id: task.id,
         external_project_id: project.map(|link| link.external_id.clone()),
         project: project.and_then(|link| link.identifier.clone()),
         tracker_synced_at: task.tracker_synced_at,
@@ -725,7 +725,7 @@ fn missing_snapshot(workspace: TaskWorkspace<'_>, path: String) -> TaskFileSnaps
     TaskFileSnapshot {
         recoveries: Vec::new(),
         issue_identifier: workspace.issue_identifier.to_string(),
-        task_id: workspace.task_id.to_string(),
+        task_id: workspace.task_id.clone(),
         path,
         content: None,
         data: None,

@@ -29,16 +29,12 @@ impl MemoryRepository<'_> {
 
     fn check_owner(self, conn: &Connection, repo: &str, owner: Option<&WorkId>) -> StoreResult<()> {
         // NULL denotes the root of the selection checked in this transaction.
-        let root;
         let owner = match owner {
             Some(id) => id,
-            None => {
-                root = WorkId::from(self.id);
-                &root
-            }
+            None => &WorkId::from(self.id),
         };
         if repo != self.path
-            || crate::work::ancestry::select_exact(conn, Some(self.id.as_str()), owner)?.is_none()
+            || !crate::work::ancestry::contains_work(conn, Some(self.id), None, owner)?
         {
             return Err(StoreError::InvalidAuthority(
                 "Memory owner is outside this repository".into(),

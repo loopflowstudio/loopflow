@@ -102,16 +102,11 @@ fn scoped(conn: &Connection, kind: &str, id: &str) -> Result<Vec<(PathBuf, Vec<S
     }
     let scope = match kind {
         "global" | "default" => return Ok(vec![(home(conn)?.join("config.yaml"), vec![])]),
-        "repository" => match loopflow_model::durable::RepositoryId::parse(id) {
-            Ok(id) => DefaultScope::Repository(id),
-            Err(_) => return recover(),
-        },
-        "wave" => match loopflow_model::id::WaveId::parse(id) {
-            Ok(id) => DefaultScope::Wave(id),
-            Err(_) => return recover(),
-        },
+        "repository" => id.parse().ok().map(DefaultScope::Repository),
+        "wave" => id.parse().ok().map(DefaultScope::Wave),
         _ => anyhow::bail!("unknown preference scope {kind}"),
     };
+    let Some(scope) = scope else { return recover() };
     match location(conn, Some(&scope)) {
         Ok((path, prefix)) if path.parent().is_some_and(Path::is_dir) => Ok(vec![(path, prefix)]),
         _ => recover(),

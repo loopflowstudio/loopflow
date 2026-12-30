@@ -82,10 +82,8 @@ pub(crate) fn select_personal(
     conn: &Connection,
     selector: &WorkSelector<'_>,
 ) -> StoreResult<Option<WorkId>> {
-    if let Some(exact) = &selector.exact_id {
-        if let Some(id) = select_exact(conn, None, exact)? {
-            return Ok(Some(id));
-        }
+    if let Some(id) = select_exact(conn, None, None, selector)? {
+        return Ok(Some(id));
     }
     if let Some(id) = select_personal_name(conn, selector)? {
         return Ok(Some(id));
@@ -114,20 +112,17 @@ pub(crate) fn select_personal_name(
 
 pub(crate) fn select_in_scope(
     conn: &Connection,
-    root: &RepositoryId,
+    repository: &RepositoryId,
     selector: &WorkSelector<'_>,
     scope: Option<&str>,
 ) -> StoreResult<Option<WorkId>> {
-    let repository = root.as_str();
-    let scope = scope.unwrap_or(repository);
-    if let Some(exact) = &selector.exact_id {
-        if let Some(id) = select_exact(conn, Some(repository), exact)? {
-            return Ok(Some(id));
-        }
+    let scope = scope.unwrap_or(repository.as_str());
+    if let Some(id) = select_exact(conn, Some(repository), None, selector)? {
+        return Ok(Some(id));
     }
     if let Some(address) = selector.name_address() {
         let selected = if address.contains('/') {
-            select_path(conn, root, address, scope)?
+            select_path(conn, repository, address, scope)?
         } else {
             let matches = named_matches(conn, Some(repository), address, scope)?;
             select_match(conn, address, matches)?
@@ -179,15 +174,30 @@ pub(crate) fn select_in_scope(
     }
 }
 
-pub(crate) fn select_exact(
+fn select_exact(
     conn: &Connection,
-    repository: Option<&str>,
-    id: &WorkId,
+    repository: Option<&RepositoryId>,
+    parent: Option<&WorkId>,
+    selector: &WorkSelector<'_>,
 ) -> StoreResult<Option<WorkId>> {
+    let Some(id) = &selector.exact_id else {
+        return Ok(None);
+    };
+    Ok(contains_work(conn, repository, parent, id)?.then(|| id.clone()))
+}
+
+pub(crate) fn contains_work(
+    conn: &Connection,
+    repository: Option<&RepositoryId>,
+    parent: Option<&WorkId>,
+    id: &WorkId,
+) -> StoreResult<bool> {
     Ok(conn
-        .prepare_cached("SELECT id FROM tasks WHERE id=?1 AND repository_id IS ?2")?
-        .query_row(params![id, repository], |row| row.get(0))
-        .optional()?)
+        .prepare_cached(
+            "SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS ?2
+             AND (?3 IS NULL OR parent_task_id=?3)",
+        )?
+        .exists(params![id, repository, parent])?)
 }
 
 const OPEN_WORK: &str =
@@ -195,7 +205,7 @@ const OPEN_WORK: &str =
 
 fn named_matches(
     conn: &Connection,
-    repository: Option<&str>,
+    repository: Option<&RepositoryId>,
     name: &str,
     scope: &str,
 ) -> StoreResult<Vec<WorkId>> {
@@ -221,17 +231,16 @@ fn named_matches(
 
 fn select_path(
     conn: &Connection,
-    root: &RepositoryId,
+    repository: &RepositoryId,
     address: &str,
     scope: &str,
 ) -> StoreResult<Option<WorkId>> {
-    let repository = root.as_str();
     // Printed paths start at the repository. A relative path can still be
     // entered from a checkout when it does not name a repository path.
-    if let Some(id) = select_below(conn, Some(repository), root.into(), address)? {
+    if let Some(id) = select_below(conn, Some(repository), repository.into(), address)? {
         return Ok(Some(id));
     }
-    if scope != repository {
+    if scope != repository.as_str() {
         let mut lineage = conn.prepare_cached(&format!(
             "{} SELECT id FROM lineage WHERE repository=?2 AND id!=?2 ORDER BY depth",
             lineage("?1"),
@@ -249,7 +258,7 @@ fn select_path(
 
 fn select_below(
     conn: &Connection,
-    repository: Option<&str>,
+    repository: Option<&RepositoryId>,
     mut parent: WorkId,
     address: &str,
 ) -> StoreResult<Option<WorkId>> {
@@ -264,22 +273,13 @@ fn select_below(
 
 fn select_child(
     conn: &Connection,
-    repository: Option<&str>,
+    repository: Option<&RepositoryId>,
     parent: &WorkId,
     segment: &str,
 ) -> StoreResult<Option<WorkId>> {
     let selector = WorkSelector::parse(segment);
-    // Like a standalone exact ID, this is the unambiguous spelling even if
-    // a sibling uses that same string as its name.
-    if let Some(id) = &selector.exact_id {
-        if conn
-            .prepare_cached(
-                "SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id=?2 AND repository_id IS ?3",
-            )?
-            .exists(params![id, parent, repository])?
-        {
-            return Ok(Some(id.clone()));
-        }
+    if let Some(id) = select_exact(conn, repository, Some(parent), &selector)? {
+        return Ok(Some(id));
     }
     let name = "SELECT id FROM tasks WHERE parent_task_id=?1 AND repository_id IS ?2
                 AND short_name IS NOT NULL AND lower(short_name)=lower(?3)";
@@ -305,7 +305,7 @@ fn select_child(
 
 fn prefix_matches(
     conn: &Connection,
-    repository: Option<&str>,
+    repository: Option<&RepositoryId>,
     parent: Option<&WorkId>,
     selector: &WorkSelector<'_>,
 ) -> StoreResult<Vec<WorkId>> {
@@ -648,6 +648,10 @@ mod tests {
         let select = |address: &str| store.work_at(repo, address).unwrap().unwrap().id;
 
         assert_eq!(select("SYNC"), top);
+        assert!(store
+            .work_at(repo, &format!("platform/{top}"))
+            .unwrap()
+            .is_none());
         assert_eq!(select("platform/sync"), nested);
         assert_eq!(
             store

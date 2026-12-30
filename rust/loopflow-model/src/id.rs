@@ -1,5 +1,4 @@
 use std::fmt;
-use std::str::FromStr;
 
 use uuid::Uuid;
 
@@ -203,7 +202,12 @@ macro_rules! prefixed_uuid_id {
                 uuid::Uuid::parse_str(suffix).map_err(|error| $invalid(error.to_string()))?;
                 Ok(Self(canonical))
             }
+        }
 
+        $crate::prefixed_uuid_id!(@string_traits $name, $error);
+    };
+    (@string_traits $name:ident, $error:ty) => {
+        impl $name {
             pub fn as_str(&self) -> &str {
                 &self.0
             }
@@ -318,31 +322,9 @@ macro_rules! uuid_id {
                 Uuid::parse_str(uuid).map_err(|error| IdError(error.to_string()))?;
                 Ok(Self(canonical))
             }
-
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
         }
 
-        impl Default for $name {
-            fn default() -> Self {
-                Self::new()
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-
-        impl FromStr for $name {
-            type Err = IdError;
-
-            fn from_str(value: &str) -> Result<Self, Self::Err> {
-                Self::parse(value)
-            }
-        }
+        prefixed_uuid_id!(@string_traits $name, IdError);
 
         impl serde::Serialize for $name {
             fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>

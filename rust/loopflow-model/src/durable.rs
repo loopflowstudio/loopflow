@@ -51,8 +51,7 @@ prefixed_uuid_id!(
 );
 
 impl ProjectId {
-    /// A Wave's one Project shares the Wave's UUID, so every Machine that
-    /// makes it makes the same record.
+    /// Every Machine uses the Wave's UUID for its Project.
     pub fn for_wave(wave: &WaveId) -> Self {
         let uuid = uuid::Uuid::parse_str(wave.as_str()).expect("WaveId is a UUID");
         Self(format!("proj_{}", uuid.simple()))

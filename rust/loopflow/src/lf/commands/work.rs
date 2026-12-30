@@ -863,9 +863,7 @@ pub(crate) fn update(
         );
         let tracker = tracker::local_tracker(&store.sqlite, repo.as_path());
         let work = work::update(&store.sqlite, id, &fields, tracker, rank)?;
-        let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(
-            loopflow_model::durable::TaskId::from_raw(id.as_str()),
-        );
+        let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(id.clone());
         planning_sync::sync_after_save(&store, &repo.to_string(), Some(&owner)).await;
         Ok(work)
     })
@@ -940,8 +938,7 @@ pub(super) fn continue_run(
     environment: &[(String, String)],
 ) -> Result<loopflow_execution::engine::task::TaskRun> {
     let store = block_on(super::session::open_shared_store())?;
-    let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
-    let repo = location::task_checkout(&store.sqlite, &id)?;
+    let repo = location::task_checkout(&store.sqlite, work)?;
     Ok(loopflow_execution::engine::task::run(
         repo.as_path(),
         work.as_str(),
@@ -961,13 +958,12 @@ pub(super) fn set_auto(
     use loopflow_storage::sqlite::AutoState;
 
     let store = block_on(super::session::open_shared_store())?;
-    let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
     let was_on = store
         .sqlite
-        .task_auto(&id)?
+        .task_auto(work)?
         .is_some_and(|mark| mark.state == AutoState::On);
     if auto {
-        let repo = location::task_checkout(&store.sqlite, &id)?;
+        let repo = location::task_checkout(&store.sqlite, work)?;
         task::auto_on(repo.as_path(), work.as_str(), environment)?;
     } else {
         task::auto_off(work.as_str(), reason)?;

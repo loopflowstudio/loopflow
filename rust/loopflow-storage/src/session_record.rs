@@ -398,14 +398,6 @@ pub fn providers_first_start(turns: &[crate::session::Turn]) -> Option<i64> {
     turns.iter().filter_map(|turn| turn.started_at).min()
 }
 
-// Session records still name this field task_id. Saved Work can have a bare UUID.
-pub(crate) fn recorded_work_id(
-    value: &str,
-) -> Result<loopflow_model::durable::TaskId, loopflow_model::id::IdError> {
-    loopflow_model::id::WorkId::parse(value)
-        .map(|id| loopflow_model::durable::TaskId::from_raw(id.as_str()))
-}
-
 pub fn project_provider_history(
     captured: Option<i64>,
     input: Option<&str>,
@@ -432,7 +424,7 @@ pub fn project_provider_history(
             task_id: turn
                 .task_id
                 .as_deref()
-                .map(recorded_work_id)
+                .map(loopflow_model::id::WorkId::parse)
                 .transpose()
                 .map_err(std::io::Error::other)?,
             wave_id: turn
@@ -488,7 +480,7 @@ pub fn project_provider_history(
             lf_process_id: None,
             task_id: origin
                 .and_then(|event| event.task_id.as_deref())
-                .map(recorded_work_id)
+                .map(loopflow_model::id::WorkId::parse)
                 .transpose()
                 .map_err(std::io::Error::other)?,
             wave_id: origin

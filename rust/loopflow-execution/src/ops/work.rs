@@ -161,7 +161,7 @@ pub fn auto(id: &WorkId) -> anyhow::Result<Option<loopflow_storage::sqlite::Auto
     let Some(store) = work_reader()? else {
         return Ok(None);
     };
-    Ok(store.task_auto(&TaskId::from_raw(id.as_str()))?)
+    Ok(store.task_auto(id)?)
 }
 
 fn work_reader() -> anyhow::Result<Option<SqliteStore>> {
@@ -367,7 +367,7 @@ pub fn inventory_in(
             if let Some(label) = runs_on.machine.id.as_ref().and_then(|id| names.get(id)) {
                 runs_on.machine.label = Some(label.clone());
             }
-            super::task_ownership::move_line(store, &TaskId::from_raw(planning.work.id.as_str()))?
+            super::task_ownership::move_line(store, &planning.work.id)?
         } else {
             None
         };

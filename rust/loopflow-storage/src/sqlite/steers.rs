@@ -803,9 +803,7 @@ fn steer_task(conn: &Connection, steer: &SteerId) -> StoreResult<Option<SteerTas
              FROM steers p LEFT JOIN primary_runs g ON g.task_id=p.task_id
              WHERE p.id=?1 AND p.task_id IS NOT NULL"
         ))?
-        .query_row([steer], |row| {
-            Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
-        })
+        .query_row([steer], |row| Ok((row.get::<_, TaskId>(0)?, row.get(1)?)))
         .optional()?;
     let Some((id, next_graph)) = forecast else {
         return Ok(None);
@@ -1171,7 +1169,7 @@ fn work_steer_owner(
             } else if let Some(wave) = row.get(1)? {
                 Ok(SteerOwner::Wave(wave))
             } else {
-                Ok(SteerOwner::Task(TaskId::from_raw(row.get::<_, String>(2)?)))
+                Ok(SteerOwner::Task(row.get::<_, TaskId>(2)?))
             }
         })
         .optional()?)

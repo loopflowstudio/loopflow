@@ -306,9 +306,7 @@ pub(super) fn settings_lineages(
     let mut rows = query.query([serde_json::to_string(requests)?])?;
     let mut chains = HashMap::<TaskId, Vec<WorkSettings>>::new();
     while let Some(row) = rows.next()? {
-        let chain = chains
-            .entry(TaskId::from_raw(row.get::<_, String>(0)?))
-            .or_default();
+        let chain = chains.entry(row.get::<_, TaskId>(0)?).or_default();
         let id: WorkId = row.get(1)?;
         if chain.last().is_none_or(|item| item.id != id) {
             chain.push(WorkSettings {
@@ -1366,7 +1364,7 @@ pub(super) fn project_link(
             .execute(params![project.as_str(), owner, binding.provider])?;
         }
         "issue" | "task" => {
-            let task = TaskId::from_raw(owner);
+            let task = TaskId::parse(owner)?;
             let previous = super::children::short_task_id(conn, &task)?;
             conn.prepare_cached(
                 "UPDATE tasks AS w SET external_issue_id=l.external_id,

@@ -1,7 +1,7 @@
 //! This Machine's execution readings, derived from its store in one snapshot
 //! and never kept as a separate queue.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use loopflow_harness::named_model;
@@ -38,7 +38,7 @@ pub fn work_labels<'a>(
     works
         .into_iter()
         .map(|work| {
-            let label = store.work_label(&TaskId::from_raw(work.as_str()))?;
+            let label = store.work_label(work)?;
             Ok((work.clone(), label))
         })
         .collect()
@@ -202,18 +202,14 @@ pub(super) fn activity(store: &SqliteStore) -> anyhow::Result<MachineActivity> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
     let unbound_sessions = sessions.remove(&None).unwrap_or_default();
-    let also = sessions
-        .keys()
-        .flatten()
-        .map(|work| TaskId::from_raw(work.clone()))
-        .collect::<Vec<_>>();
+    let also = sessions.keys().flatten().cloned().collect::<Vec<_>>();
     let facts = store.machine_facts(&also)?;
     let works = facts
         .works
         .into_iter()
         .map(|work| {
             let sessions = sessions
-                .remove(&Some(work.work.to_string()))
+                .remove(&Some(work.work.clone()))
                 .unwrap_or_default();
             work_execution(work, sessions)
         })
@@ -255,12 +251,11 @@ fn work_reading(
     store: &SqliteStore,
     work: &WorkId,
 ) -> anyhow::Result<(WorkFacts, Vec<SessionStatus>)> {
-    let task = TaskId::from_raw(work.as_str());
-    let facts = store.work_execution_facts(task)?;
+    let facts = store.work_execution_facts(work.clone())?;
     let mut sessions = sessions(store, Some(work), loopflow_storage::rows::now_unix())?;
     Ok((
         facts,
-        sessions.remove(&Some(work.to_string())).unwrap_or_default(),
+        sessions.remove(&Some(work.clone())).unwrap_or_default(),
     ))
 }
 
@@ -268,8 +263,8 @@ fn sessions(
     store: &SqliteStore,
     work: Option<&WorkId>,
     observed_at: i64,
-) -> anyhow::Result<BTreeMap<Option<String>, Vec<SessionStatus>>> {
-    let mut sessions: BTreeMap<Option<String>, Vec<SessionStatus>> = BTreeMap::new();
+) -> anyhow::Result<HashMap<Option<WorkId>, Vec<SessionStatus>>> {
+    let mut sessions: HashMap<Option<WorkId>, Vec<SessionStatus>> = HashMap::new();
     for session in store.machine_sessions(work)? {
         let evidence = if session.dormant {
             ProcessIdentityEvidence::Dead
@@ -291,14 +286,16 @@ fn sessions(
             && session.available_at.is_some_and(|at| {
                 at <= observed_at || (crate::observe::active() && crate::observe::deadline(at))
             });
-        let work = session.work.map(String::from);
-        sessions.entry(work).or_default().push(SessionStatus {
-            availability: available.then_some(SessionAvailability::Available),
-            id: session.id,
-            workspace_id: session.workspace,
-            title: session.title,
-            state,
-        });
+        sessions
+            .entry(session.work)
+            .or_default()
+            .push(SessionStatus {
+                availability: available.then_some(SessionAvailability::Available),
+                id: session.id,
+                workspace_id: session.workspace,
+                title: session.title,
+                state,
+            });
     }
     Ok(sessions)
 }
@@ -1257,11 +1254,11 @@ mod tests {
             .reserve_workspace(&repository, "/repo".as_ref(), "here", "base", "here", None)
             .unwrap();
         let before_quiet = sessions(&store, Some(&work), 500).unwrap();
-        assert_eq!(before_quiet[&Some(work.to_string())][1].availability, None);
+        assert_eq!(before_quiet[&Some(work.clone())][1].availability, None);
         let after_quiet = 500 + crate::session::AVAILABILITY_QUIET_SECONDS;
         let quiet = sessions(&store, Some(&work), after_quiet).unwrap();
         assert_eq!(
-            quiet[&Some(work.to_string())][1].availability,
+            quiet[&Some(work.clone())][1].availability,
             Some(SessionAvailability::Available),
         );
 

@@ -535,7 +535,7 @@ pub fn desktop_closed_tasks(
             .into_iter()
             .take(CLOSED_TASK_PAGE)
             .map(|row| {
-                let id = loopflow_model::durable::TaskId::from_raw(row.work.id.as_str());
+                let id = row.work.id;
                 store
                     .sqlite
                     .task(&id)?
@@ -1130,7 +1130,7 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
     let parent_task = match &saved.parent_id {
         Some(parent) => store
             .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(parent))?,
+            .task(&loopflow_model::id::WorkId::parse(parent)?)?,
         None => None,
     };
     let children = store.sqlite.task_children(&task.id)?;

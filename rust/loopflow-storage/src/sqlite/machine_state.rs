@@ -18,11 +18,14 @@ use crate::pr_landing::{PrLanding, PrLandingId};
 use crate::work::task::TaskPr;
 use crate::StoreResult;
 
+/// A Workspace can publish a PR before it belongs to any Work.
+pub type WorkspacePr = TaskPr<Option<TaskId>>;
+
 /// A live Workspace with the PR, landing and CI incident it carries now.
 #[derive(Debug)]
 pub struct WorkspaceFacts {
     pub workspace: WorkspaceRecord,
-    pub pr: Option<TaskPr>,
+    pub pr: Option<WorkspacePr>,
     pub landing: Option<PrLanding>,
     pub incident: Option<IncidentFacts>,
     pub primary_run_id: Option<RunId>,
@@ -312,7 +315,7 @@ fn work_facts_in(
             None => None,
         };
         works.push(WorkFacts {
-            work: TaskId::from_raw(row.get::<_, String>("work_id")?),
+            work: row.get::<_, TaskId>("work_id")?,
             open: row.get("open")?,
             auto: row.get("auto")?,
             primary_session: row
@@ -535,6 +538,7 @@ mod tests {
                 .map(|pr| pr.number),
             Some(7)
         );
+        assert_eq!(loose.pr.as_ref().unwrap().task_id, None);
         assert!(loose.primary_run_id.is_none());
         assert_eq!(loose.landing.as_ref().unwrap().id.as_str(), "land-current");
         let incident = loose.incident.as_ref().unwrap();

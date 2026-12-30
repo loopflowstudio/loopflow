@@ -97,7 +97,7 @@ impl SqliteStore {
         let rows = query.query_map([], |row| {
             Ok(HeldTaskConversation {
                 session: row.get(0)?,
-                task: TaskId::from_raw(row.get::<_, String>(1)?),
+                task: row.get::<_, TaskId>(1)?,
                 terminal: row.get(2)?,
                 agent: row.get(3)?,
                 child: (row.get(4)?, row.get(5)?),
@@ -155,7 +155,7 @@ impl SqliteStore {
         let rows = statement.query_map([], |row| {
             Ok(TaskConversation {
                 session: row.get(0)?,
-                task: TaskId::from_raw(row.get::<_, String>(1)?),
+                task: row.get::<_, TaskId>(1)?,
                 agent: row.get(2)?,
                 ended_at: row.get(3)?,
                 exit_code: row.get(4)?,

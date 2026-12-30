@@ -772,10 +772,10 @@ mod tests {
             .execute_batch(
                 "CREATE TABLE tasks (id TEXT PRIMARY KEY, abandoned_at INTEGER, planning_state TEXT);
                  CREATE TABLE task_checkouts (task_id TEXT PRIMARY KEY, worktree TEXT NOT NULL, branch TEXT NOT NULL);
-                 INSERT INTO tasks VALUES ('running', NULL, NULL), ('done', NULL, 'completed'),
-                     ('abandoned', 1, NULL), ('unplaced', NULL, NULL);
-                 INSERT INTO task_checkouts VALUES ('running', '/repo.running', 'running'),
-                     ('done', '/repo.done', 'done'), ('abandoned', '/repo.abandoned', 'abandoned');",
+                 INSERT INTO tasks VALUES ('task_00000000000000000000000000000003', NULL, NULL), ('task_00000000000000000000000000000002', NULL, 'completed'),
+                     ('task_00000000000000000000000000000001', 1, NULL), ('task_00000000000000000000000000000004', NULL, NULL);
+                 INSERT INTO task_checkouts VALUES ('task_00000000000000000000000000000003', '/repo.running', 'running'),
+                     ('task_00000000000000000000000000000002', '/repo.done', 'done'), ('task_00000000000000000000000000000001', '/repo.abandoned', 'abandoned');",
             )
             .unwrap();
     }
@@ -793,15 +793,15 @@ mod tests {
         let mut ownership: Vec<_> = super::sqlite::read_task_worktree_ownership(&path)
             .unwrap()
             .into_iter()
-            .map(|owner| (owner.task, owner.completed, owner.unfinished))
+            .map(|owner| (owner.task.to_string(), owner.completed, owner.unfinished))
             .collect();
         ownership.sort();
         assert_eq!(
             ownership,
             vec![
-                ("abandoned".into(), false, false),
-                ("done".into(), true, false),
-                ("running".into(), false, true),
+                ("task_00000000000000000000000000000001".into(), false, false),
+                ("task_00000000000000000000000000000002".into(), true, false),
+                ("task_00000000000000000000000000000003".into(), false, true),
             ]
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -818,12 +818,15 @@ mod tests {
                 "ALTER TABLE tasks ADD COLUMN short_name TEXT;
                  ALTER TABLE tasks ADD COLUMN external_issue_id TEXT;
                  ALTER TABLE tasks ADD COLUMN planning_completed_at TEXT;
-                 UPDATE tasks SET short_name='named-work' WHERE id='done';",
+                 UPDATE tasks SET short_name='named-work' WHERE id='task_00000000000000000000000000000002';",
             )
             .unwrap();
 
         let checkouts = super::sqlite::read_task_worktree_ownership(&path).unwrap();
-        let named = checkouts.iter().find(|owner| owner.task == "done").unwrap();
+        let named = checkouts
+            .iter()
+            .find(|owner| owner.task.as_str() == "task_00000000000000000000000000000002")
+            .unwrap();
         assert!(named.unfinished);
         assert!(!named.completed);
         assert!(read_nonterminal_task_worktrees(&path)

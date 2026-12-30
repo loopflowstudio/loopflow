@@ -95,12 +95,12 @@ fn path_key(path: &Path) -> std::borrow::Cow<'_, str> {
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
     Ok(WorkspaceRecord {
         id: WorkspaceId::from_raw(r.get::<_, String>(0)?),
-        work_id: r.get::<_, Option<String>>(1)?.map(TaskId::from_raw),
+        work_id: r.get::<_, Option<TaskId>>(1)?,
         repo_id: RepositoryId::from_raw(r.get::<_, String>(2)?),
         path: PathBuf::from(r.get::<_, String>(3)?),
         branch: r.get(4)?,
         base_commit: r.get(5)?,
-        stack_parent_work_id: r.get::<_, Option<String>>(6)?.map(TaskId::from_raw),
+        stack_parent_work_id: r.get::<_, Option<TaskId>>(6)?,
         stack_parent_branch: r.get(7)?,
         ended_at: r.get(8)?,
     })
@@ -319,7 +319,7 @@ impl SqliteStore {
     pub fn reserve_workspace_pr(&self, id: &WorkspaceId, now: OffsetDateTime) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let owner: Option<String> = tx
+        let owner: Option<TaskId> = tx
             .query_row(
                 "SELECT work_id FROM workspaces WHERE id=?1 AND ended_at IS NULL",
                 [id.as_str()],
@@ -362,7 +362,6 @@ impl SqliteStore {
         }
         let sequence = match owner {
             Some(owner) => {
-                let owner = TaskId::from_raw(owner);
                 let archived = tx.execute(
                     "UPDATE pull_requests SET historical=1 WHERE task_id=?1 AND historical=0
                         AND (merge_commit IS NOT NULL OR abandoned_at IS NOT NULL)",
@@ -416,7 +415,7 @@ impl SqliteStore {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get(1)?,
-                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<TaskId>>(2)?,
                     ))
                 },
             )
@@ -430,7 +429,7 @@ impl SqliteStore {
         if let Some(owner) = owner.filter(|_| opened) {
             write_published_pr(
                 &tx,
-                &TaskId::from_raw(owner),
+                &owner,
                 PublishedPullRequest {
                     merged_at: None,
                     number: github.number,
@@ -1129,10 +1128,9 @@ pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Opt
 pub(super) fn workspace_task_prs_in(
     conn: &Connection,
     ids: &str,
-) -> StoreResult<std::collections::HashMap<WorkspaceId, TaskPr>> {
-    let columns = TASK_PR_COLUMNS.replacen("task_id", "COALESCE(task_id,workspace_id)", 1);
+) -> StoreResult<std::collections::HashMap<WorkspaceId, super::machine_state::WorkspacePr>> {
     let mut query = conn.prepare_cached(&format!(
-        "{columns} WHERE workspace_id IN (SELECT value FROM json_each(?1)) AND historical=0"
+        "{TASK_PR_COLUMNS} WHERE workspace_id IN (SELECT value FROM json_each(?1)) AND historical=0"
     ))?;
     let rows = query.query_map([ids], |row| {
         Ok((
@@ -1320,7 +1318,9 @@ fn read_merge_request(
     }
 }
 
-pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskPr> {
+pub(super) fn map_task_pr_row<Owner: rusqlite::types::FromSql>(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<TaskPr<Owner>> {
     let publication_requested_at = row.get::<_, Option<i64>>(6)?;
     let ci_observation = row
         .get::<_, Option<String>>(14)?
@@ -1365,7 +1365,7 @@ pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskP
     };
     let pr = TaskPr {
         id: TaskPrId::from_raw(row.get::<_, String>(0)?),
-        task_id: TaskId::from_raw(row.get::<_, String>(1)?),
+        task_id: row.get(1)?,
         sequence: row.get::<_, i64>(2)? as u32,
         slug: row.get(3)?,
         branch: row.get(4)?,

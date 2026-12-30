@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn retained_repository_work_keeps_its_memory_lineage_without_joining_the_selected_plan() {
-        use loopflow_model::durable::{RepositoryId, TaskId};
+        use loopflow_model::durable::RepositoryId;
         use loopflow_model::plan::PlanField;
 
         let dir = tempfile::tempdir().unwrap();
@@ -744,7 +744,6 @@ mod tests {
         assert_eq!(note.owner.as_str(), second.as_str());
         assert_eq!(note.body, "Current");
 
-        let child = TaskId::from_raw(child.as_str());
         let settings = store.work_settings_for(&[&child]).unwrap();
         let repositories: Vec<_> = settings[&child]
             .iter()

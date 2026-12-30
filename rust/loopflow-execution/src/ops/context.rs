@@ -201,7 +201,7 @@ async fn read_context(
         let selected = super::session::primary::named_work(store, &directory, selector)?;
         let task = store
             .sqlite
-            .task(&TaskId::from_raw(selected.id.as_str()))?
+            .task(&selected.id)?
             .ok_or_else(|| anyhow::anyhow!("Work {} is unavailable", selected.id))?;
         let repo = super::task::repository_for_task(store, &task)?;
         report.wave = ContextFact::bound(

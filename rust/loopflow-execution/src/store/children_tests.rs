@@ -158,7 +158,7 @@ fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
         .create_task(&NewTask {
             parent_task_id: None,
             repository_id: local_repository(&store),
-            id: TaskId::from_raw("task_abcdef10000000000000000000000001"),
+            id: TaskId::parse("task_abcdef10000000000000000000000001").unwrap(),
             project_id: Some(local_project(&store)),
             title: "Fix login".into(),
             description: String::new(),
@@ -309,8 +309,8 @@ fn local_labels_extend_only_for_collisions_including_completed_tasks() {
     let home = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
     let project = local_project(&store);
-    let first = TaskId::from_raw("task_abcdef10000000000000000000000001");
-    let second = TaskId::from_raw("task_abcdef20000000000000000000000002");
+    let first = TaskId::parse("task_abcdef10000000000000000000000001").unwrap();
+    let second = TaskId::parse("task_abcdef20000000000000000000000002").unwrap();
     for id in [&first, &second] {
         store
             .create_task(&NewTask {

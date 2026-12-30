@@ -212,8 +212,7 @@ pub fn create(
             *project,
         )?;
         if json {
-            let id = TaskId::from_raw(work.id.as_str());
-            let answer = WorkCreated::read(&id, None)?;
+            let answer = WorkCreated::read(&work.id, None)?;
             writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
             return Ok(());
         }
@@ -367,7 +366,7 @@ fn print_filed(id: &loopflow_model::id::WorkId, io: &mut CommandIo<'_>) -> Resul
     if let Some(parent) = work.parent_id {
         let label = store
             .sqlite
-            .work_label(&TaskId::from_raw(parent.as_str()))?;
+            .work_label(&loopflow_model::id::WorkId::parse(&parent)?)?;
         writeln!(io.output, "  parent: {label}")?;
     }
     Ok(())

@@ -75,7 +75,7 @@ pub(crate) fn admission_target(
         ))
         .into());
     }
-    let saved = sqlite.task(&TaskId::from_raw(work_id.as_str()))?;
+    let saved = sqlite.task(work_id)?;
     let task = match (saved, receipt.as_ref()) {
         (Some(task), _) => task,
         (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {

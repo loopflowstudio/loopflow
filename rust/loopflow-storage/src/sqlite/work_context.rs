@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use loopflow_model::durable::{RepositoryId, TaskId};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::{WorkId, WorkSelector};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -61,9 +61,8 @@ impl SqliteStore {
             selectors,
             inspect_checkout.filter(|_| has_workspaces),
         )?;
-        let request = TaskId::from_raw(leaf.as_str());
-        let lineage = settings_lineages(&snapshot, &[&request])?
-            .remove(&request)
+        let lineage = settings_lineages(&snapshot, &[&leaf])?
+            .remove(&leaf)
             .unwrap_or_default();
 
         let mut metadata = snapshot.prepare_cached(

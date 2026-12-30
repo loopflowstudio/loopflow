@@ -522,7 +522,7 @@ pub fn read_nonterminal_task_worktrees(path: &Path) -> StoreResult<Vec<PathBuf>>
 
 #[derive(Debug)]
 pub struct TaskWorktreeOwnership {
-    pub task: String,
+    pub task: TaskId,
     pub path: PathBuf,
     pub completed: bool,
     pub unfinished: bool,
@@ -600,7 +600,7 @@ impl SqliteStore {
         task_worktree_ownership_in(&snapshot)?
             .into_iter()
             .map(|owner| {
-                let task_id = TaskId::from_raw(owner.task);
+                let task_id = owner.task;
                 let issue_identifier =
                     children::short_task_id(&snapshot, &task_id)?.ok_or(StoreError::NotFound)?;
                 Ok((
@@ -1022,9 +1022,7 @@ impl SqliteStore {
                 1 => ("project", row.get(3)?),
                 2 => (
                     "task",
-                    identifiers
-                        .short(&TaskId::from_raw(work.as_str()))
-                        .ok_or(StoreError::NotFound)?,
+                    identifiers.short(&work).ok_or(StoreError::NotFound)?,
                 ),
                 _ => unreachable!("identity query selects only Wave, Project, and Task"),
             };

@@ -93,8 +93,8 @@ pub(crate) fn pending_agent(
 mod title_tests {
     #[test]
     fn generated_task_title_repairs_tokens_and_bounds_unicode_purpose() {
-        let task =
-            loopflow_model::durable::TaskId::from_raw("task_abcdef10000000000000000000000001");
+        let task = loopflow_model::durable::TaskId::parse("task_abcdef10000000000000000000000001")
+            .unwrap();
         for title in [
             "abcdef Fix login",
             "lf-abcdef1 Fix login",

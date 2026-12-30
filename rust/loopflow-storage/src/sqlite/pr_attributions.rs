@@ -52,10 +52,10 @@ impl SqliteStore {
             while let Some(row) = rows.next()? {
                 let pr = MergedPrAttribution {
                     number: row.get(0)?,
-                    task: match row.get::<_, Option<String>>(2)? {
+                    task: match row.get::<_, Option<loopflow_model::id::WorkId>>(2)? {
                         Some(id) => Some(super::children::shorten_task_label(
                             &snapshot,
-                            &loopflow_model::durable::TaskId::from_raw(id),
+                            &id,
                             row.get(3)?,
                         )?),
                         None => None,

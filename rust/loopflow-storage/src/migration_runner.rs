@@ -2509,8 +2509,8 @@ mod tests {
             "../tests/fixtures/migrations/unify_work_tree_seed.sql"
         ))
         .unwrap();
-        let placed = TaskId::from_raw("task_11111111111111111111111111111111");
-        let pending = TaskId::from_raw("task_22222222222222222222222222222222");
+        let placed = TaskId::parse("task_11111111111111111111111111111111").unwrap();
+        let pending = TaskId::parse("task_22222222222222222222222222222222").unwrap();
         conn.execute(
             "UPDATE tasks SET issue_description='',updated_at=created_at",
             [],

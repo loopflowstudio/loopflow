@@ -203,9 +203,9 @@ pub struct PrPublication {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskPr {
+pub struct TaskPr<Owner = TaskId> {
     pub id: TaskPrId,
-    pub task_id: TaskId,
+    pub task_id: Owner,
     pub sequence: u32,
     pub slug: String,
     pub branch: String,
@@ -245,7 +245,7 @@ pub struct TaskPr {
     pub updated_at: OffsetDateTime,
 }
 
-impl TaskPr {
+impl<Owner> TaskPr<Owner> {
     pub fn phase(&self) -> PrPhase {
         if self.abandoned_at.is_some() {
             PrPhase::Abandoned
@@ -772,12 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn new_and_released_task_ids_round_trip() {
-        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
-            assert_eq!(TaskId::parse(task.as_str()).unwrap(), task);
-            let wire = serde_json::to_string(&task).unwrap();
-            assert_eq!(serde_json::from_str::<TaskId>(&wire).unwrap(), task);
-        }
+    fn task_pr_id_round_trips() {
         let pr = TaskPrId::new();
         assert_eq!(TaskPrId::parse(pr.as_str()).unwrap(), pr);
     }

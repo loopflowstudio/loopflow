@@ -57,19 +57,11 @@ fn conducted_tasks_in(
          WHERE {filter} ORDER BY c.created_at, c.id",
         parent = conducted_parent("s")
     ))?;
-    let rows = query.query_map(args, |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-    })?;
-    rows.map(|row| {
-        let (id, closed) = row?;
-        let id = TaskId::parse(&id)
-            .map_err(|error| crate::StoreError::InvalidData(error.to_string()))?;
-        Ok((id, closed))
-    })
-    .collect()
+    let rows = query.query_map(args, |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Option<String>> {
+fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Option<TaskId>> {
     Ok(conn
         .query_row(
             &format!(
@@ -77,7 +69,7 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
                 counts_for_task("s")
             ),
             [session],
-            |row| row.get::<_, Option<String>>(0),
+            |row| row.get::<_, Option<TaskId>>(0),
         )
         .optional()?
         .flatten())
@@ -120,7 +112,7 @@ pub(super) fn checkout_owner_in(
             resolved.as_deref().map(Path::to_string_lossy),
             repository.map(RepositoryId::as_str),
         ],
-        |row| Ok(row.get::<_, Option<String>>(0)?.map(TaskId::from_raw)),
+        |row| row.get::<_, Option<TaskId>>(0),
     )?)
 }
 
@@ -143,7 +135,7 @@ pub(super) fn starting_task_in(
         }
     }
     match started_by {
-        Some(session) => Ok(session_task_in(conn, session.as_str())?.map(TaskId::from_raw)),
+        Some(session) => session_task_in(conn, session.as_str()),
         None => Ok(None),
     }
 }
@@ -690,7 +682,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let subtree = crate::work::ancestry::subtree("?1");
         let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
-        let rows = query.query_map([work], |row| row.get::<_, String>(0).map(TaskId::from_raw))?;
+        let rows = query.query_map([work], |row| row.get::<_, TaskId>(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -702,19 +694,13 @@ impl SqliteStore {
         let subtree = crate::work::ancestry::wave_work_subtree("?1");
         let mut statement =
             conn.prepare_cached(&format!("SELECT id FROM ({subtree}) WHERE is_task"))?;
-        let rows = statement.query_map([wave], |row| row.get::<_, String>(0))?;
-        rows.map(|id| {
-            TaskId::parse(&id?).map_err(|error| crate::StoreError::InvalidData(error.to_string()))
-        })
-        .collect()
+        let rows = statement.query_map([wave], |row| row.get::<_, TaskId>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn session_task(&self, session: &str) -> StoreResult<Option<TaskId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        session_task_in(&conn, session)?
-            .map(|id| TaskId::parse(&id))
-            .transpose()
-            .map_err(|error| crate::StoreError::InvalidData(error.to_string()))
+        session_task_in(&conn, session)
     }
 
     /// The Tasks `session` conducts, each with `done` or `abandoned` once it
@@ -1071,11 +1057,8 @@ impl SqliteStore {
              AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=primary_runs.task_id AND p.paused_at IS NOT NULL)
              AND task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
         )?;
-        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
-        rows.map(|id| {
-            TaskId::parse(&id?).map_err(|error| crate::StoreError::InvalidData(error.to_string()))
-        })
-        .collect()
+        let rows = query.query_map([], |row| row.get::<_, TaskId>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// How many times the Task's run was carried again since it last finished

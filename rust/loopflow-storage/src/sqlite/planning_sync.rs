@@ -101,7 +101,7 @@ pub(super) fn task_tracker_actions_in(
     let owners = statement
         .query_map([ids], |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, TaskId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
             ))
@@ -118,8 +118,8 @@ pub(super) fn task_tracker_actions_in(
     let project_actions = owned_actions(conn, "work_id", &project_ids, true)?;
     let mut open = HashMap::new();
     for (task, repo, project) in owners {
-        let mut actions = task_actions.remove(&task).unwrap_or_default();
-        actions.extend(own.remove(&task).unwrap_or_default());
+        let mut actions = task_actions.remove(task.as_str()).unwrap_or_default();
+        actions.extend(own.remove(task.as_str()).unwrap_or_default());
         if let Some(order) = project
             .as_ref()
             .and_then(|project| project_actions.get(project))
@@ -127,7 +127,7 @@ pub(super) fn task_tracker_actions_in(
             actions.extend(order.iter().cloned());
         }
         actions.sort_by_key(|a| a.seq);
-        open.insert(TaskId::from_raw(task), TrackerActions { repo, actions });
+        open.insert(task, TrackerActions { repo, actions });
     }
     Ok(open)
 }

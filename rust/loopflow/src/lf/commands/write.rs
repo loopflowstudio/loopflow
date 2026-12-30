@@ -24,7 +24,7 @@ use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
 };
-use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
 use loopflow_model::revisions::Revisions;
 use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
@@ -1357,7 +1357,7 @@ fn work_repository(work: &WorkId) -> anyhow::Result<PathBuf> {
     };
     let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
     Ok(store
-        .work_repository_path(Some(&TaskId::from_raw(work.as_str())), None)?
+        .work_repository_path(Some(work), None)?
         .ok_or_else(missing)?
         .into())
 }

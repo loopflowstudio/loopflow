@@ -41,7 +41,7 @@ impl TaskList {
 
     fn id(title: &str) -> TaskId {
         let key = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, title.as_bytes());
-        TaskId::from_raw(format!("task_{}", key.simple()))
+        TaskId::from_issue_uuid(key)
     }
 
     fn insert(&self, title: &str, days_since_closed: Option<i64>) -> String {
@@ -416,7 +416,7 @@ fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
             tasks
                 .store
                 .record_task_disposition(
-                    &TaskId::from_raw(id),
+                    &TaskId::parse(id).unwrap(),
                     Disposition {
                         planning_state: Some("completed".into()),
                         planning_completed: 1,

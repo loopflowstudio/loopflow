@@ -63,7 +63,7 @@ fn logs_in(
                 row.get::<_, Option<String>>(5)?,
                 row.get::<_, i64>(6)?,
                 row.get::<_, Option<String>>(7)?,
-                row.get::<_, String>(8)?,
+                row.get::<_, TaskId>(8)?,
                 row.get::<_, Option<String>>(9)?,
                 row.get::<_, Option<String>>(10)?,
                 row.get::<_, Option<i64>>(11)?,
@@ -86,7 +86,6 @@ fn logs_in(
             seen,
             order,
         ) = row?;
-        let task = TaskId::from_raw(task);
         logs.entry(task.clone())
             .or_default()
             .push(TaskOwnershipEntry {
@@ -298,10 +297,9 @@ pub(super) fn held_in(conn: &Connection, machine: &MachineId) -> StoreResult<Vec
              WHERE o.machine_id=?1 AND t.planning_state IS NOT 'completed' AND t.abandoned_at IS NULL
              ORDER BY o.task_id",
         )?;
-        let rows = statement.query_map([machine.as_str()], |row| row.get::<_, String>(0))?;
+        let rows = statement.query_map([machine.as_str()], |row| row.get::<_, TaskId>(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
-    let candidates: Vec<_> = candidates.into_iter().map(TaskId::from_raw).collect();
     let (_, mut ownerships) = ownerships_in(conn, &candidates)?;
     let mut held = Vec::new();
     for task in candidates {
@@ -1010,7 +1008,7 @@ pub(super) fn held_planning_scope_in(
             )],
             |row| {
                 Ok((
-                    TaskId::from_raw(row.get::<_, String>(0)?),
+                    row.get::<_, TaskId>(0)?,
                     (
                         RepositoryId::from_raw(row.get::<_, String>(1)?),
                         row.get(2)?,

@@ -126,7 +126,7 @@ fn task_creation_in(conn: &Connection, task: &TaskId) -> StoreResult<Option<NewT
         [task.as_str()],
         |row| {
             Ok(NewTask {
-                parent_task_id: row.get::<_, Option<String>>(5)?.map(TaskId::from_raw),
+                parent_task_id: row.get::<_, Option<TaskId>>(5)?,
                 due_date: row.get(3)?,
                 id: task.clone(),
                 project_id: row.get::<_, Option<String>>(0)?.map(ProjectId::from_raw),
@@ -169,13 +169,17 @@ pub(super) fn create_task_in(
         }
         (None, None) => (None, None),
     };
-    let parent = input
-        .parent_task_id
+    let parent_task_id = match &input.parent_task_id {
+        Some(id) if id.as_str() == input.repository_id.as_str() => None,
+        Some(id) => Some(id.clone()),
+        None => wave_id
+            .as_ref()
+            .map(|id| TaskId::parse(id.as_str()))
+            .transpose()?,
+    };
+    let parent = parent_task_id
         .as_ref()
-        .map(TaskId::as_str)
-        .or_else(|| wave_id.as_ref().map(WaveId::as_str))
-        .unwrap_or(input.repository_id.as_str());
-    let parent_task_id = (parent != input.repository_id.as_str()).then(|| TaskId::from_raw(parent));
+        .map_or(input.repository_id.as_str(), TaskId::as_str);
     let rank = super::planning_order::next_rank(conn, parent)?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
@@ -523,7 +527,7 @@ impl SqliteStore {
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
-                TaskId::from_raw(row.get::<_, String>(0)?),
+                row.get::<_, TaskId>(0)?,
                 PathBuf::from(row.get::<_, String>(1)?),
             ))
         })?;
@@ -857,14 +861,11 @@ impl SqliteStore {
         let snapshot = conn.savepoint()?;
         let ids = snapshot
             .prepare(BRANCH_TASK_IDS)?
-            .query_map([branch], |row| row.get::<_, String>(0))?
+            .query_map([branch], |row| row.get::<_, TaskId>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         match ids.as_slice() {
             [] => Ok(None),
-            [id] => task_on(
-                &snapshot,
-                &TaskId::parse(id).map_err(|error| StoreError::InvalidData(error.to_string()))?,
-            ),
+            [id] => task_on(&snapshot, id),
             _ => Err(StoreError::InvalidData(format!(
                 "branch {branch:?} belongs to multiple Tasks; use an issue ID"
             ))),
@@ -1416,7 +1417,7 @@ pub(super) fn tracker_states_in(
     ))?;
     let rows = statement.query_map(params![ids, allow_pending_membership], |row| {
         Ok((
-            TaskId::from_raw(row.get::<_, String>(0)?),
+            row.get::<_, TaskId>(0)?,
             row.get::<_, Option<i64>>(1)?,
             row.get::<_, bool>(2)?,
             row.get::<_, bool>(3)?,
@@ -1822,7 +1823,7 @@ fn task_candidates_in(
             ],
             |row| {
                 Ok((
-                    TaskId::from_raw(row.get::<_, String>(0)?),
+                    row.get::<_, TaskId>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
                 ))
@@ -1900,7 +1901,7 @@ pub(super) fn invalid_column(
 }
 
 fn map_task_row(conn: &Connection, row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
-    let id = TaskId::from_raw(row.get::<_, String>(0)?);
+    let id = row.get::<_, TaskId>(0)?;
     let identifier = short_task_id(conn, &id)
         .map_err(|error| invalid_column(0, error))?
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
@@ -1912,7 +1913,7 @@ fn map_listed_task_row(
     identifiers: &TaskIdentifiers,
     row: &rusqlite::Row<'_>,
 ) -> rusqlite::Result<Task> {
-    let id = TaskId::from_raw(row.get::<_, String>(0)?);
+    let id = row.get::<_, TaskId>(0)?;
     let identifier = identifiers
         .short(&id)
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
@@ -1942,7 +1943,7 @@ fn map_task_columns(
             .map_err(|error| invalid_column(10, error))?,
         wave_id: row.get(4)?,
         project_id: row.get::<_, Option<String>>(11)?.map(ProjectId::from_raw),
-        parent_task_id: row.get::<_, Option<String>>(22)?.map(TaskId::from_raw),
+        parent_task_id: row.get::<_, Option<TaskId>>(22)?,
         repository_id: loopflow_model::durable::RepositoryId::parse(&row.get::<_, String>(21)?)
             .map_err(|error| invalid_column(21, error))?,
         worktree: row.get::<_, Option<String>>(5)?.map(PathBuf::from),
@@ -1969,7 +1970,7 @@ fn map_task_tracker_cursor_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task
     let updated_at = OffsetDateTime::from_unix_timestamp(row.get::<_, i64>(6)?)
         .map_err(|error| invalid_column(6, error))?;
     Ok(TaskTrackerCursor {
-        task_id: TaskId::from_raw(row.get::<_, String>(0)?),
+        task_id: row.get::<_, TaskId>(0)?,
         last_revision: row.get(1)?,
         last_title: row.get(2)?,
         last_description: row.get(3)?,
@@ -1985,7 +1986,7 @@ pub(super) fn map_task_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Ta
         serde_json::from_str(&kind_json).map_err(|error| invalid_column(2, error))?;
     Ok(TaskEvent {
         id: row.get(0)?,
-        task_id: TaskId::from_raw(row.get::<_, String>(1)?),
+        task_id: row.get::<_, TaskId>(1)?,
         kind,
         created_at: crate::rows::unix_to_datetime(row.get(3)?),
     })
@@ -2273,11 +2274,11 @@ fn rehome_destination_in(conn: &Connection, parent: &TaskId) -> StoreResult<Opti
     // Parent links never form a cycle: `parent_refusal` refuses one.
     while let Some((ancestor, open)) = statement
         .query_row([current.as_str()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+            Ok((row.get::<_, TaskId>(0)?, row.get::<_, bool>(1)?))
         })
         .optional()?
     {
-        current = TaskId::from_raw(ancestor);
+        current = ancestor;
         if open {
             return task_on(conn, &current);
         }
@@ -2394,6 +2395,29 @@ mod local_planning_tests {
 
     use loopflow_model::durable::{ProjectId, TaskId};
     use loopflow_model::id::WaveId;
+
+    #[test]
+    fn task_list_rejects_a_malformed_saved_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repository = crate::test_fixture::repository(&store, "/invalid-id");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tasks(id,repository_id,issue_title,created_at,updated_at)
+             VALUES ('LOO-1',?1,'Invalid',1,1)",
+                [repository.as_str()],
+            )
+            .unwrap();
+        assert!(matches!(
+            store.list_tasks(None),
+            Err(crate::StoreError::Sqlite(
+                rusqlite::Error::FromSqlConversionFailure(..)
+            ))
+        ));
+    }
 
     #[test]
     fn task_list_keeps_labels_by_saved_id_not_normalized_uuid() {

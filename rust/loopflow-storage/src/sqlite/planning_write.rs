@@ -289,7 +289,9 @@ fn write_record(
         }
     }
     let previous_identifier = if table == "tasks" && columns.contains_key("issue_identifier") {
-        super::children::short_task_id(conn, &loopflow_model::durable::TaskId::from_raw(id))?
+        let task = loopflow_model::id::WorkId::parse(id)?;
+        let previous = super::children::short_task_id(conn, &task)?;
+        Some((task, previous))
     } else {
         None
     };
@@ -365,12 +367,8 @@ fn write_record(
     if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
         save_project_work(conn, id, &before, &columns, origin)?;
     }
-    if table == "tasks" && columns.contains_key("issue_identifier") {
-        super::sessions::repair_task_titles_in(
-            conn,
-            &loopflow_model::durable::TaskId::from_raw(id),
-            previous_identifier.as_deref(),
-        )?;
+    if let Some((task, previous)) = previous_identifier {
+        super::sessions::repair_task_titles_in(conn, &task, previous.as_deref())?;
     }
     if changed || created {
         if table == "work_memories" && !created {

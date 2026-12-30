@@ -54,7 +54,9 @@ mod canonical_tests {
         prefixed!(TaskPrId, "PR_");
         prefixed!(PrLandingId, "LANDING_");
         assert_eq!(
-            TaskId::from_raw("TASK_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").as_str(),
+            TaskId::parse("TASK_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+                .unwrap()
+                .as_str(),
             "task_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
         assert_eq!(

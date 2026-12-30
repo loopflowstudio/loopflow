@@ -143,7 +143,7 @@ impl SqliteStore {
             let tasks = query
                 .query_map(
                     [super::children::ids_json(linear_repos.iter().copied())],
-                    |row| Ok(TaskId::from_raw(row.get::<_, String>(0)?)),
+                    |row| row.get::<_, TaskId>(0),
                 )?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             super::task_ownership::reassert_in(&tx, &tasks, true, Some(TrackerKind::Linear))?;

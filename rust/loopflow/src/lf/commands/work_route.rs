@@ -529,8 +529,8 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
             || loopflow_model::id::WaveId::parse(&id).is_ok())
         && (overview
-            || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
-                && TaskPeer::resolve(&store, &TaskId::from_raw(&id))?.is_none()))
+            || (store.task_checkout(&work.id)?.is_none()
+                && TaskPeer::resolve(&store, &work.id)?.is_none()))
     {
         if !connects && cli.may_launch_agent() {
             cli.work = Some(id.clone());
@@ -948,7 +948,7 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     let (machine, repository, wave) = match scope {
         PrimaryScope::Named(id) => {
             let task = store
-                .task(&TaskId::from_raw(id.as_str()))?
+                .task(&id)?
                 .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
             (
                 loopflow_execution::store::placement::work_session_machine(store, &id)?,

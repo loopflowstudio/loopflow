@@ -156,7 +156,7 @@ fn ownership(worktree: &Path, registries: &[PathBuf]) -> Result<()> {
         let store = SqliteStore::open_read_only(registry, crate::store::token_key::encryption_key)
             .context("execution inspection unavailable")?;
         for owner in associated {
-            let task = loopflow_model::durable::TaskId::parse(&owner.task)?;
+            let task = owner.task;
             let blockers = crate::ops::task_execution::task_execution_blockers(&store, &task)
                 .context("execution inspection unavailable")?;
             if !blockers.is_empty() {

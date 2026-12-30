@@ -220,7 +220,7 @@ fn owned(label: &str, expires_at: Option<OffsetDateTime>, tasks: &[&str]) -> Poo
             expires_at,
             slots: 1,
         },
-        tasks: tasks.iter().map(|t| TaskId::from_raw(*t)).collect(),
+        tasks: tasks.iter().map(|t| TaskId::parse(t).unwrap()).collect(),
     }
 }
 
@@ -278,7 +278,7 @@ fn a_pool_refuses_when_off_empty_or_busy_and_names_why() {
     assert!(free_machine(&lab(false), &busy, now()).is_ok());
     busy[1]
         .tasks
-        .push(TaskId::from_raw("task_00000000000000000000000000000002"));
+        .push(TaskId::parse("task_00000000000000000000000000000002").unwrap());
     assert!(free_machine(&lab(false), &busy, now())
         .unwrap_err()
         .to_string()

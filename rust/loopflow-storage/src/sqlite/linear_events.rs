@@ -576,7 +576,7 @@ fn put_item(
                 "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
              WHERE t.external_issue_id=?1 AND r.repo=?2",
                 params![item.id, repo],
-                |row| row.get::<_, String>(0).map(TaskId::from_raw),
+                |row| row.get::<_, TaskId>(0),
             )
             .optional()?;
         if let Some(task) = task {
@@ -783,7 +783,7 @@ fn apply_items(
     let observations = query
         .query_map(params![repo, tracker, item_ids], |row| {
             Ok((
-                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<TaskId>>(0)?,
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<String>>(4)?,
@@ -818,13 +818,11 @@ fn apply_items(
     let mut applied = Vec::new();
     for (existing, observed_at, external, revision, project, mut edits, disposition) in observations
     {
-        let id = existing.as_ref().map_or_else(
-            || loopflow_model::durable::TaskId::from_issue(&external),
-            loopflow_model::durable::TaskId::from_raw,
-        );
+        let updating = existing.is_some();
+        let id = existing.unwrap_or_else(|| TaskId::from_issue(&external));
         edits.push(Edit::Disposition(disposition.clone()));
         edits.push(Edit::TaskProject(project));
-        if existing.is_some() {
+        if updating {
             let retired = tracker_actions::reconcile_in(
                 tx,
                 &tracker_actions::ActionOwner::Task(id.clone()),
@@ -839,7 +837,7 @@ fn apply_items(
             unreachable!("membership reconciliation preserves the field");
         };
         *project = project_handle.query_row([project.as_deref()], |row| row.get(0))?;
-        if existing.is_some() {
+        if updating {
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }
         planning_write::create(
@@ -852,7 +850,7 @@ fn apply_items(
             "UPDATE tasks SET pm_snapshot_synced_at=?2 WHERE id=?1",
             params![id.as_str(), observed_at],
         )?;
-        if existing.is_some() && tracker == "linear" && !matches!(read, IssueRead::TeamDelta) {
+        if updating && tracker == "linear" && !matches!(read, IssueRead::TeamDelta) {
             applied.push(id);
         }
     }
@@ -910,7 +908,7 @@ fn observe_placement(
     let placements = query
         .query_map(params![repo, tracker, item_ids], |row| {
             Ok(Placement {
-                work: loopflow_model::durable::TaskId::from_raw(row.get::<_, String>(0)?),
+                work: row.get::<_, TaskId>(0)?,
                 held_parent: row.get(1)?,
                 observed_parent: row.get::<_, bool>(4)?.then(|| row.get(2)).transpose()?,
                 revision: row.get(3)?,
@@ -1074,7 +1072,7 @@ mod tests {
         use uuid::Uuid;
 
         for tracker in [Linear, Asana] {
-            for task in [TaskId::new(), TaskId::from(Uuid::new_v4())] {
+            for task in [TaskId::new(), TaskId::from_issue_uuid(Uuid::new_v4())] {
                 let dir = tempfile::tempdir().unwrap();
                 let sender = crate::test_fixture::open(&dir.path().join("sender")).unwrap();
                 let receiver = crate::test_fixture::open(&dir.path().join("receiver")).unwrap();
@@ -1496,7 +1494,7 @@ mod tests {
             listed
                 .into_iter()
                 .filter(|row| row.work.short_name.is_none())
-                .map(|row| TaskId::from_raw(row.work.id.as_str()))
+                .map(|row| row.work.id.clone())
                 .collect::<std::collections::HashSet<_>>(),
             [parent.id.clone(), child.id.clone()].into_iter().collect()
         );
@@ -1624,7 +1622,7 @@ mod tests {
                 .all(|action| action.subject.as_deref() != Some("project_name")));
             let queued = |id: &WorkId| {
                 store
-                    .tracker_actions_for(&ActionOwner::Task(TaskId::from_raw(id.as_str())))
+                    .tracker_actions_for(&ActionOwner::Task(id.clone()))
                     .unwrap()
                     .into_iter()
                     .filter(|a| {
@@ -1933,7 +1931,7 @@ mod tests {
         use crate::planning_sync::TrackerKind::Linear;
         use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
         use crate::test_fixture::{bind_repository, exchange, open, repository};
-        use loopflow_model::{durable::TaskId, id::WorkId, plan::PlanField};
+        use loopflow_model::{id::WorkId, plan::PlanField};
 
         let dir = tempfile::tempdir().unwrap();
         let hub = open(&dir.path().join("hub")).unwrap();
@@ -1960,9 +1958,7 @@ mod tests {
             |title: &str| {
                 hub.save_work(&id, &[PlanField::Title(Some(title.into()))], Some(Linear))
                     .unwrap();
-                let actions = hub
-                    .task_tracker_actions(&TaskId::from_raw(id.as_str()))
-                    .unwrap();
+                let actions = hub.task_tracker_actions(&id).unwrap();
                 assert!(actions.actions.iter().any(|a| a.owner_id == id.as_str()
                     && a.subject.as_deref() == Some("project_summary")));
                 hub.tracker_actions_for(&ActionOwner::Project(id.clone()))

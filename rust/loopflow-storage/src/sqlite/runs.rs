@@ -337,13 +337,11 @@ pub(super) fn waiting_checkpoints_in(
     let mut rows = query.query(rusqlite::params_from_iter(run_ids))?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
-        let work: String = row.get(2)?;
-        let work_id =
-            WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let work_id: WorkId = row.get(2)?;
         let checkpoint = RecordedCheckpoint {
             page_path: row.get(5)?,
             generation: row.get(1)?,
-            addressee: addressee_in(conn, &TaskId::from_raw(work))?,
+            addressee: addressee_in(conn, &work_id)?,
             answer: None,
         };
         waiting.push(checkpoint.into_checkpoint(
@@ -578,7 +576,7 @@ fn read_header(
         )?
         .query_row([run_id.as_str()], |row| {
             Ok((
-                row.get::<_, Option<String>>(0)?.map(TaskId::from_raw),
+                row.get::<_, Option<TaskId>>(0)?,
                 row.get::<_, Option<String>>(1)?.map(WorkspaceId::from_raw),
                 row.get::<_, String>(2)?,
                 row.get::<_, bool>(3)?,
@@ -838,7 +836,7 @@ fn checkpoint_in(
                 Ok((
                     row.get::<_, Option<i64>>(0)?,
                     row.get(1)?,
-                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<TaskId>>(2)?,
                     row.get::<_, Option<LfProcessId>>(3)?,
                     stop,
                     answer,
@@ -849,7 +847,7 @@ fn checkpoint_in(
     else {
         return Err(StoreError::NotFound);
     };
-    if work.is_some_and(|work| Some(work.as_str()) != task.as_deref()) {
+    if work.is_some_and(|work| Some(work) != task.as_ref()) {
         return Err(StoreError::NotFound);
     }
     let Some(stop) = stop else {
@@ -869,7 +867,7 @@ fn checkpoint_in(
         .ok_or_else(|| stale(step))?;
     let task = task.ok_or_else(|| stale(step))?;
     Ok(CheckpointReading::Waiting {
-        task: TaskId::from_raw(task),
+        task,
         run_id,
         arrival,
         generation: stop as u64,

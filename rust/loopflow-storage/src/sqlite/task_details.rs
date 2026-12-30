@@ -71,7 +71,7 @@ impl SqliteStore {
             &json,
             |row| {
                 let cleanup = PauseCleanup { worker_session: row.get(2)? };
-                Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, bool>(1)?.then_some(cleanup)))
+                Ok((row.get::<_, TaskId>(0)?, row.get::<_, bool>(1)?.then_some(cleanup)))
             },
         )?;
         let (local, ownership) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
@@ -112,7 +112,7 @@ impl SqliteStore {
             )?;
             let mut rows = query.query(params![&json, need_graph])?;
             while let Some(row) = rows.next()? {
-                let id = TaskId::from_raw(row.get::<_, String>(0)?);
+                let id = row.get::<_, TaskId>(0)?;
                 graph_names.insert(id.clone(), row.get::<_, String>(1)?);
                 let step: String = row.get(2)?;
                 let run_start: Option<String> = row.get(3)?;
@@ -150,7 +150,7 @@ impl SqliteStore {
                     super::children::open_task_children_where()
                 ),
                 &json,
-                |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, u32>(1)?)),
+                |row| Ok((row.get::<_, TaskId>(0)?, row.get::<_, u32>(1)?)),
             )?,
             active_prs: keyed(
                 &snapshot,
@@ -159,7 +159,7 @@ impl SqliteStore {
                 ),
                 &json,
                 |row| {
-                    let pr = map_task_pr_row(row)?;
+                    let pr: TaskPr = map_task_pr_row(row)?;
                     Ok((pr.task_id.clone(), pr))
                 },
             )?,
@@ -171,7 +171,7 @@ impl SqliteStore {
                 ),
                 &json,
                 |row| {
-                    let pr = map_task_pr_row(row)?;
+                    let pr: TaskPr = map_task_pr_row(row)?;
                     Ok((pr.id.clone(), pr))
                 },
             )?,
@@ -180,7 +180,7 @@ impl SqliteStore {
                 "SELECT work_id,COALESCE(completion_error,'Completion requested') FROM work_local
                  WHERE completion_request IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
                 &json,
-                |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, String>(1)?)),
+                |row| Ok((row.get::<_, TaskId>(0)?, row.get::<_, String>(1)?)),
             )?,
             links: keyed(
                 &snapshot,
@@ -193,7 +193,7 @@ impl SqliteStore {
                         .map(serde_json::from_str)
                         .transpose()
                         .map_err(|error| super::children::invalid_column(2, error))?;
-                    Ok((TaskId::from_raw(row.get::<_, String>(0)?), TaskPlanLinks {
+                    Ok((row.get::<_, TaskId>(0)?, TaskPlanLinks {
                         issue_url: row.get(1)?,
                         pull_request,
                     }))
@@ -243,7 +243,7 @@ fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, Au
     let mut rows = statement.query([ids])?;
     let mut marks = HashMap::new();
     while let Some(row) = rows.next()? {
-        marks.insert(TaskId::from_raw(row.get::<_, String>(0)?), Auto::read(row)?);
+        marks.insert(row.get::<_, TaskId>(0)?, Auto::read(row)?);
     }
     Ok(marks)
 }
@@ -267,10 +267,7 @@ pub(super) fn states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<Tas
         super::durable::task_state_sql("t")
     );
     let labels = keyed(conn, &sql, ids, |row| {
-        Ok((
-            TaskId::from_raw(row.get::<_, String>(0)?),
-            row.get::<_, String>(1)?,
-        ))
+        Ok((row.get::<_, TaskId>(0)?, row.get::<_, String>(1)?))
     })?;
     labels
         .into_iter()

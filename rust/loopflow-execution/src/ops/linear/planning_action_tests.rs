@@ -321,14 +321,12 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         .unwrap();
         let [queued, arrived, moving, moved, retry] =
             ["Queued", "Arrived", "Moving", "Moved", "Retry"].map(|title| {
-                TaskId::from_raw(
-                    conn.query_row(
-                        "SELECT id FROM tasks WHERE issue_title=?1",
-                        [title],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .unwrap(),
+                conn.query_row(
+                    "SELECT id FROM tasks WHERE issue_title=?1",
+                    [title],
+                    |row| row.get::<_, TaskId>(0),
                 )
+                .unwrap()
             });
         upgrade_from_migration(&observers(), &build(), &conn, "remove_chapters");
         drop(conn);

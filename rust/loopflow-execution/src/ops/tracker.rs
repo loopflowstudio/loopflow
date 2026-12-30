@@ -320,7 +320,7 @@ pub fn sync_work(repo: &Path, issue: &str) -> OpsResult<String> {
         let id = work.id;
         let task = store
             .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+            .task(&id)
             .map_err(message)?
             .ok_or_else(|| message("Task is missing"))?;
         let owns_project = store
@@ -839,7 +839,7 @@ pub(crate) async fn remote_parent(
     let Some(parent) = parent else {
         return Ok(None);
     };
-    let parent = loopflow_model::durable::TaskId::from_raw(parent);
+    let parent = loopflow_model::id::WorkId::parse(parent).map_err(message)?;
     Ok(store
         .get_task(&parent)
         .await
@@ -1135,7 +1135,7 @@ mod tests {
     /// here keeps its ID, and its notes, on every other Machine.
     #[test]
     fn a_created_task_imports_under_its_own_id() {
-        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
+        for task in [TaskId::new(), TaskId::from_issue_uuid(uuid::Uuid::new_v4())] {
             assert_eq!(
                 TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
                 task

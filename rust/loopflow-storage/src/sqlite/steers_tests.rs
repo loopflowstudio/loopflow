@@ -22,6 +22,7 @@ fn read(store: &SqliteStore, adapter: &SteerAdapter, thread: &str) -> Vec<Steer>
     steers
 }
 
+const TASK: &str = "task_00000000000040008000000000000001";
 const CLEAR: NativeBoundary<'static> = NativeBoundary::Select { source: "clear" };
 
 /// The retention of a held terminal after `setup` changes its store.
@@ -574,14 +575,14 @@ fn a_session_anywhere_inside_a_task_checkout_gets_its_steers() {
         .execute_batch(&format!(
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
             INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
-            VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-            INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','{}',(SELECT repository_id FROM tasks WHERE id='task'));",
+            VALUES('repo_00000000000040008000000000000001','{TASK}','T-1',1);
+            INSERT INTO workspaces(work_id,path,repo_id) VALUES('{TASK}','{}',(SELECT repository_id FROM tasks WHERE id='{TASK}'));",
             work.join("task").display()
         ))
         .unwrap();
     save_in(
         &store.conn.lock().unwrap(),
-        ("task", "task"),
+        ("task", TASK),
         "task",
         "1",
         &Author::Named("Author".into()),
@@ -888,11 +889,11 @@ fn task_with_primary(store: &SqliteStore, primary: &str, worker: &str) {
         .execute_batch(&format!(
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
             INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
-            VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-            INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
-            INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','{primary}');
-            INSERT INTO work_local(work_id,open_at) VALUES('task',1);
-            UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=1 WHERE id IN ('{primary}','{worker}');"
+            VALUES('repo_00000000000040008000000000000001','{TASK}','T-1',1);
+            INSERT INTO workspaces(work_id,path,repo_id) VALUES('{TASK}','/task',(SELECT repository_id FROM tasks WHERE id='{TASK}'));
+            INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{TASK}','{primary}');
+            INSERT INTO work_local(work_id,open_at) VALUES('{TASK}',1);
+            UPDATE agent_sessions SET cwd='/task',task_id='{TASK}',interactive=1 WHERE id IN ('{primary}','{worker}');"
         ))
         .unwrap();
 }
@@ -919,7 +920,7 @@ fn a_task_steer_skips_its_sender_without_claiming_or_waking_it() {
     };
     let steer = save_in(
         &store.conn.lock().unwrap(),
-        ("task", "task"),
+        ("task", TASK),
         "comment:1",
         "local",
         &Author::User,
@@ -1085,7 +1086,7 @@ fn a_passive_update_needs_an_actionable_steer_to_wake_work_sessions() {
     let save = |source, revision, body| {
         save_in(
             &store.conn.lock().unwrap(),
-            ("task", "task"),
+            ("task", TASK),
             source,
             revision,
             &Author::Named("Fixture".into()),
@@ -1219,7 +1220,7 @@ fn each_steer_wakes_the_session_it_names_once() {
         let conn = store.conn.lock().unwrap();
         save_in(
             &conn,
-            ("task", "task"),
+            ("task", TASK),
             "task",
             "1",
             &Author::Named("Author".into()),
@@ -1228,7 +1229,7 @@ fn each_steer_wakes_the_session_it_names_once() {
         .unwrap();
         save_in(
             &conn,
-            ("task", "task"),
+            ("task", TASK),
             "update:-:pr",
             "1",
             &Author::Named("Loopflow".into()),
@@ -1264,7 +1265,7 @@ fn each_steer_wakes_the_session_it_names_once() {
         let conn = store.conn.lock().unwrap();
         save_in(
             &conn,
-            ("task", "task"),
+            ("task", TASK),
             "task-2",
             "1",
             &Author::Named("Author".into()),
@@ -1279,15 +1280,15 @@ fn each_steer_wakes_the_session_it_names_once() {
 fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
     let (_home, store, _adapter) = fixture();
     task_with_primary(&store, "primary", "worker");
-    let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
-    exec(
+    let exec = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+    exec(&format!(
         "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at)
-         VALUES('fixture-run','fixture','{}','task',1);",
-    );
+         VALUES('fixture-run','fixture','{{}}','{TASK}',1);",
+    ));
     let direction = |source| {
         save_in(
             &store.conn.lock().unwrap(),
-            ("task", "task"),
+            ("task", TASK),
             source,
             "1",
             &Author::Named("Author".into()),
@@ -1344,22 +1345,23 @@ fn an_unopened_primary_leaves_task_direction_to_a_live_run() {
 
 #[test]
 fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
+    const PARENT: &str = "task_00000000000040008000000000000002";
     let (_home, store, adapter) = fixture();
     task_with_primary(&store, &adapter.session, "worker");
     store.test_session("parent", &crate::session_record::new_artifact_key());
-    let exec = |sql| store.conn.lock().unwrap().execute_batch(sql).unwrap();
-    exec(
-        "INSERT INTO tasks(id,issue_identifier,created_at) VALUES('parent','T-2',1);
-         UPDATE tasks SET parent_task_id='parent' WHERE id='task';
-         INSERT INTO task_primary_sessions(task_id,session_id) VALUES('parent','parent');
+    let exec = |sql: &str| store.conn.lock().unwrap().execute_batch(sql).unwrap();
+    exec(&format!(
+        "INSERT INTO tasks(id,issue_identifier,created_at) VALUES('{PARENT}','T-2',1);
+         UPDATE tasks SET parent_task_id='{PARENT}' WHERE id='{TASK}';
+         INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{PARENT}','parent');
          UPDATE agent_sessions SET interactive=1 WHERE id='parent';
          UPDATE agent_sessions SET interactive=0 WHERE id='worker';
-         UPDATE work_local SET open_at=NULL WHERE work_id='task';",
-    );
+         UPDATE work_local SET open_at=NULL WHERE work_id='{TASK}';",
+    ));
     let direction = |source| {
         save_in(
             &store.conn.lock().unwrap(),
-            ("task", "task"),
+            ("task", TASK),
             source,
             "1",
             &Author::Named("Author".into()),
@@ -1385,13 +1387,15 @@ fn unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open() {
     };
 
     check(direction("Closed standalone"));
-    exec("INSERT INTO work_local(work_id,open_at) VALUES('parent',1);");
+    exec(&format!(
+        "INSERT INTO work_local(work_id,open_at) VALUES('{PARENT}',1);"
+    ));
     check(direction("Closed child"));
-    exec(
-        "UPDATE work_local SET open_at=1 WHERE work_id='task';
+    exec(&format!(
+        "UPDATE work_local SET open_at=1 WHERE work_id='{TASK}';
          INSERT INTO task_auto(task_id,state,set_at,set_by)
-         VALUES('task','on',1,'{\"kind\":\"person\"}');",
-    );
+         VALUES('{TASK}','on',1,'{{\"kind\":\"person\"}}');",
+    ));
     check(direction("On auto"));
 
     store
@@ -1422,7 +1426,7 @@ fn a_steer_its_start_would_not_take_starts_nothing() {
         ] {
             save_in(
                 &conn,
-                ("task", "task"),
+                ("task", TASK),
                 source,
                 revision,
                 &Author::Named("Author".into()),
@@ -1454,7 +1458,7 @@ fn a_starting_conversation_takes_its_steers_when_one_names_it() {
         let conn = store.conn.lock().unwrap();
         save_in(
             &conn,
-            ("task", "task"),
+            ("task", TASK),
             "task",
             "1",
             &Author::Named("Author".into()),
@@ -1499,7 +1503,7 @@ fn a_task_steer_the_conversation_read_still_reaches_the_next_worker() {
         let conn = store.conn.lock().unwrap();
         save_in(
             &conn,
-            ("task", "task"),
+            ("task", TASK),
             "task",
             "1",
             &Author::Named("Author".into()),
@@ -1515,9 +1519,9 @@ fn a_task_steer_the_conversation_read_still_reaches_the_next_worker() {
             .lock()
             .unwrap()
             .execute(
-                "UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=?2,
+                "UPDATE agent_sessions SET cwd='/task',task_id=?3,interactive=?2,
                  created_at=(SELECT MAX(created_at)+1 FROM steers) WHERE id=?1",
-                params![session, interactive],
+                params![session, interactive, TASK],
             )
             .unwrap();
     }
@@ -1730,18 +1734,18 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
     {
         let conn = store.conn.lock().unwrap();
         capture_as_graph_step(&conn, "worker");
-        conn.execute_batch(
+        conn.execute_batch(&format!(
             "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
                WHERE id='worker';
              UPDATE agent_sessions SET title='T-1 conversation' WHERE id='primary';
              INSERT INTO runs(task_id,graph,step,updated_at)
-               VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);",
-        )
+               VALUES('{TASK}','{{\"name\":\"code\",\"steps\":[]}}','start',1);",
+        ))
         .unwrap();
     }
     let steer = save_in(
         &store.conn.lock().unwrap(),
-        ("task", "task"),
+        ("task", TASK),
         "task",
         "1",
         &Author::Named("Author".into()),

@@ -183,7 +183,7 @@ impl SqliteStore {
             members = super::task_work::session_in_task("h", "tw.id"),
         ))?;
         let tasks = query
-            .query_map([], |r| Ok(TaskId::from_raw(r.get::<_, String>(0)?)))?
+            .query_map([], |r| r.get::<_, TaskId>(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(tasks)
     }
@@ -264,7 +264,7 @@ impl SqliteStore {
                 [task.as_str()],
                 |r| {
                     Ok(TaskRetirement {
-                        task_id: TaskId::from_raw(r.get::<_, String>(0)?),
+                        task_id: r.get::<_, TaskId>(0)?,
                         completion: r.get(1)?,
                         checkout: r.get(2)?,
                         branch: r.get(3)?,
@@ -345,7 +345,7 @@ fn viewer_retirements(
     let tasks = query
         .query_map(
             params![terminal, absent_since, WORKSPACE_GRACE, reason],
-            |r| Ok(TaskId::from_raw(r.get::<_, String>(0)?)),
+            |r| r.get::<_, TaskId>(0),
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(tasks)

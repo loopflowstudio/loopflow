@@ -247,7 +247,7 @@ impl TrackerAction {
             let target = self.value["target"].as_str()?;
             return Some(TaskLink::Relation {
                 id: id.to_owned(),
-                target: TaskId::from_raw(target),
+                target: TaskId::parse(target).ok()?,
             });
         }
         subject.strip_prefix(PR).map(|url| TaskLink::Pr {
@@ -335,14 +335,14 @@ pub(super) const IN_REPO: &str =
 /// A row and its owner; the action is `Err` for a kind a later lf wrote.
 pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, ActionOwner>> {
     let wave: Option<String> = row.get(2)?;
-    let task: Option<String> = row.get(4)?;
+    let task: Option<TaskId> = row.get(4)?;
     let owner = match (wave, task) {
         (Some(id), None) => ActionOwner::Wave(
             WaveId::parse(&id)
                 .map_err(|_| StoreError::InvalidData(format!("invalid Wave id {id}")))?,
         ),
         (None, None) => ActionOwner::Project(row.get(3)?),
-        (None, Some(id)) => ActionOwner::Task(TaskId::from_raw(id)),
+        (None, Some(id)) => ActionOwner::Task(id),
         _ => {
             return Err(StoreError::InvalidData(
                 "tracker action has no single owner".into(),
@@ -467,7 +467,7 @@ pub(crate) fn enqueue_change(
         return Ok(());
     };
     let (owner, subject) = match table {
-        "tasks" => (ActionOwner::Task(TaskId::from_raw(id)), None),
+        "tasks" => (ActionOwner::Task(TaskId::parse(id)?), None),
         "projects" => {
             let work = conn.query_row("SELECT wave_id FROM projects WHERE id=?1", [id], |row| {
                 row.get(0)
@@ -476,12 +476,12 @@ pub(crate) fn enqueue_change(
         }
         // A comment goes out on its Task, behind the Task's creation.
         "task_comments" => {
-            let task: String = conn.query_row(
+            let task: TaskId = conn.query_row(
                 "SELECT task_id FROM task_comments WHERE id=?1",
                 [id],
                 |row| row.get(0),
             )?;
-            (ActionOwner::Task(TaskId::from_raw(task)), Some(id))
+            (ActionOwner::Task(task), Some(id))
         }
         _ => return Ok(()),
     };
@@ -880,11 +880,11 @@ pub(super) fn queue_membership(
     let ids = query
         .query_map(
             params![root, tracker.as_str(), destination, include_root],
-            |row| row.get::<_, String>(0),
+            |row| row.get::<_, TaskId>(0),
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in ids {
-        let owner = ActionOwner::Task(TaskId::from_raw(id));
+        let owner = ActionOwner::Task(id);
         if owner_tracker(conn, &owner)? == Some(tracker) {
             let value = project_move(conn, owner.id(), tracker)?;
             enqueue_bound(
@@ -1067,7 +1067,7 @@ pub(crate) fn attach_in(
     let Ok(uuid) = uuid::Uuid::parse_str(external) else {
         return Ok(());
     };
-    let task = TaskId::from(uuid);
+    let task = TaskId::from_issue_uuid(uuid);
     // A delayed response can arrive after a newer read. Bind against the
     // accepted tracker item even when its Project is outside this inventory.
     let created: Option<(String, Option<String>)> = conn
@@ -1146,7 +1146,7 @@ fn uncreated(
          AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')",
     ))?;
     let rows = query.query_map(params![value, tracker.as_str()], |row| {
-        Ok(TaskId::from_raw(row.get::<_, String>(0)?))
+        row.get::<_, TaskId>(0)
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -1163,7 +1163,7 @@ pub(crate) fn queue_pr_link(
     if previous.is_some_and(|old| old.same_publication(pr)) {
         return Ok(());
     }
-    let owner = ActionOwner::Task(TaskId::from_raw(task));
+    let owner = ActionOwner::Task(TaskId::parse(task)?);
     let tracker = match tracker {
         Some(tracker) => tracker,
         None => match owner_tracker(conn, &owner)? {

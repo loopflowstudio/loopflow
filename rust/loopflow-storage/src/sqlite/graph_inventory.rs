@@ -93,12 +93,7 @@ pub(super) fn graphs_in(
                 name: row.get("graph")?,
                 compiled: serde_json::from_str(&row.get::<_, String>("compiled")?)?,
                 caller_session: row.get("caller_session_id")?,
-                task_id: row
-                    .get::<_, Option<String>>("task_id")?
-                    .as_deref()
-                    .map(TaskId::parse)
-                    .transpose()
-                    .map_err(invalid)?,
+                task_id: row.get("task_id")?,
                 parked: row.get("parked")?,
                 waiting_at_breakpoint: row.get("waiting_at_breakpoint")?,
                 continued_by: row.get("continued_by")?,
@@ -226,7 +221,7 @@ fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, 
         )?
         .query_map([ids], |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, TaskId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
             ))
@@ -242,10 +237,7 @@ fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, 
                 Some(Err(error)) => return Err(invalid(error)),
                 _ => None,
             };
-            Ok((
-                TaskId::parse(&task).map_err(invalid)?,
-                UnrunGraph { graph, stopped },
-            ))
+            Ok((task, UnrunGraph { graph, stopped }))
         })
         .collect()
 }
@@ -402,11 +394,11 @@ impl SqliteStore {
                      JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
                      WHERE gs.lf_process_id=?1 AND g.task_id IS NOT NULL",
                     [&step],
-                    |row| row.get::<_, String>(0),
+                    |row| row.get::<_, TaskId>(0),
                 )
                 .optional()?;
             if let Some(task) = task {
-                tasks.insert(TaskId::parse(&task).map_err(invalid)?);
+                tasks.insert(task);
             }
         }
         Ok(tasks)
@@ -838,13 +830,12 @@ impl SqliteStore {
         ))?;
         for row in query.query_map([&ids], |row| {
             Ok((
-                row.get::<_, String>(7)?,
+                row.get::<_, TaskId>(7)?,
                 read_run(row)?,
                 row.get::<_, String>(8)?,
             ))
         })? {
             let (task, run, run_id) = row?;
-            let task = TaskId::parse(&task).map_err(invalid)?;
             let children = active_steps
                 .get(&RunId::from_raw(run_id))
                 .cloned()
@@ -863,9 +854,8 @@ impl SqliteStore {
              AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
         )?;
         let tasks_with_carrier_records = carriers
-            .query_map([&ids], |row| row.get::<_, String>(0))?
-            .map(|id| TaskId::parse(&id?).map_err(invalid))
-            .collect::<StoreResult<_>>()?;
+            .query_map([&ids], |row| row.get::<_, TaskId>(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(GraphExecutionFacts {
             open_graphs,
             unrun,

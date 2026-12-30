@@ -894,7 +894,7 @@ mod tests {
                 .create_task(&crate::work::task::NewTask {
                     parent_task_id: None,
                     repository_id,
-                    id: TaskId::from_raw("task_abcdef10000000000000000000000001"),
+                    id: TaskId::parse("task_abcdef10000000000000000000000001").unwrap(),
                     project_id: None,
                     title: "Plan by index".into(),
                     description: String::new(),

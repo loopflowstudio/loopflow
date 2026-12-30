@@ -402,11 +402,7 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreResult<LfSessi
             request: row.get(6)?,
             interactive: row.get(7)?,
             repo: row.get(8)?,
-            task_id: row
-                .get::<_, Option<String>>(9)?
-                .map(|id| crate::session_record::recorded_work_id(&id))
-                .transpose()
-                .map_err(invalid)?,
+            task_id: row.get(9)?,
             wave_id: row
                 .get::<_, Option<String>>(10)?
                 .map(|id| loopflow_model::id::WaveId::parse(&id))
@@ -746,11 +742,7 @@ fn read_summary(
     projection: &SessionProjection,
 ) -> rusqlite::Result<StoreResult<crate::session::SessionSummary>> {
     Ok((|| {
-        let task_id = row
-            .get::<_, Option<String>>(6)?
-            .map(|id| crate::session_record::recorded_work_id(&id))
-            .transpose()
-            .map_err(invalid)?;
+        let task_id = row.get::<_, Option<TaskId>>(6)?;
         let wave_id = row
             .get::<_, Option<String>>(7)?
             .map(|id| loopflow_model::id::WaveId::parse(&id))
@@ -838,7 +830,7 @@ fn read_summary(
                 Some(id) => Some(crate::session::SessionSummaryWorkspace {
                     id: WorkspaceId::from_raw(id),
                     path: row.get::<_, String>(54)?.into(),
-                    work_id: row.get::<_, Option<String>>(55)?.map(TaskId::from_raw),
+                    work_id: row.get::<_, Option<TaskId>>(55)?,
                 }),
                 None => None,
             },
@@ -1047,7 +1039,7 @@ fn ensure_primary_session_in(
         let released = conn
             .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
             .exists([work])?;
-        session.task_id = (!released).then(|| TaskId::from_raw(work.as_str()));
+        session.task_id = (!released).then(|| work.clone());
         session.wave_id = if released {
             Some(loopflow_model::id::WaveId::parse(work.as_str()).map_err(invalid)?)
         } else {
@@ -1126,7 +1118,7 @@ pub struct PendingInput {
     input: Option<String>,
     caller: Option<String>,
     started: i64,
-    task: Option<String>,
+    task: Option<TaskId>,
     wave: Option<String>,
     names: (Option<String>, Option<String>),
     current_input: Option<i64>,
@@ -1876,16 +1868,10 @@ impl SqliteStore {
             let mut inputs = Vec::new();
             let mut labels = std::collections::HashMap::new();
             while let Some(row) = rows.next()? {
-                let task: Option<String> = row.get(4)?;
+                let task: Option<TaskId> = row.get(4)?;
                 let task_identifier = task
                     .as_ref()
-                    .map(|id| {
-                        super::children::cached_short_task_id(
-                            &conn,
-                            &mut labels,
-                            &TaskId::from_raw(id),
-                        )
-                    })
+                    .map(|id| super::children::cached_short_task_id(&conn, &mut labels, id))
                     .transpose()?
                     .flatten();
                 inputs.push(PendingInput {
@@ -1984,11 +1970,7 @@ impl SqliteStore {
                 .map(crate::session_record::parse_artifact_key)
                 .transpose()
                 .map_err(invalid)?,
-            task_id: task
-                .as_deref()
-                .map(crate::session_record::recorded_work_id)
-                .transpose()
-                .map_err(invalid)?,
+            task_id: task,
             wave_id: wave
                 .as_deref()
                 .map(loopflow_model::id::WaveId::parse)
@@ -2183,9 +2165,7 @@ impl SqliteStore {
             return Ok(None);
         };
         match (kind.as_str(), scope) {
-            ("task", Some(task)) => Ok(Some(PrimaryScope::Task(
-                crate::session_record::recorded_work_id(&task).map_err(invalid)?,
-            ))),
+            ("task", Some(task)) => Ok(Some(PrimaryScope::Task(TaskId::parse(&task)?))),
             ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(
                 loopflow_model::id::WorkId::parse(&wave).map_err(invalid)?,
             ))),
@@ -2296,7 +2276,7 @@ impl SqliteStore {
         let mut binds = Vec::new();
         let mut labels = std::collections::HashMap::new();
         while let Some(row) = rows.next()? {
-            let task = TaskId::from_raw(row.get::<_, String>(2)?);
+            let task = row.get::<_, TaskId>(2)?;
             binds.push(crate::session::SessionBind {
                 session_id: row.get(0)?,
                 at: row.get(1)?,

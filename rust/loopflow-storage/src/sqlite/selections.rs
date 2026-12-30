@@ -56,7 +56,7 @@ impl SqliteStore {
             if lifecycle.is_terminal() {
                 continue;
             }
-            let id = TaskId::from_raw(row.get::<_, String>(0)?);
+            let id = row.get::<_, TaskId>(0)?;
             let task = WorkspaceTask {
                 id,
                 title: row.get(1)?,

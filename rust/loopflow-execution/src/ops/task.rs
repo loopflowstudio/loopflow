@@ -2134,9 +2134,7 @@ async fn file_task_in(
             match selected {
                 Some(work) => Some(
                     store
-                        .get_task(&loopflow_model::durable::TaskId::from_raw(
-                            work.id.to_string(),
-                        ))
+                        .get_task(&work.id)
                         .await
                         .map_err(task_error)?
                         .ok_or_else(|| task_error("parent Work is missing"))?,
@@ -2562,7 +2560,7 @@ pub fn repository_root_work(
         return Ok(None);
     }
     Ok(store
-        .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+        .task(&WorkId::parse(id.as_str()).map_err(task_error)?)
         .map_err(task_error)?
         .filter(|task| task.id.as_str() == task.repository_id.as_str()))
 }

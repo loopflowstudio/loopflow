@@ -16,7 +16,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use loopflow_model::contract::ConfigExplain;
-use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkSettings;
 
@@ -339,10 +338,9 @@ impl SelectedWork {
         }
         let (store, id) =
             selected.with_context(|| format!("Work {address:?} is not registered"))?;
-        let task = TaskId::from_raw(id.as_str());
         let lineage = store
-            .work_settings_for(&[&task])?
-            .remove(&task)
+            .work_settings_for(&[&id])?
+            .remove(&id)
             .with_context(|| format!("Work {id} is not registered"))?;
         let repository_id = lineage.iter().find_map(|work| work.repository_id.as_ref());
         let repository = match repository_id {

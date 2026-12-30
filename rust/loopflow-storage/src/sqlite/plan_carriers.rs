@@ -1412,7 +1412,7 @@ fn apply_records(
                         .iter()
                         .any(|field| matches!(field, PlanField::Assignee(_)))
                 {
-                    applied.assignees.push(TaskId::from_raw(id));
+                    applied.assignees.push(TaskId::parse(id)?);
                 }
                 if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
                     created.push(id);
@@ -1607,7 +1607,7 @@ fn comments_arrived(
             [id],
             |row| {
                 Ok((
-                    TaskId::from_raw(row.get::<_, String>(4)?),
+                    row.get::<_, TaskId>(4)?,
                     super::task_comments::read_comment(row)?,
                 ))
             },
@@ -2294,7 +2294,7 @@ mod tests {
         assert!(refused.is_empty(), "{refused:?}");
         exchange(&spoke, &hub);
         for store in [&hub, &spoke] {
-            let task = TaskId::from_raw(work_id);
+            let task = TaskId::parse(work_id).unwrap();
             assert_eq!(store.task(&task).unwrap().unwrap().title, "legacy Task");
             let thread = store.task_comment_thread(&task).unwrap().thread;
             assert_eq!(thread.comments.len(), comments.len());

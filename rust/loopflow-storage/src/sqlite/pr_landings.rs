@@ -69,7 +69,7 @@ fn map_landing(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrLanding> {
         pr_number: row.get::<_, i64>(2)? as u32,
         worktree: PathBuf::from(row.get::<_, String>(3)?),
         branch: row.get(4)?,
-        task_id: row.get::<_, Option<String>>(5)?.map(TaskId::from_raw),
+        task_id: row.get::<_, Option<TaskId>>(5)?,
         requested_head_sha: row.get(6)?,
         observed_head_sha: row.get(7)?,
         merge_commit: row.get(8)?,

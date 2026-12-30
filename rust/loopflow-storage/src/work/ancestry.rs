@@ -629,7 +629,7 @@ mod tests {
 
         assert_eq!(select("SYNC"), top);
         assert_eq!(select("platform/sync"), nested);
-        let scope = TaskId::from_raw(platform.as_str());
+        let scope = platform.clone();
         assert_eq!(
             store
                 .work_at_from(repo, "sync", Some(&scope))

@@ -209,10 +209,7 @@ pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
     if let Some(Some(path)) = named {
         return Ok(path);
     }
-    Ok(
-        super::children::short_task_id(conn, &TaskId::from_raw(id.as_str()))?
-            .unwrap_or_else(|| id.to_string()),
-    )
+    Ok(super::children::short_task_id(conn, id)?.unwrap_or_else(|| id.to_string()))
 }
 
 fn named_address() -> String {
@@ -238,11 +235,7 @@ fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
 fn read_work(conn: &Connection, row: &Row<'_>) -> StoreResult<WorkRow> {
     let identifier = match row.get::<_, Option<String>>(12)? {
         Some(address) => address,
-        None => super::children::shorten_task_label(
-            conn,
-            &TaskId::from_raw(row.get::<_, String>(0)?),
-            row.get(4)?,
-        )?,
+        None => super::children::shorten_task_label(conn, &row.get::<_, TaskId>(0)?, row.get(4)?)?,
     };
     Ok(work_row(row, identifier)?)
 }
@@ -365,7 +358,7 @@ impl SqliteStore {
                     {
                         let label = super::children::shorten_task_label(
                             &conn,
-                            &TaskId::from_raw(id.as_str()),
+                            id,
                             row.get("parent_label")?,
                         )?;
                         Some(ContextParent {
@@ -391,10 +384,7 @@ impl SqliteStore {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let ids: Vec<_> = rows
-            .iter()
-            .map(|(row, ..)| TaskId::from_raw(row.id.as_str()))
-            .collect();
+        let ids: Vec<_> = rows.iter().map(|(row, ..)| row.id.clone()).collect();
         let (local, mut owners) = super::task_ownership::ownerships_in(&conn, &ids)?;
         rows.into_iter()
             .zip(ids)
@@ -517,7 +507,6 @@ impl SqliteStore {
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let repo = super::plan_carriers::owner_repo(&transaction, "tasks", id.as_str())?
             .ok_or(StoreError::NotFound)?;
-        let task = TaskId::from_raw(id.as_str());
         if repo == super::plan_carriers::PERSONAL_CHANNEL {
             if rank.is_some() {
                 return Err(StoreError::InvalidData(
@@ -525,14 +514,13 @@ impl SqliteStore {
                 ));
             }
         } else {
-            let before =
-                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+            let before = super::children::task_on(&transaction, id)?.ok_or(StoreError::NotFound)?;
             super::children::require_task_not_deleted(&transaction, &before)?;
         }
         work_records::save_work(&transaction, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =
-                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+                super::children::task_on(&transaction, id)?.ok_or(StoreError::NotFound)?;
             super::planning_order::reorder_in(&transaction, &current, rank)?;
         }
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
@@ -674,7 +662,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let repo = "/repo";
         let repository_id = crate::test_fixture::repository(&store, repo);
-        let id = TaskId::from_raw("639e1319-b28b-42a1-9d97-ede612e870a2");
+        let id = TaskId::parse("639e1319-b28b-42a1-9d97-ede612e870a2").unwrap();
         let task = store
             .create_task(&NewTask {
                 id: id.clone(),
@@ -770,7 +758,7 @@ mod tests {
         for (id, terms) in cases {
             store
                 .create_task(&NewTask {
-                    id: TaskId::from_raw(id.as_str()),
+                    id: id.clone(),
                     repository_id: tracked.repository_id.clone(),
                     project_id: None,
                     parent_task_id: None,

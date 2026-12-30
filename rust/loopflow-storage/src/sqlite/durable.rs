@@ -35,10 +35,10 @@ impl SqliteStore {
             .query_row(
                 "SELECT id FROM tasks WHERE external_issue_id=?1",
                 [external_issue_id],
-                |row| row.get::<_, String>(0),
+                |row| row.get::<_, TaskId>(0),
             )
             .optional()?;
-        id.map(|id| super::children::short_task_id(&conn, &TaskId::from_raw(id)))
+        id.map(|id| super::children::short_task_id(&conn, &id))
             .transpose()
             .map(Option::flatten)
     }

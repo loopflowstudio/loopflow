@@ -34,7 +34,7 @@ fn map_incident_report_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CiIncide
         incident: CiIncident {
             identity: row.get(0)?,
             landing_id: row.get::<_, Option<String>>(1)?.map(PrLandingId::from_raw),
-            task_id: row.get::<_, Option<String>>(2)?.map(TaskId::from_raw),
+            task_id: row.get::<_, Option<TaskId>>(2)?,
             pr_id: row.get::<_, Option<String>>(3)?.map(TaskPrId::from_raw),
             repo: row.get(4)?,
             pr_number: row.get::<_, i64>(5)? as u32,

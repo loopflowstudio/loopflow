@@ -244,7 +244,7 @@ mod tests {
         for (steer, owner) in [
             (work(&task), json!(task)),
             (work(&wave), json!(wave)),
-            (work(&WorkId::parse(repo.as_str()).unwrap()), json!(repo)),
+            (work(&WorkId::from(&repo)), json!(repo)),
             (
                 SteerTarget::Session {
                     session_id: "session_test".into(),

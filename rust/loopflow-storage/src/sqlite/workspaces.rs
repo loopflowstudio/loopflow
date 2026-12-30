@@ -96,7 +96,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceRecord> {
     Ok(WorkspaceRecord {
         id: WorkspaceId::from_raw(r.get::<_, String>(0)?),
         work_id: r.get(1)?,
-        repo_id: RepositoryId::from_raw(r.get::<_, String>(2)?),
+        repo_id: r.get(2)?,
         path: PathBuf::from(r.get::<_, String>(3)?),
         branch: r.get(4)?,
         base_commit: r.get(5)?,

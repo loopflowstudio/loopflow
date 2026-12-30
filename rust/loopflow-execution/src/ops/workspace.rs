@@ -135,7 +135,7 @@ pub(super) fn project_with_repair(
     let workspace = Workspace {
         id: workspace.id,
         work_id: workspace.work_id,
-        repository: WorkId::parse(workspace.repo_id.as_str())?,
+        repository: WorkId::from(&workspace.repo_id),
         path: workspace.path.to_string_lossy().into_owned(),
         branch: workspace.branch,
         base_commit: workspace.base_commit,

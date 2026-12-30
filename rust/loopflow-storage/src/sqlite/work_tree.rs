@@ -128,9 +128,7 @@ fn work_row(row: &Row<'_>, id: WorkId, identifier: String) -> rusqlite::Result<W
         ended_at: row.get(7)?,
         pinned: row.get(8)?,
         end_reason: row.get(9)?,
-        repository_id: row
-            .get::<_, Option<String>>(10)?
-            .map(RepositoryId::from_raw),
+        repository_id: row.get(10)?,
         area_id: row.get(11)?,
     })
 }
@@ -147,9 +145,7 @@ pub(super) fn selected(
         Some(address) => select_in(conn, &root, &WorkSelector::parse(address))?
             .map(Some)
             .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}"))),
-        None => WorkId::parse(root.as_str())
-            .map(Some)
-            .map_err(|error| StoreError::InvalidData(error.to_string())),
+        None => Ok(Some(root.into())),
     }
 }
 

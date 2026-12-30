@@ -237,7 +237,7 @@ mod tests {
             ledger.home().to_str().unwrap(),
         )
         .unwrap();
-        let root = WorkId::parse(repo.as_str()).unwrap();
+        let root = WorkId::from(&repo);
         let store = crate::store::Store { sqlite };
         assert!(crate::runtime::block_on(store.get_task(&root))
             .unwrap()

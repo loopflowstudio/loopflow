@@ -24,7 +24,8 @@ prefixed_uuid_id!(
     RentalId,
     "rent_",
     DurableDataError,
-    DurableDataError::InvalidId
+    DurableDataError::InvalidId,
+    lenient
 );
 
 /// How long a rented machine lasts when its on-demand names no other window.

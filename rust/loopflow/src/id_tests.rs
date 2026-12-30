@@ -1,6 +1,6 @@
 mod canonical_tests {
     use loopflow_execution::linear::LinearIssueId;
-    use loopflow_model::durable::{MachineId, ProjectId};
+    use loopflow_model::durable::{MachineId, ProjectId, RepositoryId};
     use loopflow_model::id::{
         AgentProcessId, AgentSessionId, AttachmentToken, LfSessionId, WaveId, WorkId, WorkSelector,
     };
@@ -49,6 +49,7 @@ mod canonical_tests {
             }};
         }
         prefixed!(WorkId, "TASK_");
+        prefixed!(RepositoryId, "REPO_");
         prefixed!(ProjectId, "PROJ_");
         prefixed!(MachineId, "HOME_");
         prefixed!(TaskPrId, "PR_");
@@ -93,6 +94,7 @@ mod canonical_tests {
         assert_eq!(ticket.external_identifier, "LOO-506");
         assert_eq!(ticket.external_id, "lOo-506");
         let opaque = WorkSelector::parse("issue-1");
+        assert!(opaque.exact_id.is_none());
         assert!(opaque.matches("issue-1"));
         assert_eq!(opaque.external_id, "issue-1");
         let task = WorkSelector::parse("TASK_ABCDEF");

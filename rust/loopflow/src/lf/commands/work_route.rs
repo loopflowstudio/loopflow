@@ -506,13 +506,13 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
         }
         anyhow::bail!("unknown Work {address:?}");
     };
-    if work.is_repository() {
+    if let Some(repository) = work.repository_id {
         cli.work = None;
         anyhow::ensure!(
             !execution,
             "the repository root has no Work checkout; select a child to run"
         );
-        cli.repository = Some(RepositoryId::from_raw(work.id.to_string()));
+        cli.repository = Some(repository);
         return Ok(());
     }
     let id = work.id.to_string();
@@ -1212,7 +1212,7 @@ mod tests {
         let repo = home.path().to_str().unwrap();
         let repository_id =
             loopflow_execution::repository::location::ensure_repository(&store, repo).unwrap();
-        let root = WorkId::parse(repository_id.as_str()).unwrap();
+        let root = WorkId::from(&repository_id);
         let task = WorkId::from_issue(uuid);
         store
             .create_task(&NewTask {

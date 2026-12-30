@@ -443,9 +443,7 @@ fn operator_scope(
             PrimaryScope::Repository(loopflow_execution::repository::discover(cwd)?)
         }
         (Some("wave-operate"), Some(binding)) => match &binding.work {
-            WorkRef::Wave(id) => {
-                PrimaryScope::Named(loopflow_model::id::WorkId::parse(id.as_str())?)
-            }
+            WorkRef::Wave(id) => PrimaryScope::Named(loopflow_model::id::WorkId::from(id)),
             _ => return Ok(None),
         },
         _ => return Ok(None),

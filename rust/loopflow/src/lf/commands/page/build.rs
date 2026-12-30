@@ -307,7 +307,7 @@ fn resolve_steer_target(
                 .flatten()?
                 .id
         }
-        WorkStamp::Repository => WorkId::parse(repository?.as_str()).ok()?,
+        WorkStamp::Repository => WorkId::from(repository?),
     };
     Some(SteerTarget::Work { work_id })
 }

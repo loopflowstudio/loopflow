@@ -581,7 +581,7 @@ mod tests {
         TaskExecutionRoute {
             task_id: WorkId::new(),
             checkout: None,
-            repository_id: RepositoryId::from_raw("github.com/acme/app"),
+            repository_id: RepositoryId::new(),
             machine_id: machine.id.clone(),
             source: TaskExecutionSource::Owner,
         }

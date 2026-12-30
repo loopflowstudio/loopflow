@@ -100,7 +100,7 @@ pub(super) fn adopt_wave_in(
         origin,
     )?;
     super::children::wave_project_in(conn, id)?;
-    supersede_work_in(conn, repo, &held, &WorkId::parse(id.as_str())?)?;
+    supersede_work_in(conn, repo, &held, &WorkId::from(id))?;
     plan_carriers::discard(conn, repo, "tasks", &held)?;
     Ok(true)
 }
@@ -364,7 +364,7 @@ impl SqliteStore {
             super::work_records::apply_work(
                 &tx,
                 repo,
-                &WorkId::parse(id.as_str())?,
+                &WorkId::from(id),
                 &[loopflow_model::plan::PlanField::Description(Some(
                     objective.into(),
                 ))],

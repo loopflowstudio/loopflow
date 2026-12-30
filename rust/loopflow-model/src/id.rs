@@ -1,7 +1,8 @@
 use std::fmt;
-use std::str::FromStr;
 
 use uuid::Uuid;
+
+use crate::durable::{ProjectId, RepositoryId, WorkRef};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("invalid id: {0}")]
@@ -62,7 +63,7 @@ pub fn canonical_task_identifier(value: &str) -> String {
 /// A Work address spelled in each identity domain it may name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkSelector<'a> {
-    input: &'a str,
+    pub input: &'a str,
     pub exact_id: Option<WorkId>,
     pub external_id: String,
     pub external_identifier: String,
@@ -86,11 +87,6 @@ impl<'a> WorkSelector<'a> {
                 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .then(|| hex.to_owned()),
         }
-    }
-
-    /// Also admit an opaque historical ID in a released lookup.
-    pub fn id(&self) -> &str {
-        self.exact_id.as_ref().map_or(self.input, WorkId::as_str)
     }
 
     /// A flat name or a path made from relative name segments.
@@ -118,7 +114,11 @@ impl<'a> WorkSelector<'a> {
     }
 
     pub fn matches(&self, value: &str) -> bool {
-        value == self.id() || value == self.external_id || value == self.external_identifier
+        self.exact_id
+            .as_ref()
+            .is_some_and(|id| value == id.as_str())
+            || value == self.external_id
+            || value == self.external_identifier
     }
 }
 
@@ -184,8 +184,8 @@ pub fn deserialize_task_identifier<'de, D: serde::Deserializer<'de>>(
 
 #[macro_export]
 macro_rules! prefixed_uuid_id {
-    ($name:ident, $prefix:literal, $error:ty, $invalid:path) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema)]
+    (@base $name:ident, $prefix:literal, $error:ty, $invalid:path $(, $extra:ident)*) => {
+        #[derive($($extra,)* Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema)]
         #[serde(transparent)]
         pub struct $name(String);
 
@@ -202,15 +202,14 @@ macro_rules! prefixed_uuid_id {
                 uuid::Uuid::parse_str(suffix).map_err(|error| $invalid(error.to_string()))?;
                 Ok(Self(canonical))
             }
+        }
 
+        $crate::prefixed_uuid_id!(@string_traits $name, $error);
+    };
+    (@string_traits $name:ident, $error:ty) => {
+        impl $name {
             pub fn as_str(&self) -> &str {
                 &self.0
-            }
-
-            /// Released serde accepted historical strings; normalize without narrowing that contract.
-            #[allow(dead_code)] // Only some domains adapt unparsed store or wire values.
-            pub fn from_raw(value: impl Into<String>) -> Self {
-                Self($crate::id::canonical_prefixed(&value.into(), $prefix))
             }
         }
 
@@ -232,6 +231,16 @@ macro_rules! prefixed_uuid_id {
                 Self::parse(value)
             }
         }
+    };
+    ($name:ident, $prefix:literal, $error:ty, $invalid:path, lenient) => {
+        $crate::prefixed_uuid_id!(@base $name, $prefix, $error, $invalid);
+        impl $name {
+            /// Released serde accepted historical strings; normalize without narrowing that contract.
+            #[allow(dead_code)] // Only some domains adapt unparsed store or wire values.
+            pub fn from_raw(value: impl Into<String>) -> Self {
+                Self($crate::id::canonical_prefixed(&value.into(), $prefix))
+            }
+        }
 
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -240,16 +249,54 @@ macro_rules! prefixed_uuid_id {
             }
         }
     };
+    ($name:ident, $prefix:literal, $error:ty, $invalid:path) => {
+        $crate::prefixed_uuid_id!(@base $name, $prefix, $error, $invalid, PartialOrd, Ord);
+        $crate::prefixed_uuid_id!(@strict_traits $name);
+    };
+    (@strict_traits $name:ident) => {
+        impl From<$name> for String {
+            fn from(id: $name) -> Self {
+                id.0
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+                value.parse().map_err(serde::de::Error::custom)
+            }
+        }
+
+        impl rusqlite::ToSql for $name {
+            fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+                Ok(rusqlite::types::ToSqlOutput::from(self.0.as_str()))
+            }
+        }
+
+        impl rusqlite::types::FromSql for $name {
+            fn column_result(
+                value: rusqlite::types::ValueRef<'_>,
+            ) -> rusqlite::types::FromSqlResult<Self> {
+                value
+                    .as_str()?
+                    .parse()
+                    .map_err(|error| rusqlite::types::FromSqlError::Other(Box::new(error)))
+            }
+        }
+    };
 }
 pub use crate::prefixed_uuid_id;
 
-prefixed_uuid_id!(PullRequestId, "pr_", IdError, IdError);
-prefixed_uuid_id!(LandingId, "landing_", IdError, IdError);
-prefixed_uuid_id!(WorkspaceId, "ws_", IdError, IdError);
-prefixed_uuid_id!(RunId, "run_", IdError, IdError);
-prefixed_uuid_id!(RunStepId, "step_", IdError, IdError);
-prefixed_uuid_id!(StopId, "stop_", IdError, IdError);
-prefixed_uuid_id!(SteerOriginId, "origin_", IdError, IdError);
+prefixed_uuid_id!(PullRequestId, "pr_", IdError, IdError, lenient);
+prefixed_uuid_id!(LandingId, "landing_", IdError, IdError, lenient);
+prefixed_uuid_id!(WorkspaceId, "ws_", IdError, IdError, lenient);
+prefixed_uuid_id!(RunId, "run_", IdError, IdError, lenient);
+prefixed_uuid_id!(RunStepId, "step_", IdError, IdError, lenient);
+prefixed_uuid_id!(StopId, "stop_", IdError, IdError, lenient);
+prefixed_uuid_id!(SteerOriginId, "origin_", IdError, IdError, lenient);
 
 macro_rules! uuid_id {
     ($name:ident) => {
@@ -275,37 +322,9 @@ macro_rules! uuid_id {
                 Uuid::parse_str(uuid).map_err(|error| IdError(error.to_string()))?;
                 Ok(Self(canonical))
             }
-
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
         }
 
-        impl Default for $name {
-            fn default() -> Self {
-                Self::new()
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-
-        impl FromStr for $name {
-            type Err = IdError;
-
-            fn from_str(value: &str) -> Result<Self, Self::Err> {
-                Self::parse(value)
-            }
-        }
-
-        impl From<$name> for String {
-            fn from(id: $name) -> Self {
-                id.0
-            }
-        }
+        prefixed_uuid_id!(@string_traits $name, IdError);
 
         impl serde::Serialize for $name {
             fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -316,32 +335,7 @@ macro_rules! uuid_id {
             }
         }
 
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-            where
-                D: serde::Deserializer<'de>,
-            {
-                let value = String::deserialize(deserializer)?;
-                value.parse().map_err(serde::de::Error::custom)
-            }
-        }
-
-        impl rusqlite::ToSql for $name {
-            fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-                Ok(rusqlite::types::ToSqlOutput::from(self.0.as_str()))
-            }
-        }
-
-        impl rusqlite::types::FromSql for $name {
-            fn column_result(
-                value: rusqlite::types::ValueRef<'_>,
-            ) -> rusqlite::types::FromSqlResult<Self> {
-                value
-                    .as_str()?
-                    .parse()
-                    .map_err(|error| rusqlite::types::FromSqlError::Other(Box::new(error)))
-            }
-        }
+        prefixed_uuid_id!(@strict_traits $name);
     };
 }
 
@@ -394,11 +388,49 @@ impl WorkId {
     }
 
     /// Convert a repository-shaped ID when the Work row is not available.
-    pub fn to_repository_id(&self) -> Option<crate::durable::RepositoryId> {
+    pub fn to_repository_id(&self) -> Option<RepositoryId> {
         self.as_str().parse().ok()
     }
 }
 uuid_id!(WaveId);
+
+macro_rules! work_id_from {
+    ($ty:ty) => {
+        impl From<$ty> for WorkId {
+            fn from(id: $ty) -> Self {
+                Self(id.into())
+            }
+        }
+
+        impl From<&$ty> for WorkId {
+            fn from(id: &$ty) -> Self {
+                Self(id.as_str().to_owned())
+            }
+        }
+    };
+}
+
+work_id_from!(WaveId);
+work_id_from!(RepositoryId);
+work_id_from!(ProjectId);
+
+impl From<WorkRef> for WorkId {
+    fn from(work: WorkRef) -> Self {
+        match work {
+            WorkRef::Repository(id) => id.into(),
+            WorkRef::Wave(id) => id.into(),
+            WorkRef::Project(id) => id.into(),
+            WorkRef::Task(id) => id,
+        }
+    }
+}
+
+impl From<&WorkRef> for WorkId {
+    fn from(work: &WorkRef) -> Self {
+        Self(work.id().to_owned())
+    }
+}
+
 uuid_id!(TraceId);
 uuid_id!(LfProcessId);
 // One PTY a holder keeps, for its whole life. Not a Process; never reused.
@@ -536,6 +568,43 @@ mod tests {
     use super::{
         work_path_segments, AgentProcessId, AgentSessionId, LfProcessId, TraceId, WaveId, WorkId,
     };
+
+    #[test]
+    fn work_scope_ids_validate_json_and_sql_before_conversion() {
+        use super::{ProjectId, RepositoryId, WorkRef};
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        for bad in [
+            "github.com/acme/app",
+            "repo_bad",
+            "proj_bad",
+            WorkId::PERSONAL_ROOT_ID,
+        ] {
+            assert!(serde_json::from_value::<RepositoryId>(bad.into()).is_err());
+            assert!(serde_json::from_value::<ProjectId>(bad.into()).is_err());
+            assert!(db
+                .query_row("SELECT ?1", [bad], |r| r.get::<_, RepositoryId>(0))
+                .is_err());
+            assert!(db
+                .query_row("SELECT ?1", [bad], |r| r.get::<_, ProjectId>(0))
+                .is_err());
+        }
+        let repo = RepositoryId::new();
+        let saved: RepositoryId = db.query_row("SELECT ?1", [&repo], |r| r.get(0)).unwrap();
+        assert_eq!(saved, repo);
+        let wave = WaveId::new();
+        let project = ProjectId::for_wave(&wave);
+        assert!(project.made_as(wave.as_str()));
+        for work in [
+            WorkRef::Repository(repo),
+            WorkRef::Project(project),
+            WorkRef::Wave(wave),
+            WorkRef::Task(WorkId::new()),
+        ] {
+            let expected = WorkId::parse(work.id()).unwrap();
+            assert_eq!(WorkId::from(&work), expected);
+            assert_eq!(WorkId::from(work), expected);
+        }
+    }
 
     #[test]
     fn work_ids_keep_saved_identities() {

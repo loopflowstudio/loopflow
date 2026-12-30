@@ -161,7 +161,7 @@ impl SqliteStore {
                     Ok(CreationDispatch {
                         fingerprint: row.get(0)?,
                         destination: MachineId::from_raw(row.get::<_, String>(1)?),
-                        repository: RepositoryId::from_raw(row.get::<_, String>(2)?),
+                        repository: row.get(2)?,
                         task: row.get(3)?,
                     })
                 },

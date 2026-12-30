@@ -265,6 +265,20 @@ decoding with `invalid` before touching storage:
 {"type":"error","id":null,"code":"invalid","sentence":null,"machine":"invalid id: …","data":null,"revisions":null}
 ```
 
+Every wire `RepositoryId` field takes a `repo_<uuid>` string — including
+`repository` on `memory.*`, `repositories.set` (`relocate`), `repo.checkout`,
+`plan.tracker`, `rental.place`, and `peer_*` frames, and `id` on `repo.path`.
+Passing a path, repository name, or bare UUID fails decoding with `invalid`
+before touching storage:
+
+```json
+{"type":"request","id":"rp-1","idempotency_key":null,"operation":{"kind":"repo.path","id":"github.com/acme/app"}}
+```
+
+```json
+{"type":"error","id":null,"code":"invalid","message":"…","data":null,"revisions":null}
+```
+
 | Operation | What it returns or changes |
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |

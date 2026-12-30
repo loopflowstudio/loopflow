@@ -1893,7 +1893,7 @@ mod tests {
         assert_eq!(name(&local_project), "sandbox");
         assert_eq!(name(&linked_project), "payments");
         let renamed = store
-            .tracker_actions_for(&ActionOwner::Project(linked.id().as_str().parse().unwrap()))
+            .tracker_actions_for(&ActionOwner::Project(linked.id().into()))
             .unwrap()
             .into_iter()
             .find(|action| action.kind == ActionKind::Field)

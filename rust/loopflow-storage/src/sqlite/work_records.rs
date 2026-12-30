@@ -315,7 +315,7 @@ pub(super) fn settings_lineages(
                 cleared: Vec::new(),
                 local: BTreeMap::new(),
                 legacy_imported: row.get(6)?,
-                repository_id: row.get::<_, Option<String>>(9)?.map(RepositoryId::from_raw),
+                repository_id: row.get(9)?,
             });
         }
         if let Some(key) = row.get::<_, Option<String>>(3)? {
@@ -366,7 +366,7 @@ impl SqliteStore {
                 owner: row.get(0)?,
                 key: row.get(1)?,
                 value_json: row.get(2)?,
-                repository_id: row.get::<_, Option<String>>(3)?.map(RepositoryId::from_raw),
+                repository_id: row.get(3)?,
             });
         }
         Ok(pending)

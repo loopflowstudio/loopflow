@@ -1905,7 +1905,7 @@ mod tests {
                 task_id: WorkId::new(),
                 checkout: None,
                 // Bound on no Machine this test can see.
-                repository_id: RepositoryId::from_raw("github.com/acme/unbound"),
+                repository_id: RepositoryId::new(),
                 machine_id: machine.id.clone(),
                 source: TaskExecutionSource::Owner,
             }
@@ -1926,7 +1926,7 @@ mod tests {
             });
             Read::CreationGet {
                 creation_id: "r1".into(),
-                work_id: Some(route.task_id.as_str().parse().unwrap()),
+                work_id: Some(route.task_id.clone()),
                 machine: None,
             }
             .localize_peer_reading(&mut receipt, &machine, &route)

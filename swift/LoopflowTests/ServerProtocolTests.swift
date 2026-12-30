@@ -688,7 +688,7 @@ struct ServerProtocolTests {
             ("machine_doctor", .read(.machineDoctor)),
             ("machine_file_access", .read(.machineFileAccess)),
             ("machine_ls", .read(.machineLs)),
-            ("repo_path", .read(.repoPath(id: WorkId("id")))),
+            ("repo_path", .read(.repoPath(id: WorkId("repo_00000000000040008000000000000001")))),
             ("repo_tracker", .read(.repoTracker(directory: directory))),
             ("work_link_resolve", .read(.workLinkResolve(directory: directory, url: "url"))),
             ("workspace_ls", .read(.workspaceLs())),

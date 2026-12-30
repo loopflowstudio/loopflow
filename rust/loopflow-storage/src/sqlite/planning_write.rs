@@ -636,7 +636,7 @@ fn save_project_link(
     }).optional()?;
     if let Some((id, repo, repository, binding, identifier, url, config, observed_at)) = binding {
         use loopflow_model::plan::PlanField;
-        let owner = WorkId::parse(wave.as_str())?;
+        let owner = WorkId::from(wave);
         super::work_records::apply_link_in(
             conn,
             (&repo, &repository),

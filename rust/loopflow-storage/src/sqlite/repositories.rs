@@ -64,8 +64,7 @@ pub(super) fn registration_in(
     let mut selected = None;
     let mut removed = false;
     while let Some(row) = rows.next()? {
-        let id = RepositoryId::parse(&row.get::<_, String>(0)?)
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let id: RepositoryId = row.get(0)?;
         if row.get(1)? {
             selected = Some(id.clone());
             removed = row.get(2)?;
@@ -136,17 +135,13 @@ pub(super) fn register_in(
 
 pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
     // Git checkout discovery reads this before an upgrade can create the repo_paths view.
-    let id: Option<String> = conn
+    Ok(conn
         .query_row(
             "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",
             [repo],
             |row| row.get(0),
         )
-        .optional()?;
-    id.map(|id| {
-        RepositoryId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))
-    })
-    .transpose()
+        .optional()?)
 }
 
 pub(super) fn repository_paths_in(conn: &Connection) -> StoreResult<Vec<PathBuf>> {
@@ -375,7 +370,7 @@ impl SqliteStore {
                 super::work_records::apply_work(
                     &tx,
                     repo,
-                    &WorkId::parse(id.as_str())?,
+                    &WorkId::from(id),
                     std::slice::from_ref(remote),
                     super::planning_write::WriteOrigin::Local,
                 )?;
@@ -416,24 +411,17 @@ impl SqliteStore {
              JOIN repository_plans locator ON locator.repo=selected.repo
              WHERE selected.repo=?1 AND selected.selected=1 ORDER BY locator.id",
         )?;
-        let rows = statement.query_map([repo], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        let rows = statement.query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
         let mut identity: Option<RepositoryIdentity> = None;
         for row in rows {
-            let (id, locator) = row?;
-            let parse = |value: &str| {
-                RepositoryId::parse(value)
-                    .map_err(|error| StoreError::InvalidData(error.to_string()))
-            };
-            let selected = parse(&id)?;
+            let (selected, locator) = row?;
             identity
                 .get_or_insert_with(|| RepositoryIdentity {
                     id: selected,
                     locators: Vec::new(),
                 })
                 .locators
-                .push(parse(&locator)?);
+                .push(locator);
         }
         Ok(identity)
     }

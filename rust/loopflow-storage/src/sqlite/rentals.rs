@@ -364,9 +364,8 @@ impl SqliteStore {
             "SELECT repository_id FROM rental_repositories
              WHERE rental_id=(SELECT id FROM rentals WHERE machine_id=?1)",
         )?;
-        let rows = query.query_map([machine.as_str()], |row| row.get::<_, String>(0))?;
-        rows.map(|row| RepositoryId::parse(&row?).map_err(invalid))
-            .collect()
+        let rows = query.query_map([machine.as_str()], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The partial admission index contains only rentals the provider can still hold.

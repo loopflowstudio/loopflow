@@ -323,10 +323,14 @@ impl Driver {
             );
         }
         self.session = Some(file.into());
-        self.state
-            .lock()
-            .expect("Pi state lock poisoned")
-            .record(vec![ProviderFact::SessionObserved(file.into()).into()])?;
+        // get_state reserves a path before Pi saves anything. Publishing it
+        // as a thread would force fresh retries to resume a nonexistent file.
+        if let Some(thread) = self.agent_session() {
+            self.state
+                .lock()
+                .expect("Pi state lock poisoned")
+                .record(vec![ProviderFact::SessionObserved(thread).into()])?;
+        }
         Ok(())
     }
 

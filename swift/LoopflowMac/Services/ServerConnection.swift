@@ -4,15 +4,18 @@ import Loopflow
 import Observation
 
 /// A surface's live presentation; it conveys no Session authority.
-struct ServerConnectionReading: Decodable, Equatable {
-    enum State: String, Decodable { case connecting, connected, reconnecting, unavailable, ended }
+struct ServerConnectionReading: Codable, Equatable {
+    enum State: String, Codable { case connecting, connected, reconnecting, unavailable, ended }
+    enum Close: String, Codable { case replaced, finished, retired }
+
     let generation: UInt64
     let state: State
     let nativeReady: Bool
     let message: String?
+    let close: Close?
 
     enum CodingKeys: String, CodingKey {
-        case generation, state, message
+        case generation, state, message, close
         case nativeReady = "native_ready"
     }
 
@@ -37,6 +40,26 @@ struct ServerConnectionReading: Decodable, Equatable {
     }
 }
 
+extension ServerConnectionReading {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        generation = try values.decode(UInt64.self, forKey: .generation)
+        state = try values.decode(State.self, forKey: .state)
+        nativeReady = try values.decode(Bool.self, forKey: .nativeReady)
+        message = try values.decode(String?.self, forKey: .message)
+        close = try values.decode(Close?.self, forKey: .close)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(generation, forKey: .generation)
+        try values.encode(state, forKey: .state)
+        try values.encode(nativeReady, forKey: .nativeReady)
+        try values.encode(message, forKey: .message)
+        try values.encode(close, forKey: .close)
+    }
+}
+
 @MainActor
 @Observable
 final class ServerConnection {
@@ -55,7 +78,7 @@ final class ServerConnection {
         }
         return URL(fileURLWithPath: "/tmp").appendingPathComponent(relative)
     }
-    private(set) var reading = ServerConnectionReading(generation: 0, state: .connecting, nativeReady: false, message: nil)
+    private(set) var reading = ServerConnectionReading(generation: 0, state: .connecting, nativeReady: false, message: nil, close: nil)
     private var changed: (@MainActor (ServerConnectionReading) -> Void)?
     private var received = Data()
     private var exited = false
@@ -151,7 +174,7 @@ final class ServerConnection {
         canRetry = false
         if reading.state != .ended {
             reading = ServerConnectionReading(generation: reading.generation, state: .unavailable,
-                                              nativeReady: false, message: "Terminal disconnected.")
+                                              nativeReady: false, message: "Terminal disconnected.", close: nil)
         }
         changed?(reading)
     }
@@ -164,7 +187,7 @@ final class ServerConnection {
         // The launcher drops its startup socket when it becomes the viewer.
         if reading.state == .connecting, reading.message != nil { return }
         reading = ServerConnectionReading(generation: reading.generation, state: .unavailable, nativeReady: false,
-                                          message: "Connection status unavailable. Input paused.")
+                                          message: "Connection status unavailable. Input paused.", close: nil)
         changed?(reading)
     }
 

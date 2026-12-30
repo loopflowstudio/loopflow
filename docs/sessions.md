@@ -648,8 +648,10 @@ draft intact so an idle provider can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
 An empty pane shows a spinner after a short delay. An open **TUI** or
-**Shell** keeps its screen, selection, and focus through a connection loss.
-You can still [scroll, find, and copy](surfaces.md#copy-in-terminal-panes).
+**Shell** keeps its screen, selection, and focus through a connection loss or
+terminal close. If `lf restart -a codex` replaces the Session terminal, you can
+still [scroll, find, and copy](surfaces.md#copy-in-terminal-panes) on the
+last screen before clicking **Reattach**.
 The bar disappears when the terminal is live again.
 
 | Message | What to do |
@@ -657,7 +659,10 @@ The bar disappears when the terminal is live again.
 | **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
 | **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
-| **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab. |
+| **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |
+| **Session terminal retired; resume when needed.** | Click **Reattach** to resume the Session after Task completion or unassignment. |
+| **Session ended.** | Copy what you need from the final screen, then switch to **Chat** or leave the pane. |
+| **Shell ended** | **New shell** replaces only the ended tab, even after Task completion or unassignment. |
 | **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. Click **Reattach** to open a fresh viewer. If **Reattach** is missing in a Session, switch to **Chat** or use **Open in…**. |
 
 Retry and reattach leave running Flows and providers untouched and never replay

@@ -146,6 +146,8 @@ struct OffscreenSnapshotHarnessTests {
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case disconnectedTUI = "LoopflowMac.WorkWindowView · Disconnected Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
+        case replacedTUI = "LoopflowMac.WorkWindowView · Replaced Session terminal"
+        case endedTUI = "LoopflowMac.WorkWindowView · Ended Session"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
         case staleChanges = "LoopflowMac.WorkWindowView · Cached Changes"
         case shell = "LoopflowMac.WorkWindowView · Shell"
@@ -178,7 +180,8 @@ struct OffscreenSnapshotHarnessTests {
             switch scene {
             case .fresh: .fresh
             case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
-                 .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI: .live
+                 .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
+                 .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
@@ -263,6 +266,8 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
             desktop(.disconnectedTUI, "disconnected-tui"),
+            desktop(.replacedTUI, "replaced-tui"),
+            desktop(.endedTUI, "ended-tui"),
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
@@ -585,7 +590,7 @@ struct OffscreenSnapshotHarnessTests {
                             density: density, alsoVisible: showsList ? "Landed" : nil,
                             capture: page ? capturePage : reverting ? captureRevert : nil)
                     } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI,
-                               .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                               .replacedTUI, .endedTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
@@ -668,9 +673,13 @@ struct OffscreenSnapshotHarnessTests {
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
         if scene == .themeEditorErrors {
-            appearance.editTheme { palette, _ in palette.diffRemoved = palette.text }
+            appearance.editTheme { palette, terminal in
+                terminal.cursorText = terminal.cursor
+                palette.diffRemoved = palette.text
+            }
             let errors = appearance.draftErrors
-            try #require(errors.count >= 2)
+            try #require(errors.first?.hasPrefix("Terminal cursor text on cursor ") == true)
+            try #require(errors.contains { $0.hasPrefix("App ") })
             return try await renderMounted(settings, press: nil, visible: "Theme cannot be applied", size: size,
                                            theme: theme, density: density, capture: { host in
                 try await host.expectMachineError(errors.joined(separator: "\n"))
@@ -828,12 +837,14 @@ struct OffscreenSnapshotHarnessTests {
         let previous = manager.theme
         try manager.applyTheme(theme)
         defer { try? manager.applyTheme(previous) }
-        let exit: (message: String, action: String)? = switch scene {
-        case .disconnectedTUI: ("Terminal disconnected.", "Reattach")
-        case .endedShell: ("Shell ended", "New shell")
+        let exit: (close: ServerConnectionReading.Close?, message: String, action: String?)? = switch scene {
+        case .disconnectedTUI: (nil, "Terminal disconnected.", "Reattach")
+        case .replacedTUI: (.replaced, "Session terminal replaced; reattach by Session.", "Reattach")
+        case .endedTUI: (.finished, "Session ended.", nil)
+        case .endedShell: (.retired, "Shell ended", "New shell")
         default: nil
         }
-        let isTUI = queued || scene == .staleTUI || scene == .disconnectedTUI
+        let isTUI = scene != .staleShell && scene != .endedShell
         let output = isTUI ? """
             Checked the reconnect path in Sources/Transport.swift.
 
@@ -882,15 +893,16 @@ struct OffscreenSnapshotHarnessTests {
                 return try composited(await terminalImage(view), over: view, in: host)
             }
             if let exit {
-                if scene == .endedShell {
-                    try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
-                        nativeReady: false, message: exit.message))
+                if let close = exit.close {
+                    try relay.publish(generation: 2, state: .ended,
+                                      message: scene == .endedTUI ? nil : exit.message, close: close)
                 }
                 try fixture.exitRelay()
                 try await waitForTerminal(view) { view.childExited && view.connectionLabel.stringValue == exit.message }
-                try #require(!view.retryConnection.isHidden && view.retryConnection.title == exit.action)
+                let action = view.retryConnection.isHidden ? nil : view.retryConnection.title
+                try #require(action == exit.action)
             } else {
-                try relay.publish(generation: 2, state: "reconnecting", nativeReady: false)
+                try relay.publish(generation: 2, state: .reconnecting, nativeReady: false)
                 try await waitForTerminal(view) { view.connectionReading.state == .reconnecting }
             }
             host.layoutSubtreeIfNeeded()
@@ -1596,7 +1608,7 @@ final class WorkWindowSnapshotFixture {
             return terminalViewport(view).contains(line)
         }
         let relay = try ServerConnectionTests.Relay(path: String(contentsOf: relayPath, encoding: .utf8))
-        try relay.publish(generation: 1, state: "connected")
+        try relay.publish(generation: 1, state: .connected)
         try await waitForTerminal(view) { view.connectionAcceptsInput }
         return relay
     }

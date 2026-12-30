@@ -303,7 +303,7 @@ pub(crate) fn open_held_session(
         startup.finish();
     }
     if let (Some(desktop), Err(error)) = (&mut desktop, &terminal) {
-        desktop.ended(Some(&format!("{error:#}")));
+        desktop.ended(None, Some(&format!("{error:#}")));
     }
     let terminal = terminal?;
     relay_with_preview(
@@ -1293,7 +1293,7 @@ pub fn relay_args(args: &[String]) -> Option<Relay> {
 /// An attach refusal arrives before the relay can publish its own status.
 pub fn report_shell_ended() {
     if let Some(mut desktop) = connection::Status::from_env() {
-        desktop.ended(Some("Shell ended"));
+        desktop.ended(None, Some("Shell ended"));
     }
 }
 

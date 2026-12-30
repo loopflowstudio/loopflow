@@ -7,6 +7,14 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ServerConnectionTests {
+    @Test func serverConnectionRoundTripsAndRequiresNullableKeys() throws {
+        let fixture = try loadFixture("server_connection_reading_ended_replaced.json")
+        let reading = try roundTrip(ServerConnectionReading.self, fixture)
+        #expect(reading.state == .ended)
+        #expect(reading.close == .replaced)
+        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close"])
+    }
+
     @Test func statusSocketFitsTheUnixAddressIncludingItsTerminator() {
         let home = URL(fileURLWithPath: "/tmp/isolated/app-home")
         let preferred = ServerConnection.statusSocket(in: home)
@@ -20,16 +28,17 @@ struct ServerConnectionTests {
     }
 
     @Test(arguments: [
-        nil,
-        "Session terminal replaced; reattach by Session.",
-        "Session terminal retired; resume when needed.",
-    ] as [String?])
-    func orderlyCloseShowsItsReasonWithoutOfferingRecovery(message: String?) async throws {
+        (nil, nil),
+        (.finished, nil),
+        (.replaced, "Session terminal replaced; reattach by Session."),
+        (.retired, "Session terminal retired; resume when needed."),
+    ] as [(ServerConnectionReading.Close?, String?)])
+    func orderlyClosePreservesItsReasonWithoutRetry(close: ServerConnectionReading.Close?, message: String?) async throws {
         let connection = ServerConnection()
         defer { connection.stop() }
         try connection.start { _ in }
         var relay: Relay? = try Relay(connection)
-        try relay?.write(Relay.reading(generation: 1, state: "ended", nativeReady: false, message: message))
+        try relay?.publish(generation: 1, state: .ended, nativeReady: false, message: message, close: close)
         try await wait { connection.reading.state == .ended }
         #expect(connection.reading.title == (message ?? "Session ended."))
         #expect(!connection.reading.acceptsInput)
@@ -38,7 +47,9 @@ struct ServerConnectionTests {
         #expect(try relay?.pendingAction() == nil)
         relay = nil
         try await Task.sleep(for: .milliseconds(60))
+        connection.relayExited()
         #expect(connection.reading.state == .ended)
+        #expect(connection.reading.close == close)
     }
 
     @Test func relayExitAllowsOnlyItsFinalReasonThrough() async throws {
@@ -50,11 +61,11 @@ struct ServerConnectionTests {
         connection.relayExited()
         #expect(connection.reading.title == "Terminal disconnected.")
         #expect(!connection.canRetry)
-        try relay.publish(generation: 1, state: "connected")
-        try relay.publish(generation: 1, state: "ended", nativeReady: false)
+        try relay.publish(generation: 1, state: .connected)
+        try relay.publish(generation: 1, state: .ended, nativeReady: false, close: .replaced)
         try await wait { connection.reading.state == .ended }
         #expect(states == [.connecting, .unavailable, .ended])
-        #expect(connection.reading.title == "Session ended.")
+        #expect(connection.reading.close == .replaced)
     }
 
     @Test func openingWaitsForNativeReadinessAndRecoversInPlace() async throws {
@@ -64,20 +75,20 @@ struct ServerConnectionTests {
         #expect(connection.reading.title == nil)
         #expect(!connection.reading.acceptsInput)
         let relay = try Relay(connection)
-        try relay.publish(generation: 1, state: "connected", nativeReady: false)
+        try relay.publish(generation: 1, state: .connected, nativeReady: false)
         try await wait { connection.reading.state == .connected }
         #expect(!connection.reading.acceptsInput)
         #expect(connection.reading.title == nil)
         #expect(connection.reading.attachment == .opening)
-        try relay.publish(generation: 1, state: "connected")
+        try relay.publish(generation: 1, state: .connected)
         try await wait { connection.reading.acceptsInput }
         #expect(connection.reading.title == nil)
         #expect(connection.reading.attachment == .usable)
-        try relay.publish(generation: 2, state: "reconnecting")
+        try relay.publish(generation: 2, state: .reconnecting)
         try await wait { connection.reading.state == .reconnecting }
         #expect(connection.reading.title == "Reconnecting… Input paused; last screen may be stale.")
         #expect(!connection.reading.acceptsInput)
-        try relay.publish(generation: 2, state: "connected")
+        try relay.publish(generation: 2, state: .connected)
         try await wait { connection.reading.acceptsInput }
         #expect(connection.reading.title == nil)
         #expect(connection.reading.attachment == .usable)
@@ -88,7 +99,7 @@ struct ServerConnectionTests {
         defer { connection.stop() }
         try connection.start { _ in }
         var relay: Relay? = try Relay(connection)
-        try relay?.publish(generation: 1, state: "connected")
+        try relay?.publish(generation: 1, state: .connected)
         try await wait { connection.reading.acceptsInput }
         relay = nil
         try await wait { connection.reading.state == .unavailable }
@@ -96,7 +107,7 @@ struct ServerConnectionTests {
         #expect(connection.reading.title == "Connection status unavailable. Input paused.")
         #expect(!connection.canRetry)
         relay = try Relay(connection)
-        try relay?.publish(generation: 2, state: "connected")
+        try relay?.publish(generation: 2, state: .connected)
         try await wait { connection.reading.acceptsInput }
         #expect(connection.reading.generation == 2)
     }
@@ -106,13 +117,13 @@ struct ServerConnectionTests {
         defer { connection.stop() }
         try connection.start { _ in }
         let first = try Relay(connection)
-        try first.publish(generation: 1, state: "unavailable")
+        try first.publish(generation: 1, state: .unavailable)
         try await wait { connection.canRetry }
         let next = try Relay(connection)
         try await wait { connection.reading.title == "Connection status unavailable. Input paused." }
         #expect(!connection.canRetry)
         connection.retry()
-        try next.publish(generation: 2, state: "connected")
+        try next.publish(generation: 2, state: .connected)
         try await wait { connection.reading.acceptsInput }
         #expect(try next.pendingAction() == nil)
         withExtendedLifetime(first) {}
@@ -123,7 +134,9 @@ struct ServerConnectionTests {
         defer { connection.stop() }
         try connection.start { _ in }
         let relay = try Relay(connection)
-        let bytes = try Relay.reading(generation: 1, state: "connected")
+        let reading = ServerConnectionReading(generation: 1, state: .connected, nativeReady: true, message: nil, close: nil)
+        var bytes = try JSONEncoder().encode(reading)
+        bytes.append(10)
         try relay.write(bytes.prefix(10))
         try await Task.sleep(for: .milliseconds(60))
         #expect(!connection.reading.acceptsInput)
@@ -139,13 +152,13 @@ struct ServerConnectionTests {
         defer { connection.stop() }
         try connection.start { _ in }
         let relay = try Relay(connection)
-        try relay.publish(generation: 3, state: "unavailable")
+        try relay.publish(generation: 3, state: .unavailable)
         try await wait { connection.reading.generation == 3 }
         #expect(connection.reading.title == "Session unavailable. Input paused; last screen may be stale.")
         #expect(connection.canRetry)
         connection.retry()
         #expect(try relay.action() as? [String: String] == ["kind": "retry"])
-        try relay.publish(generation: 3, state: "connected")
+        try relay.publish(generation: 3, state: .connected)
         try await wait { connection.reading.acceptsInput }
         connection.retry()
         #expect(try relay.pendingAction() == nil)
@@ -157,7 +170,7 @@ struct ServerConnectionTests {
         var updates = 0
         try connection?.start { _ in updates += 1 }
         let relay = try Relay(try #require(connection))
-        try relay.publish(generation: 1, state: "connected")
+        try relay.publish(generation: 1, state: .connected)
         connection?.stop()
         connection = nil
         try await Task.sleep(for: .milliseconds(60))
@@ -193,18 +206,13 @@ struct ServerConnectionTests {
         }
         deinit { close(fd) }
 
-        static func reading(generation: UInt64, state: String, nativeReady: Bool = true, message: String? = nil) throws -> Data {
-            // The relay still sends provider history for older Desktop clients.
-            let payload: [String: Any] = [
-                "generation": generation, "state": state, "native_ready": nativeReady,
-                "message": message as Any, "transition": try loadFixture("provider_transition.json"),
-            ]
-            var bytes = try JSONSerialization.data(withJSONObject: payload)
+        func publish(generation: UInt64, state: ServerConnectionReading.State, nativeReady: Bool = true,
+                     message: String? = nil, close: ServerConnectionReading.Close? = nil) throws {
+            let reading = ServerConnectionReading(generation: generation, state: state, nativeReady: nativeReady,
+                                                  message: message, close: close)
+            var bytes = try JSONEncoder().encode(reading)
             bytes.append(10)
-            return bytes
-        }
-        func publish(generation: UInt64, state: String, nativeReady: Bool = true) throws {
-            try write(Self.reading(generation: generation, state: state, nativeReady: nativeReady))
+            try write(bytes)
         }
         func write(_ bytes: Data) throws {
             let sent = bytes.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }

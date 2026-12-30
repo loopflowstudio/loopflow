@@ -255,7 +255,7 @@ struct ThemeTests {
         #expect(before.diffAdded.hex == 0x808080)
         #expect(!store.canApply)
         #expect(store.draftErrors == [
-            "App secondary text on added word requires 4.5:1 contrast (\(before.textSecondary.css) on #808080)."
+            "App secondary text on added word has 2.96:1 contrast; requires 4.5:1 (#383838 on #808080)."
         ])
         store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
         #expect(store.canApply)
@@ -264,9 +264,9 @@ struct ThemeTests {
         store.editTheme { palette, _ in palette.diffRemoved = palette.text }
         #expect(!store.canApply)
         let errors = store.draftErrors
-        #expect(errors.contains("App text on removed word requires 4.5:1 contrast (\(before.text.css) on \(before.text.css))."))
-        #expect(errors.contains("App secondary text on removed word requires 4.5:1 contrast (\(before.textSecondary.css) on \(before.text.css))."))
-        #expect(errors.contains { $0.contains("text selection on removed word requires 1.2:1") })
+        #expect(errors.contains("App text on removed word has 1.00:1 contrast; requires 4.5:1 (#000000 on #000000)."))
+        #expect(errors.contains("App secondary text on removed word has 1.79:1 contrast; requires 4.5:1 (#383838 on #000000)."))
+        #expect(errors.contains { $0.contains("text selection on removed word has ") && $0.contains(" requires 1.2:1") })
         #expect(errors == store.selectedTheme.readabilityErrors)
 
         let editor = try ThemeEditor(appearance: store).inspect()
@@ -705,17 +705,17 @@ struct ThemeTests {
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xE5E5E2) }
         #expect(!store.canApply)
         #expect(store.draftErrors.contains(
-            "App Mobile text selection on stage code well, background code well requires 1.25:1 contrast (#E5E5E2 on #F3F3F3)."
+            "App Mobile text selection on stage code well, background code well has 1.13:1 contrast; requires 1.25:1 (#E5E5E2 on #F3F3F3)."
         ))
 
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xF0F0ED) }
         let errors = store.draftErrors
-        #expect(errors.contains("App Mobile text selection on background, surface requires 1.25:1 contrast (#F0F0ED on #FFFFFF)."))
+        #expect(errors.contains("App Mobile text selection on background, surface has 1.14:1 contrast; requires 1.25:1 (#F0F0ED on #FFFFFF)."))
         for ground in ["desk", "stage, surface", "unfocused stage", "code well", "request tint"] {
-            #expect(errors.contains { $0.contains("App text selection on \(ground) requires 1.25:1") })
+            #expect(errors.contains { $0.contains("App text selection on \(ground) has ") && $0.contains(" requires 1.25:1") })
         }
         for tint in ["added word", "removed word", "selected diff line on stage", "cursor row on unfocused stage"] {
-            #expect(errors.contains { $0.contains("text selection on \(tint) requires 1.2:1") })
+            #expect(errors.contains { $0.contains("text selection on \(tint) has ") && $0.contains(" requires 1.2:1") })
         }
         store.editTheme { palette, _ in palette.textSelectionFill = original }
         #expect(store.canApply)
@@ -725,7 +725,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: true)
         store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0x5A5C5F) }
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("selected text on added word requires 4.5:1") })
+        #expect(store.draftErrors.contains { $0.contains("selected text on added word has ") && $0.contains(" requires 4.5:1") })
         #expect(!store.draftErrors.contains { $0.contains("selected text on stage ") })
     }
 
@@ -740,7 +740,7 @@ struct ThemeTests {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         store.editTheme { _, terminal in terminal.foreground = terminal.background }
         #expect(!store.canApply)
-        #expect(store.draftErrors.first?.hasPrefix("Default text:") == true)
+        #expect(store.draftErrors.first?.hasPrefix("Terminal foreground on background has 1.00:1 contrast") == true)
         #expect(store.effectiveTheme.terminal.foreground != store.effectiveTheme.terminal.background)
         #expect(store.failure == nil)
     }
@@ -790,7 +790,7 @@ struct ThemeTests {
         cursor-color=0969da
         cursor-text=3c9cff
         """)
-        #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF.")
+        #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.82:1 on #0969DA; now #FFFFFF.")
         #expect(github.theme.terminal.cursor.hex == 0x0969DA)
         #expect(github.theme.terminal.cursorText.hex == 0xFFFFFF)
         #expect(github.theme.readabilityErrors.isEmpty)
@@ -826,7 +826,7 @@ struct ThemeTests {
             #expect(store.canApply)
             #expect(store.failure == nil)
             #expect(store.diagnostics.prefix(2) == [
-                "Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.",
+                "Repaired: cursor-text #EFF1F5 was 2.33:1 on #DC8A78; now #333547.",
                 "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.",
             ])
             let labels = try ThemeEditor(appearance: store).inspect().findAll(ViewType.Text.self).map { try $0.string() }
@@ -887,10 +887,12 @@ struct ThemeTests {
     }
 
     @Test(arguments: [
-        ("1e1e2e", "8c8fa1", "#ACB2BA", Ground.surface),
-        ("ffffff", "171615", "#3F5A7F", Ground.desk),
+        ("1e1e2e", "8c8fa1", "#ACB2BA", Ground.surface, "2.99:1"),
+        ("ffffff", "171615", "#3F5A7F", Ground.desk, "2.96:1"),
     ])
-    func selectedRowFocusRingBlocksApply(background: String, foreground: String, ink: String, ground: Ground) throws {
+    func selectedRowFocusRingBlocksApply(
+        background: String, foreground: String, ink: String, ground: Ground, measured: String
+    ) throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: true)
         let source = "background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=0.30"
         try store.importTheme("\(source)\nloopflow-accent-ink=\(ink)")
@@ -902,7 +904,7 @@ struct ThemeTests {
         let selected = colors.selectionFill.over(colors[ground])
         #expect(colors.accentInk.contrast(selected) < 3)
         #expect(store.draftErrors == [
-            "App selected row focus ring on \(ground.name) requires 3.0:1 contrast (\(ink) on \(selected.css))."
+            "App selected row focus ring on \(ground.name) has \(measured) contrast; requires 3:1 (\(ink) on \(selected.css))."
         ])
         #expect(!store.canApply)
 

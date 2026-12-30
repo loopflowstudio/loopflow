@@ -427,8 +427,9 @@ impl Connection {
             });
         }
         // A peer on another revision may refuse hello in a shape we cannot decode.
-        let answer = match socket.receive() {
-            Ok(answer) => answer.map(accept_welcome).transpose(),
+        let welcome = match socket.receive() {
+            Ok(Some(message)) => accept_welcome(message),
+            Ok(None) => return Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
             Err(error) if error.is::<serde_json::Error>() => Err(unreadable_hello()),
             Err(error) => {
                 return Err(match &carrier {
@@ -445,16 +446,13 @@ impl Connection {
             }
             _ => error,
         })?;
-        match answer {
-            Some(welcome) => Ok(Self {
-                socket,
-                welcome,
-                pending: VecDeque::new(),
-                carrier,
-                sender: None,
-            }),
-            None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
-        }
+        Ok(Self {
+            socket,
+            welcome,
+            pending: VecDeque::new(),
+            carrier,
+            sender: None,
+        })
     }
 
     pub fn welcome(&self) -> &Welcome {
@@ -1428,29 +1426,6 @@ mod tests {
             panic!("expected welcome");
         };
         welcome
-    }
-
-    #[test]
-    fn peer_refusals_keep_both_parts_and_reject_empty_frames() {
-        let raw = include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json");
-        let mut frame: serde_json::Value = serde_json::from_str(raw).unwrap();
-        let error = serde_json::from_value::<ServerMessage>(frame.clone())
-            .unwrap()
-            .accepted()
-            .unwrap_err();
-        assert_eq!(error.to_string(), "The request may have gone through. Inspect the affected work before retrying. database is locked");
-        frame["sentence"] = serde_json::Value::Null;
-        let error = serde_json::from_value::<ServerMessage>(frame.clone())
-            .unwrap()
-            .accepted()
-            .unwrap_err();
-        assert_eq!(error.to_string(), "database is locked");
-        frame["machine"] = serde_json::Value::Null;
-        let error = serde_json::from_value::<ServerMessage>(frame)
-            .unwrap()
-            .accepted()
-            .unwrap_err();
-        assert_eq!(error.code, super::ErrorCode::Unavailable);
     }
 
     #[test]

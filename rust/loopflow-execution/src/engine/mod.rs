@@ -95,20 +95,18 @@ pub struct Error {
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(sentence) = &self.sentence {
-            f.write_str(sentence)?;
-            if self.machine.is_some() {
-                f.write_str(if sentence.ends_with(['.', '!', '?']) {
+        match (&self.sentence, &self.machine) {
+            (Some(sentence), Some(machine)) => {
+                let separator = if sentence.ends_with(['.', '!', '?']) {
                     " "
                 } else {
                     ": "
-                })?;
+                };
+                write!(f, "{sentence}{separator}{machine}")
             }
+            (Some(text), None) | (None, Some(text)) => f.write_str(text),
+            (None, None) => Ok(()),
         }
-        if let Some(machine) = &self.machine {
-            f.write_str(machine)?;
-        }
-        Ok(())
     }
 }
 
@@ -136,7 +134,7 @@ impl Error {
         self
     }
 
-    pub fn from_wire(
+    pub(crate) fn from_wire(
         code: ErrorCode,
         sentence: Option<String>,
         machine: Option<String>,

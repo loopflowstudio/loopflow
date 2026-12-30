@@ -520,11 +520,10 @@ struct ServerProtocolTests {
     }
 
     @Test func uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() throws {
-        guard case .error("wu-1", let code, let failure, let data, let revisions) = try message("error_outcome_unknown") else {
+        guard case .error("wu-1", let error) = try message("error_outcome_unknown") else {
             Issue.record("Missing uncertain answer")
             return
         }
-        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
         #expect(error.mayHaveHappened)
         #expect(FailureText(error) == .sentence("The request may have gone through. Inspect the affected work before retrying.",
                                                machine: "database is locked"))
@@ -532,12 +531,12 @@ struct ServerProtocolTests {
     }
 
     @Test func checkoutMissingPreservesRepositoryAndGuidance() throws {
-        guard case .error(let id, let code, let failure, let data, let revisions) = try message("error_checkout_missing") else {
+        guard case .error(let id, let error) = try message("error_checkout_missing") else {
             Issue.record("Missing checkout refusal")
             return
         }
-        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
         #expect(id == "run-1")
+        let failure = error.failure
         #expect(failure.sentence?.contains("lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa") == true)
         #expect(failure.machine == nil)
         #expect(error.code == .notFound)
@@ -572,18 +571,17 @@ struct ServerProtocolTests {
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {
-        guard case .error(let id, let code, let failure, let data, let revisions) = try message("error_agent_selection") else {
+        guard case .error(let id, let error) = try message("error_agent_selection") else {
             Issue.record("Missing agent selection error")
             return
         }
-        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
         #expect(id == "wc-1")
         #expect(error.needsAgentChoice)
         #expect(!error.mayHaveHappened)
-        #expect(error.localizedDescription == failure.sentence)
+        #expect(error.localizedDescription == error.failure.sentence)
         #expect(error.revisions == nil)
-        #expect(!ServerError(code: code, failure: failure, data: .null).needsAgentChoice)
-        #expect(!ServerError(code: "outcome_unknown", failure: failure, data: data).needsAgentChoice)
+        #expect(!ServerError(code: "unavailable", failure: error.failure, data: .null).needsAgentChoice)
+        #expect(!ServerError(code: "outcome_unknown", failure: error.failure, data: error.data).needsAgentChoice)
     }
 
     @Test func subscriptionsCarryTheirRequestId() throws {
@@ -603,10 +601,10 @@ struct ServerProtocolTests {
     @Test func writesAnswerWithTheRevisionsTheyAdvanced() throws {
         guard case .response(_, _, _, let revisions) = try message("response") else { Issue.record("Missing response"); return }
         #expect(revisions == Revisions(["sessions": 41]))
-        guard case .error(_, _, _, _, let partly) = try message("error_written") else { Issue.record("Missing error"); return }
-        #expect(partly == Revisions(["planning": 13]))
-        guard case .error(_, _, _, _, let refused) = try message("not_found") else { Issue.record("Missing error"); return }
-        #expect(refused == nil)
+        guard case .error(_, let partly) = try message("error_written") else { Issue.record("Missing error"); return }
+        #expect(partly.revisions == Revisions(["planning": 13]))
+        guard case .error(_, let refused) = try message("not_found") else { Issue.record("Missing error"); return }
+        #expect(refused.revisions == nil)
         guard case .reading(_, _, let frame) = try message("reading") else { Issue.record("Missing reading"); return }
         struct Frame: Decodable { let read_at: Revisions? }
         #expect(try frame.decode(Frame.self).read_at?.domains["task_updates"] == 5)
@@ -821,19 +819,16 @@ struct ServerProtocolTests {
     }
 
     @Test func connectionErrorsHaveNoRequestId() throws {
-        guard case .error(let id, let code, let failure, let data, _) = try message("error") else { Issue.record("Missing error"); return }
-        #expect(id == nil)
-        #expect(code == "incompatible")
-        #expect(failure.sentence?.contains("update the selected installation") == true)
-        #expect(failure.machine == nil)
-        guard case .object(let detail) = data else { Issue.record("Missing error data"); return }
-        #expect(detail["update"] == .string("server"))
-        guard case .error(let missing, let absent, _, .object(let named), _) = try self.message("not_found") else {
+        guard case .error(nil, let error) = try message("error") else { Issue.record("Missing error"); return }
+        #expect(error.code == .incompatible)
+        #expect(error.failure.sentence?.contains("update the selected installation") == true)
+        #expect(error.failure.machine == nil)
+        #expect(error.data["update"] == .string("server"))
+        guard case .error("view-1", let missing) = try message("not_found") else {
             Issue.record("Missing not_found"); return
         }
-        #expect(missing == "view-1")
-        #expect(absent == "not_found")
-        #expect(named["expression"] == .string("task:INF-404"))
+        #expect(missing.code == .notFound)
+        #expect(missing.data["expression"] == .string("task:INF-404"))
     }
 
     @Test func theMirrorSpeaksTheDescribedRevision() throws {

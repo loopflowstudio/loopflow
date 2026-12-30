@@ -151,8 +151,7 @@ extension ServerError {
 
     /// A Task with no checkout yet, wherever it runs: `not_found {reason: "not_started"}`.
     public var notStarted: Bool {
-        guard code == .notFound, case .object(let fields) = data else { return false }
-        return fields["reason"] == .string("not_started")
+        code == .notFound && data["reason"] == .string("not_started")
     }
 
     public var checkoutRefusal: CheckoutRefusal? {
@@ -439,11 +438,7 @@ public enum ServerMessage: Sendable {
     /// its state); nothing follows for `id`.
     case ended(id: String)
     /// `id` is nil before a request exists. An error for a subscription ends it.
-    /// `code` is the Rust `ErrorCode`'s wire name: incompatible, invalid,
-    /// not_found, conflict, unavailable, outcome_unknown or busy. `data` is
-    /// structured detail, `.null` when there is none. `revisions` has the
-    /// same meaning as `ServerError.revisions`.
-    case error(id: String?, code: String, failure: FailureText, data: JSONValue, revisions: Revisions?)
+    case error(id: String?, ServerError)
 
     /// One message's line. The envelope is scanned, not parsed: a reading of
     /// hundreds of kilobytes is read once, by its consumer.
@@ -498,9 +493,10 @@ public enum ServerMessage: Sendable {
             case (nil, nil):
                 throw RegistryQueryError("Update the client. The server omitted this field", machine: "sentence")
             }
-            self = .error(id: try nullableText("id"), code: try text("code"),
-                          failure: failure, data: try field("data").decode(JSONValue.self),
-                          revisions: try field("revisions").decode(Revisions?.self))
+            let error = try ServerError(code: text("code"), failure: failure,
+                                        data: field("data").decode(JSONValue.self),
+                                        revisions: field("revisions").decode(Revisions?.self))
+            self = .error(id: try nullableText("id"), error)
         default: throw RegistryQueryError("Unsupported server message; update the client")
         }
     }

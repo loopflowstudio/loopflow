@@ -19,11 +19,10 @@ final class MachinePairingTests: XCTestCase {
 
     func testOlderServerNamesTheInstallationToUpdate() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "error", withExtension: "json", subdirectory: "server"))
-        guard case .error(nil, let code, let failure, let data, _) = try ServerMessage(line: Data(contentsOf: url)) else {
+        guard case .error(nil, let error) = try ServerMessage(line: Data(contentsOf: url)) else {
             return XCTFail("Expected the older server's handshake refusal")
         }
-        XCTAssertEqual(data["update"], .string("server"))
-        let error = ServerError(code: code, failure: failure, data: data)
+        XCTAssertEqual(error.data["update"], .string("server"))
         XCTAssertEqual(error.code, .incompatible)
         XCTAssertTrue(machineConnectionMessage(error).sentence?.contains("update the selected installation") == true)
     }

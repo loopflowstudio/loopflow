@@ -270,12 +270,9 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error.machine.as_deref().unwrap().contains("lf run LOO-804"));
-        assert!(error
-            .machine
-            .as_deref()
-            .unwrap()
-            .contains("liveness could not be determined"));
+        let diagnostic = error.machine.unwrap();
+        assert!(diagnostic.contains("lf run LOO-804"));
+        assert!(diagnostic.contains("liveness could not be determined"));
         assert!(error
             .sentence
             .unwrap()
@@ -391,10 +388,6 @@ mod tests {
         };
         let error = wait::<String>(&path, &[], || started.evidence(), SystemTime::now).unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error
-            .machine
-            .as_deref()
-            .unwrap()
-            .contains("ended without a result"));
+        assert!(error.machine.unwrap().contains("ended without a result"));
     }
 }

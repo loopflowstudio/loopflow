@@ -102,8 +102,7 @@ public actor ServerLink {
                 }
                 switch try ServerMessage(line: first) {
                 case .welcome(let welcome): return welcome
-                case .error(_, let code, let failure, let data, let revisions):
-                    throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+                case .error(_, let error): throw error
                 default: throw RegistryQueryError("Server did not welcome the connection")
                 }
             }
@@ -134,13 +133,12 @@ public actor ServerLink {
 
     /// Only decode failures from `refused_operation` carry a kind and a bare diagnostic.
     /// Either build may be the older one, so the sentence names both.
-    private func answered(_ code: String, _ failure: FailureText, _ data: JSONValue, _ revisions: Revisions?) -> ServerError {
-        var failure = failure
-        if code == ServerErrorCode.invalid.rawValue, case .string = data["kind"], case .machine(let detail) = failure {
-            failure = .sentence("The server (\(welcome.build)) can't read what this Loopflow (\(endpoint.client.version)) asked. Update the older one.",
-                                machine: detail)
-        }
-        return ServerError(code: code, failure: failure, data: data, revisions: revisions)
+    private func answered(_ error: ServerError) -> ServerError {
+        guard error.code == .invalid, case .string = error.data["kind"],
+              case .machine(let detail) = error.failure else { return error }
+        let guidance = "The server (\(welcome.build)) can't read what this Loopflow (\(endpoint.client.version)) asked. Update the older one."
+        return ServerError(code: ServerErrorCode.invalid.rawValue, failure: .sentence(guidance, machine: detail),
+                           data: error.data, revisions: error.revisions)
     }
 
     /// Ends the connection on purpose: requests fail and watches end rather than resume.
@@ -429,10 +427,8 @@ public actor ServerLink {
             }
         case .ended(let id):
             subscriptions.removeValue(forKey: id)?.end(from: self)
-        case .error(let id?, let code, let failure, let data, let revisions):
-            settle(id, throwing: answered(code, failure, data, revisions))
-        case .error(nil, let code, let failure, let data, let revisions):
-            throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+        case .error(let id?, let error): settle(id, throwing: answered(error))
+        case .error(nil, let error): throw error
         case .welcome, .status, .readiness, .bridged, .admitted:
             throw RegistryQueryError("Server repeated its greeting; update the client")
         }
@@ -458,8 +454,7 @@ public actor ServerLink {
                 }
                 switch try ServerMessage(line: first) {
                 case .admitted: break
-                case .error(_, let code, let failure, let data, let revisions):
-                    throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+                case .error(_, let error): throw error
                 default: throw RegistryQueryError("Server did not admit the ticket; update the client")
                 }
             }

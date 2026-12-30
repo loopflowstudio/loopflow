@@ -516,9 +516,13 @@ restarted. For example, saving a sent draft returns the following conflict.
 
 ### Error frames
 
-Every `error` frame separates Loopflow-authored guidance (`sentence`) from
-verbatim diagnostic bytes (`machine`), such as output from SQLite, Git, the OS,
-a peer Machine, or an echoed failed command.
+Every `error` frame requires both text keys. Either can be null, but at least
+one must be a string.
+
+- `sentence` contains Loopflow’s plain-text guidance, including commands to
+  run without Markdown backticks.
+- `machine` contains verbatim diagnostics such as Git output, SQLite errors,
+  or the echoed command that failed. The Machine ID belongs in `data.machine_id`.
 
 ```json
 {
@@ -532,26 +536,13 @@ a peer Machine, or an echoed failed command.
 }
 ```
 
-Desktop and Mobile render `sentence` as prose above selectable monospace
-`machine`. The CLI joins both onto one stderr line:
+Desktop and Mobile show `sentence` above the selectable monospace diagnostic.
+The CLI prints both on stderr, separated by a space if `sentence` ends in
+`.`, `!`, or `?` and by a colon and space otherwise.
 
-```text
-The request may have gone through. Inspect the affected work before retrying. database is locked
-```
-
-When `sentence` does not end with `.`, `!`, or `?`, the CLI joins with `: `.
-
-- Both `sentence` and `machine` keys are required on every `error` frame, and
-  at least one must be non-null; clients reject missing keys and `(null, null)`.
-- `sentence` is plain text with no Markdown backticks; commands a person should
-  run stay bare in `sentence`.
-- `machine` holds only bytes Loopflow did not author as prose, rendered
-  verbatim without parsing.
-- Machine-readable predicates travel in `data` (for example `data.reason` set
-  to `"draft_sent"`, `"agent_selection"`, `"checkout_missing"`,
-  `"held_by_another"`, `"cursor_expired"`, `"idempotency_conflict"`,
-  `"ticket_expired"`, or `"moved"`). Clients branch on `code` and `data`, never
-  on text inside `sentence` or `machine`.
+Branch on `code` and `data` without parsing either text field. For example,
+a stale transcript cursor returns `invalid` with `data.reason` set to
+`"cursor_expired"`.
 
 ### Missing default agent
 

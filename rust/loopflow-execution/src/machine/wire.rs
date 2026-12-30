@@ -952,12 +952,21 @@ mod tests {
 
     #[test]
     fn uncertain_write_keeps_its_guidance_and_diagnostic() {
-        use crate::engine::Error;
+        use crate::engine::{Error, ErrorCode};
         let error = Error::outcome_unknown(&anyhow::anyhow!("database is locked"));
         let frame = ServerMessage::error(Some("wu-1".into()), error);
         let raw = include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json");
-        let expected: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let mut expected: serde_json::Value = serde_json::from_str(raw).unwrap();
         assert_eq!(serde_json::to_value(frame).unwrap(), expected);
+
+        let refusal = |frame| {
+            serde_json::from_value::<ServerMessage>(frame)
+                .unwrap()
+                .accepted()
+                .unwrap_err()
+        };
+        let error = refusal(expected.clone());
+        assert_eq!(error.to_string(), "The request may have gone through. Inspect the affected work before retrying. database is locked");
         for key in ["sentence", "machine", "data", "id", "revisions"] {
             let mut missing = expected.clone();
             missing.as_object_mut().unwrap().remove(key);
@@ -966,6 +975,13 @@ mod tests {
                 "{key}"
             );
         }
+        expected["sentence"] = serde_json::Value::Null;
+        assert_eq!(
+            refusal(expected.clone()),
+            Error::machine(ErrorCode::OutcomeUnknown, "database is locked")
+        );
+        expected["machine"] = serde_json::Value::Null;
+        assert_eq!(refusal(expected).code, ErrorCode::Unavailable);
     }
 
     #[test]

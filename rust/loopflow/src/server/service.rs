@@ -836,11 +836,7 @@ pub(super) async fn welcome<'a, C: Carrier>(
             return Ok(Greeting::Ended);
         }
         Err(parse) => {
-            send(
-                carrier,
-                &ServerMessage::error(None, Error::machine(ErrorCode::Invalid, parse.to_string())),
-            )
-            .await?;
+            send(carrier, &malformed_message(parse)).await?;
             return Ok(Greeting::Ended);
         }
     };
@@ -1113,7 +1109,7 @@ pub(super) async fn session<C: Carrier>(
                         }
                         None => {
                             // A null-id error is the connection's last message.
-                            send(lines, &ServerMessage::error(None, Error::machine(ErrorCode::Invalid, parse.to_string()))).await?;
+                            send(lines, &malformed_message(parse)).await?;
                             return Ok(());
                         }
                     },
@@ -2090,16 +2086,7 @@ pub(super) async fn ticketed<C: Carrier>(
                     Some(refusal) => {
                         let _ = requests.send((Err(refusal), reservation)).await;
                     }
-                    None => {
-                        send(
-                            carrier,
-                            &ServerMessage::error(
-                                None,
-                                Error::machine(ErrorCode::Invalid, parse.to_string()),
-                            ),
-                        )
-                        .await?
-                    }
+                    None => send(carrier, &malformed_message(parse)).await?,
                 },
             }
             Ok(None)
@@ -3252,8 +3239,12 @@ pub(super) fn reading_checkpoint(scope: &[u8], identity: [u8; 32]) -> String {
     format!("{:x}", hash.finalize())
 }
 
-fn error(id: Option<String>, code: ErrorCode, message: impl Into<String>) -> ServerMessage {
-    ServerMessage::error(id, Error::new(code, message))
+fn malformed_message(parse: serde_json::Error) -> ServerMessage {
+    ServerMessage::error(None, Error::machine(ErrorCode::Invalid, parse.to_string()))
+}
+
+fn error(id: Option<String>, code: ErrorCode, sentence: impl Into<String>) -> ServerMessage {
+    ServerMessage::error(id, Error::new(code, sentence))
 }
 
 fn line(message: &ServerMessage) -> String {

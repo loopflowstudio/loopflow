@@ -284,7 +284,7 @@ public final class SessionTranscriptStream {
             let page = try await read()
             guard pageRead == id, model.reading.current != nil else { return }
             try apply(page)
-        } catch let error as ServerError where error.code == .invalid && error.message == "cursor_expired" {
+        } catch let error as ServerError where error.cursorExpired {
             guard pageRead == id else { return }
             window.discardHistory()
             notice = "The transcript changed. Reloading the latest page."

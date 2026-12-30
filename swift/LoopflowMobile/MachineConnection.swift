@@ -163,7 +163,8 @@ extension MachineSocket {
             try await socket.send(try JSONEncoder().encode(ServerClientMessage.attach(ticket: ticket)))
             switch try ServerMessage(line: try await socket.receiveText()) {
             case .bridged: return socket
-            case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
+            case .error(_, let code, let failure, let data, let revisions):
+                throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
             default: throw RegistryQueryError("The Machine did not attach the Session")
             }
         } catch { socket.close(); throw error }

@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 63 addresses file snapshots and watches by Workspace alone.
-    public static let revision = 63
-    public static let minRevision = 63
+    /// Revision 64 separates server guidance from verbatim diagnostics.
+    public static let revision = 64
+    public static let minRevision = 64
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -17,7 +17,7 @@ public enum ServerProtocol {
 
     static func incompatible(_ revision: Int, minimum: Int) -> ServerError {
         ServerError(code: "incompatible",
-                    message: "Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation.",
+                    failure: .sentence("Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation."),
                     data: .null)
     }
 
@@ -104,40 +104,38 @@ public enum ServerErrorCode: String, Sendable, Equatable {
 /// `code` is nil for a code this client does not know yet.
 public struct ServerError: StructuredError, Sendable, Equatable {
     public let code: ServerErrorCode?
-    public let message: String
+    public let failure: FailureText
     public let data: JSONValue
     /// The planning revision if it advanced while the failed write ran.
     /// Nil when the Machine observed no advance.
     public let revisions: Revisions?
 
-    public init(code: String, message: String, data: JSONValue, revisions: Revisions? = nil) {
+    public init(code: String, failure: FailureText, data: JSONValue, revisions: Revisions? = nil) {
         self.code = ServerErrorCode(rawValue: code)
-        self.message = message
+        self.failure = failure
         self.data = data
         self.revisions = revisions
     }
 
-    static let uncertainOutcome = "The request may have gone through; refresh before retrying."
-
     /// Only `outcome_unknown` means the effect may have happened: read state
     /// before retrying. Every other code means nothing changed.
     public var mayHaveHappened: Bool { code == .outcomeUnknown }
-
-    public var failure: FailureText {
-        mayHaveHappened ? .sentence(Self.uncertainOutcome, machine: message) : .machine(message)
-    }
 }
 
 /// The Machine that refused the action may be a peer of the connected server.
 public struct CheckoutRefusal: Sendable, Equatable {
     public let machine: String?
     public let repository: WorkId
-    public let message: String
+    public let failure: FailureText
 }
 
 extension ServerError {
     /// An unfamiliar code cannot establish that the write was refused.
     public var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
+
+    public var cursorExpired: Bool {
+        code == .invalid && data["reason"] == .string("cursor_expired")
+    }
 
     public var draftAlreadySent: Bool {
         code == .conflict && data["reason"] == .string("draft_sent")
@@ -148,7 +146,7 @@ extension ServerError {
     }
 
     public var chatSteerRejection: String {
-        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : message
+        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : failure.line
     }
 
     /// A Task with no checkout yet, wherever it runs: `not_found {reason: "not_started"}`.
@@ -162,7 +160,7 @@ extension ServerError {
               case .string(let repository) = data["repository_id"] else { return nil }
         // Older revision-49 peers omit machine_id. Keep their guidance without guessing a target.
         let machine: String? = if case .string(let id) = data["machine_id"] { id } else { nil }
-        return CheckoutRefusal(machine: machine, repository: WorkId(repository), message: message)
+        return CheckoutRefusal(machine: machine, repository: WorkId(repository), failure: failure)
     }
 
     public var needsAgentChoice: Bool {
@@ -445,7 +443,7 @@ public enum ServerMessage: Sendable {
     /// not_found, conflict, unavailable, outcome_unknown or busy. `data` is
     /// structured detail, `.null` when there is none. `revisions` has the
     /// same meaning as `ServerError.revisions`.
-    case error(id: String?, code: String, message: String, data: JSONValue, revisions: Revisions?)
+    case error(id: String?, code: String, failure: FailureText, data: JSONValue, revisions: Revisions?)
 
     /// One message's line. The envelope is scanned, not parsed: a reading of
     /// hundreds of kilobytes is read once, by its consumer.
@@ -462,6 +460,9 @@ public enum ServerMessage: Sendable {
                 throw RegistryQueryError("Update the client. This server field must be a string", machine: key)
             }
             return text
+        }
+        func nullableText(_ key: String) throws -> String? {
+            try field(key).isNull ? nil : text(key)
         }
         switch try text("type") {
         case "welcome":
@@ -490,8 +491,15 @@ public enum ServerMessage: Sendable {
         case "admitted": self = .admitted
         case "ended": self = .ended(id: try text("id"))
         case "error":
-            self = .error(id: try fields["id"].flatMap { $0.isNull ? nil : try text("id") }, code: try text("code"),
-                          message: try text("message"), data: try field("data").decode(JSONValue.self),
+            let failure: FailureText
+            switch (try nullableText("sentence"), try nullableText("machine")) {
+            case (let sentence?, let machine): failure = .sentence(sentence, machine: machine)
+            case (nil, let machine?): failure = .machine(machine)
+            case (nil, nil):
+                throw RegistryQueryError("Update the client. The server omitted this field", machine: "sentence")
+            }
+            self = .error(id: try nullableText("id"), code: try text("code"),
+                          failure: failure, data: try field("data").decode(JSONValue.self),
                           revisions: try field("revisions").decode(Revisions?.self))
         default: throw RegistryQueryError("Unsupported server message; update the client")
         }

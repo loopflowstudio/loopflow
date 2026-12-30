@@ -159,7 +159,7 @@ public final class PendingChanges {
     }
 
     private func message(for error: any Error) -> String {
-        (error as? ServerError)?.message ?? describe?(error) ?? error.localizedDescription
+        (error as? ServerError)?.failure.line ?? describe?(error) ?? error.localizedDescription
     }
 
     /// The server remembers keyed answers for one day from execution.
@@ -169,7 +169,7 @@ public final class PendingChanges {
         while true {
             try Task.checkCancellation()
             guard ContinuousClock.now < expires else {
-                throw ServerError(code: "outcome_unknown", message: "The retry window expired", data: .null)
+                throw ServerError(code: "outcome_unknown", failure: .sentence("The retry window expired"), data: .null)
             }
             do {
                 let revisions = try await send(write, requestID)

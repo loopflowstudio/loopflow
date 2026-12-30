@@ -774,7 +774,7 @@ extension WorkFixtureTransport {
         publish(updatedState, on: machine)
         if loseCheckpointResponse {
             loseCheckpointResponse = false
-            throw ServerError(code: "outcome_unknown", message: "Reply lost.", data: .null)
+            throw ServerError(code: "outcome_unknown", failure: .sentence("Reply lost."), data: .null)
         }
         return .accepted(answer: answer)
     }
@@ -813,7 +813,7 @@ extension WorkFixtureTransport {
         callCount += 1
         let ids = steerReaders(target, on: machine)
         guard !ids.isEmpty else {
-            throw ServerError(code: "unavailable", message: "No live Sessions match this Steer target.", data: .null)
+            throw ServerError(code: "unavailable", failure: .sentence("No live Sessions match this Steer target."), data: .null)
         }
         let id = UUID().uuidString
         let steer: Steer = try Self.decode([

@@ -201,7 +201,7 @@ final class MobileWorkCreationTests: XCTestCase {
         XCTAssertFalse(changed.hasUnsavedChanges)
     }
 
-    private let checkoutMissing = ServerError(code: "not_found", message: "Run lf repo --relocate",
+    private let checkoutMissing = ServerError(code: "not_found", failure: .sentence("Run lf repo --relocate"),
         data: .object(["reason": .string("checkout_missing"), "repository_id": .string(WorkId.first.rawValue)]))
     private let payments = MobileRepository(.first, path: "/Users/you/src/payments", standing: "checkout_missing",
         refusal: "Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api.",
@@ -338,7 +338,7 @@ final class MobileWorkCreationTests: XCTestCase {
         await server.inspectCreation(inspect.id)
         try store.save(inspect)
         try store.save(client.request("Add retry metrics for webhook delivery"))
-        try store.save(client.request("Test the release build"), refusal: client.refusal.message)
+        try store.save(client.request("Test the release build"), refusal: client.refusal.failure.line)
         defer {
             for item in feed.submissions.pending { feed.submissions.discard(item.id) }
             try? feed.forget()
@@ -392,7 +392,7 @@ final class MobileWorkCreationTests: XCTestCase {
         let pending = submissions(client)
         let model = client.creation(pending)
         model.editText("\n   \n  Fix the retry test  \nMore detail")
-        client.failure = ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
+        client.failure = ServerError(code: "outcome_unknown", failure: .sentence("Lost reply"), data: .null)
         var dismissed = false
         await model.submit { work in XCTAssertNil(work); dismissed = true }
         XCTAssertTrue(dismissed)
@@ -458,7 +458,7 @@ final class MobileWorkCreationTests: XCTestCase {
             if updated == .complete {
                 XCTAssertTrue(restored.pending.isEmpty)
             } else {
-                XCTAssertEqual(restored.note(for: client.work.id), updated == .inspect ? client.explanation : client.refusal.message)
+                XCTAssertEqual(restored.note(for: client.work.id), updated == .inspect ? client.explanation : client.refusal.failure.line)
                 restored.opened(client.work.id)
                 XCTAssertTrue(submissions(client).pending.isEmpty)
             }
@@ -544,7 +544,7 @@ final class MobileWorkCreationTests: XCTestCase {
         for offline in [false, true] {
             client.catalogOffline = offline
             await model.submit { _ in XCTFail() }
-            XCTAssertEqual(model.error, client.noAgent.message)
+            XCTAssertEqual(model.error, client.noAgent.failure.line)
             XCTAssertTrue(model.agentChoices.isEmpty)
             XCTAssertEqual(model.instructions, "Keep this idea")
             XCTAssertEqual(model.destinations?.canCreate, true)
@@ -561,13 +561,13 @@ final class MobileWorkCreationTests: XCTestCase {
         await pending.reconcile()?.value
         await pending.reconcile()?.value
         XCTAssertEqual(client.requests, [request])
-        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.message))
+        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.failure.line))
 
         let retry = client.creation(pending, retrying: request)
         await retry.submit { _ in XCTFail() }
         XCTAssertEqual(retry.agentChoices, client.agents)
         let saved = submissions(client).rows
-        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.message)])
+        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.failure.line)])
         XCTAssertEqual(saved.first?.submission.request, request.request)
         await retry.submit(defaultAgent: "claude") { work in XCTAssertEqual(work?.id, client.work.id) }
         pending.opened(client.work.id)
@@ -617,7 +617,7 @@ final class MobileWorkCreationTests: XCTestCase {
         await model.submit { _ in XCTFail("Refusals stay open") }
         XCTAssertTrue(pending.pending.isEmpty)
         XCTAssertEqual(model.draft.text, "Try this")
-        XCTAssertEqual(model.error, client.refusal.message)
+        XCTAssertEqual(model.error, client.refusal.failure.line)
 
         client.hold = true
         let action = Task { await model.submit { _ in XCTFail("Closed sheet opened a Task") } }
@@ -637,7 +637,7 @@ final class MobileWorkCreationTests: XCTestCase {
         await restored.reconcile()?.value
         XCTAssertTrue(client.lookups.isEmpty)
         let refused = try XCTUnwrap(restored.rows.first)
-        XCTAssertEqual(refused.state, .refused(client.refusal.message))
+        XCTAssertEqual(refused.state, .refused(client.refusal.failure.line))
         let retry = client.creation(restored, retrying: refused.submission)
         XCTAssertEqual(retry.draft.text, "Try this")
         retry.editText("Revised")
@@ -664,9 +664,9 @@ final class MobileWorkCreationTests: XCTestCase {
             retry.editText(words)
             await retry.submit { _ in XCTFail("Refusals stay open") }
             XCTAssertEqual(retry.instructions, words)
-            XCTAssertEqual(retry.error, client.refusal.message)
+            XCTAssertEqual(retry.error, client.refusal.failure.line)
             XCTAssertEqual(pending.rows.map(\.submission.request), [words])
-            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.message)])
+            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.failure.line)])
         }
 
         XCTAssertTrue(retry.saveDraft(), "Close the retry sheet")
@@ -751,8 +751,8 @@ private final class CreationClient: MobileWorkCreationClient {
     var dispositions: [CreationLookup.Disposition?] = []
     let work = MobileWorkRow(id: WorkId(HeldServer.task(1)), title: "Created")
     let explanation = "Task created; start unconfirmed"
-    let refusal = ServerError(code: "invalid", message: "Choose a repository with a checkout.", data: .null)
-    let noAgent = ServerError(code: "unavailable", message: "Select a default agent.",
+    let refusal = ServerError(code: "invalid", failure: .sentence("Choose a repository with a checkout."), data: .null)
+    let noAgent = ServerError(code: "unavailable", failure: .sentence("Select a default agent."),
                               data: .object(["reason": .string("agent_selection")]))
     var agents: [HarnessDetail] = []
     var catalogOffline = false

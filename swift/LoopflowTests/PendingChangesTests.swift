@@ -129,7 +129,7 @@ struct PendingChangesTests {
         let refused = retire()
         #expect(changes.memoryChange(id: id, readAt: previous) == true)
         #expect(changes.memoryChange(id: "other", readAt: previous) == nil)
-        await machine.fail(ServerError(code: "invalid", message: "Memory has moved", data: .null))
+        await machine.fail(ServerError(code: "invalid", failure: .sentence("Memory has moved"), data: .null))
         await refused.value
         #expect(changes.memoryChange(id: id, readAt: previous) == nil)
 
@@ -245,7 +245,7 @@ struct PendingChangesTests {
         let (answer, fence) = try workAnswerRevisions()
         let changes = PendingChanges { _, _ in
             if reply == .accepted { return answer }
-            throw ServerError(code: "conflict", message: "Run changed", data: .null,
+            throw ServerError(code: "conflict", failure: .sentence("Run changed"), data: .null,
                               revisions: reply == .refused ? nil : answer)
         }
 
@@ -345,7 +345,7 @@ struct PendingChangesTests {
         let submit = complete(changes, "LOO-3", show: Notice.Action("Show") { shown = true })
         let reopenTask = undo(changes, "LOO-3")
         // An unrelated planning change can give even a refusal a revision.
-        await machine.fail(ServerError(code: "conflict", message: "its PR #12 is open", data: .null,
+        await machine.fail(ServerError(code: "conflict", failure: .sentence("its PR #12 is open"), data: .null,
                                        revisions: advanced ? at(6) : nil))
         await submit.value
         await reopenTask.value
@@ -364,7 +364,7 @@ struct PendingChangesTests {
         var refreshed = false
         let changes = PendingChanges { write, _ in
             writes.append(write)
-            throw ServerError(code: "outcome_unknown", message: "Answer lost", data: .null)
+            throw ServerError(code: "outcome_unknown", failure: .sentence("Answer lost"), data: .null)
         }
         let submit = complete(changes, answered: { refreshed = true })
         let reopenTask = undo(changes)
@@ -384,7 +384,7 @@ struct PendingChangesTests {
         let reopenTask = undo(changes)
         await machine.answer(nil)
         if refused {
-            await machine.fail(ServerError(code: "conflict", message: "Work changed", data: .null))
+            await machine.fail(ServerError(code: "conflict", failure: .sentence("Work changed"), data: .null))
         } else {
             await machine.answer(at(6))
             changes.read("tasks", reading(6))
@@ -510,9 +510,10 @@ struct PendingChangesTests {
         let changes = changes()
         let submit = changes.make(.runContinue(work: work), subject: "LOO-2", verb: "started",
                                   notices: notices, inline: refusals)
-        await machine.fail(ServerError(code: "outcome_unknown", message: "Lost reply", data: missingCheckout().data))
+        let failure = FailureText.sentence("Check the Run.", machine: "Lost reply")
+        await machine.fail(ServerError(code: "outcome_unknown", failure: failure, data: missingCheckout().data))
         await submit.value
-        #expect(notices.current?.text.contains("Lost reply") == true)
+        #expect(notices.current?.text.contains("Check the Run. Lost reply") == true)
         #expect(refusals.entries[work]?.refusal == nil)
     }
 

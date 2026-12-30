@@ -145,7 +145,9 @@ final class SessionChatTests: XCTestCase {
 
     func testUnavailableBriefAndWaitingAcrossThemes() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        let waiting = "rpc: read tcp: connection reset by peer"
+        let guidance = "Check the connection to Studio and try again."
+        let diagnostic = "rpc: read tcp: connection reset by peer"
+        let waiting = FailureText.sentence(guidance, machine: diagnostic)
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let fixture = try await Fixture()
             defer { fixture.forget() }
@@ -154,9 +156,10 @@ final class SessionChatTests: XCTestCase {
             root.deck.homePage = .waiting
             try await capture(root.scene(theme), name: "waiting-unavailable-\(theme.name)") { _ in
                 try await Self.until { fixture.feed.ready.failure != nil }
-                XCTAssertEqual(fixture.feed.ready.failure, .machine(waiting))
+                XCTAssertEqual(fixture.feed.ready.failure, waiting)
                 let pane = try root.inspect().find(MobileReadyView.self)
-                XCTAssertEqual(try pane.find(text: waiting).attributes().font(), Typography.mono)
+                XCTAssertEqual(try pane.find(text: guidance).attributes().font(), Typography.text)
+                XCTAssertEqual(try pane.find(text: diagnostic).attributes().font(), Typography.mono)
                 XCTAssertNoThrow(try pane.find(button: "Retry"))
             }
             root.deck.select(fixture.work)

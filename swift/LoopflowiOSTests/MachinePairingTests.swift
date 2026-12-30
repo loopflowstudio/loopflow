@@ -10,21 +10,21 @@ import XCTest
 final class MachinePairingTests: XCTestCase {
     func testSetupKeepsTheServersRecoveryInstructions() {
         let message = "Update Loopflow on the Machine: this app needs a newer server protocol."
-        let error = ServerError(code: "incompatible", message: message, data: .null)
-        XCTAssertEqual(machineConnectionMessage(error), .machine(message))
+        let error = ServerError(code: "incompatible", failure: .sentence(message), data: .null)
+        XCTAssertEqual(machineConnectionMessage(error), .sentence(message))
         XCTAssertEqual(machineConnectionMessage(RegistryQueryError("This address belongs to another Machine")),
                        .sentence("This address belongs to another Machine"))
     }
 
     func testOlderServerNamesTheInstallationToUpdate() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "error", withExtension: "json", subdirectory: "server"))
-        guard case .error(nil, let code, let message, let data, _) = try ServerMessage(line: Data(contentsOf: url)) else {
+        guard case .error(nil, let code, let failure, let data, _) = try ServerMessage(line: Data(contentsOf: url)) else {
             return XCTFail("Expected the older server's handshake refusal")
         }
         XCTAssertEqual(data["update"], .string("server"))
-        let error = ServerError(code: code, message: message, data: data)
+        let error = ServerError(code: code, failure: failure, data: data)
         XCTAssertEqual(error.code, .incompatible)
-        XCTAssertTrue(machineConnectionMessage(error).machine?.contains("update the selected installation") == true)
+        XCTAssertTrue(machineConnectionMessage(error).sentence?.contains("update the selected installation") == true)
     }
 
     func testSetupDistinguishesOfflineDiscoveryReachabilityAndCertificateFailures() {

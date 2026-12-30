@@ -425,7 +425,7 @@ struct OffscreenSnapshotHarnessTests {
                 let checkout = try #require(window.store.projection.checkouts(for: window.canvas).first)
                 window.openShell(in: checkout)
                 let dock = try #require(window.shellDock)
-                await transport.failShellClose(ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null))
+                await transport.failShellClose(ServerError(code: "outcome_unknown", failure: .sentence("Inspect the shell before retrying.", machine: "transport: connection lost"), data: .null))
                 await dock.close(dock.selected)
             case .overview:
                 let window = try #require(fixture.page)
@@ -791,7 +791,7 @@ struct OffscreenSnapshotHarnessTests {
         let id = "session_work_fixture"
         let selection = ViewAddress.Place.session(machineId: studio, id: id)
         window.navigate(to: .init(place: selection))
-        await transport.failViewerLaunch(ServerError(code: "unavailable", message: "Ghostty is not installed.", data: .null))
+        await transport.failViewerLaunch(ServerError(code: "unavailable", failure: .sentence("Ghostty is not installed."), data: .null))
         let page = WorkPage(window: window, selection: selection)
         let (panel, host) = CompanionFixture.mount(
             OffscreenSnapshot.themed(page, size: size, theme: try #require(themes.first), density: density),

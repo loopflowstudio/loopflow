@@ -292,6 +292,9 @@ struct DesignCatalogView: View {
             InlineCallout("Connection unavailable", machine: "Stream closed.", tone: .failure) {
                 Button("Retry") {}
             }
+            InlineCallout("Rename unconfirmed", failure: .sentence(
+                "The request may have gone through. Inspect the affected work before retrying.",
+                machine: "database is locked"))
             InlineCallout("Session feed closed", tone: .neutral)
             StateView("No matching Work", compact: true)
         }

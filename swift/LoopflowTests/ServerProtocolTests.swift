@@ -474,6 +474,8 @@ struct ServerProtocolTests {
             Issue.record("The earlier greeting must be refused")
         } catch let error as ServerError {
             #expect(error.code == .incompatible)
+            #expect(error.failure.sentence?.contains("Update the selected Loopflow installation.") == true)
+            #expect(error.failure.machine == nil)
         }
     }
 
@@ -506,27 +508,42 @@ struct ServerProtocolTests {
     }
 
     @Test func errorsBranchOnTheirCode() {
-        let unknown = ServerError(code: "outcome_unknown", message: "launch ended without a result", data: .null)
+        let unknown = ServerError(code: "outcome_unknown", failure: .machine("launch ended without a result"), data: .null)
         #expect(unknown.code == .outcomeUnknown)
         #expect(unknown.mayHaveHappened)
+        #expect(FailureText(unknown) == .machine("launch ended without a result"))
         #expect(unknown.localizedDescription == FailureText(unknown).line)
-        let busy = ServerError(code: "busy", message: "too many connections", data: .null)
+        let busy = ServerError(code: "busy", failure: .sentence("too many connections"), data: .null)
         #expect(busy.code == .busy && !busy.mayHaveHappened)
         // A newer server's code is still an error this client can show.
-        #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
+        #expect(ServerError(code: "throttled", failure: .sentence("later"), data: .null).code == nil)
+    }
+
+    @Test func uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() throws {
+        guard case .error("wu-1", let code, let failure, let data, let revisions) = try message("error_outcome_unknown") else {
+            Issue.record("Missing uncertain answer")
+            return
+        }
+        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
+        #expect(error.mayHaveHappened)
+        #expect(FailureText(error) == .sentence("The request may have gone through. Inspect the affected work before retrying.",
+                                               machine: "database is locked"))
+        #expect(error.localizedDescription == "The request may have gone through. Inspect the affected work before retrying. database is locked")
     }
 
     @Test func checkoutMissingPreservesRepositoryAndGuidance() throws {
-        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_checkout_missing") else {
+        guard case .error(let id, let code, let failure, let data, let revisions) = try message("error_checkout_missing") else {
             Issue.record("Missing checkout refusal")
             return
         }
-        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
         #expect(id == "run-1")
+        #expect(failure.sentence?.contains("lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa") == true)
+        #expect(failure.machine == nil)
         #expect(error.code == .notFound)
         #expect(!error.notStarted)
         #expect(!error.mayHaveHappened)
-        #expect(error.localizedDescription == text)
+        #expect(error.localizedDescription == failure.sentence)
         #expect(error.revisions == nil)
         let repository = WorkId("repo_30115cfb3a8ecb51494082029703a1fa")
         let encoded = try JSONEncoder().encode(error.data)
@@ -535,7 +552,7 @@ struct ServerProtocolTests {
             "repository_id": .string(repository.rawValue),
             "machine_id": .null
         ]))
-        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: text))
+        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, failure: failure))
     }
 
     @Test func checkoutRefusalTargetsOnlyTheMachineNamedInTheError() {
@@ -545,28 +562,28 @@ struct ServerProtocolTests {
             "reason": .string("checkout_missing"),
             "repository_id": .string(repository.rawValue)
         ]
-        let older = ServerError(code: "not_found", message: "Moved", data: .object(fields))
-        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: "Moved"))
+        let older = ServerError(code: "not_found", failure: .sentence("Moved"), data: .object(fields))
+        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, failure: .sentence("Moved")))
         fields["machine_id"] = .string(machine)
-        let peer = ServerError(code: "not_found", message: "Moved", data: .object(fields))
-        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, message: "Moved"))
-        let unknown = ServerError(code: "outcome_unknown", message: "Moved", data: .object(fields))
+        let peer = ServerError(code: "not_found", failure: .sentence("Moved"), data: .object(fields))
+        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, failure: .sentence("Moved")))
+        let unknown = ServerError(code: "outcome_unknown", failure: .sentence("Moved"), data: .object(fields))
         #expect(unknown.checkoutRefusal == nil)
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {
-        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_agent_selection") else {
+        guard case .error(let id, let code, let failure, let data, let revisions) = try message("error_agent_selection") else {
             Issue.record("Missing agent selection error")
             return
         }
-        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
         #expect(id == "wc-1")
         #expect(error.needsAgentChoice)
         #expect(!error.mayHaveHappened)
-        #expect(error.localizedDescription == text)
+        #expect(error.localizedDescription == failure.sentence)
         #expect(error.revisions == nil)
-        #expect(!ServerError(code: code, message: text, data: .null).needsAgentChoice)
-        #expect(!ServerError(code: "outcome_unknown", message: text, data: data).needsAgentChoice)
+        #expect(!ServerError(code: code, failure: failure, data: .null).needsAgentChoice)
+        #expect(!ServerError(code: "outcome_unknown", failure: failure, data: data).needsAgentChoice)
     }
 
     @Test func subscriptionsCarryTheirRequestId() throws {
@@ -804,10 +821,11 @@ struct ServerProtocolTests {
     }
 
     @Test func connectionErrorsHaveNoRequestId() throws {
-        guard case .error(let id, let code, let message, let data, _) = try message("error") else { Issue.record("Missing error"); return }
+        guard case .error(let id, let code, let failure, let data, _) = try message("error") else { Issue.record("Missing error"); return }
         #expect(id == nil)
         #expect(code == "incompatible")
-        #expect(message.contains("update the selected installation"))
+        #expect(failure.sentence?.contains("update the selected installation") == true)
+        #expect(failure.machine == nil)
         guard case .object(let detail) = data else { Issue.record("Missing error data"); return }
         #expect(detail["update"] == .string("server"))
         guard case .error(let missing, let absent, _, .object(let named), _) = try self.message("not_found") else {
@@ -1007,11 +1025,28 @@ struct ServerProtocolTests {
         }
     }
 
-    @Test func invalidStringFieldNamesTheKeySeparately() {
+    @Test(arguments: ["sentence", "machine", "id"])
+    func errorFieldsAreRequiredNullableStrings(_ key: String) throws {
+        var frame = try #require(JSONSerialization.jsonObject(with: fixture("error_outcome_unknown")) as? [String: Any])
+        frame[key] = nil
         #expect {
-            try ServerMessage(line: Data(#"{"type":"error","code":"invalid","message":42,"data":null,"revisions":null}"#.utf8))
+            try ServerMessage(line: JSONSerialization.data(withJSONObject: frame))
         } throws: { error in
-            FailureText(error) == .sentence("Update the client. This server field must be a string", machine: "message")
+            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: key)
+        }
+        frame[key] = 42
+        #expect {
+            try ServerMessage(line: JSONSerialization.data(withJSONObject: frame))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. This server field must be a string", machine: key)
+        }
+    }
+
+    @Test func errorsRequireAtLeastOneTextField() {
+        #expect {
+            try ServerMessage(line: Data(#"{"type":"error","id":null,"code":"invalid","sentence":null,"machine":null,"data":null,"revisions":null}"#.utf8))
+        } throws: { error in
+            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: "sentence")
         }
     }
 }

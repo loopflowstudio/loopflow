@@ -24,7 +24,7 @@ struct ServerClientTests {
 
     @Test func linkLossExcludesClientCloseAndServerReplies() {
         #expect(!ServerLink.lostLink(RegistryQueryError(ServerLink.closed)))
-        #expect(!ServerLink.lostLink(ServerError(code: "unavailable", message: LinkLoss.disconnected.sentence, data: .null)))
+        #expect(!ServerLink.lostLink(ServerError(code: "unavailable", failure: .sentence(LinkLoss.disconnected.sentence), data: .null)))
     }
 
     @Test func expiredTransferReportsTheTimeoutThatClosedTheCarrier() async throws {
@@ -151,7 +151,7 @@ struct ServerClientTests {
         refused.serve { message, respond in
             if message["type"] as? String == "subscribe" {
                 respond(["type": "error", "id": message["id"]!, "code": "unavailable",
-                         "message": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
+                         "machine": NSNull(), "sentence": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
             }
             return true
         }
@@ -172,7 +172,7 @@ struct ServerClientTests {
             _ = try await frames.next()
             Issue.record("Typed refusal did not end the watch")
         } catch let error as ServerError {
-            #expect(error.code == .unavailable && error.message == "Refused by the owner")
+            #expect(error.code == .unavailable && error.failure == .sentence("Refused by the owner"))
         }
         #expect(opens.get() == 2)
     }
@@ -185,7 +185,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "subscribe" else { return true }
             if reason == "incompatible" {
                 respond(["type": "error", "id": NSNull(), "code": "incompatible",
-                         "message": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
+                         "machine": NSNull(), "sentence": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
             } else if reason == "bad DTO" {
                 respond(["type": "reading", "id": message["id"]!, "resume": "bad",
                          "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "not Work", "read_at": NSNull()]])
@@ -338,7 +338,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "request" else { return true }
             if requests.increment() < 7 {
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "busy",
-                         "message": "server capacity reached; retry shortly",
+                         "machine": NSNull(), "sentence": "server capacity reached; retry shortly",
                          "data": ["limit": "retained_bytes", "max": 67108864]])
             } else {
                 _ = effects.increment()
@@ -394,7 +394,7 @@ struct ServerClientTests {
             peer.serve { retry, respond in
                 check(retry)
                 respond(["type": "error", "revisions": NSNull(), "id": retry["id"]!, "code": code,
-                         "message": "Could not confirm delivery", "data": NSNull()])
+                         "machine": NSNull(), "sentence": "Could not confirm delivery", "data": NSNull()])
                 return false
             }
             return false
@@ -418,7 +418,7 @@ struct ServerClientTests {
             guard message["type"] as? String == "request" else { return true }
             _ = effects.increment()
             respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": code,
-                     "message": "reply could not be delivered", "data": ["limit": "retained_bytes"]])
+                     "machine": NSNull(), "sentence": "reply could not be delivered", "data": ["limit": "retained_bytes"]])
             return true
         }
         do {
@@ -431,12 +431,15 @@ struct ServerClientTests {
     @Test(arguments: [true, false])
     func aRequestTheServerCannotParseNamesBothBuilds(parse: Bool) async throws {
         let peer = try ServerPeer()
-        // What a 0.16.0 server answers for `config.theme` without `path`, or for an operation it lacks.
-        let refusal = parse ? "config.theme: missing field `path`" : "this server has no operation `config.theme`; update the selected installation"
+        // A malformed request and an unknown operation both identify the kind.
+        let diagnostic = "config.theme: missing field `path`"
+        let instruction = "this server has no operation config.theme; update the selected installation"
+        let refusal = parse ? FailureText.machine(diagnostic) : .sentence(instruction)
         peer.serve { message, respond in
             guard message["type"] as? String == "request" else { return true }
             respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "invalid",
-                     "message": refusal, "data": ["kind": "config.theme"]])
+                     "sentence": refusal.sentence as Any, "machine": refusal.machine as Any,
+                     "data": ["kind": "config.theme"]])
             return true
         }
         do {
@@ -444,9 +447,8 @@ struct ServerClientTests {
             Issue.record("A refused request succeeded")
         } catch {
             let client = "\(LaunchJournal.appVersion)+\(DesktopLog.sourceRevision)"
-            #expect(error.localizedDescription == (parse
-                ? "The server (test) can't read what this Loopflow (\(client)) asked. Update the older one."
-                : refusal))
+            let guidance = "The server (test) can't read what this Loopflow (\(client)) asked. Update the older one."
+            #expect(FailureText(error) == (parse ? .sentence(guidance, machine: diagnostic) : refusal))
         }
     }
 
@@ -519,7 +521,7 @@ struct ServerClientTests {
             } else {
                 refused.set(true)
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "conflict",
-                         "message": "Dashboard changed; read it again before editing", "data": NSNull()])
+                         "machine": NSNull(), "sentence": "Dashboard changed; read it again before editing", "data": NSNull()])
             }
             return true
         }
@@ -798,7 +800,7 @@ struct ServerClientTests {
             case "repo.path": result = "/repo"
             case "flow.customize": result = ["path": "/repo/code.yaml"]
             default:
-                respond(["type": "error", "id": id, "code": "invalid", "message": "Unknown operation: \(kind)",
+                respond(["type": "error", "id": id, "code": "invalid", "machine": NSNull(), "sentence": "Unknown operation: \(kind)",
                          "data": ["kind": kind], "revisions": NSNull()])
                 return true
             }
@@ -819,7 +821,7 @@ struct ServerClientTests {
             Issue.record("The older peer accepted an unknown operation")
         } catch let error as ServerError {
             #expect(error.code == .invalid)
-            #expect(error.message.contains("work.proof"))
+            #expect(error.failure.sentence?.contains("work.proof") == true)
         }
         #expect(try await query.repositoryPath(WorkId("repo_fixture")) == "/repo")
         #expect(try await query.customizeGraph("code", cwd: "/repo") == "/repo/code.yaml")
@@ -840,7 +842,7 @@ struct ServerClientTests {
                 #expect(message["mark"] as? Int == 4)
                 let id = subscriptionID.get()!
                 respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["read_at": NSNull(), "answers": 4, "unavailable": "gone", "body": NSNull()]])
-                respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "message": "gone", "data": NSNull()])
+                respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "machine": NSNull(), "sentence": "gone", "data": NSNull()])
             case ("request", _):
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": "still here"])
             default: break
@@ -978,7 +980,7 @@ struct ServerClientTests {
                          "result": ["id": workID, "sync": ["actions": []]]])
             } else {
                 respond(["type": "error", "revisions": NSNull(), "id": message["id"]!, "code": "invalid",
-                         "message": "bad operation", "data": NSNull()])
+                         "sentence": NSNull(), "machine": "bad operation", "data": NSNull()])
             }
             return true
         }
@@ -993,7 +995,7 @@ struct ServerClientTests {
             _ = try await ServerClient.rawOperation(.object(["kind": .string("unknown.op")]), location: peer.location)
             Issue.record("Expected ServerError")
         } catch let error as ServerError {
-            #expect(error.code == .invalid && error.message == "bad operation")
+            #expect(error.code == .invalid && error.failure == .machine("bad operation"))
         }
     }
 }

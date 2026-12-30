@@ -6,7 +6,7 @@ import Observation
 public final class LaunchRefusals {
     struct Entry {
         let refusal: CheckoutRefusal
-        var failure: String?
+        var failure: FailureText?
     }
 
     private(set) var entries: [WorkId: Entry] = [:]
@@ -42,7 +42,7 @@ public final class LaunchRefusals {
             }
         } catch {
             if entries[work]?.refusal == refusal {
-                entries[work]?.failure = (error as? ServerError)?.message ?? error.localizedDescription
+                entries[work]?.failure = FailureText(error)
             }
         }
     }

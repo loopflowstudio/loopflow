@@ -4,7 +4,7 @@ use crate::agent::{AgentFailure, AgentProcessResult, ProcessConfig};
 use crate::error::CoreError;
 use crate::git::turn_snapshots::{self, Boundary};
 use loopflow_model::{
-    chat::types::{ConversationEvent, Lifecycle},
+    chat::types::{ConversationEvent, Lifecycle, UNANSWERED_QUESTION},
     id::AgentSessionId,
 };
 use std::io::Write;
@@ -57,6 +57,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             let mut stdout = String::new();
             let mut stderr = String::new();
             let mut failure = None;
+            let mut unanswered_question = false;
             let mut input_tick = tokio::time::interval(Duration::from_millis(250));
             input_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut activity_tick =
@@ -96,6 +97,13 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                                 }
                             }
                             ConversationEvent::Error { code, message, .. } => {
+                                if code == UNANSWERED_QUESTION && !unanswered_question {
+                                    unanswered_question = true;
+                                    // Codex waits for a reply or an interrupt before settling the turn.
+                                    if launch.harness.kind() == loopflow_harness::HarnessKind::Codex {
+                                        let _ = harness.interrupt().await;
+                                    }
+                                }
                                 report(
                                     &code,
                                     &message,
@@ -140,7 +148,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                 agent_session: harness.agent_session(),
                 // A turn the provider finished was served, whatever an error
                 // said along the way.
-                failure: failure.filter(|_| exit_code != 0),
+                failure: failure.filter(|_| exit_code != 0 && !unanswered_question),
             })
         };
         let result = match process.timeout {

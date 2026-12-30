@@ -1,21 +1,20 @@
 import Foundation
 
+protocol StructuredError: LocalizedError {
+    var failure: FailureText { get }
+}
+
+extension StructuredError {
+    public var errorDescription: String? { failure.line }
+}
+
 /// Keep recovery copy separate from the diagnostic someone may need to copy.
 public enum FailureText: Hashable, Sendable {
     case sentence(String, machine: String? = nil)
     case machine(String)
 
     public init(_ error: any Error) {
-        switch error {
-        case let error as RegistryQueryError:
-            self = error.failure
-        case let error as ServerWatchUnavailable:
-            self = error.failure
-        case let error as ServerError:
-            self = error.failure
-        default:
-            self = .machine(error.localizedDescription)
-        }
+        self = (error as? any StructuredError)?.failure ?? .machine(error.localizedDescription)
     }
 
     public var sentence: String? {

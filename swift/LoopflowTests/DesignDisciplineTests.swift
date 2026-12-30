@@ -72,9 +72,9 @@ struct DesignDisciplineTests {
     @Test("Failure callouts preserve guidance and diagnostics")
     func failureCalloutsUseFailureText() throws {
         let violations = try Self.violations(in: ["Loopflow", "LoopflowMac", "LoopflowiOS", "LoopflowMobile"], [
-            (#"machine:.*tone:\s*\.failure"#, "a string-fed failure callout; pass `failure:`", true),
-            (#"(?<!self = )\.machine\(error\.localizedDescription\)"#, "a flattened error; use FailureText(error)", false),
-        ])
+            (#"\btone:\s*\.failure\b"#, "pass `failure:` to InlineCallout", true),
+            (#"\.machine\(\s*\w+\.localizedDescription\s*\)"#, "preserve guidance with FailureText(error)", false),
+        ]).filter { !$0.hasPrefix("Loopflow/Services/FailureText.swift:") }
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 

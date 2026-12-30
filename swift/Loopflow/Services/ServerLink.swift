@@ -553,10 +553,9 @@ public enum ServerSubscriptionUpdate: Sendable {
 }
 
 /// The local server is not ready to connect, rather than refusing an operation.
-public struct ServerWatchUnavailable: LocalizedError {
+public struct ServerWatchUnavailable: StructuredError {
     let failure: FailureText
     public init(_ failure: FailureText) { self.failure = failure }
-    public var errorDescription: String? { failure.line }
 }
 
 /// A live subscription's updates and its two controls.

@@ -556,9 +556,8 @@ struct WorkStoreTests {
         let opened = try state(initial, attended: true, at: initial.observedAt)
         let fresh = try state(opened, attended: true, at: UnixSeconds(rawValue: opened.observedAt.rawValue + 1))
         await fixture.publishState(.live(value: opened), to: owner)
-        await fixture.handleAttendWrites { _, _, _ in
-            throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
-        }
+        let unconfirmed = ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
+        await fixture.handleAttendWrites { _, _, _ in throw unconfirmed }
         let store = WorkStore(transport: fixture, directory: directory)
         let window = store.window()
 
@@ -572,7 +571,7 @@ struct WorkStoreTests {
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
             #expect(window.canvas == .work(work))
-            #expect(window.notices.current?.text == "Unattend · The request may have gone through; refresh before retrying. Owner did not confirm Close")
+            #expect(window.notices.current?.text == "Unattend · \(FailureText(unconfirmed).line)")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == fresh }

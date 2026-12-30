@@ -200,6 +200,7 @@ extension RepositoriesTests {
         let local = stage("desk")
         #expect(local.untracked == ["/src/new"])
         #expect(local.checkoutErrors.map(\.path) == ["/src/broken"])
+        #expect(local.checkoutErrors.first?.failure == .machine("Missing checkout"))
         let api = try #require(local.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.checkout == "/src/api" && api.explicitlyAdded)
         #expect(local.seats.first { $0.id == WorkId("repo_test") }?.checkout == nil)

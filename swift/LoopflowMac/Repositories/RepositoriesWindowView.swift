@@ -240,9 +240,7 @@ struct RepositoriesWindowView: View {
                     InlineCallout("Couldn’t scan \(repositories.root)", failure: .machine(error))
                 }
                 ForEach(stage.checkoutErrors, id: \.path) { repo in
-                    if let error = repo.error {
-                        InlineCallout(repo.path, failure: .machine(error))
-                    }
+                    InlineCallout(repo.path, failure: repo.failure)
                 }
                 if !stage.untracked.isEmpty {
                     let count = stage.untracked.count

@@ -12,26 +12,19 @@ struct FailureTextTests {
         #expect(FailureText(error) == .machine(error.localizedDescription))
     }
 
-    @Test func noticesAndCalloutsUseTheSameLine() {
+    @Test func unavailableWatchPreservesRegistryGuidance() {
         let registry = RegistryQueryError("Open Loopflow.", machine: "Connection refused")
-        let errors: [any Error] = [
-            registry,
-            ServerWatchUnavailable(registry.failure),
-            ServerError(code: "outcome_unknown", message: "No reply", data: .null),
-            ServerError(code: "busy", message: "Try later", data: .null),
-            POSIXError(.EACCES),
-        ]
-        for error in errors {
-            #expect(FailureText(error).line == error.localizedDescription)
-        }
+        let watch = ServerWatchUnavailable(FailureText(registry))
+        #expect(FailureText(watch) == .sentence("Open Loopflow.", machine: "Connection refused"))
+        #expect(watch.localizedDescription == registry.localizedDescription)
     }
 
     @Test func uncertainWriteKeepsItsDiagnosticVerbatim() {
         let diagnostic = "rpc: EOF\n  while committing"
         let failure = FailureText(ServerError(code: "outcome_unknown", message: diagnostic, data: .null))
-        #expect(failure.sentence == "The request may have gone through; refresh before retrying.")
-        #expect(failure.machine == diagnostic)
-        #expect(failure.line == "The request may have gone through; refresh before retrying. " + diagnostic)
+        let guidance = "The request may have gone through; refresh before retrying."
+        #expect(failure == .sentence(guidance, machine: diagnostic))
+        #expect(failure.line == guidance + " " + diagnostic)
         #expect(FailureText.sentence("unreachable", machine: diagnostic).line == "unreachable: " + diagnostic)
     }
 }

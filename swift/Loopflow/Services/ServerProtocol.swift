@@ -102,7 +102,7 @@ public enum ServerErrorCode: String, Sendable, Equatable {
 
 /// A server `error`, typed so callers branch on `code` rather than its text.
 /// `code` is nil for a code this client does not know yet.
-public struct ServerError: LocalizedError, Sendable, Equatable {
+public struct ServerError: StructuredError, Sendable, Equatable {
     public let code: ServerErrorCode?
     public let message: String
     public let data: JSONValue
@@ -126,8 +126,6 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
     public var failure: FailureText {
         mayHaveHappened ? .sentence(Self.uncertainOutcome, machine: message) : .machine(message)
     }
-
-    public var errorDescription: String? { failure.line }
 }
 
 /// The Machine that refused the action may be a peer of the connected server.

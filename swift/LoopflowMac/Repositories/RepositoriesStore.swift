@@ -42,7 +42,7 @@ struct RepositoryStage {
     let missingSetAside: [WorkTreeProjection.Report<[RepositoryRegistration]>]
     let setAsideTurns: UInt64
     let untracked: [String]
-    let checkoutErrors: [SelectedRepository]
+    let checkoutErrors: [(path: String, failure: FailureText)]
 
     init(usage: RepositoryUsageSeries, repositories: Repositories?, projection: WorkTreeProjection,
          attended: Set<WorkId>, localMachine: String?, order: [WorkId] = [], selected: WorkId? = nil) {
@@ -72,7 +72,10 @@ struct RepositoryStage {
         }.sorted(by: localFirst)
         // An explicit missing checkout already has a recovery row in Setup or the footer.
         let missingPaths = Set((local ?? []).filter { $0.standing == .checkoutMissing }.map(\.path))
-        checkoutErrors = (repositories?.repos ?? []).filter { $0.error != nil && !missingPaths.contains($0.path) }
+        checkoutErrors = (repositories?.repos ?? []).compactMap { repo in
+            guard let error = repo.error, !missingPaths.contains(repo.path) else { return nil }
+            return (repo.path, .machine(error))
+        }
         setAsideTurns = remaining.values.reduce(0) { $0 + $1.series.days30.totals.turns }
         if let local, let repositories, repositories.mode == .folder {
             let known = Set(local.map(\.path)).union(local.flatMap(\.foundAt))

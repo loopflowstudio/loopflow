@@ -1082,7 +1082,7 @@ struct SessionChatViewTests {
     @Test func linksRouteThroughTheViewAndCodeUsesTheHostClipboard() throws {
         let model = SessionChatModel()
         let prompt = item(1, .request(from: .person, body: ChatText("Read README.md")))
-        let reply = item(2, .message(body: ChatText("""
+        let replySource = """
             See `README.md:8` for LOO-12.
 
             [docs](slack://channel) [notes](file:///Applications/Calculator.app) [books](https://bücher.example/a) [invalid](https://user@example.com) [parser](src/parser.rs:12) [work](loopflow://open/task/LOO-1)
@@ -1090,7 +1090,8 @@ struct SessionChatViewTests {
             ~~~sh
             cat README.md
             ~~~
-            """)))
+            """
+        let reply = item(2, .message(body: ChatText(replySource)))
         let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
                                 input: nil, output: nil, duration: nil, workingDirectory: "swift"))
         let later = item(3, .tool(name: "bash", effect: .runs, status: .completed,
@@ -1104,13 +1105,14 @@ struct SessionChatViewTests {
             openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
-        let chat = try view.inspect().find(ViewType.VStack.self)
-        let prose = try chat.find(text: "See README.md:8 for LOO-12.")
-        let action = try prose.environment(\.openURL)
-        for url in try prose.attributedString().runs.compactMap(\.link) { action(url) }
-        let markdown = try chat.find(text: "docs notes books invalid parser work").attributedString()
-        for url in markdown.runs.compactMap(\.link) { action(url) }
-        action(try #require(URL(string: "loopflow-ref://pr?number=0")))
+        let markdown = try view.inspect().find(MarkdownBlocks.self) {
+            try $0.actualView().source == replySource
+        }
+        for text in markdown.findAll(ViewType.Text.self) {
+            guard let attributed = try? text.attributedString() else { continue }
+            for url in attributed.runs.compactMap(\.link) { try text.environment(\.openURL)(url) }
+        }
+        try markdown.environment(\.openURL)(#require(URL(string: "loopflow-ref://pr?number=0")))
         #expect(tasks == ["LOO-12"])
         #expect(links == [
             .file(.init(path: "README.md", host: nil, line: 8, directories: ["swift"])),
@@ -1122,7 +1124,7 @@ struct SessionChatViewTests {
             .work(URL(string: "loopflow://open/task/LOO-1")!),
         ])
         #expect(opened.isEmpty)
-        try chat.find(button: "Copy code").tap()
+        try markdown.find(ViewType.Button.self).tap()
         #expect(copied == ["cat README.md"])
     }
 

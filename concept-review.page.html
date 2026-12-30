@@ -1,0 +1,154 @@
+<h1>Concept review: lost link as a fact on the error</h1>
+
+<p>Area: how Desktop and Mobile decide a connection was lost before an answer arrived
+(<code>ServerLink.lostLink</code>, its 13 producers and 9 consumers), for one Mac running the local server
+and one phone reaching it over Tailscale. Reviewed at the plan stage: the branch has no code yet, so
+everything marked <em>proposed</em> below is from <code>.lf/scratch/plan.md</code>.</p>
+
+<p><strong>Verdict:</strong> the plan puts the fact in the right place and nothing blocks <code>implement</code>.
+Three alternatives and two pre-existing oddities are recorded under <code>## Deferred findings</code> in the plan.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Lost link</strong>: the connection ended before an answer, so the request's outcome is unknown and a resend under the same request ID is safe.</td>
+      <td>Three encodings joined in one predicate: six <code>URLError</code> codes, any <code>NSPOSIXErrorDomain</code> error, and a <code>RegistryQueryError</code> whose rendered line equals one of three sentences.</td>
+      <td>Same three encodings; the third becomes <code>error.loss != nil</code>. Matches the domain.</td>
+    </tr>
+    <tr>
+      <td><strong>Why it was lost</strong> (dropped, read deadline passed, handshake timed out).</td>
+      <td>Three <code>String</code> constants on <code>ServerLink</code>. The text is both the copy and the identity.</td>
+      <td><code>LinkLoss</code> enum. The case is the identity and picks the copy. No consumer branches on the case; it exists to keep three sentences.</td>
+    </tr>
+    <tr>
+      <td><strong>Closed on purpose</strong>: the client ended the link; nothing should retry.</td>
+      <td><code>ServerLink.closed</code>, a fourth sentence next to the three lost ones, distinguished only by being absent from the predicate's list.</td>
+      <td>Stays a plain sentence with <code>loss == nil</code>. The split between "lost" and "closed" becomes visible in the types.</td>
+    </tr>
+    <tr>
+      <td><strong>What a person reads</strong> about an outage.</td>
+      <td><code>FailureText</code>, carried on readings as <code>.unavailable(reason)</code>.</td>
+      <td>Unchanged. The fact stops at this boundary on purpose: a reading carries copy, and the watch that produced it already retried.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>The retry decision reads display prose. <code>error.message</code> is <code>failure.line</code>, which appends any
+<code>machine:</code> diagnostic, so the first person to attach a diagnostic to a disconnect turns off write resend,
+watch resume, and the phone's link-lost banner with no compile error and no failing test. Only one test asks the
+predicate anything today (<code>WorkAdmissionVerticalSliceTests.swift:48</code>).</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="61-83"></lf-file>
+  </div>
+  <div slot="after">
+    <p><em>Proposed (plan.md, not yet written):</em></p>
+<pre><code>/// A connection lost before an answer arrived: the request's outcome is unknown, not failed.
+public enum LinkLoss: Hashable, Sendable, CaseIterable {
+    case disconnected, unanswered, handshakeExpired
+    public var sentence: String { … the three sentences, verbatim … }
+}
+
+public static let closed = "Server connection closed"
+
+public static func lostLink(_ error: any Error) -> Bool {
+    if let error = error as? URLError { … unchanged … }
+    if let error = error as? RegistryQueryError { return error.loss != nil }
+    return (error as NSError).domain == NSPOSIXErrorDomain
+}
+
+// RegistryQuery.swift
+public let loss: LinkLoss?            // nil from every existing initializer
+public init(lost loss: LinkLoss, machine: String? = nil)</code></pre>
+  </div>
+</lf-component>
+
+<p><strong>Recommendation: build the plan as written.</strong> One value (<code>LinkLoss</code>) produces both the
+fact and the sentence, so they cannot drift, and deleting the three constants makes the compiler find every producer
+and test double.</p>
+
+<h3>What changes that nobody sees</h3>
+
+<p>Text matching survives a round trip through <code>FailureText</code>; a field does not. Three places rebuild a
+<code>RegistryQueryError</code> from stored copy and, by accident of wording, count as lost links today. I traced
+each to its catch site; none asks <code>lostLink</code>, so nothing a person sees changes.</p>
+
+<table>
+  <thead><tr><th>Rebuild site</th><th>Today</th><th>After</th><th>Where the error ends</th></tr></thead>
+  <tbody>
+    <tr><td><code>WorkListView.swift:80</code> (phone, new-Work sheet refresh)</td><td>lost, by text</td><td>not lost</td>
+        <td><code>MobileWorkCreation.refreshReading</code> shows <code>localizedDescription</code></td></tr>
+    <tr><td><code>RemoteMobileClient.swift:393/402</code> (phone, terminal attach timeout)</td><td>lost, by text</td><td>not lost</td>
+        <td><code>TerminalLink.open</code> shows <code>machineConnectionMessage</code></td></tr>
+    <tr><td><code>ServerClient.swift:225</code> (Mac, repeated setup failure)</td><td>not lost ("Initial setup failed. …" never matched)</td><td>not lost</td>
+        <td>Reaches <code>LiveWorkTransport.swift:317</code>, same answer as before</td></tr>
+  </tbody>
+</table>
+
+<lf-file path="swift/LoopflowiOS/WorkListView.swift" lines="75-82"></lf-file>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none: no finding blocks the
+outcome or contradicts recorded direction.</p>
+
+<h2>Noun inventory verdicts</h2>
+
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th><th>Distinct behavior that keeps it</th></tr></thead>
+  <tbody>
+    <tr><td><code>LinkLoss</code></td><td>survives</td><td>Closed set that makes fact and sentence one value; <code>allCases</code> drives the tests.</td></tr>
+    <tr><td><code>LinkLoss.handshakeExpired</code></td><td>survives, on copy alone</td><td>Differs from <code>unanswered</code> only by saying "within 10s". Collapsing it changes a sentence people read, which the plan excludes.</td></tr>
+    <tr><td><code>RegistryQueryError.loss</code></td><td>survives</td><td>The only thing <code>lostLink</code> reads on this type.</td></tr>
+    <tr><td><code>init(lost:machine:)</code>'s <code>machine:</code></td><td>survives</td><td>No production caller passes it. It stays because the brief's hazard is exactly "someone attaches a diagnostic", and the test needs a way to build that.</td></tr>
+    <tr><td><code>ServerLink.closed</code></td><td>survives as a sentence</td><td>Closed on purpose; must never retry.</td></tr>
+    <tr><td>three <code>String</code> constants</td><td>deleted</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h2>Findings and open questions</h2>
+
+<section data-region="findings">
+  <lf-component name="decision" id="f1" title="A dedicated error type instead of a field" recommendation="Drop">
+    <p><em>Challenge to recorded direction; separate outcome if taken.</em> The neighbouring fact
+    <code>ServerWatchUnavailable</code> is matched by type, and <code>RegistryQueryError</code> is already a generic
+    sentence carrier with 152 production constructions. Making <code>LinkLoss</code> itself the thrown error
+    (<code>throw LinkLoss.disconnected</code>, <code>error is LinkLoss</code>) removes the optional field and the
+    fourth initializer, roughly ten lines fewer.</p>
+    <p>The cost is one trap: <code>machineConnectionMessage</code> (<code>MachineConnection.swift:193</code>) passes
+    copy through only for <code>RegistryQueryError</code> and <code>ServerError</code>. Miss it and the phone shows
+    "Couldn’t connect. Check that both devices use the same Tailscale account…" for a plain disconnect. The brief asks
+    for the field, the field keeps every <code>is RegistryQueryError</code> check true, and either shape is reversible
+    later. Recommend staying with the field.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="URLError and POSIX branches stay outside the type" recommendation="Drop">
+    <p><em>Separate outcome, about 60 lines across both carriers.</em> After this change a lost link still has three
+    encodings. The carriers could translate transport errors into <code>RegistryQueryError(lost:)</code> so the
+    predicate reads one field, but the phone's copy depends on the raw <code>URLError</code> code (offline vs host
+    not found vs unreachable), so the translation would have to carry that too. Not worth it until a fourth encoding
+    appears.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="Any POSIX error counts as a lost link" recommendation="Drop">
+    <p><em>Note, pre-existing.</em> <code>ServerConnection.swift:97,108</code> throws <code>POSIXError</code> from
+    socket setup, and the predicate accepts the whole domain, so a permissions error on the socket retries for the
+    full 60-second window like a refused connection would. No report of this happening.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="A phone socket closed on purpose reads as disconnected" recommendation="Drop">
+    <p><em>Note, pre-existing.</em> <code>MachineSocket.connectionError</code> returns the disconnected error whenever
+    its own <code>closed</code> flag is set, including after a local <code>close()</code>. That makes the
+    "Machine connection closed" sentence at <code>MachineConnection.swift:132</code> unreachable. Harmless today
+    because <code>RemoteMobileClient</code> checks <code>invalidated</code> first and throws
+    <code>ServerLink.closed</code>; the plan carries the behavior over unchanged.</p>
+  </lf-component>
+</section>
+
+<p>No open questions. Nothing here is irreversible: no wire shape, schema, or stored data changes.</p>

@@ -7,6 +7,14 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ServerConnectionTests {
+    @Test func serverConnectionRoundTripsAndRequiresNullableKeys() throws {
+        let fixture = try loadFixture("server_connection_reading_ended_replaced.json")
+        let reading = try roundTrip(ServerConnectionReading.self, fixture)
+        #expect(reading.state == .ended)
+        #expect(reading.close == .replaced)
+        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close"])
+    }
+
     @Test func statusSocketFitsTheUnixAddressIncludingItsTerminator() {
         let home = URL(fileURLWithPath: "/tmp/isolated/app-home")
         let preferred = ServerConnection.statusSocket(in: home)

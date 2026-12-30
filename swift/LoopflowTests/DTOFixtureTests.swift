@@ -2,9 +2,6 @@ import Foundation
 import Testing
 
 @testable import Loopflow
-#if os(macOS)
-@testable import struct LoopflowMac.ServerConnectionReading
-#endif
 
 /// Wire-shape fixtures for the `lf` and per-Wave listener contracts consumed by
 /// the Mac app.
@@ -51,16 +48,6 @@ struct DTOFixtureTests {
         #expect(receipts.first?.taskId == WorkId("original"))
         try requireKeys(CreationLookup.self, in: objects[0], ["task_id", "session_id", "artifact_key", "result", "launch"])
     }
-
-    #if os(macOS)
-    @Test func serverConnectionRoundTripsAndRequiresNullableKeys() throws {
-        let fixture = try loadFixture("server_connection_reading_ended_replaced.json")
-        let reading = try roundTrip(ServerConnectionReading.self, fixture)
-        #expect(reading.state == .ended)
-        #expect(reading.close == .replaced)
-        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close"])
-    }
-    #endif
 
     @Test func sessionImageSavedRoundTripsAndRequiresEveryField() throws {
         try check(SessionImageSaved.self, [loadFixture("session_image_saved.json")], name: "image saved")
@@ -138,22 +125,6 @@ struct DTOFixtureTests {
         #expect(Set(delivery.keys) == Set(required))
         let reached = try #require(definitions["SteerReached"]?["enum"] as? [String])
         #expect(Set(SteerReached.allCases.map(\.rawValue)) == Set(reached))
-    }
-
-    private func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
-        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
-        #expect(encoded.isEqual(object))
-        return value
-    }
-
-    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
-        for key in keys {
-            var missing = object
-            missing.removeValue(forKey: key)
-            let data = try JSONSerialization.data(withJSONObject: missing)
-            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
-        }
     }
 
     // Return one mutation at a time, including keys in nested items and
@@ -592,6 +563,22 @@ struct DTOFixtureTests {
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         #expect(objects.allSatisfy { $0["row"] == nil })
         try requireKeys(TaskCreated.self, in: objects[1], ["session", "launch_error"])
+    }
+}
+
+func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
+    let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+    let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
+    #expect(encoded.isEqual(object))
+    return value
+}
+
+func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
+    for key in keys {
+        var missing = object
+        missing.removeValue(forKey: key)
+        let data = try JSONSerialization.data(withJSONObject: missing)
+        #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
     }
 }
 

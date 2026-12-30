@@ -502,10 +502,8 @@ public actor ServerLink {
             await carrier.close()
         }
         defer { timer.cancel() }
-        do { return try await body() } catch {
-            if expired.fired { throw RegistryQueryError(lost: loss) }
-            throw error
-        }
+        do { return try await body() }
+        catch where expired.fired { throw RegistryQueryError(lost: loss) }
     }
 
     static func line(_ message: ServerClientMessage) throws -> Data {

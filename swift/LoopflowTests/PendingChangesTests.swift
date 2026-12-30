@@ -527,16 +527,16 @@ struct PendingChangesTests {
         #expect(!changes.hasPendingRunControl(for: work))
     }
 
-    @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
-                      .cannotFindHost, .dnsLookupFailed, .timedOut])
-    func aLostLinkSendsAgainUnderTheSameRequestID(_ code: URLError.Code?) async throws {
+    @Test(arguments: [
+        RegistryQueryError(lost: .disconnected, machine: "Connection reset by peer"),
+        POSIXError(.ECONNRESET),
+        URLError(.networkConnectionLost), URLError(.notConnectedToInternet), URLError(.cannotConnectToHost),
+        URLError(.cannotFindHost), URLError(.dnsLookupFailed), URLError(.timedOut)
+    ] as [any Error])
+    func aLostLinkSendsAgainUnderTheSameRequestID(_ error: any Error) async {
         let changes = changes()
         complete(changes)
-        if let code {
-            await machine.fail(URLError(code))
-        } else {
-            await machine.fail(RegistryQueryError(lost: .disconnected, machine: "Connection reset by peer"))
-        }
+        await machine.fail(error)
         // The change sends again only after it marked the link lost.
         await machine.nextSend()
         #expect(changes.link == .blip)

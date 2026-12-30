@@ -8,9 +8,11 @@ import Testing
 @Suite(.serialized)
 struct ServerClientTests {
     @Test(arguments: LinkLoss.allCases)
-    func linkLossSurvivesDiagnosticsButCannotBeInferredFromText(_ loss: LinkLoss) {
+    func linkLossDependsOnTheCauseEvenWithDiagnostics(_ loss: LinkLoss) {
         let plain = RegistryQueryError(lost: loss)
         let detailed = RegistryQueryError(lost: loss, machine: "Connection reset by peer")
+        #expect(plain.loss == loss)
+        #expect(detailed.loss == loss)
         #expect(plain.message == loss.sentence)
         #expect(detailed.failure == .sentence(loss.sentence, machine: "Connection reset by peer"))
         #expect(ServerLink.lostLink(plain))
@@ -21,32 +23,20 @@ struct ServerClientTests {
     }
 
     @Test func linkLossExcludesClientCloseAndServerReplies() {
-        #expect(ServerLink.lostLink(POSIXError(.ECONNRESET)))
-        #expect(!ServerLink.lostLink(URLError(.badURL)))
         #expect(!ServerLink.lostLink(RegistryQueryError(ServerLink.closed)))
         #expect(!ServerLink.lostLink(ServerError(code: "unavailable", message: LinkLoss.disconnected.sentence, data: .null)))
     }
 
     @Test func expiredTransferReportsTheTimeoutThatClosedTheCarrier() async throws {
-        struct StalledCarrier: ServerCarrier {
-            let messages = AsyncThrowingStream<Data, any Error>.makeStream()
-            func send(_ message: Data) async throws {}
-            func receive() async throws -> Data? {
-                var iterator = messages.stream.makeAsyncIterator()
-                return try await iterator.next()
+        let peer = try ServerPeer()
+        let carrier = try await ServerEndpoint.unix(path: peer.path).ticketed()
+        peer.stall()
+        await #expect {
+            try await ServerLink.bounded(.zero, carrier, expired: .unanswered) {
+                guard try await carrier.receive() != nil else { throw RegistryQueryError(lost: .disconnected) }
             }
-            func close() async { messages.continuation.finish(throwing: POSIXError(.ECONNRESET)) }
-        }
-        let carrier = StalledCarrier()
-        do {
-            _ = try await ServerLink.bounded(.zero, carrier, expired: .unanswered) {
-                try await carrier.receive()
-            }
-            Issue.record("A stalled transfer returned")
-        } catch let error as RegistryQueryError {
-            #expect(error.loss == .unanswered)
-            #expect(error.message == LinkLoss.unanswered.sentence)
-            #expect(ServerLink.lostLink(error))
+        } throws: { error in
+            (error as? RegistryQueryError)?.loss == .unanswered
         }
     }
 

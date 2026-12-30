@@ -825,12 +825,23 @@ struct ThemeTests {
         }
     }
 
-    @Test func selectedRowFocusRingBlocksApplyUntilAccentReads() throws {
+    @Test(arguments: [
+        ("1e1e2e", "8c8fa1", "#ACB2BA", Ground.surface),
+        ("ffffff", "171615", "#3F5A7F", Ground.desk),
+    ])
+    func selectedRowFocusRingBlocksApply(background: String, foreground: String, ink: String, ground: Ground) throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: true)
-        let source = "background=1e1e2e\nforeground=8c8fa1\nloopflow-selection-opacity=0.30"
-        try store.importTheme("\(source)\nloopflow-accent-ink=#ACB2BA")
+        let source = "background=\(background)\nforeground=\(foreground)\nloopflow-selection-opacity=0.30"
+        try store.importTheme("\(source)\nloopflow-accent-ink=\(ink)")
+
+        let colors = store.selectedTheme.palette.definition
+        for base in Ground.allCases {
+            #expect(colors.accentInk.contrast(colors[base]) >= 4.5)
+        }
+        let selected = colors.selectionFill.over(colors[ground])
+        #expect(colors.accentInk.contrast(selected) < 3)
         #expect(store.draftErrors == [
-            "Personal: App selected row focus ring requires 3.0:1 contrast (#ACB2BA on #5E5E69)."
+            "Personal: App selected row focus ring requires 3.0:1 contrast (\(ink) on \(selected.css))."
         ])
         #expect(!store.canApply)
 

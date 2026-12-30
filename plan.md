@@ -130,14 +130,7 @@ This change edits files under `swift/LoopflowiOS/` and runs on the `mobile` flow
 
 ## Passes
 
-Land as one coherent PR in 3 ordered verification passes:
-
-1. **`LoopflowMobile` + macOS tests (highest-risk cross-module API boundary):**
-   `git mv MobileTaskList.swift MobileWorkList.swift`, `RemoteTaskObservation.swift RemoteWorkObservation.swift`, `TaskFilesTree.swift WorkFilesTree.swift`, and `MobileRemoteTaskWorkspaceTests.swift MobileRemoteWorkTests.swift`. Move `MobileWork` into `MobileWorkList.swift`, rename `MobileTaskRow`→`MobileWorkRow`, `MobileTask`→`MobileWork`, `RemoteTaskObservation`→`RemoteWorkObservation`, `RemoteMobileClient.observeTasks`→`observeWork`, `RemoteMobileClient.task(id:)`→`work(id:)`, `TaskFilesTree`→`WorkFilesTree`, `MobilePanelDeck.task`→`.work`, and `TerminalLink.init(client:work:target:timing:)`. Update all 9 `LoopflowMobile` files and 6 `LoopflowTests` files. Run `scripts/test_desktop.sh --filter 'MobilePanelDeckTests|MobileAgentsTests|PendingChangesTests|WorkScopesTests|MobileReadyTests|MobileRemoteWorkTests|DesignDisciplineTests|DesignRatchetTests'`.
-2. **`LoopflowiOS` + iOS tests:**
-   `git mv` the 3 `LoopflowiOS` view files and 2 `LoopflowiOSTests` files. Rename `TaskFeed`→`WorkFeed`, `TaskListView`→`WorkListView`, `TaskWorkspaceView`→`WorkPanelsView` (with `workID: WorkId`), `TaskChangesView`→`WorkChangesView`, `TaskFileView`→`WorkFileView`, `TaskDiffView`→`WorkDiffView`, `TaskSessionPicker`→`WorkSessionPicker`, `TaskFilesTreeView`→`WorkFilesTreeView`, `WorkFeedTests`, and `WorkActionsTests`. Update all 12 `LoopflowiOS` Swift files and 6 `LoopflowiOSTests` files. Run `uv run python scripts/test_ios.py`.
-3. **Docs + stale-name sweep:**
-   Docs updated in `write-docs` (`docs/view-ontology.md`, `swift/LoopflowiOS/README.md`). After code renames, run the stale-name `rg` check and `uv run python scripts/check_repo_rules.py` / `uv run python scripts/check_swift_multiplatform_boundaries.py`.
+Built all three passes in `55bd62dc2f` with docs in `914eef80e0`. All 87 headless tests and 37 focused Simulator tests passed, 33 screenshots inspected in `.lf/scratch/screenshots/`, stale symbols and filenames absent from Swift and docs, both repository checks passed. Full unfiltered iOS suite remains for CI.
 
 ## Edited docs
 

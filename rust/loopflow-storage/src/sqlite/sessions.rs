@@ -825,7 +825,7 @@ fn read_summary(
                 Some(id) => Some(crate::session::SessionSummaryWorkspace {
                     id: WorkspaceId::from_raw(id),
                     path: row.get::<_, String>(54)?.into(),
-                    work_id: row.get::<_, Option<WorkId>>(55)?,
+                    work_id: row.get(55)?,
                 }),
                 None => None,
             },
@@ -2161,9 +2161,7 @@ impl SqliteStore {
         };
         match (kind.as_str(), scope) {
             ("task", Some(task)) => Ok(Some(PrimaryScope::Task(WorkId::parse(&task)?))),
-            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(
-                WorkId::parse(&wave).map_err(invalid)?,
-            ))),
+            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(WorkId::parse(&wave)?))),
             ("repository", Some(repo)) => Ok(Some(PrimaryScope::Repository(
                 crate::address::CanonicalRepo::from_canonical_path(repo.into()),
             ))),

@@ -29,24 +29,13 @@ pub fn accept_linear_project_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    save_work_project(store, wave.as_str(), project, observed_at, tracker, false)
-}
-
-pub fn link_work_project(
-    store: &SqliteStore,
-    work: &WorkId,
-    project: &TrackerProject,
-    observed_at: i64,
-    tracker: TrackerKind,
-    existing: bool,
-) -> StoreResult<()> {
-    save_work_project(
+    link_work_project(
         store,
-        work.as_str(),
+        &WorkId::parse(wave.as_str())?,
         project,
         observed_at,
         tracker,
-        existing,
+        false,
     )
 }
 
@@ -78,7 +67,7 @@ fn check_project_link_in(
     tracker: &str,
     project: &str,
 ) -> StoreResult<()> {
-    let owner: Option<String> = conn
+    let owner: Option<WorkId> = conn
         .query_row(
             "SELECT w.id
              FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
@@ -91,9 +80,7 @@ fn check_project_link_in(
         )
         .optional()?;
     if let Some(owner) = owner {
-        let id =
-            WorkId::parse(&owner).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        let label = super::work_tree::label(conn, &id)?;
+        let label = super::work_tree::label(conn, &owner)?;
         return Err(StoreError::InvalidData(format!(
             "Tracker Project {project} is already linked to {label}"
         )));
@@ -108,13 +95,20 @@ pub fn link_wave_project_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    save_work_project(store, wave.as_str(), project, observed_at, tracker, true)
+    link_work_project(
+        store,
+        &WorkId::parse(wave.as_str())?,
+        project,
+        observed_at,
+        tracker,
+        true,
+    )
 }
 
 /// Bind a Project, keeping the old destination of any action already sent.
-fn save_work_project(
+pub fn link_work_project(
     store: &SqliteStore,
-    work: &str,
+    work: &WorkId,
     project: &TrackerProject,
     observed_at: i64,
     tracker: TrackerKind,
@@ -124,11 +118,10 @@ fn save_work_project(
 
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo = work_repo(&tx, work)?;
-    let id = WorkId::parse(work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-    let label = super::work_tree::label(&tx, &id)?;
+    let repo = work_repo(&tx, work.as_str())?;
+    let label = super::work_tree::label(&tx, work)?;
     let provider = tracker.as_str();
-    let linked = project_binding(&tx, work, provider)?;
+    let linked = project_binding(&tx, work.as_str(), provider)?;
     if linked.as_deref() != Some(project.id.as_str()) {
         check_project_link_in(&tx, &repo, provider, &project.id)?;
         let different_kind = tx
@@ -213,25 +206,17 @@ fn save_work_project(
             &tx,
             &repo,
             &format!("link_{}", uuid::Uuid::new_v4()),
-            &[
-                PlanField::LinkOwner(
-                    WorkId::parse(work)
-                        .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-                ),
-                binding,
-                url,
-            ],
+            &[PlanField::LinkOwner(work.clone()), binding, url],
             WriteOrigin::Tracker,
         )?;
-        tracker_actions::queue_membership(&tx, work, tracker, Some(&project.id), false)?;
+        tracker_actions::queue_membership(&tx, work.as_str(), tracker, Some(&project.id), false)?;
         if let Some(released) = released {
             tracker_actions::retire_stranded_tasks_in(&tx, &released)?;
         }
     }
     accept_project(&tx, &repo, project, observed_at, provider)?;
     if !existing && linked.is_none() && tracker == TrackerKind::Linear {
-        let id = WorkId::parse(work).map_err(|e| StoreError::InvalidData(e.to_string()))?;
-        super::planning_order::send_local_order_in(&tx, &id)?;
+        super::planning_order::send_local_order_in(&tx, work)?;
     }
     tx.commit()?;
     Ok(())
@@ -682,9 +667,9 @@ fn accept_project(
         let Some(row) = rows.next()? else {
             return Ok(());
         };
-        let work: String = row.get(0)?;
+        let work: WorkId = row.get(0)?;
         let mut edits = vec![
-            Edit::ProjectWave(work.clone()),
+            Edit::ProjectWave(work.to_string()),
             Edit::ProjectLinearId(Some(external.clone())),
             Edit::ProjectSlug(Some(row.get(3)?)),
             Edit::ProjectName(Some(row.get(4)?)),
@@ -709,10 +694,9 @@ fn accept_project(
     let id: Option<String> = tx
         .prepare_cached(&format!("SELECT {handle}"))?
         .query_row([&work], |row| row.get(0))?;
-    let owner = WorkId::parse(&work).map_err(|e| StoreError::InvalidData(e.to_string()))?;
     let retired = tracker_actions::reconcile_in(
         tx,
-        &tracker_actions::ActionOwner::Project(owner),
+        &tracker_actions::ActionOwner::Project(work.clone()),
         revision.as_deref(),
         &mut edits,
         None,
@@ -908,7 +892,7 @@ fn observe_placement(
     let placements = query
         .query_map(params![repo, tracker, item_ids], |row| {
             Ok(Placement {
-                work: row.get::<_, WorkId>(0)?,
+                work: row.get(0)?,
                 held_parent: row.get(1)?,
                 observed_parent: row.get::<_, bool>(4)?.then(|| row.get(2)).transpose()?,
                 revision: row.get(3)?,
@@ -921,7 +905,12 @@ fn observe_placement(
     for placement in placements {
         let id = placement.work;
         if placement.project_parent.as_deref() == Some(id.as_str()) {
-            tracker_actions::enqueue_change(tx, "tasks", id.as_str(), &Edit::TaskProject(None))?;
+            tracker_actions::enqueue_edit(
+                tx,
+                &tracker_actions::ActionOwner::Task(id),
+                &Edit::TaskProject(None),
+                None,
+            )?;
             continue;
         }
         let parent = if let Some(observed) = placement.observed_parent {

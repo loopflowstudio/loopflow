@@ -375,7 +375,7 @@ impl SqliteStore {
                 super::work_records::apply_work(
                     &tx,
                     repo,
-                    id.as_str(),
+                    &WorkId::parse(id.as_str())?,
                     std::slice::from_ref(remote),
                     super::planning_write::WriteOrigin::Local,
                 )?;

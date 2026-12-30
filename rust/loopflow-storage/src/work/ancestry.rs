@@ -628,10 +628,9 @@ mod tests {
 
         assert_eq!(select("SYNC"), top);
         assert_eq!(select("platform/sync"), nested);
-        let scope = platform.clone();
         assert_eq!(
             store
-                .work_at_from(repo, "sync", Some(&scope))
+                .work_at_from(repo, "sync", Some(&platform))
                 .unwrap()
                 .unwrap()
                 .id,
@@ -660,7 +659,7 @@ mod tests {
         let local_only = named(&local_platform, "local");
         assert_eq!(
             store
-                .work_at_from(repo, "platform/sync", Some(&scope))
+                .work_at_from(repo, "platform/sync", Some(&platform))
                 .unwrap()
                 .unwrap()
                 .id,
@@ -668,7 +667,7 @@ mod tests {
         );
         assert_eq!(
             store
-                .work_at_from(repo, "platform/local", Some(&scope))
+                .work_at_from(repo, "platform/local", Some(&platform))
                 .unwrap()
                 .unwrap()
                 .id,

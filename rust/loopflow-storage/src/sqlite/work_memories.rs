@@ -846,11 +846,10 @@ mod tests {
     fn a_task_note_can_be_promoted_to_its_wave_and_inherited_from_there() {
         let (_dir, store, task, _) = crate::test_fixture::task();
         let wave = WorkId::parse(task.wave_id.as_ref().unwrap().as_str()).unwrap();
-        let id = task.id.clone();
         store
             .create_task(&NewTask {
-                id: id.clone(),
-                repository_id: task.repository_id.clone(),
+                id: task.id.clone(),
+                repository_id: task.repository_id,
                 project_id: task.project_id,
                 parent_task_id: None,
                 due_date: None,
@@ -858,9 +857,8 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let task = id;
         let id = store
-            .add_memory(&task, "Use the same wording.", "cli")
+            .add_memory(&task.id, "Use the same wording.", "cli")
             .unwrap();
         store.promote_memory(&id, None).unwrap();
 
@@ -868,11 +866,11 @@ mod tests {
         assert_eq!(shown.owner, wave);
         assert_eq!(shown.owner_name, "probe");
         let walk = store
-            .work_context_walk(Some("/repo"), &[task.as_str()], None)
+            .work_context_walk(Some("/repo"), &[task.id.as_str()], None)
             .unwrap();
         assert_eq!(walk.memories, [shown]);
         assert!(store
-            .list_memory("/repo", &task, true, false)
+            .list_memory("/repo", &task.id, true, false)
             .unwrap()
             .1
             .is_empty());

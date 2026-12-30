@@ -264,7 +264,7 @@ impl SqliteStore {
                 [task.as_str()],
                 |r| {
                     Ok(TaskRetirement {
-                        task_id: r.get::<_, WorkId>(0)?,
+                        task_id: r.get(0)?,
                         completion: r.get(1)?,
                         checkout: r.get(2)?,
                         branch: r.get(3)?,

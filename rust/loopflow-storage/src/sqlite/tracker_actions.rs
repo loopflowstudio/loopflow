@@ -456,27 +456,28 @@ pub(crate) fn enqueue(
     insert(conn, owner, kind, subject, value, base, tracker).map(Some)
 }
 
-/// Queue a local or uploaded change for the owner's tracker.
-pub(crate) fn enqueue_change(
+/// Resolve the owner of a released planning record.
+pub(super) fn enqueue_record_change(
     conn: &Connection,
     table: &str,
     id: &str,
     value: &WorkValue,
 ) -> StoreResult<()> {
-    let Some(kind) = ActionKind::of(value) else {
+    // Skip local-only fields before looking up their tracker owner.
+    if ActionKind::of(value).is_none() {
         return Ok(());
-    };
-    let (owner, subject) = match table {
+    }
+    let (owner, comment) = match table {
         "tasks" => (ActionOwner::Task(WorkId::parse(id)?), None),
         "projects" => {
             let work = conn.query_row("SELECT wave_id FROM projects WHERE id=?1", [id], |row| {
                 row.get(0)
             })?;
-            return enqueue_project(conn, work, value);
+            (ActionOwner::Project(work), None)
         }
         // A comment goes out on its Task, behind the Task's creation.
         "task_comments" => {
-            let task: WorkId = conn.query_row(
+            let task = conn.query_row(
                 "SELECT task_id FROM task_comments WHERE id=?1",
                 [id],
                 |row| row.get(0),
@@ -485,43 +486,36 @@ pub(crate) fn enqueue_change(
         }
         _ => return Ok(()),
     };
-    if kind == ActionKind::Delete && withdraw_unsent(conn, &owner, "deleted before it was sent")? {
+    enqueue_edit(conn, &owner, value, comment)
+}
+
+pub(super) fn enqueue_edit(
+    conn: &Connection,
+    owner: &ActionOwner,
+    value: &WorkValue,
+    comment: Option<&str>,
+) -> StoreResult<()> {
+    let Some(kind) = ActionKind::of(value) else {
+        return Ok(());
+    };
+    if kind == ActionKind::Delete && withdraw_unsent(conn, owner, "deleted before it was sent")? {
         return Ok(());
     }
     let subject = match kind {
         ActionKind::Field => Some(value.field()),
-        _ => subject,
+        _ => comment,
     };
-    let Some(tracker) = owner_tracker(conn, &owner)? else {
+    let Some(tracker) = owner_tracker(conn, owner)? else {
         return Ok(());
     };
     let destination;
     let value = if matches!(value, WorkValue::TaskProject(_)) {
-        destination = project_move(conn, id, tracker)?;
+        destination = project_move(conn, owner.id(), tracker)?;
         &destination
     } else {
         value
     };
-    enqueue_bound(conn, &owner, tracker, kind, subject, value)
-}
-
-pub(super) fn enqueue_project(
-    conn: &Connection,
-    work: WorkId,
-    value: &WorkValue,
-) -> StoreResult<()> {
-    let owner = ActionOwner::Project(work);
-    if let Some(tracker) = owner_tracker(conn, &owner)? {
-        enqueue_bound(
-            conn,
-            &owner,
-            tracker,
-            ActionKind::Field,
-            Some(value.field()),
-            value,
-        )?;
-    }
-    Ok(())
+    enqueue_bound(conn, owner, tracker, kind, subject, value)
 }
 
 fn enqueue_bound(
@@ -1153,7 +1147,7 @@ fn uncreated(
 
 pub(crate) fn queue_pr_link(
     conn: &Connection,
-    task: &str,
+    task: &WorkId,
     pr: &PublishedPullRequest,
     previous: Option<&PublishedPullRequest>,
     tracker: Option<TrackerKind>,
@@ -1163,7 +1157,7 @@ pub(crate) fn queue_pr_link(
     if previous.is_some_and(|old| old.same_publication(pr)) {
         return Ok(());
     }
-    let owner = ActionOwner::Task(WorkId::parse(task)?);
+    let owner = ActionOwner::Task(task.clone());
     let tracker = match tracker {
         Some(tracker) => tracker,
         None => match owner_tracker(conn, &owner)? {
@@ -1201,10 +1195,10 @@ pub(crate) fn queue_pr_link(
 /// Add a spoke's new Task to the hub's queue in the upload transaction.
 pub(super) fn enqueue_spoke_creation(
     conn: &Connection,
-    id: &str,
+    id: &WorkId,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    for task in uncreated(conn, "t.id", id, tracker)? {
+    for task in uncreated(conn, "t.id", id.as_str(), tracker)? {
         enqueue_creation_in(conn, &task, tracker)?;
     }
     Ok(())
@@ -1946,11 +1940,11 @@ mod tests {
             .unwrap();
         {
             let conn = store.conn.lock().unwrap();
-            super::enqueue_change(
+            super::enqueue_edit(
                 &conn,
-                "tasks",
-                task.as_str(),
+                &ActionOwner::Task(task.clone()),
                 &WorkValue::TaskDeletedAt(Some(1_794_800_000)),
+                None,
             )
             .unwrap();
         }

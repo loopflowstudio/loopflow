@@ -9,6 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::planning_write::{self, WriteOrigin};
+use super::tracker_actions::{self, ActionOwner};
 use super::SqliteStore;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
@@ -71,7 +72,8 @@ pub(super) fn import_wave(
     if let Some(description) = &legacy.description {
         fields.push(PlanField::Description(Some(description.clone())));
     }
-    apply_work(conn, repo, id, &fields, WriteOrigin::Local)?;
+    let work = WorkId::parse(id)?;
+    apply_work(conn, repo, &work, &fields, WriteOrigin::Local)?;
     let existing = settings_in(conn, id)?;
     for (key, value) in flatten_settings(&legacy.settings) {
         if loopflow_model::plan::host_local_setting(&key) {
@@ -103,10 +105,7 @@ pub(super) fn import_wave(
                 conn,
                 repo,
                 &format!("link_{id}_initiative"),
-                &[
-                    PlanField::LinkOwner(WorkId::parse(id).map_err(invalid)?),
-                    binding,
-                ],
+                &[PlanField::LinkOwner(work), binding],
                 WriteOrigin::Local,
             )?;
         }
@@ -198,7 +197,7 @@ pub(super) fn setting_target(id: &str) -> StoreResult<(WorkId, &str)> {
     let (owner, key) = id
         .split_once(':')
         .ok_or_else(|| invalid("missing Work setting key"))?;
-    Ok((WorkId::parse(owner).map_err(invalid)?, key))
+    Ok((WorkId::parse(owner)?, key))
 }
 
 fn validate_setting_key(key: &str) -> StoreResult<()> {
@@ -709,9 +708,9 @@ pub(super) fn save_work(
             })?
         }
     };
-    let previous = apply_work(conn, &repo, id.as_str(), fields, WriteOrigin::Local)?;
+    let previous = apply_work(conn, &repo, id, fields, WriteOrigin::Local)?;
     if let Some(before) = previous.filter(|_| repo != PERSONAL_CHANNEL) {
-        queue_work_changes(conn, id.as_str(), fields, &before, tracker)?;
+        queue_work_changes(conn, id, fields, &before, tracker)?;
     }
     Ok(())
 }
@@ -720,11 +719,12 @@ pub(super) fn save_work(
 pub(super) fn apply_work(
     conn: &Connection,
     repo: &str,
-    id: &str,
+    work: &WorkId,
     fields: &[PlanField],
     origin: WriteOrigin,
 ) -> StoreResult<Option<Vec<PlanField>>> {
     use PlanField::*;
+    let id = work.as_str();
     let previous = match read(conn, "tasks", id) {
         Ok(fields) => Some(fields),
         Err(StoreError::NotFound) => None,
@@ -906,7 +906,7 @@ pub(super) fn apply_work(
         project_for_work(conn, id, name, created, &changed)?;
     }
     if let Some(previous) = replaced {
-        super::wave_definitions::supersede_work_in(conn, repo, &previous, id)?;
+        super::wave_definitions::supersede_work_in(conn, repo, &previous, work)?;
         super::plan_carriers::discard(conn, repo, "tasks", &previous)?;
     }
     if created || !changed.is_empty() {
@@ -914,7 +914,7 @@ pub(super) fn apply_work(
         if let (Some(_), Some(before), WriteOrigin::Spoke(Some(tracker))) =
             (&repository, &previous, origin)
         {
-            queue_work_changes(conn, id, fields, before, Some(tracker))?;
+            queue_work_changes(conn, work, fields, before, Some(tracker))?;
         }
     }
     Ok(previous)
@@ -964,20 +964,21 @@ fn project_for_work(
 
 fn queue_work_changes(
     conn: &Connection,
-    id: &str,
+    work: &WorkId,
     fields: &[PlanField],
     before: &[PlanField],
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
+    let changes = fields.iter().filter(|field| !before.contains(field));
     if conn
         .prepare_cached(
             "SELECT 1 FROM work_links WHERE work_id=?1 AND domain='tracker'
         AND external_kind='project' AND unlinked_at IS NULL",
         )?
-        .exists([id])?
+        .exists([work])?
     {
-        let work = WorkId::parse(id).map_err(invalid)?;
-        for field in fields.iter().filter(|field| !before.contains(field)) {
+        let project = ActionOwner::Project(work.clone());
+        for field in changes.clone() {
             let value = match field {
                 PlanField::ShortName(Some(name)) => WorkValue::ProjectName(Some(name.clone())),
                 PlanField::Title(Some(title)) => WorkValue::ProjectSummary(title.clone()),
@@ -990,10 +991,11 @@ fn queue_work_changes(
                 }
                 _ => continue,
             };
-            super::tracker_actions::enqueue_project(conn, work.clone(), &value)?;
+            tracker_actions::enqueue_edit(conn, &project, &value, None)?;
         }
     }
-    for field in fields.iter().filter(|field| !before.contains(field)) {
+    let task = ActionOwner::Task(work.clone());
+    for field in changes {
         let value = match field {
             PlanField::Title(value) => WorkValue::TaskTitle(value.clone()),
             PlanField::Description(value) => WorkValue::TaskDescription(value.clone()),
@@ -1001,9 +1003,9 @@ fn queue_work_changes(
             PlanField::DueDate(value) => WorkValue::TaskDueDate(value.clone()),
             PlanField::DeletedAt(value) => WorkValue::TaskDeletedAt(*value),
             PlanField::Parent(parent) => {
-                super::tracker_actions::queue_reparent(
+                tracker_actions::queue_reparent(
                     conn,
-                    id,
+                    work.as_str(),
                     field!(before, Parent).and_then(Option::as_ref),
                     parent.as_ref(),
                 )?;
@@ -1018,7 +1020,7 @@ fn queue_work_changes(
             PlanField::Status(state) => {
                 let completed_at = conn
                     .prepare_cached("SELECT planning_completed_at FROM tasks WHERE id=?1")?
-                    .query_row([id], |row| row.get(0))?;
+                    .query_row([work], |row| row.get(0))?;
                 WorkValue::Disposition(loopflow_model::plan::Disposition {
                     planning_state: state.clone(),
                     planning_completed: i64::from(state.as_deref() == Some("completed")),
@@ -1030,20 +1032,20 @@ fn queue_work_changes(
                 if pr.phase == loopflow_model::plan::PublishedPrPhase::Open
                     || previous.is_some_and(|old| old.url == pr.url)
                 {
-                    super::tracker_actions::queue_pr_link(conn, id, pr, previous, tracker)?;
+                    tracker_actions::queue_pr_link(conn, work, pr, previous, tracker)?;
                 }
                 continue;
             }
             _ => continue,
         };
-        super::tracker_actions::enqueue_change(conn, "tasks", id, &value)?;
+        tracker_actions::enqueue_edit(conn, &task, &value, None)?;
     }
     Ok(())
 }
 
 pub(super) fn queue_creation(
     conn: &Connection,
-    id: &str,
+    id: &WorkId,
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
     let inserted = conn
@@ -1058,7 +1060,7 @@ pub(super) fn queue_creation(
         ))?
         .execute([id])?;
     if let Some(tracker) = tracker.filter(|_| inserted != 0) {
-        super::tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;
+        tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;
     }
     Ok(())
 }
@@ -1130,7 +1132,7 @@ pub(super) fn apply_link_in(
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
+                        row.get::<_, WorkId>(1)?,
                         row.get::<_, String>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, String>(4)?,
@@ -1152,7 +1154,7 @@ pub(super) fn apply_link_in(
                     false,
                 )?;
             }
-            if previous_owner != owner.as_str()
+            if &previous_owner != owner
                 || (provider.as_str(), kind.as_str())
                     != (binding.provider.as_str(), binding.external_kind.as_str())
             {
@@ -1199,7 +1201,7 @@ pub(super) fn apply_link_in(
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "work_links", id, &changed, origin, created)?;
         if let Some(old_owner) = field!(before, LinkOwner).filter(|old| *old != owner) {
-            project_link(conn, old_owner.as_str(), binding)?;
+            project_link(conn, old_owner, binding)?;
         }
     }
     if created || !changed.is_empty() || displaced_any {
@@ -1214,15 +1216,16 @@ pub(super) fn apply_link_in(
             };
             if let Some(current) = field!(fields, LinkConfig).and_then(name) {
                 if Some(&current) != field!(before, LinkConfig).and_then(name).as_ref() {
-                    super::tracker_actions::enqueue_project(
+                    tracker_actions::enqueue_edit(
                         conn,
-                        owner.clone(),
+                        &ActionOwner::Project(owner.clone()),
                         &WorkValue::ProjectName(Some(current)),
+                        None,
                     )?;
                 }
             }
         }
-        project_link(conn, owner.as_str(), binding)?;
+        project_link(conn, owner, binding)?;
     }
     Ok(())
 }
@@ -1246,7 +1249,7 @@ pub(super) fn project_provider(conn: &Connection, project: &WorkId) -> StoreResu
 pub(super) fn read_project(
     conn: &Connection,
     repo: &str,
-    work: &str,
+    work: &WorkId,
     link: &str,
     observed_at: i64,
     url: Option<String>,
@@ -1339,7 +1342,7 @@ impl SqliteStore {
 
 pub(super) fn project_link(
     conn: &Connection,
-    owner: &str,
+    owner: &WorkId,
     binding: &LinkBinding,
 ) -> StoreResult<()> {
     if binding.domain != "tracker" {
@@ -1347,7 +1350,7 @@ pub(super) fn project_link(
     }
     match binding.external_kind.as_str() {
         "project" => {
-            let Ok(wave) = WaveId::parse(owner) else {
+            let Ok(wave) = WaveId::parse(owner.as_str()) else {
                 return Ok(());
             };
             let Some(project) = super::children::held_wave_project_in(conn, &wave)? else {
@@ -1364,8 +1367,7 @@ pub(super) fn project_link(
             .execute(params![project.as_str(), owner, binding.provider])?;
         }
         "issue" | "task" => {
-            let task = WorkId::parse(owner)?;
-            let previous = super::children::short_task_id(conn, &task)?;
+            let previous = super::children::short_task_id(conn, owner)?;
             conn.prepare_cached(
                 "UPDATE tasks AS w SET external_issue_id=l.external_id,
                         issue_identifier=l.external_identifier,
@@ -1375,7 +1377,7 @@ pub(super) fn project_link(
                  WHERE w.id=?1",
             )?
             .execute(params![owner, binding.provider, binding.external_kind])?;
-            super::sessions::repair_task_titles_in(conn, &task, previous.as_deref())?;
+            super::sessions::repair_task_titles_in(conn, owner, previous.as_deref())?;
         }
         _ => {}
     }

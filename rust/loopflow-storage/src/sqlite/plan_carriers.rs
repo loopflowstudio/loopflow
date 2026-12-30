@@ -1387,7 +1387,7 @@ fn apply_records(
             continue;
         }
         match record.id() {
-            PlanRecordId::Work(_) => {
+            PlanRecordId::Work(work) => {
                 let rank = if matches!(origin, WriteOrigin::Spoke(Some(_))) {
                     fields.iter().find_map(|field| match field {
                         PlanField::Rank(rank) => Some(*rank),
@@ -1410,10 +1410,10 @@ fn apply_records(
                         .iter()
                         .any(|field| matches!(field, PlanField::Assignee(_)))
                 {
-                    applied.assignees.push(WorkId::parse(id)?);
+                    applied.assignees.push(work.clone());
                 }
-                if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
-                    created.push(id);
+                if work_records::apply_work(conn, repo, work, &fields, origin)?.is_none() {
+                    created.push(work);
                 }
             }
             PlanRecordId::WorkSetting(_) => {

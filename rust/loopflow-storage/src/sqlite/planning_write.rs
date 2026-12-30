@@ -1,8 +1,10 @@
 //! The transactional planning writer for local edits, tracker facts and hub exchange.
+use super::tracker_actions;
 use super::work_detail::work_kind_sql;
 use crate::planning_sync::TrackerKind;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
@@ -289,7 +291,7 @@ fn write_record(
         }
     }
     let previous_identifier = if table == "tasks" && columns.contains_key("issue_identifier") {
-        let task = loopflow_model::id::WorkId::parse(id)?;
+        let task = WorkId::parse(id)?;
         let previous = super::children::short_task_id(conn, &task)?;
         Some((task, previous))
     } else {
@@ -390,10 +392,16 @@ fn write_record(
                     WriteOrigin::Spoke(tracker) => tracker,
                     _ => None,
                 };
-                super::tracker_actions::queue_pr_link(conn, id, pr, publication, tracker)?;
+                tracker_actions::queue_pr_link(
+                    conn,
+                    &WorkId::parse(id)?,
+                    pr,
+                    publication,
+                    tracker,
+                )?;
             }
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
-                super::tracker_actions::enqueue_change(conn, table, id, change)?;
+                tracker_actions::enqueue_record_change(conn, table, id, change)?;
             }
             _ => {}
         }
@@ -628,8 +636,7 @@ fn save_project_link(
     }).optional()?;
     if let Some((id, repo, repository, binding, identifier, url, config, observed_at)) = binding {
         use loopflow_model::plan::PlanField;
-        let owner = loopflow_model::id::WorkId::parse(wave.as_str())
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let owner = WorkId::parse(wave.as_str())?;
         super::work_records::apply_link_in(
             conn,
             (&repo, &repository),
@@ -879,7 +886,7 @@ pub(super) fn create_records(
                 if table == "task_comments" {
                     for value in values {
                         if matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_))) {
-                            super::tracker_actions::enqueue_change(conn, table, id, value)?;
+                            tracker_actions::enqueue_record_change(conn, table, id, value)?;
                         }
                     }
                 }

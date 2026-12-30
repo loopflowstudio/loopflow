@@ -315,7 +315,7 @@ fn work_facts_in(
             None => None,
         };
         works.push(WorkFacts {
-            work: row.get::<_, WorkId>("work_id")?,
+            work: row.get("work_id")?,
             open: row.get("open")?,
             auto: row.get("auto")?,
             primary_session: row

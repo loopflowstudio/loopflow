@@ -126,7 +126,7 @@ fn task_creation_in(conn: &Connection, task: &WorkId) -> StoreResult<Option<NewT
         [task.as_str()],
         |row| {
             Ok(NewTask {
-                parent_task_id: row.get::<_, Option<WorkId>>(5)?,
+                parent_task_id: row.get(5)?,
                 due_date: row.get(3)?,
                 id: task.clone(),
                 project_id: row.get::<_, Option<String>>(0)?.map(ProjectId::from_raw),
@@ -1944,7 +1944,7 @@ fn map_task_columns(
             .map_err(|error| invalid_column(10, error))?,
         wave_id: row.get(4)?,
         project_id: row.get::<_, Option<String>>(11)?.map(ProjectId::from_raw),
-        parent_task_id: row.get::<_, Option<WorkId>>(22)?,
+        parent_task_id: row.get(22)?,
         repository_id: loopflow_model::durable::RepositoryId::parse(&row.get::<_, String>(21)?)
             .map_err(|error| invalid_column(21, error))?,
         worktree: row.get::<_, Option<String>>(5)?.map(PathBuf::from),
@@ -1971,7 +1971,7 @@ fn map_task_tracker_cursor_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task
     let updated_at = OffsetDateTime::from_unix_timestamp(row.get::<_, i64>(6)?)
         .map_err(|error| invalid_column(6, error))?;
     Ok(TaskTrackerCursor {
-        task_id: row.get::<_, WorkId>(0)?,
+        task_id: row.get(0)?,
         last_revision: row.get(1)?,
         last_title: row.get(2)?,
         last_description: row.get(3)?,
@@ -1987,7 +1987,7 @@ pub(super) fn map_task_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Ta
         serde_json::from_str(&kind_json).map_err(|error| invalid_column(2, error))?;
     Ok(TaskEvent {
         id: row.get(0)?,
-        task_id: row.get::<_, WorkId>(1)?,
+        task_id: row.get(1)?,
         kind,
         created_at: crate::rows::unix_to_datetime(row.get(3)?),
     })

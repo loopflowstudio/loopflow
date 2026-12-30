@@ -579,11 +579,10 @@ mod tests {
                 params![repo, leaf, area],
             ).unwrap();
         }
-        let task = leaf.clone();
-        let mut claimant = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let mut claimant = crate::test_fixture::ownership(&store, store.task_scope(&leaf).unwrap());
         claimant.person.name = Some("Maya".into());
         assert!(store
-            .claim_task_prepared(&task, &claimant)
+            .claim_task_prepared(&leaf, &claimant)
             .unwrap()
             .flatten()
             .is_some());

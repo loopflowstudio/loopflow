@@ -1269,7 +1269,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let repo = loopflow_test_support::TestRepo::new();
         let repository = RepositoryId::new();
-        let repo_id = WorkId::parse(repository.as_str()).unwrap();
+        let repo_id = WorkId::from(&repository);
         let mut item = super::WorkSettings {
             id: repo_id.clone(),
             repository_id: Some(repository),
@@ -1372,7 +1372,7 @@ mod tests {
         let store =
             crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
         let repository = crate::repository::location::ensure_repository(&store, channel).unwrap();
-        let root = repository.as_str().parse().unwrap();
+        let root = (&repository).into();
         let area = crate::ops::work::create(
             &store,
             &[

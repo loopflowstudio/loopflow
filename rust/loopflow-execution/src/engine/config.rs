@@ -555,9 +555,9 @@ pub fn work_declaration(
             Some(path) => path.display().to_string(),
             None => crate::repository::discover(repo)?.to_string(),
         };
-        Ok(WorkId::parse(
-            crate::repository::location::ensure_repository(store, &repository)?.as_str(),
-        )?)
+        Ok(WorkId::from(
+            crate::repository::location::ensure_repository(store, &repository)?,
+        ))
     })
 }
 

@@ -9551,7 +9551,7 @@
           "description": "`lf repo path <id>`: a repository plan's\ncheckout on this Machine.",
           "examples": [
             {
-              "id": "id",
+              "id": "repo_00000000000040008000000000000001",
               "kind": "repo.path"
             }
           ],

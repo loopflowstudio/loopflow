@@ -361,8 +361,9 @@ lf work review LOO-42 --pr --json
 
 ```text
 $ lf work review flow
-Review pages (2)
+Review pages (3)
   Ship review · .lf/scratch/ship-review.html · Record the run · record-run
+  Probe findings · .lf/scratch/probe.html · Record the run · probe
   .lf/scratch/notes.html · Record the run · record-run
 Open merged (1)
   #44 Pair a second Mac · https://github.com/loopflowstudio/loopflow/pull/44 · 00000000-0000-4000-8000-000000000006
@@ -380,12 +381,21 @@ includes open Work. Use the ID at the end of each open row with
 landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
-  newest first. Source files ending in `.page.html` stay out of the list. Each
-  row includes `title` from the page’s `<title>` tag, which `lf page build`
-  writes from the first `<h1>`. Review reads only the first 4 KiB. If the title
-  is missing, incomplete, empty, or equal to the file stem, the value is
-  `null`. Plain output leads with the title when present and falls back to
-  the path alone when untitled.
+  newest first. Source files ending in `.page.html` stay out of the list.
+  - A bound Workspace’s Work owns its pages. In the example, `probe` is
+    unbound. Its pages appear under **Record the run** because a Session in
+    `probe` is bound to that Task. A Wave Session works the same way.
+    Repository-scoped Sessions have no such binding.
+  - If several listed Sessions share an unbound Workspace, each page appears
+    once under the most recently bound Session’s Work in the reviewed subtree.
+    Pages stay visible while the Workspace is live and at least one Session
+    remains listed under a Task or Wave there. A parked interactive Session
+    can keep pages visible. A headless Session stops doing so when it exits.
+  - Each row includes `title` from the page’s `<title>` tag, which `lf page build`
+    writes from the first `<h1>`. Review reads only the first 4 KiB. If the title
+    is missing, incomplete, empty, or equal to the file stem, the value is
+    `null`. Plain output leads with the title when present and falls back to
+    the path alone when untitled.
 - `landed` lists Work with merged PRs, open rows first. Completed, canceled
   and abandoned Work and rows without a planning state have `open: false`.
   Each group sorts by synced `merged_at` or, if missing, completion time,
@@ -393,10 +403,9 @@ landings with details from the answering Machine without contacting GitHub.
   order. For display, `landed_at` uses the first available time among synced
   merge, local merge, completion and last update. Without local PR data,
   `body` and `merge_commit` are null.
-- While the answering Machine has a live Workspace for a landed Work, its
-  pages appear only in top-level `pages`. After the last Workspace closes,
-  `landed[].pages` lists the copies retained on that Machine with the same
-  required-nullable `title`.
+- `landed[].pages` lists retained copies once the Work’s last bound Workspace
+  on that Machine closes. Each copy has the same required-nullable `title`.
+  Pages from unbound Workspaces can still appear in top-level `pages`.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
 - `follow_ups` lists follow-ups and reverts filed for the returned landings,
@@ -416,10 +425,11 @@ one of these options and omit the list flags `--limit` and `--after`.
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
-Loopflow copies compiled HTML into `$LF_HOME/review/<work_id>/` at merge and
-refreshes it before retirement or pruning removes the checkout. Embed screenshots
-as `data:` URIs to keep them readable after pruning. Loopflow skips separate
-image files and pages over 8 MiB, and retains up to 64 MiB per Work.
+At merge, Loopflow copies compiled HTML only from bound checkouts into
+`$LF_HOME/review/<work_id>/`. It refreshes the copies before retirement or
+pruning removes the checkout. Embed screenshots as `data:` URIs to keep them
+readable after pruning. Loopflow skips separate image files and pages over
+8 MiB, and retains up to 64 MiB per Work.
 [History retention](config.md#loopflow-history-retention) counts from each
 page’s original modification time.
 

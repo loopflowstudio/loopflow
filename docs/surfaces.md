@@ -179,8 +179,8 @@ can also display captures stamped by `lf page build`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
-`~/.lf/review/<work_id>/` so they stay readable on the landed PR in
+merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages from its bound
+checkout into `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
 **Companion → Review** and `lf work review`. Loopflow refreshes the copies
 before retirement or pruning removes the checkout. See [retention limits and
 embedded images](work.md#review-pages-and-landed-work).
@@ -579,14 +579,15 @@ workflow alongside it.
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
-      newest first. Titled pages show the H1 above the filename. Untitled
-      pages show the filename. Comments, choices and confirmed actions go to
-      the page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
-      On a descendant page, click **Open** in the footer to switch to the
-      owning Work in the same window. **Send** in **Chat**, **Steer**, or
-      **Insert** in **TUI** clears the count and footer. Once a landed Task’s
-      checkout is pruned, its retained pages move to its entry under **Open
-      merged** or **Landed**.
+      newest first, including [pages from unbound Workspaces](work.md#review-pages-and-landed-work)
+      with a Session bound to a Task or Wave in the subtree. Titled
+      pages show the H1 above the filename. Untitled pages show the filename.
+      Comments, choices and confirmed actions go to the page’s Work. Each row
+      counts queued notes, marks and answers (`2 notes`). On a descendant page,
+      click **Open** in the footer to switch to the owning Work in the same
+      window. **Send** in **Chat**, **Steer**, or **Insert** in **TUI** clears
+      the count and footer. Once a landed Task’s bound checkout is pruned, its
+      retained pages move to its entry under **Open merged** or **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
@@ -844,9 +845,9 @@ Checkpoint · ship-review                         Steer instead
   **Open full page** to answer in **Companion → Review**. Both queue the
   note on the same Work.
 
-  On Desktop, the Workspace’s Work owns the page. If the Workspace is
-  unbound, the Session’s Work owns it instead. In that case you can open
-  the page from Chat even though it’s absent from that Work’s Review list.
+  On Desktop, the Workspace’s Work owns the page. In an unbound Workspace,
+  the Session’s Task or Wave owns it. Find the page again in
+  **Companion → Review** while the Session stays listed and the Workspace stays live.
   If neither is bound, Chat shows no card.
 
   If the Session belongs to the page’s Work, your next Chat message sends

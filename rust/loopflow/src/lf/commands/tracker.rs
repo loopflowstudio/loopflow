@@ -553,7 +553,7 @@ fn record_name(store: &Store, table: &str, id: &str) -> Result<String> {
             "project {}",
             store
                 .sqlite
-                .project(&loopflow_model::durable::ProjectId::from_raw(id))?
+                .project(&loopflow_model::durable::ProjectId::parse(id)?)?
                 .map_or_else(|| id.to_owned(), |project| project.name)
         ),
         "work_memories" => format!("memory {id}"),

@@ -338,7 +338,7 @@ fn work_ls_all_set_aside() {
         loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
     let missing = checkout_parent.path().join("missing-checkout");
     let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
-    let repository = WorkId::parse(id.as_str()).unwrap();
+    let repository = WorkId::from(&id);
     store
         .save_work(
             &WorkId::new(),

@@ -614,7 +614,29 @@ mod tests {
             .iter()
             .find(|sql| sql.contains("COALESCE(s.task_id,s.wave_id)=?1"))
             .unwrap();
-        let plan = super::query_plan(&conn, scoped);
+        assert_session_seeks(&super::query_plan(&conn, scoped));
+    }
+
+    #[test]
+    fn work_review_seeks_sessions_in_the_subtree() {
+        let (_home, store, task, _viewer) = fixture();
+        let traced = statements(&store, || {
+            store
+                .work_review(None, None, task.as_str(), None, None)
+                .unwrap()
+                .unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+        let conn = store.conn.lock().unwrap();
+        let workspaces = traced
+            .iter()
+            .find(|sql| sql.contains("machine_session_candidates"))
+            .unwrap();
+        assert_session_seeks(&super::query_plan(&conn, workspaces));
+    }
+
+    fn assert_session_seeks(plan: &[String]) {
         assert_eq!(
             plan.iter()
                 .filter(|line| line.contains("SEARCH ws USING INDEX workspaces_live_path (path=?)"))

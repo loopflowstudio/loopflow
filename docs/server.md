@@ -265,13 +265,27 @@ decoding with `invalid` before touching storage:
 {"type":"error","id":null,"code":"invalid","sentence":null,"machine":"invalid id: …","data":null,"revisions":null}
 ```
 
+Every wire `RepositoryId` field takes a `repo_<uuid>` string — including
+`repository` on `memory.*`, `repositories.set` (`relocate`), `repo.checkout`,
+`plan.tracker`, `rental.place`, and `peer_*` frames, and `id` on `repo.path`.
+Passing a path, repository name, or bare UUID fails decoding with `invalid`
+before touching storage:
+
+```json
+{"type":"request","id":"rp-1","idempotency_key":null,"operation":{"kind":"repo.path","id":"github.com/acme/app"}}
+```
+
+```json
+{"type":"error","id":null,"code":"invalid","message":"…","data":null,"revisions":null}
+```
+
 | Operation | What it returns or changes |
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine reads its own live pages and retained pages under `<lf_home>/review/<work_id>/` (for landed Works without a live Workspace in the same read), alongside synced landings and follow-ups. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
+| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine returns live pages from bound Workspaces and unbound Workspaces hosting bound Sessions, alongside synced landings and follow-ups. It includes retained pages from `<lf_home>/review/<work_id>/` once the last bound Workspace closes. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` unchanged (up to 8 MiB; returns `not_found` when missing or expired). |
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |

@@ -280,14 +280,6 @@ pub(super) fn states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<Wor
 
 fn repository_paths_in(conn: &Connection) -> StoreResult<HashMap<RepositoryId, String>> {
     let mut statement = conn.prepare_cached("SELECT id,repo FROM repository_plans")?;
-    let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    rows.map(|row| {
-        let (id, repo) = row?;
-        let id =
-            RepositoryId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        Ok((id, repo))
-    })
-    .collect()
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

@@ -228,7 +228,7 @@ async fn linked_project(store: &Store, wave: &WaveId) -> OpsResult<Option<String
     store
         .sqlite
         .work_project(
-            &loopflow_model::id::WorkId::parse(wave.as_str()).map_err(super::tracker::message)?,
+            &loopflow_model::id::WorkId::from(wave),
             loopflow_storage::planning_sync::TrackerKind::Linear,
         )
         .map_err(super::tracker::message)

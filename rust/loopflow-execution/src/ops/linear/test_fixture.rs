@@ -148,12 +148,7 @@ impl Fixture {
 
     pub(crate) async fn force_wave_inventory(&self, repo: &Path) -> crate::ops::OpsResult<()> {
         let wave = super::inventory_wave(&self.store, repo, "product").await?;
-        super::refresh_work_inventory(
-            &self.store,
-            wave.repo(),
-            wave.id().as_str().parse().unwrap(),
-        )
-        .await
+        super::refresh_work_inventory(&self.store, wave.repo(), wave.id().into()).await
     }
 
     pub(crate) fn unregistered_repo(&self) -> PathBuf {

@@ -1534,7 +1534,7 @@ impl SqliteStore {
         selector: &WorkSelector<'_>,
     ) -> StoreResult<Vec<Wave>> {
         let address = selector.name_address().ok_or_else(|| {
-            StoreError::InvalidData(format!("invalid Work address {:?}", selector.id()))
+            StoreError::InvalidData(format!("invalid Work address {:?}", selector.input))
         })?;
         let (leaf, path) = address
             .rsplit_once('/')

@@ -162,7 +162,7 @@ fn select_leaf(
         }
     }
     let root = match repository {
-        Some(repository) => WorkId::parse(repository.as_str())?,
+        Some(repository) => WorkId::from(repository),
         None => WorkId::personal_root(),
     };
     Ok((root, None))
@@ -199,7 +199,7 @@ mod tests {
         let repository_id = test_fixture::repository(&store, repo);
         let root = WorkId::personal_root();
         let org = WorkId::new();
-        let repository = WorkId::parse(repository_id.as_str()).unwrap();
+        let repository = WorkId::from(&repository_id);
         let area = WorkId::new();
         let task = WorkId::new();
         let retired = WorkId::new();

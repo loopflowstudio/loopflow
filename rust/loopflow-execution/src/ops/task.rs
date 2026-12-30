@@ -2544,7 +2544,7 @@ pub fn repository_root_work(
         return Ok(None);
     }
     Ok(store
-        .task(&WorkId::parse(id.as_str()).map_err(task_error)?)
+        .task(&WorkId::from(id))
         .map_err(task_error)?
         .filter(|task| task.id.as_str() == task.repository_id.as_str()))
 }

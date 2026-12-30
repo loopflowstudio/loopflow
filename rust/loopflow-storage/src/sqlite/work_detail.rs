@@ -434,7 +434,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repository = crate::test_fixture::repository(&store, REPO);
-        let root = WorkId::parse(repository.as_str()).unwrap();
+        let root = WorkId::from(&repository);
         store
             .conn
             .lock()

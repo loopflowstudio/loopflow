@@ -2156,7 +2156,7 @@ impl ListFilters {
         let repository =
             crate::repository::location::ensure_repository(&store.sqlite, &path).unwrap();
         let wave = WorkId::new();
-        let root = WorkId::parse(repository.as_str()).unwrap();
+        let root = WorkId::from(&repository);
         store
             .sqlite
             .save_work(
@@ -2263,13 +2263,13 @@ fn list_nested_wave_includes_attribution_and_raw_checkout_conversations_before_p
         .save_work(
             &parent,
             &[
-                PlanField::Parent(Some(WorkId::parse(root.as_str()).unwrap())),
+                PlanField::Parent(Some(WorkId::from(&root))),
                 PlanField::ShortName(Some("platform".into())),
             ],
             None,
         )
         .unwrap();
-    let wave = WorkId::parse(fixture.wave.as_str()).unwrap();
+    let wave = WorkId::from(&fixture.wave);
     fixture
         .store
         .sqlite

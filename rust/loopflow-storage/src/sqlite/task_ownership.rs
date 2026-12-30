@@ -970,15 +970,7 @@ pub(super) fn held_planning_scope_in(
     let repositories = query
         .query_map(
             [ids_json(held.iter().map(|held| held.task.as_str()))],
-            |row| {
-                Ok((
-                    row.get::<_, WorkId>(0)?,
-                    (
-                        RepositoryId::from_raw(row.get::<_, String>(1)?),
-                        row.get(2)?,
-                    ),
-                ))
-            },
+            |row| Ok((row.get::<_, WorkId>(0)?, (row.get(1)?, row.get(2)?))),
         )?
         .collect::<Result<HashMap<_, _>, _>>()?;
     Ok(HeldPlanningScope {

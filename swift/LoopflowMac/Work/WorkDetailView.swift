@@ -136,8 +136,7 @@ struct WorkDetailView: View {
                 .padding(Spacing.sm)
             }
             if let files = chosen {
-                WorkFilesView(window: window, companion: companion, files: files, query: query,
-                              bound: window.store.projection.workID(for: files.place) != nil)
+                WorkFilesView(window: window, companion: companion, files: files, query: query)
                     .id(files)
             } else {
                 StateView("Select an active Workspace")

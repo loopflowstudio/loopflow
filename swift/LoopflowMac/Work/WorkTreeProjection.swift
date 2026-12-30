@@ -328,6 +328,8 @@ struct WorkTreeProjection: Sendable {
     struct SessionAddress: Codable, Hashable, Sendable {
         let machine: String
         let id: String
+
+        var place: ViewAddress.Place { .session(machineId: machine, id: id) }
     }
 
     struct RunPosition: Hashable, Sendable {

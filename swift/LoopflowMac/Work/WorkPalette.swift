@@ -183,7 +183,7 @@ final class WorkPaletteController {
         }
         let files = workWindow.canShowCompanion(.files)
             ? workWindow.companion(for: place).resolve(projection.checkouts(for: place)) : nil
-        checkout = files.flatMap { projection.workID(for: $0.place) == nil ? nil : $0 }
+        checkout = projection.boundCheckout(files)?.files
         let commands = WorkAction.commands.filter { $0.enabled(workWindow) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         catalog.items.reserveCapacity(recent.count + commands.count + projection.catalog.count + sessions.count)
@@ -207,9 +207,8 @@ final class WorkPaletteController {
         for entry in projection.repositoryCatalog(attended: attended) where !visited.contains(.work(entry.id)) {
             catalog.append(.work(entry.work))
         }
-        for session in sessions {
-            let target = ViewAddress.Place.session(machineId: session.machine, id: session.id)
-            if !visited.contains(target) { catalog.append(catalog.item(for: target)) }
+        for session in sessions where !visited.contains(session.place) {
+            catalog.append(catalog.item(for: session.place))
         }
         self.catalog = catalog
         text = ""

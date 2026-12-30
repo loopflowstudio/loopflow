@@ -111,15 +111,15 @@ struct WorkCompanionTests {
             let work = try #require(state.works.first)
             let session = try #require(state.unboundSessions.first)
             let workspace = try #require(sessionBound ? state.unboundWorkspaces.first : work.workspaces.first)
-            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
             try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
             if sessionBound { try await transport.bindSession(session.id, on: machine, to: work.workId) }
             try await awaitWorkChange {
-                window.store.projection.session(place)?.value.workspaceId == workspace.id &&
-                    (window.store.projection.workID(for: place) != nil) == sessionBound
+                window.store.projection.sessionStatus(at: address)?.value.workspaceId == workspace.id &&
+                    (window.store.projection.work(for: address) != nil) == sessionBound
             }
-            window.navigate(to: .init(place: place, target: .files))
-            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
+            window.navigate(to: .init(place: address.place, target: .files))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: address.place))
             defer { mounted.contentView = nil }
             try await host.waitForAX("README.md")
             WorkAction.search.perform(window)
@@ -131,14 +131,13 @@ struct WorkCompanionTests {
             if workspace.workId == nil {
                 #expect(window.switcher.results.isEmpty)
                 #expect(await transport.fileWatches.isEmpty)
-                let chat = try await sessionActions(window, on: place, for: .init(machine: machine, id: session.id))
+                let chat = try await sessionActions(window, on: address.place, for: address)
                 #expect(chat.openPage == nil && chat.readPage == nil)
             } else {
                 window.switcher.commit(in: window)
                 try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
                 #expect(await transport.fileWatches == [workspace.id])
-                let chat = try await sessionActions(window, on: .workspace(machineId: machine, id: workspace.id),
-                                                    for: .init(machine: machine, id: session.id))
+                let chat = try await sessionActions(window, on: .workspace(machineId: machine, id: workspace.id), for: address)
                 #expect(chat.forkTurn == nil)
             }
         }
@@ -150,15 +149,15 @@ struct WorkCompanionTests {
             let state = try #require(window.store.machines[machine]?.state)
             let session = try #require(state.unboundSessions.first)
             let workspace = try #require(state.unboundWorkspaces.first)
-            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
             try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
-            try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == workspace.id }
+            try await awaitWorkChange { window.store.projection.sessionStatus(at: address)?.value.workspaceId == workspace.id }
             let query = RegistryQuery(serve: { read in
                 #expect(read == .workspaceFilesFind(workspace.id, machine: machine, query: nil, limit: nil))
                 return ReadOutput(#"{"paths":["README.md"],"truncated":false}"#)
             })
             let page = window.store.fixtureWindow(for: WorkWindowID(), query: query)
-            let chat = try await sessionActions(page, on: place, for: .init(machine: machine, id: session.id))
+            let chat = try await sessionActions(page, on: address.place, for: address)
             let trigger = try #require(ChatCompletionTrigger(in: "@READ", caret: 5))
             let matches = await chat.completions?(trigger)
             #expect(matches?.candidates.first?.token == "@README.md")
@@ -267,7 +266,7 @@ struct WorkCompanionTests {
         let query = Fixture.query { try await outage.read($0) }
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: files, query: query, bound: false)
+            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: files, query: query)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
             try await host.waitForAX("README.md")

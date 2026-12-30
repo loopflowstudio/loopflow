@@ -90,7 +90,7 @@ struct WorkFilesView: View {
     let companion: WorkCompanionStore
     let files: WorkspaceAddress
     let query: RegistryQuery
-    let bound: Bool
+    private let bound: Bool
     @State private var tree: WorkFilesTreeStore
     @State private var term = ""
     @State private var results: Reading<TaskFileInventory> = .loading
@@ -98,8 +98,8 @@ struct WorkFilesView: View {
     @State private var watchAttempt = 0
     @FocusState private var searching: Bool
 
-    init(window: WorkWindow, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery, bound: Bool) {
-        self.bound = bound
+    init(window: WorkWindow, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery) {
+        bound = window.store.projection.boundCheckout(files) != nil
         self.window = window
         self.companion = companion
         self.files = files

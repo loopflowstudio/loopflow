@@ -121,36 +121,28 @@ struct WorkDesktopNavigationTests {
         #expect(cached.chatSessions(for: place).map(\.id) == ["second", primary.id, loose.id])
     }
 
-    @Test func sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded() async throws {
+    @Test(arguments: [false, true])
+    func sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended: Bool) async throws {
         let fixture = try WorkFixtureTransport()
         let machine = await fixture.localMachine()
         let state = try #require(await fixture.snapshot().machines[machine]?.state)
         let work = try #require(state.works.first)
-        let sibling = try #require(state.unboundWorkspaces.first)
-        let primary = try #require(work.sessions.first)
-        let loose = try #require(state.unboundSessions.first)
-        let bound = ViewAddress.Place.session(machineId: machine, id: primary.id)
-        let unbound = ViewAddress.Place.session(machineId: machine, id: loose.id)
-        let own = WorkspaceAddress(workspace: try #require(primary.workspaceId), machine: machine)
-        try await fixture.setSessionWorkspace(own.workspace, for: loose.id, on: machine)
-        try await fixture.reportWorkspace(sibling, on: machine, for: work.workId)
-        var report = try #require(await fixture.snapshot().machines[machine])
-        let live = WorkTreeProjection(works: [], machines: [machine: report])
-        #expect(live.checkouts(for: .work(work.workId)).count == 2)
-        #expect(live.checkouts(for: bound) == [own])
-        #expect(live.checkouts(for: unbound) == [own])
+        let bound = try #require(work.sessions.first)
+        let unbound = try #require(state.unboundSessions.first)
+        var fields = try fields(#require(state.unboundWorkspaces.first))
+        if ended { fields["ended_at"] = 1_796_000_000 }
+        let checkout: Workspace = try decode(fields)
+        try await fixture.reportWorkspace(checkout, on: machine, for: work.workId)
+        for session in [bound, unbound] {
+            try await fixture.setSessionWorkspace(checkout.id, for: session.id, on: machine)
+        }
 
-        let updated = try #require(report.state)
-        var body = try fields(updated)
-        var row = try fields(#require(updated.works.first))
-        var ended = try fields(#require(work.workspaces.first))
-        ended["ended_at"] = 1_796_000_000
-        row["workspaces"] = [ended, try fields(#require(updated.works.first?.workspaces.last))]
-        body["works"] = [row]
-        report.state = try decode(body)
-        let after = WorkTreeProjection(works: [], machines: [machine: report])
-        #expect(after.checkouts(for: unbound).isEmpty)
-        #expect(after.checkouts(for: bound) == [WorkspaceAddress(workspace: sibling.id, machine: machine)])
+        let projection = WorkTreeProjection(works: [], machines: await fixture.snapshot().machines)
+        let own = WorkspaceAddress(workspace: checkout.id, machine: machine)
+        let fallback = WorkspaceAddress(workspace: try #require(work.workspaces.first?.id), machine: machine)
+        #expect(projection.checkouts(for: .work(work.workId)).count == (ended ? 1 : 2))
+        #expect(projection.checkouts(for: .session(machineId: machine, id: bound.id)) == [ended ? fallback : own])
+        #expect(projection.checkouts(for: .session(machineId: machine, id: unbound.id)) == (ended ? [] : [own]))
     }
 
     @Test func crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() async throws {
@@ -197,8 +189,7 @@ struct WorkDesktopNavigationTests {
         let fork = try #require(chat.forkTurn)
         #expect(try await fork("abc").identifier == "LOO-13")
 
-        let place = ViewAddress.Place.session(machineId: local, id: session.id)
-        let actions = try await sessionActions(window, on: place, for: address)
+        let actions = try await sessionActions(window, on: address.place, for: address)
         let read = try #require(actions.readPage)
         #expect(try await read(path, 1024).content == "demo")
         let open = try #require(actions.openPage)

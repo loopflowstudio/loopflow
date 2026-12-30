@@ -564,7 +564,6 @@ mod tests {
     use crate::session::{PrimaryScope, SessionFilter};
     use crate::test_fixture;
     use crate::work::task::NewTask;
-    use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::PlanField;
 
@@ -629,10 +628,9 @@ mod tests {
 
         assert_eq!(select("SYNC"), top);
         assert_eq!(select("platform/sync"), nested);
-        let scope = TaskId::from_raw(platform.as_str());
         assert_eq!(
             store
-                .work_at_from(repo, "sync", Some(&scope))
+                .work_at_from(repo, "sync", Some(&platform))
                 .unwrap()
                 .unwrap()
                 .id,
@@ -661,7 +659,7 @@ mod tests {
         let local_only = named(&local_platform, "local");
         assert_eq!(
             store
-                .work_at_from(repo, "platform/sync", Some(&scope))
+                .work_at_from(repo, "platform/sync", Some(&platform))
                 .unwrap()
                 .unwrap()
                 .id,
@@ -669,7 +667,7 @@ mod tests {
         );
         assert_eq!(
             store
-                .work_at_from(repo, "platform/local", Some(&scope))
+                .work_at_from(repo, "platform/local", Some(&platform))
                 .unwrap()
                 .unwrap()
                 .id,
@@ -701,7 +699,7 @@ mod tests {
         let file = |title: &str, project, parent_task_id| {
             store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: repository.clone(),
                     project_id: project,
                     parent_task_id,

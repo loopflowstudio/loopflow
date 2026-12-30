@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_model::id::WorkspaceId;
+use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::{WorkId, WorkspaceId};
 use loopflow_storage::sqlite::{
     workspaces::{WorkspaceRecord, WorkspaceSyncParent},
     SqliteStore,
@@ -34,7 +34,6 @@ use loopflow_storage::work::task::{
 use loopflow_model::contract::{
     CiIncident, Landing, PullRequest, UnixSeconds, Workspace, WorkspaceList,
 };
-use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
 /// A live Workspace on this Machine: the checkout its ID names.
@@ -56,7 +55,7 @@ pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
 }
 
 /// File snapshots, saves and invalidations carry a required Work ID.
-pub(super) fn file_owner(workspace: &WorkspaceRecord) -> OpsResult<&TaskId> {
+pub(super) fn file_owner(workspace: &WorkspaceRecord) -> OpsResult<&WorkId> {
     workspace.work_id.as_ref().ok_or_else(|| {
         crate::engine::Error::new(
             crate::engine::ErrorCode::Invalid,
@@ -143,18 +142,12 @@ pub(super) fn project_with_repair(
         });
     let workspace = Workspace {
         id: workspace.id,
-        work_id: workspace
-            .work_id
-            .map(|work| WorkId::parse(work.as_str()))
-            .transpose()?,
+        work_id: workspace.work_id,
         repository: WorkId::parse(workspace.repo_id.as_str())?,
         path: workspace.path.to_string_lossy().into_owned(),
         branch: workspace.branch,
         base_commit: workspace.base_commit,
-        stack_parent_work_id: workspace
-            .stack_parent_work_id
-            .map(|work| WorkId::parse(work.as_str()))
-            .transpose()?,
+        stack_parent_work_id: workspace.stack_parent_work_id,
         stack_parent_branch: workspace.stack_parent_branch,
         pull_request,
         landing,
@@ -204,7 +197,7 @@ fn branch_tip(repo: &Path, branch: &str) -> OpsResult<Option<String>> {
 async fn recorded_checkout_commit(
     store: &SharedStore,
     repo: &Path,
-    task: &TaskId,
+    task: &WorkId,
     branch: &str,
     base: &str,
     fetch_from_origin: bool,
@@ -518,7 +511,7 @@ pub(super) fn validate_checkout_restoration(
 
 async fn finish_task_checkout(
     store: &SharedStore,
-    task: &TaskId,
+    task: &WorkId,
     workspace: &WorkspaceRecord,
 ) -> OpsResult<()> {
     if !store.sqlite.task_checkout_ready(task).map_err(task_error)? {
@@ -546,7 +539,7 @@ pub(super) struct TaskPlacement {
 }
 
 impl TaskPlacement {
-    pub(super) fn pr(&self, task_id: &loopflow_model::durable::TaskId) -> TaskPr {
+    pub(super) fn pr(&self, task_id: &WorkId) -> TaskPr {
         let now = time::OffsetDateTime::now_utc();
         TaskPr {
             id: TaskPrId::new(),
@@ -936,7 +929,7 @@ fn check_reservation(
     store: &SqliteStore,
     repo: &RepositoryId,
     plan: &PlacementPlan,
-    task: Option<&TaskId>,
+    task: Option<&WorkId>,
 ) -> OpsResult<Slot> {
     let path = &plan.worktree_path;
     let existing = store.workspace_at(path).map_err(task_error)?;

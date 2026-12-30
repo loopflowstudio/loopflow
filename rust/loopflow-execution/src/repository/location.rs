@@ -12,7 +12,8 @@ use anyhow::{anyhow, Context, Result};
 
 use crate::observe;
 use crate::repository::{selection, CanonicalRepo};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
 
 const LOCATOR: &str = "loopflow-repository";
@@ -390,7 +391,7 @@ fn require_registered_checkout(
     .into())
 }
 
-pub fn task_checkout(store: &SqliteStore, id: &TaskId) -> Result<CanonicalRepo> {
+pub fn task_checkout(store: &SqliteStore, id: &WorkId) -> Result<CanonicalRepo> {
     use crate::engine::{Error, ErrorCode};
     let task = store
         .task(id)?

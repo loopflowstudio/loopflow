@@ -2,9 +2,9 @@
 use crate::durable::OwningMachineSource;
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::durable::{
-    CapacityDefault, DefaultScope, MachineDefault, MachineId, MachineSetting, RepositoryId, TaskId,
+    CapacityDefault, DefaultScope, MachineDefault, MachineId, MachineSetting, RepositoryId,
 };
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::sqlite::scope_defaults::{PlacementScope, ScopeAddress};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -195,10 +195,7 @@ pub fn wave_owning_machine(
 }
 
 /// Your Session Machine for a named Work, using the same inherited settings as filing.
-pub fn work_session_machine(
-    store: &SqliteStore,
-    work: &loopflow_model::id::WorkId,
-) -> StoreResult<MachineId> {
+pub fn work_session_machine(store: &SqliteStore, work: &WorkId) -> StoreResult<MachineId> {
     let saved = store.work_placement_scope(work)?;
     Ok(owning_machine(&store.home_dir()?, &saved, MachineSetting::Session)?.0)
 }
@@ -260,7 +257,7 @@ pub fn set_tasks_capacity(
 
 /// The pool or on-demand this Task's nearest scope sends it to; `None`
 /// when a nearer scope names a Machine or none names either.
-pub fn task_capacity(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<String>> {
+pub fn task_capacity(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<String>> {
     let saved = store.task_scope(task)?;
     Ok(resolved_placement(&store.home_dir()?, &saved.placement)?
         .config

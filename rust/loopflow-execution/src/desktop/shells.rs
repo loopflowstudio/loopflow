@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 fn record(
     store: &loopflow_storage::sqlite::SqliteStore,
     id: &str,
-    task: Option<&loopflow_model::durable::TaskId>,
+    task: Option<&loopflow_model::id::WorkId>,
     checkout: &Path,
     initial: &[String],
     bootstrap: &Option<String>,

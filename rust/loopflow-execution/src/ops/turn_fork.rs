@@ -84,7 +84,7 @@ pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<TurnFork> 
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| task_error("the repository folder has no readable name"))?;
     Ok(TurnFork {
-        work: WorkId::parse(child.id.as_str()).map_err(task_error)?,
+        work: child.id,
         identifier: child.identifier.clone(),
         url: WorkUrl::new(repository, WorkTarget::Task(child.identifier.clone())).to_string(),
     })

@@ -1,4 +1,4 @@
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::session_record::new_artifact_key;
 use loopflow_storage::work::task::NewTask;
 
@@ -22,7 +22,7 @@ fn membership_moves_preserve_work_and_capture_owners() {
     let task = store
         .create_task(&NewTask {
             parent_task_id: None,
-            id: TaskId::new(),
+            id: WorkId::new(),
             repository_id: repository.clone(),
             project_id: None,
             title: "One Task".into(),
@@ -32,7 +32,7 @@ fn membership_moves_preserve_work_and_capture_owners() {
         .unwrap();
     let child = store
         .create_task(&NewTask {
-            id: TaskId::new(),
+            id: WorkId::new(),
             repository_id: repository,
             parent_task_id: Some(task.id.clone()),
             project_id: Some(other.id.clone()),

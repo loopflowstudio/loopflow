@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{observe, session::SessionSummaryWorkspace};
 use loopflow_model::durable::MachineId;
-use loopflow_storage::work::task::TaskId;
+use loopflow_model::id::WorkId;
 
 use super::SessionRecord;
 
@@ -14,7 +14,8 @@ const MISSING: &str = "Checkout is missing on disk";
 pub struct SessionWorkspace {
     pub machine_id: MachineId,
     pub worktree: PathBuf,
-    pub task_id: Option<TaskId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub task_id: Option<WorkId>,
     pub unavailable: Option<String>,
 }
 
@@ -106,13 +107,15 @@ mod tests {
         assert!(listed(&store, "absent").is_err());
     }
 
-    #[tokio::test]
-    async fn cards_and_machine_follow_the_same_live_workspace() {
+    #[test]
+    fn cards_and_machine_follow_the_same_live_workspace() {
         use crate::ops::session::{surface, tests::ListFilters};
         use crate::session::SessionFilter;
         use std::fs;
 
-        let fixture = ListFilters::new().await;
+        let _lock = crate::journal::test_env_lock();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let fixture = runtime.block_on(ListFilters::new());
         let store = &fixture.store;
         let home = store.sqlite.saved_local_machine().unwrap().id;
         let root = fixture.repo.path().canonicalize().unwrap();
@@ -131,11 +134,11 @@ mod tests {
             raw: false,
             ..Default::default()
         };
-        let check = async |id: &str,
-                           cwd: &std::path::Path,
-                           membership: Option<&loopflow_model::id::WorkspaceId>,
-                           display: Option<&std::path::Path>,
-                           owner: Option<&super::TaskId>| {
+        let check = |id: &str,
+                     cwd: &std::path::Path,
+                     membership: Option<&loopflow_model::id::WorkspaceId>,
+                     display: Option<&std::path::Path>,
+                     owner: Option<&super::WorkId>| {
             db.execute(
                 "UPDATE agent_sessions SET cwd=?1 WHERE id=?2",
                 [cwd.to_str().unwrap(), id],
@@ -158,11 +161,11 @@ mod tests {
                     task_id: owner.cloned(),
                     unavailable: missing.then(|| super::MISSING.into()),
                 });
-            let page = list(store, &filter).await.unwrap();
+            let page = runtime.block_on(list(store, &filter)).unwrap();
             let row = page.iter().find(|s| s.id.as_str() == id).unwrap();
             let card = listed(store, id).unwrap().unwrap();
             let session = store.sqlite.session(id).unwrap().unwrap();
-            let prepared = surface(store, &session).await.unwrap();
+            let prepared = runtime.block_on(surface(store, &session)).unwrap();
             for record in [row, &card, &prepared] {
                 assert_eq!(record.workspace, expected, "{id} {cwd:?}");
             }
@@ -172,26 +175,26 @@ mod tests {
         let root_path = Some(root.as_path());
         let sub = nested.join("sub");
         let gone = root.join("gone");
-        check("bare", &root, outer_id, root_path, Some(task)).await;
-        check("outside", &sub, inner_id, Some(&nested), None).await;
-        check("outside", &nested.join("gone"), inner_id, None, None).await;
+        check("bare", &root, outer_id, root_path, Some(task));
+        check("outside", &sub, inner_id, Some(&nested), None);
+        check("outside", &nested.join("gone"), inner_id, None, None);
 
         store.sqlite.end_unowned_workspace(&inner.id).unwrap();
-        check("repository-in-task", &nested, outer_id, root_path, None).await;
-        check("outside", &sub, outer_id, root_path, Some(task)).await;
-        check("outside", &gone, outer_id, None, Some(task)).await;
-        check("wave-primary", &root, outer_id, root_path, None).await;
-        check("wave-primary", &plain, None, Some(&plain), None).await;
+        check("repository-in-task", &nested, outer_id, root_path, None);
+        check("outside", &sub, outer_id, root_path, Some(task));
+        check("outside", &gone, outer_id, None, Some(task));
+        check("wave-primary", &root, outer_id, root_path, None);
+        check("wave-primary", &plain, None, Some(&plain), None);
 
         db.execute(
             "UPDATE workspaces SET path=?1 WHERE id=?2",
             rusqlite::params![plain.join("moved").to_str().unwrap(), outer.id.as_str()],
         )
         .unwrap();
-        check("repository-primary", &root, None, root_path, None).await;
-        check("bare", &sub, None, Some(&nested), None).await;
-        check("bare", &gone, None, None, None).await;
-        check("outside", &root.join(".git"), None, None, None).await;
-        check("outside", &plain, None, None, None).await;
+        check("repository-primary", &root, None, root_path, None);
+        check("bare", &sub, None, Some(&nested), None);
+        check("bare", &gone, None, None, None);
+        check("outside", &root.join(".git"), None, None, None);
+        check("outside", &plain, None, None, None);
     }
 }

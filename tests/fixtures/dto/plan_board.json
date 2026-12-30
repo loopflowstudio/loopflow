@@ -3,7 +3,7 @@
     "state": "ok",
     "items": [
       {
-        "id": "issue-now",
+        "id": "task_00000000000040008000000000000010",
         "identifier": "W2-144",
         "title": "Make lf roadmap the machine-wide view",
         "section": "backlog",
@@ -12,7 +12,7 @@
         "waiting_on": null
       },
       {
-        "id": "issue-review",
+        "id": "task_00000000000040008000000000000011",
         "identifier": "W2-131",
         "title": "Show the all-wave roadmap and launch or attach",
         "section": "backlog",
@@ -26,7 +26,7 @@
         }
       },
       {
-        "id": "issue-available",
+        "id": "task_00000000000040008000000000000012",
         "identifier": "W2-156",
         "title": "Wave Chat consumes the roadmap snapshot",
         "section": "backlog",
@@ -35,7 +35,7 @@
         "waiting_on": null
       },
       {
-        "id": "issue-later",
+        "id": "task_00000000000040008000000000000013",
         "identifier": "W2-141",
         "title": "Now + Available work views \u2014 research",
         "section": "done",

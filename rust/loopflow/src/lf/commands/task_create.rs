@@ -11,7 +11,8 @@ use crate::lf::TaskCommand;
 use loopflow_execution::command::CommandIo;
 use loopflow_execution::engine::creation::{self, TaskCreation};
 use loopflow_execution::ops::session::SessionRecord;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
@@ -33,7 +34,7 @@ pub(crate) fn answer(id: &str, created: creation::Created) -> Result<TaskCreated
     })
 }
 
-fn read_created(id: &TaskId) -> Result<(Task, TaskFamily)> {
+fn read_created(id: &WorkId) -> Result<(Task, TaskFamily)> {
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?
             .map(std::sync::Arc::new)
@@ -147,7 +148,7 @@ pub struct WorkCreated {
 }
 
 impl WorkCreated {
-    fn read(id: &TaskId, created: Option<&creation::Created>) -> Result<Self> {
+    fn read(id: &WorkId, created: Option<&creation::Created>) -> Result<Self> {
         let (task, family) = read_created(id)?;
         Ok(Self {
             evidence: TaskEvidence::of(&family.roadmap),
@@ -212,8 +213,7 @@ pub fn create(
             *project,
         )?;
         if json {
-            let id = TaskId::from_raw(work.id.as_str());
-            let answer = WorkCreated::read(&id, None)?;
+            let answer = WorkCreated::read(&work.id, None)?;
             writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
             return Ok(());
         }
@@ -270,10 +270,7 @@ pub fn create(
         let answer = WorkCreated::read(&receipt.task.id, Some(&created))?;
         writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
     } else {
-        print_filed(
-            &loopflow_model::id::WorkId::parse(receipt.task.id.as_str())?,
-            io,
-        )?;
+        print_filed(&receipt.task.id, io)?;
     }
     if *run && approve {
         // The first Graph attempt identifies this launch's carrier. Batch callers
@@ -359,15 +356,13 @@ fn open_conversation(repo: &Path, identifier: &str, io: &mut CommandIo<'_>) -> R
     Ok(())
 }
 
-fn print_filed(id: &loopflow_model::id::WorkId, io: &mut CommandIo<'_>) -> Result<()> {
+fn print_filed(id: &WorkId, io: &mut CommandIo<'_>) -> Result<()> {
     let store = loopflow_execution::store::read_existing_registry()?
         .context("no Loopflow store exists on this Machine")?;
-    let work = super::waves::saved_row(&store.sqlite, id.as_str())?;
+    let work = super::waves::saved_row(&store.sqlite, id)?;
     writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     if let Some(parent) = work.parent_id {
-        let label = store
-            .sqlite
-            .work_label(&TaskId::from_raw(parent.as_str()))?;
+        let label = store.sqlite.work_label(&parent)?;
         writeln!(io.output, "  parent: {label}")?;
     }
     Ok(())

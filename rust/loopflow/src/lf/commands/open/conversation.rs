@@ -283,11 +283,10 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
 
     let socket = loopflow_execution::machine::socket_path()?;
     let mut client = Connection::open_at(&socket)?;
-    let task = target.task.as_ref().map(|task| task.id.as_str());
-    let work = task.map(WorkId::parse).transpose()?;
+    let work = target.task.as_ref().map(|task| task.id.clone());
     let machine = target.url.machine.as_ref();
     let agent = loopflow_execution::config::agent_override();
-    let (session, provider) = match task {
+    let (session, provider) = match &work {
         Some(task) => routed_task_session(&mut client, target, task, agent.as_deref())?,
         None => (
             target
@@ -349,18 +348,17 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
 fn routed_task_session(
     client: &mut Connection,
     target: &Resolved,
-    task: &str,
+    task: &WorkId,
     agent: Option<&str>,
 ) -> Result<(LfSessionId, Option<String>)> {
     use crate::lf::commands::read::Read;
     use loopflow_execution::ops::session::SessionRecord;
     use loopflow_model::contract::{Session, WorkspaceList};
-    let work_id = loopflow_model::id::WorkId::parse(task)?;
     // Preparing a conversation would create a checkout, so require one first.
     let listed: WorkspaceList = serde_json::from_value(
         client
             .query(Read::WorkspaceList {
-                work_id: Some(work_id.clone()),
+                work_id: Some(task.clone()),
                 machine: None,
             })?
             .result,
@@ -375,13 +373,13 @@ fn routed_task_session(
             client
                 .query(Read::SessionShow {
                     session_id: id.clone(),
-                    work_id: Some(work_id.clone()),
+                    work_id: Some(task.clone()),
                     machine: None,
                 })?
                 .result,
         )?;
         anyhow::ensure!(
-            shown.is_some_and(|session| session.work_id == Some(work_id)),
+            shown.is_some_and(|session| session.work_id.as_ref() == Some(task)),
             "Session does not belong to the selected Work. Nothing was opened."
         );
         return Ok((id, None));
@@ -393,7 +391,14 @@ fn routed_task_session(
         command.args(["--agent", agent]);
     }
     let output = command
-        .args(["session", "resume", "--work", task, "--prepare", "--json"])
+        .args([
+            "session",
+            "resume",
+            "--work",
+            task.as_str(),
+            "--prepare",
+            "--json",
+        ])
         .output()?;
     anyhow::ensure!(
         output.status.success(),

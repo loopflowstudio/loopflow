@@ -2,7 +2,7 @@
 //! absence. The read timestamp is not planning freshness or execution admission.
 use std::path::Path;
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use serde::{Deserialize, Serialize};
 
 use crate::store::SharedStore;
@@ -201,7 +201,7 @@ async fn read_context(
         let selected = super::session::primary::named_work(store, &directory, selector)?;
         let task = store
             .sqlite
-            .task(&TaskId::from_raw(selected.id.as_str()))?
+            .task(&selected.id)?
             .ok_or_else(|| anyhow::anyhow!("Work {} is unavailable", selected.id))?;
         let repo = super::task::repository_for_task(store, &task)?;
         report.wave = ContextFact::bound(
@@ -226,7 +226,7 @@ async fn read_context(
         .and_then(|s| s.wave_id.as_ref())
         .map(ToString::to_string);
     let selection = WorkSelection {
-        task: work.task.or(session_task.as_ref().map(TaskId::as_str)),
+        task: work.task.or(session_task.as_ref().map(WorkId::as_str)),
         wave: work.wave.or(session_wave.as_deref()),
     };
     // Repo/Wave conversations must not acquire checkout membership merely

@@ -39,3 +39,9 @@ pub enum StoreError {
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
+
+impl From<loopflow_model::id::IdError> for StoreError {
+    fn from(error: loopflow_model::id::IdError) -> Self {
+        Self::InvalidData(error.to_string())
+    }
+}

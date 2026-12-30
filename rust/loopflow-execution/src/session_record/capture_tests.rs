@@ -280,7 +280,7 @@ fn prepared_run_keeps_its_recorded_pr_instead_of_the_launching_pr() {
     let home = tempfile::tempdir().unwrap();
     let original = loopflow_storage::work::task::TaskPrId::new();
     let mut step = crate::session_record::SessionGraphStep {
-        task_id: Some(loopflow_storage::work::task::TaskId::new()),
+        task_id: Some(loopflow_model::id::WorkId::new()),
         task_pr_id: Some(original.clone()),
         invocation_id: "invocation".into(),
         graph: "feature".into(),

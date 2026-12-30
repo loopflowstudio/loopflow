@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::process::{GraphHeld, RecordedHold};
 use crate::session_record::activity::{self, Activity};
 use crate::store::{ProcessIdentityEvidence, StoreResult};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfProcessId, LfSessionId};
+
+use loopflow_model::id::{LfProcessId, LfSessionId, WorkId};
 use loopflow_storage::graph_process::{Execution, ExecutionResult, GraphExecution};
 use loopflow_storage::sqlite::{
     AgentLimitRecovery, GraphExecutionFacts, OpenWork, SqliteStore, UnrunGraph,
@@ -205,14 +205,14 @@ fn unrun_execution(identifier: &str, unrun: Option<&UnrunGraph>) -> TaskExecutio
 /// overlapping runs without making that Graph part of the Task's history.
 pub(crate) fn open_graph_execution(
     sqlite: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<TaskExecutionSnapshot>> {
     let facts = sqlite.graph_execution_facts([], &[task])?;
     Ok(open_graph_execution_from_facts(task, &facts))
 }
 
 fn open_graph_execution_from_facts(
-    task: &TaskId,
+    task: &WorkId,
     facts: &GraphExecutionFacts,
 ) -> Option<TaskExecutionSnapshot> {
     for open in facts.open_graphs.get(task).into_iter().flatten() {
@@ -554,7 +554,7 @@ impl OwnWork {
 }
 
 /// A Task's work is every Session and Graph run in its checkout or bound to it.
-pub fn task_execution_blockers(store: &SqliteStore, task: &TaskId) -> OpsResult<Vec<String>> {
+pub fn task_execution_blockers(store: &SqliteStore, task: &WorkId) -> OpsResult<Vec<String>> {
     let work = store.task_open_work(task).map_err(error)?;
     execution_blockers(store, &work)
 }

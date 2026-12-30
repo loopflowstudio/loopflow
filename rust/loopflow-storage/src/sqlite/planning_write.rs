@@ -1,8 +1,10 @@
 //! The transactional planning writer for local edits, tracker facts and hub exchange.
+use super::tracker_actions;
 use super::work_detail::work_kind_sql;
 use crate::planning_sync::TrackerKind;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
@@ -289,7 +291,9 @@ fn write_record(
         }
     }
     let previous_identifier = if table == "tasks" && columns.contains_key("issue_identifier") {
-        super::children::short_task_id(conn, &loopflow_model::durable::TaskId::from_raw(id))?
+        let task = WorkId::parse(id)?;
+        let previous = super::children::short_task_id(conn, &task)?;
+        Some((task, previous))
     } else {
         None
     };
@@ -365,12 +369,8 @@ fn write_record(
     if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
         save_project_work(conn, id, &before, &columns, origin)?;
     }
-    if table == "tasks" && columns.contains_key("issue_identifier") {
-        super::sessions::repair_task_titles_in(
-            conn,
-            &loopflow_model::durable::TaskId::from_raw(id),
-            previous_identifier.as_deref(),
-        )?;
+    if let Some((task, previous)) = previous_identifier {
+        super::sessions::repair_task_titles_in(conn, &task, previous.as_deref())?;
     }
     if changed || created {
         if table == "work_memories" && !created {
@@ -392,10 +392,16 @@ fn write_record(
                     WriteOrigin::Spoke(tracker) => tracker,
                     _ => None,
                 };
-                super::tracker_actions::queue_pr_link(conn, id, pr, publication, tracker)?;
+                tracker_actions::queue_pr_link(
+                    conn,
+                    &WorkId::parse(id)?,
+                    pr,
+                    publication,
+                    tracker,
+                )?;
             }
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
-                super::tracker_actions::enqueue_change(conn, table, id, change)?;
+                tracker_actions::enqueue_record_change(conn, table, id, change)?;
             }
             _ => {}
         }
@@ -630,8 +636,7 @@ fn save_project_link(
     }).optional()?;
     if let Some((id, repo, repository, binding, identifier, url, config, observed_at)) = binding {
         use loopflow_model::plan::PlanField;
-        let owner = loopflow_model::id::WorkId::parse(wave.as_str())
-            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let owner = WorkId::parse(wave.as_str())?;
         super::work_records::apply_link_in(
             conn,
             (&repo, &repository),
@@ -881,7 +886,7 @@ pub(super) fn create_records(
                 if table == "task_comments" {
                     for value in values {
                         if matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_))) {
-                            super::tracker_actions::enqueue_change(conn, table, id, value)?;
+                            tracker_actions::enqueue_record_change(conn, table, id, value)?;
                         }
                     }
                 }
@@ -902,11 +907,11 @@ mod tests {
     use crate::sqlite::{SessionCaller, SqliteStore};
     use crate::work::task::NewTask;
     use crate::work::wave::Wave;
-    use loopflow_model::durable::{ProjectId, TaskId};
-    use loopflow_model::id::WaveId;
+    use loopflow_model::durable::ProjectId;
+    use loopflow_model::id::{WaveId, WorkId};
     use loopflow_model::plan::{Disposition, WorkValue as Edit};
 
-    fn plan(store: &SqliteStore) -> TaskId {
+    fn plan(store: &SqliteStore) -> WorkId {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());
         crate::test_fixture::wave(store, &wave);
         let project = ProjectId::for_wave(wave.id());
@@ -929,7 +934,7 @@ mod tests {
             .unwrap();
             tx.commit().unwrap();
         }
-        let id = TaskId::new();
+        let id = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,
@@ -1084,7 +1089,7 @@ mod tests {
         let repo = crate::test_fixture::repository(&store, "/saved/repository");
         let wave = Wave::new(WaveId::new(), "delivery".into(), "/saved/repository".into());
         crate::test_fixture::wave(&store, &wave);
-        let task = TaskId::new();
+        let task = WorkId::new();
         store
             .create_task(&NewTask {
                 parent_task_id: None,

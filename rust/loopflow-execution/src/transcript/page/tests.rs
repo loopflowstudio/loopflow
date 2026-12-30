@@ -87,7 +87,7 @@ fn provenance_marks_the_first_turn_of_a_failed_step_retry() {
     {
         let conn = store.conn.lock().unwrap();
         let repo = loopflow_model::durable::RepositoryId::new();
-        let work = loopflow_model::durable::TaskId::new();
+        let work = loopflow_model::id::WorkId::new();
         conn.execute(
             "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,'/fixture',1)",
             [repo.as_str()],

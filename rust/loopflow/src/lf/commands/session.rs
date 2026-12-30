@@ -489,7 +489,7 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
                 (id, Some(task)) => {
                     loopflow_execution::ops::work_move::packet::send_task(
                         &store,
-                        task,
+                        loopflow_execution::machine::task::TaskLookup::Selector(task),
                         &to,
                         id.as_deref(),
                     )
@@ -519,11 +519,10 @@ async fn run_async(command: &SessionCommand, json: bool) -> anyhow::Result<()> {
                 origin.as_deref(),
             )?;
             let main = loopflow_execution::git::worktrees::main_repo_root(&path)?;
-            let id = loopflow_model::durable::TaskId::parse(task)?;
-            loopflow_execution::ops::work_move::packet::arriving_task(&store, &main, &id, issue)
+            loopflow_execution::ops::work_move::packet::arriving_task(&store, &main, task, issue)
                 .await?;
             if let Some(from) = from {
-                store.sqlite.record_move_checked(&id, from)?;
+                store.sqlite.record_move_checked(task, from)?;
             }
             Ok(())
         }
@@ -1481,7 +1480,7 @@ mod tests {
             &checkout.to_string_lossy(),
         )
         .unwrap();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         store
             .sqlite
             .create_task(&loopflow_storage::work::task::NewTask {
@@ -1508,14 +1507,7 @@ mod tests {
             )
             .unwrap();
 
-        store
-            .sqlite
-            .set_work_attended(
-                &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-                true,
-                None,
-            )
-            .unwrap();
+        store.sqlite.set_work_attended(&task, true, None).unwrap();
         let cli = crate::lf::Cli::try_parse_from([
             "lf",
             "--agent",

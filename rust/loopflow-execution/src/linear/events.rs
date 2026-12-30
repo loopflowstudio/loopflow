@@ -155,7 +155,8 @@ mod tests {
     fn task_admission_reads_released_evidence_without_reconstructing_tracker_content() {
         use crate::store::migrations::{apply_before_migration, upgrade_from_migration};
         use loopflow_storage::work::project::ProjectId;
-        use loopflow_storage::work::task::TaskId;
+
+        use loopflow_model::id::WorkId;
 
         let cases = [
             ("", PlanningState::Available),
@@ -183,7 +184,7 @@ mod tests {
         for (case, (sql, expected)) in cases.into_iter().enumerate() {
             let wave = WaveId::new();
             let project = ProjectId::new();
-            let task = TaskId::new();
+            let task = WorkId::new();
             conn.execute_batch(
                 &include_str!(concat!(
                     env!("CARGO_MANIFEST_DIR"),

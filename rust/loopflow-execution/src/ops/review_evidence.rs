@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Result};
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 
 use crate::git::scratch;
 use crate::machine::files;
@@ -23,7 +23,7 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
     Ok(home.join(relative))
 }
 
-pub(super) fn retain_from_checkout(id: &TaskId, checkout: &Path) {
+pub(super) fn retain_from_checkout(id: &WorkId, checkout: &Path) {
     if let Err(error) = retain(&crate::store::lf_home_dir(), id.as_str(), checkout) {
         tracing::warn!(%id, %error, "could not retain Review pages");
     }

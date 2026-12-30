@@ -12,7 +12,7 @@ use super::{
 use crate::repository::location;
 use crate::session::{conversation, LfSession, PrimaryScope, WorkSource};
 use crate::store::SharedStore;
-use loopflow_model::durable::{TaskId, WorkStatus};
+use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -47,7 +47,7 @@ pub async fn ensure(
         None => None,
     };
     let repo = match &work {
-        Some(work) => location::task_checkout(&store.sqlite, &TaskId::from_raw(work.id.as_str()))?,
+        Some(work) => location::task_checkout(&store.sqlite, &work.id)?,
         None => crate::repository::discover(cwd)?,
     };
     let scope = match &work {
@@ -205,7 +205,7 @@ fn opened(store: &SharedStore, session: &str) -> Result<bool> {
 
 pub(crate) async fn task_conversation(
     store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
 ) -> Result<Option<LfSession>> {
     if let Some(primary) = store.task_primary(task).await? {
         return Ok(Some(primary));
@@ -336,11 +336,9 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
         PrimaryScope::Repository(_) | PrimaryScope::Named(_) => {
             let repo = match &scope {
                 PrimaryScope::Repository(repo) => repo.as_path().to_path_buf(),
-                PrimaryScope::Named(id) => {
-                    location::task_checkout(&store.sqlite, &TaskId::from_raw(id.as_str()))?
-                        .as_path()
-                        .to_owned()
-                }
+                PrimaryScope::Named(id) => location::task_checkout(&store.sqlite, id)?
+                    .as_path()
+                    .to_owned(),
                 _ => unreachable!(),
             };
             let segment = scope_segment(&scope)?;

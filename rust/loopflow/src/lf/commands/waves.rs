@@ -176,7 +176,7 @@ fn serialize_next_move_owner<S: serde::Serializer>(
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRuntimeSnapshot {
-    pub work_id: String,
+    pub work_id: WorkId,
     /// Completion and abandonment are independent of Graph position.
     pub status: TaskState,
     /// A durable completion request awaiting settlement.
@@ -535,7 +535,7 @@ pub fn desktop_closed_tasks(
             .into_iter()
             .take(CLOSED_TASK_PAGE)
             .map(|row| {
-                let id = loopflow_model::durable::TaskId::from_raw(row.work.id.as_str());
+                let id = row.work.id;
                 store
                     .sqlite
                     .task(&id)?
@@ -1009,10 +1009,10 @@ pub struct WorkPlan {
 
 impl WorkPlan {
     fn read(store: &loopflow_storage::sqlite::SqliteStore, task: &Task) -> Result<Self> {
-        let id = loopflow_model::id::WorkId::parse(task.id.as_str())?;
+        let id = &task.id;
         Ok(Self {
-            links: store.work_links(&id)?,
-            spend_usd: store.work_cost(&id)?,
+            links: store.work_links(id)?,
+            spend_usd: store.work_cost(id)?,
         })
     }
 }
@@ -1050,7 +1050,7 @@ pub(crate) async fn task_pane(
             let family = task_with_family(store, task).await?;
             let plan = WorkPlan {
                 links: family.roadmap.task.links.clone(),
-                spend_usd: store.sqlite.work_cost(&WorkId::parse(task.id.as_str())?)?,
+                spend_usd: store.sqlite.work_cost(&task.id)?,
             };
             (
                 Some(family.roadmap.task.work.clone()),
@@ -1109,10 +1109,10 @@ async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<Related
 
 pub(crate) fn saved_row(
     store: &loopflow_storage::sqlite::SqliteStore,
-    id: &str,
+    id: &WorkId,
 ) -> Result<TaskRow> {
     store
-        .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?
+        .work_by_id(id)?
         .map(TaskRow::from)
         .ok_or_else(|| anyhow!("Work {id} is unavailable"))
 }
@@ -1126,11 +1126,9 @@ pub(crate) struct TaskFamily {
 
 /// Read the Work, its direct parent, and its children with their execution evidence.
 pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result<TaskFamily> {
-    let saved = saved_row(&store.sqlite, task.id.as_str())?;
-    let parent_task = match &saved.parent_id {
-        Some(parent) => store
-            .sqlite
-            .task(&loopflow_model::durable::TaskId::from_raw(parent))?,
+    let parent_id = saved_row(&store.sqlite, &task.id)?.parent_id;
+    let parent_task = match &parent_id {
+        Some(id) => store.sqlite.task(id)?,
         None => None,
     };
     let children = store.sqlite.task_children(&task.id)?;
@@ -1140,7 +1138,7 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
     let roadmap = rows.next().expect("one Work reads one row");
     let mut family = rows.map(|row| RelatedWork::from(&row));
-    let parent = match (parent_task, saved.parent_id) {
+    let parent = match (parent_task, parent_id) {
         (Some(_), _) => family.next(),
         (None, Some(id)) => Some(RelatedWork {
             work: saved_row(&store.sqlite, &id)?,
@@ -1189,10 +1187,7 @@ pub(crate) fn task_completed(
 ) -> Result<TaskCompleted> {
     use loopflow_storage::sqlite::children::ChildCompletion;
 
-    fn ids<'a>(
-        children: &'a [ChildCompletion],
-        into: &mut Vec<&'a loopflow_storage::work::task::TaskId>,
-    ) {
+    fn ids<'a>(children: &'a [ChildCompletion], into: &mut Vec<&'a WorkId>) {
         for child in children {
             into.push(&child.task.id);
             ids(&child.children, into);
@@ -1200,14 +1195,14 @@ pub(crate) fn task_completed(
     }
     fn join(
         children: &[ChildCompletion],
-        rows: &mut HashMap<String, RelatedWork>,
+        rows: &mut HashMap<WorkId, RelatedWork>,
     ) -> Result<Vec<CompletedChild>> {
         children
             .iter()
             .map(|child| {
                 Ok(CompletedChild {
                     task: rows
-                        .remove(child.task.id.as_str())
+                        .remove(&child.task.id)
                         .ok_or_else(|| anyhow!("{} has no row", child.task.identifier))?,
                     outcome: child.outcome,
                     children: join(&child.children, rows)?,
@@ -1354,10 +1349,7 @@ async fn task_detail(
 
 /// The Task's conversation, as `lf session list` reads it; `None` before it
 /// has one.
-fn task_conversation(
-    store: &SharedStore,
-    task: &loopflow_model::durable::TaskId,
-) -> Result<Option<SessionFacts>> {
+fn task_conversation(store: &SharedStore, task: &WorkId) -> Result<Option<SessionFacts>> {
     let Some(session) =
         store
             .sqlite
@@ -1372,7 +1364,7 @@ fn task_conversation(
 
 /// `lf task status`'s conversation line for `task`, as the server wrote it;
 /// `None` before it has one.
-pub fn task_conversation_line(task: &loopflow_model::durable::TaskId) -> Result<Option<String>> {
+pub fn task_conversation_line(task: &WorkId) -> Result<Option<String>> {
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
         return Ok(None);
     };
@@ -1620,7 +1612,7 @@ fn snapshot_task_runtime(
     provider: Option<String>,
 ) -> TaskRuntimeSnapshot {
     TaskRuntimeSnapshot {
-        work_id: task.id.to_string(),
+        work_id: task.id.clone(),
         reason: if status.is_terminal() {
             status.label().to_string()
         } else {
@@ -1758,16 +1750,11 @@ struct DetailReads<'a> {
     planning_connections: HashMap<String, bool>,
     /// Each Task's own Workflow, else its Wave's, repository's or the builtin
     /// default, with that source; a default is resolved once per Wave and repository.
-    selections: HashMap<
-        loopflow_model::durable::TaskId,
-        (String, Option<loopflow_execution::config::ConfigSource>),
-    >,
+    selections: HashMap<WorkId, (String, Option<loopflow_execution::config::ConfigSource>)>,
     repositories: HashMap<loopflow_model::durable::RepositoryId, RepositoryReads>,
-    work_settings:
-        HashMap<loopflow_model::durable::TaskId, Vec<loopflow_storage::sqlite::WorkSettings>>,
+    work_settings: HashMap<WorkId, Vec<loopflow_storage::sqlite::WorkSettings>>,
     /// Each Task's latest Graph and what its execution reads, asked once.
-    graphs:
-        HashMap<loopflow_model::durable::TaskId, loopflow_storage::graph_process::GraphExecution>,
+    graphs: HashMap<WorkId, loopflow_storage::graph_process::GraphExecution>,
     execution: loopflow_storage::sqlite::GraphExecutionFacts,
 }
 
@@ -1787,9 +1774,9 @@ impl<'a> DetailReads<'a> {
         // its own row when its lifecycle puts it outside the backlog.
         tasks.retain(|task| {
             if !shared.represented_areas.contains(task.id.as_str())
-                || !WorkId::parse(task.id.as_str())
-                    .ok()
-                    .and_then(|id| facts.work.get(&id))
+                || !facts
+                    .work
+                    .get(&task.id)
                     .is_some_and(|work| work.short_name.is_some())
             {
                 return true;
@@ -2150,10 +2137,10 @@ async fn snapshot_task_detail(
         .get(&task.id)
         .cloned()
         .ok_or_else(|| anyhow!("Task {} has no graph", task.id))?;
-    let work_id = WorkId::parse(task.id.as_str())?;
+    let work_id = &task.id;
     let work = facts
         .work
-        .get(&work_id)
+        .get(work_id)
         .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
     let section = match TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some(), held)
     {
@@ -2168,7 +2155,7 @@ async fn snapshot_task_detail(
         task: task_summary(
             task,
             work,
-            facts.work_links.get(&work_id).cloned().unwrap_or_default(),
+            facts.work_links.get(work_id).cloned().unwrap_or_default(),
             facts
                 .tracker_actions
                 .get(&task.id)
@@ -2687,6 +2674,7 @@ mod tests {
     use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
     use loopflow_execution::work::wave::Wave;
     use loopflow_model::durable::WorkStatus;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::work::task::{
         CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase,
     };
@@ -3341,7 +3329,7 @@ mod tests {
     fn a_finished_task_stays_current_only_while_execution_is_unresolved() {
         let unresolved = |status, execution: Option<&TaskExecutionSnapshot>, state, unsettled| {
             let runtime = TaskRuntimeSnapshot {
-                work_id: "task-1".to_string(),
+                work_id: WorkId::new(),
                 status,
                 reason: "settled".to_string(),
                 updated_at: "2026-07-21T00:00:00Z".to_string(),
@@ -3426,7 +3414,7 @@ mod tests {
     #[test]
     fn task_condition_distinguishes_clear_work_from_external_waits() {
         let runtime = TaskRuntimeSnapshot {
-            work_id: "task-1".to_string(),
+            work_id: WorkId::new(),
             status: TaskState::Moving,
             reason: "ready".to_string(),
             updated_at: "2026-07-21T00:00:00Z".to_string(),
@@ -3577,7 +3565,7 @@ mod tests {
             ] {
                 let status = TaskState::Idle;
                 let runtime = TaskRuntimeSnapshot {
-                    work_id: "task-1".into(),
+                    work_id: WorkId::new(),
                     status,
                     reason: String::new(),
                     updated_at: "2026-07-21T00:00:00Z".into(),
@@ -3685,7 +3673,7 @@ mod tests {
             if state == TaskExecutionState::Blocked {
                 for status in [TaskState::Done, TaskState::Abandoned] {
                     let runtime = TaskRuntimeSnapshot {
-                        work_id: "task-1".into(),
+                        work_id: WorkId::new(),
                         status,
                         reason: "terminal".into(),
                         updated_at: "2026-07-21T00:00:00Z".into(),
@@ -3749,7 +3737,7 @@ mod tests {
             (TaskState::Abandoned, "Task is abandoned"),
         ] {
             let runtime = TaskRuntimeSnapshot {
-                work_id: "task-1".into(),
+                work_id: WorkId::new(),
                 status,
                 reason: "terminal".into(),
                 updated_at: "2026-07-21T00:00:00Z".into(),
@@ -3925,7 +3913,7 @@ mod tests {
         let database = directory.path().join("released.db");
         let conn = rusqlite::Connection::open(&database).unwrap();
         loopflow_execution::store::migrations::apply_before_migration(&conn, "task_paused");
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let fixture = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../loopflow-storage/tests/fixtures/migrations/work_stream_released.sql"
@@ -4021,7 +4009,7 @@ mod tests {
             .create_task(&loopflow_execution::work::task::NewTask {
                 parent_task_id: None,
                 repository_id: repo_id.clone(),
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 project_id: None,
                 title: "Blocked breakpoint".into(),
                 description: String::new(),

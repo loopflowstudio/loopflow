@@ -2162,7 +2162,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -2174,11 +2174,15 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the Personal Root has no parent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direct tree parent. Only the Personal Root has no parent."
         },
         "pinned": {
           "description": "Sidebar preference on the answering Machine.",
@@ -3408,7 +3412,7 @@
     "HeldTask": {
       "properties": {
         "id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -9913,7 +9917,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -9937,11 +9941,15 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the Personal Root has no parent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direct tree parent. Only the Personal Root has no parent."
         },
         "pinned": {
           "description": "Sidebar preference on the answering Machine.",
@@ -13291,7 +13299,7 @@
               "type": "string"
             },
             "work_id": {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
@@ -13624,7 +13632,7 @@
           "$ref": "#/$defs/LfSessionId"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "title": {
           "type": "string"
@@ -14245,7 +14253,7 @@
         },
         "task_ids": {
           "items": {
-            "$ref": "#/$defs/TaskId"
+            "$ref": "#/$defs/WorkId"
           },
           "type": "array"
         },
@@ -14712,7 +14720,7 @@
         "task_id": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -15885,7 +15893,7 @@
           ]
         },
         "id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -15899,7 +15907,7 @@
         "parent_task_id": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -16232,7 +16240,7 @@
           ]
         },
         "id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -16246,7 +16254,7 @@
         "parent_task_id": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -16569,7 +16577,7 @@
           "$ref": "#/$defs/TaskFileState"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
@@ -16627,7 +16635,7 @@
           "type": "array"
         },
         "task_id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
@@ -16702,9 +16710,6 @@
         "truncated"
       ],
       "type": "object"
-    },
-    "TaskId": {
-      "type": "string"
     },
     "TaskOwner": {
       "properties": {
@@ -16838,7 +16843,7 @@
           ]
         },
         "task_id": {
-          "$ref": "#/$defs/TaskId"
+          "$ref": "#/$defs/WorkId"
         },
         "writer_machine_id": {
           "description": "Absent from entries lf before `task_machine_local` wrote, which name no writer.",
@@ -17414,7 +17419,7 @@
               "type": "string"
             },
             "work_id": {
-              "$ref": "#/$defs/TaskId"
+              "$ref": "#/$defs/WorkId"
             }
           },
           "required": [
@@ -22318,8 +22323,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 61,
-  "x-revision": 61,
+  "x-min-revision": 62,
+  "x-revision": 62,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

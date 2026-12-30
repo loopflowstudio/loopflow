@@ -3,7 +3,7 @@
   "waves": [
     {
       "wave": {
-        "id": "wave-1",
+        "id": "00000000-0000-4000-8000-000000000005",
         "name": "product",
         "status": "ready",
         "goal": "Conduct goal-authored work everywhere.",
@@ -72,7 +72,7 @@
     "items": [
       {
         "task": {
-          "id": "issue-now",
+          "id": "task_00000000000040008000000000000010",
           "identifier": "W2-144",
           "description": "Envelope over the per-wave join.",
           "rank": 4,
@@ -82,15 +82,15 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": "wave-1",
+          "parent_id": "00000000-0000-4000-8000-000000000005",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "area_id": "wave-1",
-          "rank_area_id": "wave-1",
+          "area_id": "00000000-0000-4000-8000-000000000005",
+          "rank_area_id": "00000000-0000-4000-8000-000000000005",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -123,7 +123,7 @@
           }
         },
         "runtime": {
-          "work_id": "issue-now",
+          "work_id": "task_00000000000040008000000000000010",
           "status": "moving",
           "completion_pending": null,
           "reason": "ready",
@@ -334,7 +334,7 @@
       },
       {
         "task": {
-          "id": "issue-review",
+          "id": "task_00000000000040008000000000000011",
           "identifier": "W2-131",
           "description": "Consume the shared roadmap DTO.",
           "rank": 1,
@@ -344,15 +344,15 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": "wave-1",
+          "parent_id": "00000000-0000-4000-8000-000000000005",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "area_id": "wave-1",
-          "rank_area_id": "wave-1",
+          "area_id": "00000000-0000-4000-8000-000000000005",
+          "rank_area_id": "00000000-0000-4000-8000-000000000005",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -390,7 +390,7 @@
           }
         },
         "runtime": {
-          "work_id": "issue-review",
+          "work_id": "task_00000000000040008000000000000011",
           "status": "unstarted",
           "completion_pending": null,
           "reason": "ready",
@@ -638,7 +638,7 @@
       },
       {
         "task": {
-          "id": "issue-available",
+          "id": "task_00000000000040008000000000000012",
           "identifier": "W2-156",
           "description": "Derive Now/Available from one read.",
           "rank": 6,
@@ -648,15 +648,15 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": "wave-1",
+          "parent_id": "00000000-0000-4000-8000-000000000005",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "area_id": "wave-1",
-          "rank_area_id": "wave-1",
+          "area_id": "00000000-0000-4000-8000-000000000005",
+          "rank_area_id": "00000000-0000-4000-8000-000000000005",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -729,7 +729,7 @@
       },
       {
         "task": {
-          "id": "issue-later",
+          "id": "task_00000000000040008000000000000013",
           "identifier": "W2-141",
           "description": "Research delivered in merged PR.",
           "rank": 0,
@@ -739,15 +739,15 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": "wave-1",
+          "parent_id": "00000000-0000-4000-8000-000000000005",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "area_id": "wave-1",
-          "rank_area_id": "wave-1",
+          "area_id": "00000000-0000-4000-8000-000000000005",
+          "rank_area_id": "00000000-0000-4000-8000-000000000005",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -780,7 +780,7 @@
           }
         },
         "runtime": {
-          "work_id": "issue-later",
+          "work_id": "task_00000000000040008000000000000013",
           "status": "done",
           "completion_pending": null,
           "reason": "done",

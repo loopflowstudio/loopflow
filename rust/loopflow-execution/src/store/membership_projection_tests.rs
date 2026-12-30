@@ -1,5 +1,5 @@
-use loopflow_model::durable::{ProjectId, TaskId};
-use loopflow_model::id::WaveId;
+use loopflow_model::durable::ProjectId;
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::session::SessionFilter;
 use rusqlite::params;
 
@@ -7,7 +7,7 @@ use rusqlite::params;
 fn scoped_sessions_stay_out_of_tasks_and_orphan_pages_include_only_unassociated_sessions() {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&dir.path().join("db")).unwrap();
-    let task = TaskId::new();
+    let task = WorkId::new();
     let wave = WaveId::new();
     let project = ProjectId::new();
     {

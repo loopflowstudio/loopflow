@@ -6,7 +6,8 @@
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{Task, TaskEventKind};
 use tracing::Instrument;
 
@@ -16,7 +17,7 @@ use crate::store::SharedStore;
 
 /// The Task `session` belongs to and the Graph it took up, when it has never
 /// run that Graph.
-pub(super) fn owed(store: &SharedStore, session: &LfSession) -> Result<Option<(TaskId, String)>> {
+pub(super) fn owed(store: &SharedStore, session: &LfSession) -> Result<Option<(WorkId, String)>> {
     let Some(task) = store.sqlite.session_task(&session.id)? else {
         return Ok(None);
     };
@@ -31,7 +32,7 @@ pub(super) fn owed(store: &SharedStore, session: &LfSession) -> Result<Option<(T
 pub(super) async fn finish(
     store: &SharedStore,
     session: LfSession,
-    (task, graph): (TaskId, String),
+    (task, graph): (WorkId, String),
     request_id: Option<&str>,
     agent: Option<&str>,
     progress: &(dyn Fn(String) + Sync),
@@ -75,7 +76,7 @@ pub(super) async fn finish(
 /// Record on the Task that setup stopped at `step`, so its position says so
 /// until a reopened conversation runs setup again. A resumable failure never
 /// refuses a later launch.
-async fn stopped(store: &SharedStore, task: &TaskId, step: &str, error: &anyhow::Error) {
+async fn stopped(store: &SharedStore, task: &WorkId, step: &str, error: &anyhow::Error) {
     tracing::warn!(error = %format!("{error:#}"), step, "Task setup stopped");
     let event = TaskEventKind::Failed {
         error: format!("Setup stopped: {step} failed: {error:#}"),
@@ -112,7 +113,7 @@ async fn step<T>(
 async fn checkout(
     store: &SharedStore,
     session: LfSession,
-    task: &TaskId,
+    task: &WorkId,
 ) -> Result<(LfSession, Task)> {
     let task = store
         .get_task(task)

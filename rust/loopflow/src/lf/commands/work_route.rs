@@ -5,11 +5,9 @@ use std::time::{Duration, Instant};
 use crate::lf::{Cli, Commands, SessionCommand, TaskCommand};
 use anyhow::{anyhow, Result};
 use loopflow_execution::durable::TaskExecutionRoute;
-use loopflow_execution::machine::task::{read_registry, resolve_task_id};
+use loopflow_execution::machine::task::{read_registry, remote_task, resolve_task_id, task_route};
 use loopflow_execution::ops::work_move::packet::other_machine;
-use loopflow_model::durable::{
-    Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
-};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId, RepositoryIdentity, TaskRunsOn};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
 use loopflow_storage::sqlite::SqliteStore;
@@ -23,7 +21,7 @@ pub(super) struct TaskPeer {
 }
 
 impl TaskPeer {
-    pub fn resolve(store: &SqliteStore, task: &TaskId) -> Result<Option<Self>> {
+    pub fn resolve(store: &SqliteStore, task: &WorkId) -> Result<Option<Self>> {
         let (local, ownership) = store.saved_task_ownership(task)?;
         let Some(mut runs_on) = ownership.runs_on(&local) else {
             return Ok(None);
@@ -111,18 +109,20 @@ pub(crate) fn is_local_machine(id: &MachineId) -> Result<bool> {
 
 /// The Work a Task selector names, for an operation addressed by its ID.
 pub fn addressed_work(selector: &str) -> Result<WorkId> {
-    if let Ok(work) = WorkId::parse(selector) {
-        return Ok(work);
+    // A bare UUID can name a tracker issue whose local ID has a task_ prefix.
+    if let Some(store) = read_registry()? {
+        if let Some(work) = store.resolve_task_id(selector, None)? {
+            return Ok(work);
+        }
     }
-    let missing = || {
+    // A peer may know Work that has not synced here yet.
+    WorkId::parse(selector).map_err(|_| {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
             format!("Work {selector} was not found"),
         )
-    };
-    let store = read_registry()?.ok_or_else(missing)?;
-    let task = store.resolve_task_id(selector, None)?.ok_or_else(missing)?;
-    Ok(WorkId::parse(task.as_str())?)
+        .into()
+    })
 }
 
 /// The route to `work`: on `machine` when named, else wherever it runs.
@@ -131,29 +131,26 @@ pub(crate) fn route_to(
     work: &WorkId,
     machine: Option<&MachineId>,
 ) -> Result<Option<TaskExecutionRoute>> {
-    use loopflow_execution::machine::task::{remote_task, task_on};
     let Some(id) = machine else {
-        return remote_task(work.as_str(), None);
+        return remote_task(work);
     };
     if explicit_peer(id)?.is_none() {
         return Ok(None);
     }
-    let route = task_on(work.as_str(), None, id)?.ok_or_else(|| {
+    let mut route = task_route(work)?.ok_or_else(|| {
         use loopflow_execution::engine::{Error, ErrorCode};
         Error::new(ErrorCode::NotFound, format!("Work {work} was not found"))
             .with(serde_json::json!({ "id": work }))
     })?;
+    route.machine_id = id.clone();
     Ok(Some(route))
 }
 
 /// A mutation based on an observed Work owner must not follow a newer route.
 pub(crate) fn pinned_work_route(work: &WorkId, expected: &MachineId) -> Result<TaskExecutionRoute> {
     use loopflow_execution::engine::{Error, ErrorCode};
-    let missing = || Error::new(ErrorCode::NotFound, format!("Work {work} was not found"));
-    let store = read_registry()?.ok_or_else(missing)?;
-    let task = loopflow_execution::machine::task::addressed_task(&store, work.as_str(), None)?
-        .ok_or_else(missing)?;
-    let route = loopflow_execution::store::ownership::task_execution_route(&store, &task)?;
+    let route = task_route(work)?
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("Work {work} was not found")))?;
     require_placement(expected, &route.machine_id)?;
     Ok(route)
 }
@@ -292,9 +289,8 @@ pub(crate) fn require_peer_task(repository: &RepositoryId, work: &WorkId) -> Res
             format!("Work {work} was not found in repository {repository}"),
         )
     };
-    let id = TaskId::parse(work.as_str()).map_err(|_| missing())?;
     let store = read_registry()?.ok_or_else(missing)?;
-    if !store.repository_has_task(repository, &id)? {
+    if !store.repository_has_task(repository, work)? {
         return Err(missing().into());
     }
     Ok(())
@@ -412,7 +408,7 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<TaskId>> {
+pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<WorkId>> {
     let Ok(root) = loopflow_execution::git::worktree_root(directory) else {
         return Ok(None);
     };
@@ -529,8 +525,8 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
             || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
             || loopflow_model::id::WaveId::parse(&id).is_ok())
         && (overview
-            || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
-                && TaskPeer::resolve(&store, &TaskId::from_raw(&id))?.is_none()))
+            || (store.task_checkout(&work.id)?.is_none()
+                && TaskPeer::resolve(&store, &work.id)?.is_none()))
     {
         if !connects && cli.may_launch_agent() {
             cli.work = Some(id.clone());
@@ -826,13 +822,14 @@ pub(super) fn resumed_session(cli: &Cli) -> Option<&str> {
 }
 
 /// `lf resume --work X` names the Task rather than one of its Sessions.
-pub(super) fn resumed_task(cli: &Cli) -> Option<&str> {
-    match &cli.command {
-        Some(Commands::Session {
-            cmd: SessionCommand::Resume { id: None, .. },
-        }) => cli.work.as_deref(),
-        _ => None,
-    }
+pub(super) fn resumes_task(cli: &Cli) -> bool {
+    cli.work.is_some()
+        && matches!(
+            &cli.command,
+            Some(Commands::Session {
+                cmd: SessionCommand::Resume { id: None, .. },
+            })
+        )
 }
 
 /// A Session resumes where it is: a Task's conversation where its Task runs
@@ -869,13 +866,12 @@ fn session_machine(store: &SqliteStore, id: &str) -> Result<Option<MachineId>> {
 /// `None` runs it here.
 pub(crate) fn terminal_machine(
     session: &loopflow_model::id::LfSessionId,
-    task: Option<&str>,
+    work: Option<&WorkId>,
     machine: Option<MachineId>,
 ) -> Result<Option<loopflow_model::durable::Machine>> {
-    let runs_on = match (task, machine) {
+    let runs_on = match (work, machine) {
         (_, Some(machine)) => return explicit_peer(&machine),
-        (Some(task), None) => loopflow_execution::machine::task::remote_task(task, None)?
-            .map(|route| route.machine_id),
+        (Some(work), None) => remote_task(work)?.map(|route| route.machine_id),
         (None, None) => match read_registry()? {
             Some(store) => session_machine(&store, session.as_str())?,
             None => None,
@@ -948,7 +944,7 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     let (machine, repository, wave) = match scope {
         PrimaryScope::Named(id) => {
             let task = store
-                .task(&TaskId::from_raw(id.as_str()))?
+                .task(&id)?
                 .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
             (
                 loopflow_execution::store::placement::work_session_machine(store, &id)?,
@@ -1073,7 +1069,7 @@ pub fn location(
     };
     // A full unknown Task ID remains an unavailable observation, not creation input.
     let task = resolve_task_id(&store, selector, repo.as_deref())?
-        .or_else(|| TaskId::parse(selector).ok())
+        .or_else(|| WorkId::parse(selector).ok())
         .ok_or_else(|| anyhow!("Task {selector} is unavailable"))?;
     if let Some(global) = cli.task.as_deref() {
         anyhow::ensure!(
@@ -1116,7 +1112,8 @@ mod tests {
     use crate::lf::Cli;
 
     use clap::Parser;
-    use loopflow_model::durable::{RepositoryId, TaskId};
+    use loopflow_model::durable::RepositoryId;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::work::task::NewTask;
 
     #[test]
@@ -1124,8 +1121,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store =
             loopflow_execution::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
-        let first = TaskId::parse("task_abcd1234400080000000000000000001").unwrap();
-        let second = TaskId::parse("task_abcd1235400080000000000000000002").unwrap();
+        let first = WorkId::parse("task_abcd1234400080000000000000000001").unwrap();
+        let second = WorkId::parse("task_abcd1235400080000000000000000002").unwrap();
         let selected_path = home.path().join("selected");
         let other_path = home.path().join("other");
         std::fs::create_dir(&selected_path).unwrap();
@@ -1191,6 +1188,69 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("No checkout of this repository"));
+    }
+
+    #[test]
+    fn tracker_uuid_resolves_only_at_selector_entry() {
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let uuid = "abcd1234-4000-4000-8000-000000000001";
+        let bare = WorkId::parse(uuid).unwrap();
+        assert_eq!(super::addressed_work(uuid).unwrap(), bare);
+
+        let store =
+            loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
+                .unwrap();
+        let repo = home.path().to_str().unwrap();
+        let repository_id =
+            loopflow_execution::repository::location::ensure_repository(&store, repo).unwrap();
+        let root = WorkId::parse(repository_id.as_str()).unwrap();
+        let task = WorkId::from_issue(uuid);
+        store
+            .create_task(&NewTask {
+                id: task.clone(),
+                repository_id,
+                project_id: None,
+                parent_task_id: None,
+                due_date: None,
+                title: "Imported issue".into(),
+                description: String::new(),
+            })
+            .unwrap();
+
+        assert_eq!(super::addressed_work(uuid).unwrap(), task);
+        assert_eq!(super::addressed_work("abcd").unwrap(), task);
+        let unknown = WorkId::new();
+        assert_eq!(super::addressed_work(unknown.as_str()).unwrap(), unknown);
+        let here = store.saved_local_machine().unwrap().id;
+        assert_eq!(
+            super::pinned_work_route(&task, &here).unwrap().task_id,
+            task
+        );
+        let store = std::sync::Arc::new(loopflow_execution::store::Store { sqlite: store });
+        let error = loopflow_execution::runtime::block_on(
+            loopflow_execution::ops::work_move::packet::send_task(
+                &store,
+                loopflow_execution::machine::task::TaskLookup::Exact(&bare),
+                &here,
+                None,
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), format!("no Task {bare} on this Machine"));
+
+        for id in [bare, root, unknown] {
+            let error = super::pinned_work_route(&id, &here).unwrap_err();
+            assert_eq!(
+                error
+                    .downcast::<loopflow_execution::engine::Error>()
+                    .unwrap()
+                    .code,
+                loopflow_execution::engine::ErrorCode::NotFound
+            );
+        }
     }
 
     #[test]

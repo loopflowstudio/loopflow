@@ -5,7 +5,6 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
-use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
 use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
@@ -75,7 +74,7 @@ pub(crate) fn admission_target(
         ))
         .into());
     }
-    let saved = sqlite.task(&TaskId::from_raw(work_id.as_str()))?;
+    let saved = sqlite.task(work_id)?;
     let task = match (saved, receipt.as_ref()) {
         (Some(task), _) => task,
         (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {
@@ -346,7 +345,7 @@ fn replaced() -> Error {
 fn project(
     sqlite: &SqliteStore,
     request: &str,
-    task: &TaskId,
+    task: &WorkId,
     ids: &RunAdmissionIds,
 ) -> Result<RunAdmitResult> {
     let saved = sqlite.admitted_workspace(task, ids)?.ok_or_else(replaced)?;
@@ -359,7 +358,7 @@ fn project(
         };
     Ok(RunAdmitResult {
         creation_id: request.to_owned(),
-        work_id: WorkId::parse(task.as_str())?,
+        work_id: task.clone(),
         workspace: crate::ops::workspace::project(saved.workspace)?,
         run_id: ids.run_id.clone(),
         state,

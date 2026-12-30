@@ -1010,7 +1010,8 @@ mod tests {
     #[test]
     fn a_machine_move_names_the_task_that_went_with_it() {
         use crate::process::Departure;
-        use loopflow_model::durable::{MachineId, TaskId};
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::WorkId;
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         let repo = home.path().canonicalize().unwrap();
@@ -1021,7 +1022,7 @@ mod tests {
                 repository_id: crate::repository::location::ensure_repository(&store, repo)
                     .unwrap(),
                 due_date: None,
-                id: TaskId::new(),
+                id: WorkId::new(),
                 project_id: Some(
                     crate::test_support::seed_wave_project(&store, repo, "inbox")
                         .unwrap()

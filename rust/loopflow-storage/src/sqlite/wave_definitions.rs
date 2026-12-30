@@ -7,7 +7,7 @@ use crate::work::edit::WorkEdit;
 use crate::work::wave::{Wave, WaveLocator};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::RepositoryId;
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -100,7 +100,7 @@ pub(super) fn adopt_wave_in(
         origin,
     )?;
     super::children::wave_project_in(conn, id)?;
-    supersede_work_in(conn, repo, &held, id.as_str())?;
+    supersede_work_in(conn, repo, &held, &WorkId::parse(id.as_str())?)?;
     plan_carriers::discard(conn, repo, "tasks", &held)?;
     Ok(true)
 }
@@ -132,7 +132,7 @@ pub(super) fn supersede_work_in(
     conn: &Connection,
     repo: &str,
     previous: &str,
-    winner: &str,
+    winner: &WorkId,
 ) -> StoreResult<()> {
     conn.prepare_cached(
         "UPDATE tasks SET superseded_by_id=?2,abandon_reason='adopted the shared Wave' WHERE id=?1",
@@ -151,7 +151,7 @@ pub(super) fn supersede_work_in(
         params![previous, winner],
     )?;
     let previous_wave = WaveId::parse(previous).ok();
-    let winner_wave = WaveId::parse(winner).ok();
+    let winner_wave = WaveId::parse(winner.as_str()).ok();
     let previous_project = previous_wave
         .as_ref()
         .map(|wave| super::children::held_wave_project_in(conn, wave))
@@ -215,7 +215,7 @@ pub(super) fn supersede_work_in(
         conn.prepare_cached(sql)?
             .execute(params![previous, winner])?;
     }
-    super::work_local::transfer_open_in(conn, previous, winner)?;
+    super::work_local::transfer_open_in(conn, previous, winner.as_str())?;
     let mut movement = conn.prepare_cached(
         "UPDATE work_links AS previous SET work_id=?2,
              unlinked_at=COALESCE(previous.unlinked_at,CASE WHEN previous.domain='tracker' AND EXISTS(
@@ -246,9 +246,9 @@ pub(super) fn supersede_work_in(
         super::work_records::project_link(conn, winner, &binding)?;
     }
     if let Some(project) = previous_project {
-        move_memory(conn, repo, project.as_str(), winner)?;
+        move_memory(conn, repo, project.as_str(), winner.as_str())?;
     }
-    move_memory(conn, repo, previous, winner)
+    move_memory(conn, repo, previous, winner.as_str())
 }
 
 fn moved_ids(
@@ -364,7 +364,7 @@ impl SqliteStore {
             super::work_records::apply_work(
                 &tx,
                 repo,
-                id.as_str(),
+                &WorkId::parse(id.as_str())?,
                 &[loopflow_model::plan::PlanField::Description(Some(
                     objective.into(),
                 ))],

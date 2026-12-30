@@ -8,7 +8,8 @@ use crate::ops::session::{checkout_scope, SessionTarget};
 use crate::ops::OpsResult;
 use crate::session::{LfSession, PrimaryScope};
 use crate::store::{PlanningLocks, SharedStore};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{NewTask, Task};
 
 use super::{task_error, TaskPlacement};
@@ -35,7 +36,7 @@ impl Source {
     pub(super) fn conversation(
         &self,
         store: &SharedStore,
-        task: &TaskId,
+        task: &WorkId,
     ) -> OpsResult<Option<LfSession>> {
         match (&self.session, &self.checkout) {
             (Some(session), _) => Ok(Some(session.clone())),
@@ -70,7 +71,7 @@ async fn resolve_checkout(
     repo: &Path,
     mut selected: Option<LfSession>,
     worktree: Option<&Path>,
-    target: Option<&TaskId>,
+    target: Option<&WorkId>,
 ) -> OpsResult<Source> {
     let Some(cwd) = worktree.or_else(|| selected.as_ref().map(|session| session.cwd.as_path()))
     else {
@@ -168,7 +169,7 @@ async fn resolve_checkout(
 pub async fn save(
     store: &SharedStore,
     main: &Path,
-    id: TaskId,
+    id: WorkId,
     creation: Option<(NewTask, Option<loopflow_model::id::WaveId>)>,
     source: Source,
     acquisition: Option<Arc<PlanningLocks>>,

@@ -3,7 +3,7 @@ use super::children::{task_wave_scope, TASK_VISIBLE};
 use super::SqliteStore;
 use crate::execution::{TaskSection, TaskState};
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{RepositoryId, TaskId};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection};
 use std::cmp::Reverse;
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 #[derive(Debug)]
 pub struct WorkspaceTask {
-    pub id: TaskId,
+    pub id: WorkId,
     pub title: String,
     pub checkout: Option<String>,
 }
@@ -56,7 +56,7 @@ impl SqliteStore {
             if lifecycle.is_terminal() {
                 continue;
             }
-            let id = TaskId::from_raw(row.get::<_, String>(0)?);
+            let id = row.get::<_, WorkId>(0)?;
             let task = WorkspaceTask {
                 id,
                 title: row.get(1)?,
@@ -69,7 +69,7 @@ impl SqliteStore {
                 row.get::<_, bool>(6)?,
             ));
         }
-        let ids: Vec<_> = tasks.iter().map(|(task, ..)| task.id.clone()).collect();
+        let ids = super::children::ids_json(tasks.iter().map(|(task, ..)| task.id.as_str()));
         let (local, owners) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
         let working = |task: &WorkspaceTask, state, held| {
             let owner = owners.get(&task.id);
@@ -130,36 +130,34 @@ mod tests {
 
     #[test]
     fn workspace_includes_nested_started_tasks_only_in_the_wave() {
-        use loopflow_model::id::WaveId;
+        use loopflow_model::id::WorkId;
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let root = WaveId::new();
-        let nested = WaveId::new();
+        let root = WorkId::new();
+        let nested = WorkId::new();
+        let started = WorkId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
                 "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,issue_title,created_at,planning_rank,planning_state)
                  VALUES (?2,?1,?1,'root','FIX-0','Root',1,0,NULL),
                         (?3,?1,?2,'nested','FIX-1','Nested',1,0,NULL),
-                        ('a',?1,?2,NULL,'FIX-2','Waiting',1,2,NULL),
-                        ('task_123456789abcdef0123456789abcdef0',?1,?3,NULL,NULL,'Started',1,1,NULL),
-                        ('c',?1,?3,NULL,'FIX-4','Closed',1,0,'completed'),
-                        ('d',?1,?1,NULL,'FIX-5','Elsewhere',1,3,NULL)",
-                rusqlite::params![repo.as_str(),root,nested],
+                        (?4,?1,?2,NULL,'FIX-2','Waiting',1,2,NULL),
+                        (?5,?1,?3,NULL,NULL,'Started',1,1,NULL),
+                        (?6,?1,?3,NULL,'FIX-4','Closed',1,0,'completed'),
+                        (?7,?1,?1,NULL,'FIX-5','Elsewhere',1,3,NULL)",
+                rusqlite::params![
+                    repo.as_str(), root, nested, WorkId::new(), started, WorkId::new(), WorkId::new(),
+                ],
             ).unwrap();
             conn.execute(
-                "INSERT INTO workspaces(work_id,repo_id,path) VALUES ('task_123456789abcdef0123456789abcdef0',?1,'/repo/b')",
-                [repo.as_str()],
+                "INSERT INTO workspaces(work_id,repo_id,path) VALUES (?1,?2,'/repo/b')",
+                rusqlite::params![started, repo.as_str()],
             )
             .unwrap();
         }
-        let tasks = store
-            .open_workspace_tasks(
-                &repo,
-                Some(&loopflow_model::id::WorkId::parse(root.as_str()).unwrap()),
-            )
-            .unwrap();
+        let tasks = store.open_workspace_tasks(&repo, Some(&root)).unwrap();
         assert_eq!(
             tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
             ["Started"]

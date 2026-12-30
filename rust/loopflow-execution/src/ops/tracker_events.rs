@@ -17,7 +17,8 @@ use time::OffsetDateTime;
 use super::tracker::{drain::Scope, message};
 use super::OpsResult;
 use crate::store::{SharedStore, Store};
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::linear_events::IssueRead;
 use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
@@ -260,7 +261,7 @@ const OWNER_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// Check the server's owned work, or a Graph's one Task for the life of
 /// its agent step. A busy database must leave the Graph free to interrupt
 /// its child. Only the bounded check occupies a blocking thread.
-pub async fn watch_owned_work(graph_task: Option<TaskId>) {
+pub async fn watch_owned_work(graph_task: Option<WorkId>) {
     if graph_task.is_some() {
         // The Graph already refreshed planning before launching this step.
         tokio::time::sleep(OWNER_CHECK_INTERVAL).await;
@@ -291,7 +292,7 @@ pub async fn watch_owned_work(graph_task: Option<TaskId>) {
 /// its Task's repository. All readers share the scope lock and last attempt.
 pub(crate) async fn check_owned_work(
     store: &Store,
-    task: Option<&TaskId>,
+    task: Option<&WorkId>,
 ) -> OpsResult<SystemTime> {
     let next_inventory = SystemTime::now() + OWNER_CHECK_INTERVAL;
     let repositories = if let Some(task) = task {

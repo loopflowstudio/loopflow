@@ -604,7 +604,7 @@ mod tests {
         let task = store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: crate::repository::location::ensure_repository(
                     &store,
                     home.path().to_str().unwrap(),

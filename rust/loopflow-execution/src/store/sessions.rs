@@ -1,7 +1,7 @@
 use crate::session::{LfSession, PrimaryScope, TitleSource};
 use crate::store::session_projection;
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::LfProcessId;
+
+use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::session_record::{SessionHistory, SessionOrigin};
 use loopflow_storage::sqlite::sessions::{HistorySelection, PendingHistory, PendingInput};
 use loopflow_storage::sqlite::{SessionCaller, SqliteStore};
@@ -44,23 +44,20 @@ impl Store {
 
     pub(crate) async fn task_conversations(
         &self,
-        task: &loopflow_model::durable::TaskId,
+        task: &WorkId,
     ) -> StoreResult<Vec<(LfSession, Option<i64>)>> {
         let task = task.clone();
         run_sqlite(&self.sqlite, move |store| store.task_conversations(&task)).await
     }
 
-    pub async fn task_primary(
-        &self,
-        task: &loopflow_model::durable::TaskId,
-    ) -> StoreResult<Option<LfSession>> {
+    pub async fn task_primary(&self, task: &WorkId) -> StoreResult<Option<LfSession>> {
         let task = task.clone();
         run_sqlite(&self.sqlite, move |store| store.task_primary(&task)).await
     }
 
     pub(crate) async fn choose_task_primary(
         &self,
-        task: &loopflow_model::durable::TaskId,
+        task: &WorkId,
         session: &str,
     ) -> StoreResult<LfSession> {
         let (task, session) = (task.clone(), session.to_string());
@@ -99,7 +96,7 @@ impl Store {
         &self,
         id: &str,
         expected_capture: Option<i64>,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<LfSession> {
         let id = id.to_string();
         let task = task.clone();
@@ -254,7 +251,7 @@ pub fn bind_session(
     store: &SqliteStore,
     id: &str,
     capture: Option<i64>,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<LfSession> {
     let saved = store.session(id)?.ok_or(super::StoreError::NotFound)?;
     let _admission = super::admission::lock_task_checkouts(store, &[&saved.cwd], Some(task))?;

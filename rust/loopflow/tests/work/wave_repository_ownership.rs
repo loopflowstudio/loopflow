@@ -9,13 +9,11 @@ use std::process::Command;
 use loopflow_execution::linear::{LinearIssueId, LinearProjectId};
 use loopflow_execution::store::StorageConfig;
 use loopflow_execution::work::project::{Project, ProjectId};
-use loopflow_execution::work::task::{
-    LinearWritebackState, Observation, Task, TaskId, TaskPr, TaskPrId,
-};
+use loopflow_execution::work::task::{LinearWritebackState, Observation, Task, TaskPr, TaskPrId};
 use loopflow_execution::work::wave::context::{resolve_managed_wave, WaveResolveError};
 use loopflow_execution::work::wave::relocate::relocate_wave;
 use loopflow_execution::work::wave::Wave;
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use time::OffsetDateTime;
 
 fn repository(path: &Path) {
@@ -88,7 +86,7 @@ fn task(
     repo: &Path,
 ) -> (Task, TaskPr) {
     let now = OffsetDateTime::now_utc();
-    let id = TaskId::new();
+    let id = WorkId::new();
     let task = Task {
         parent_task_id: None,
         repository_id: loopflow_execution::repository::location::ensure_repository(

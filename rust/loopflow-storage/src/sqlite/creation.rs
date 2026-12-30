@@ -1,5 +1,5 @@
 //! Receipts outlive their resources: deleting work never makes an identity reusable.
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,7 @@ pub struct CreationDispatch {
     pub fingerprint: String,
     pub destination: MachineId,
     pub repository: RepositoryId,
-    pub task: TaskId,
+    pub task: WorkId,
 }
 
 /// The filing identity and optional link committed with either a filed or started Task.
@@ -162,7 +162,7 @@ impl SqliteStore {
                         fingerprint: row.get(0)?,
                         destination: MachineId::from_raw(row.get::<_, String>(1)?),
                         repository: RepositoryId::from_raw(row.get::<_, String>(2)?),
-                        task: TaskId::from_raw(row.get::<_, String>(3)?),
+                        task: row.get(3)?,
                     })
                 },
             )
@@ -260,9 +260,7 @@ fn recovery_in(
                 .as_ref()
                 .map(RunAdmissionIds::deserialize)
                 .transpose()?;
-            let (Some(task), Some(recorded)) =
-                (receipt.task_id.as_ref().map(WorkId::as_str), recorded)
-            else {
+            let (Some(task), Some(recorded)) = (receipt.task_id.as_ref(), recorded) else {
                 return Ok((Inspect, "Run admission is missing its recorded IDs"));
             };
             // A completed receipt names historical rows directly. A pending
@@ -286,7 +284,7 @@ fn recovery_in(
                     (Inspect, "The admitted Workspace or Run was removed")
                 });
             }
-            if ids_in(conn, task)?.as_ref() != Some(&recorded) {
+            if ids_in(conn, task.as_str())?.as_ref() != Some(&recorded) {
                 return Ok((
                     Inspect,
                     "The admitted Workspace or Run was removed or replaced",
@@ -300,11 +298,7 @@ fn recovery_in(
                     |row| row.get(0),
                 )?;
                 if !still_carried
-                    && !super::run_admission::registered_in(
-                        conn,
-                        &loopflow_model::durable::TaskId::from_raw(task),
-                        &carrier.carrier_id,
-                    )?
+                    && !super::run_admission::registered_in(conn, task, &carrier.carrier_id)?
                 {
                     return Ok((
                         Inspect,

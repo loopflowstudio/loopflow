@@ -1,4 +1,5 @@
-use loopflow_model::durable::{MachineId, MoveId, TaskId};
+use loopflow_model::durable::{MachineId, MoveId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_moves::{ArrivalReceipt, MoveStage};
 use loopflow_storage::work::task::NewTask;
 
@@ -10,7 +11,7 @@ fn a_sent_move_stays_until_its_receipt_arrives_and_then_keeps_no_packet() {
     let task = store
         .create_task(&NewTask {
             parent_task_id: None,
-            id: TaskId::new(),
+            id: WorkId::new(),
             repository_id: crate::repository::location::ensure_repository(
                 &store,
                 repo.to_str().unwrap(),

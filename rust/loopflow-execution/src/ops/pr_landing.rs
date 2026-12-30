@@ -1508,7 +1508,7 @@ mod tests {
         PrMergeObservation,
     };
     use crate::store::{SharedStore, StorageConfig};
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_storage::pr_landing::{NewPrLanding, PrLanding, PrLandingState};
     use loopflow_storage::work::task::{
         CiCheck, GithubPr, LinearWritebackState, Observation, PrPublication, Task, TaskPr, TaskPrId,
@@ -1740,7 +1740,7 @@ mod tests {
         (directory, store, landing)
     }
 
-    async fn seed_task(store: &SharedStore, worktree: &Path) -> TaskId {
+    async fn seed_task(store: &SharedStore, worktree: &Path) -> WorkId {
         let now = OffsetDateTime::now_utc();
         let task = Task {
             parent_task_id: None,
@@ -1749,7 +1749,7 @@ mod tests {
                 &worktree.display().to_string(),
             )
             .unwrap(),
-            id: TaskId::new(),
+            id: WorkId::new(),
             revision: 0,
             tracker_id: None,
             identifier: "LAND-1".into(),
@@ -1818,7 +1818,7 @@ mod tests {
             rusqlite::params![
                 id,
                 landing.worktree.to_string_lossy(),
-                landing.task_id.as_ref().map(TaskId::as_str)
+                landing.task_id.as_ref().map(WorkId::as_str)
             ],
         )
         .unwrap();

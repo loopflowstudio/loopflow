@@ -219,13 +219,16 @@ struct WorkPaletteTests {
         var colors = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette.definition
         colors.textSelectionFill = colors.stage
         colors.diffRemoved = colors.diffAdded
-        let errors = colors.readabilityErrors.filter { $0.hasPrefix("App text selection on ") }
-        #expect(errors.contains("App text selection on desk, stage, unfocused stage requires 1.25:1 contrast (#000000 on #000000)."))
+        let errors = colors.readabilityErrors
+        #expect(errors.contains(
+            "App text selection on desk, stage, unfocused stage requires 1.25:1 contrast (#000000 on #000000)."
+        ))
         #expect(errors.contains(
             "App text selection on selected diff line on stage, selected diff line on unfocused stage requires 1.2:1 contrast (#3D3512 on #3D3512)."
         ))
         #expect(errors.contains(
-            "App text selection on added line on stage, added line on unfocused stage, removed line on stage, removed line on unfocused stage requires 1.2:1 contrast (#001E00 on #001E00)."
+            "App text selection on added line on stage, added line on unfocused stage, " +
+            "removed line on stage, removed line on unfocused stage requires 1.2:1 contrast (#001E00 on #001E00)."
         ))
     }
 
@@ -243,7 +246,7 @@ struct WorkPaletteTests {
         ])
     }
 
-    @Test("Invalid row opacity blocks Apply but paints rows and cursor selections at the nearest limit",
+    @Test("Invalid opacity reports an error and clamps row and cursor colors",
           arguments: [(-0.2, 0.0), (1.5, 1.0)])
     func rowOpacityLimits(invalid: Double, limit: Double) {
         var colors = LoopflowPalette.light.definition

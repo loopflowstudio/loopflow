@@ -190,12 +190,13 @@ extension PaletteDefinition {
             ("cursor row", selectionFill),
         ]
         return diffWords + tints.flatMap { label, paint in
-            paint.over(stages).map { ("\(label) on \($0.name)", $0.rgb) }
+            stages.map { name, base in ("\(label) on \(name)", paint.over(base)) }
         }
     }
 
     var selectedTextBackgrounds: [ThemeRGB] {
-        textSelectionPaint.over(textSelectionGrounds + textSelectionTints).map(\.rgb)
+        let paint = textSelectionPaint
+        return (textSelectionGrounds + textSelectionTints).map { paint.over($0.rgb) }
     }
 
     var textSelectionContrasts: [(label: String, ink: ThemeRGB, base: ThemeRGB, ratio: Double)] {

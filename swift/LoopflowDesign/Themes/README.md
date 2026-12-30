@@ -67,11 +67,10 @@ but drops to 4.23:1 on raised controls.
 App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
 ```
 
-Every surface contrast error names the failing ink or selection and lists
-surfaces with the same final color on one line. In Loopflow Light, for
-example, a single error can say `on stage, background, surface` or
-`on stage, surface`. Link text needs 4.5:1 contrast on the desk and both
-stages. Tertiary text needs 4.5:1 on `code well` and `request tint`.
+Each contrast check groups surfaces by their color after blending.
+In Loopflow Light, one error can name `stage, background, surface`.
+Link text needs 4.5:1 contrast on the desk and both stages.
+Tertiary text needs 4.5:1 on `code well` and `request tint`.
 
 ## Derived app roles
 
@@ -166,11 +165,8 @@ document’s Loopflow Light or Dark appearance. Browsers and Desktop honor
 [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
 On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
 
-The editor names failing backgrounds and disables **Apply**. Contrast is
-measured after blending, and backgrounds that resolve to the same final
-color share one error. For example, setting `loopflow-text-selection-fill = #e5e5e2`
-in Loopflow Light stays visible on white Desktop surfaces (1.26:1) but drops
-to 1.14:1 on Mobile’s matching code wells.
+In Loopflow Light, `loopflow-text-selection-fill = #e5e5e2` reaches 1.26:1
+on white Desktop surfaces but only 1.14:1 on both Mobile code wells.
 
 ```text
 App Mobile text selection on stage code well, background code well requires 1.25:1 contrast (#E5E5E2 on #F3F3F3).
@@ -227,15 +223,11 @@ opaque, even under the keyboard cursor or a note. A note replaces the line
 tint with 24% `loopflow-accent-ink` and switches line numbers and markers
 from `loopflow-text-secondary` to `loopflow-text`.
 
-Both inks need 4.5:1 contrast on each diff fill (`added word` and
-`removed word`). Body text also needs 4.5:1 on the note tint over both
-stages and the code well. Matching fills merge into one error, such as
-`on added word, removed word` or
-`App selected diff line text on stage, unfocused stage`. Import adjusts
-midtone backgrounds to keep derived colors readable. If explicit colors
-fail, the editor names the failing ink and fill and disables **Apply**.
-In Loopflow Light, for example, `loopflow-diff-added = #74b47e` keeps
-primary text readable (7.38:1) but drops secondary text to 3.05:1.
+Both inks need 4.5:1 contrast on added and removed words. Body text also
+needs 4.5:1 on the note tint (`selected diff line`) over both stages and
+the code well. Import adjusts midtone backgrounds to keep derived colors
+readable. In Loopflow Light, `loopflow-diff-added = #74b47e` keeps primary
+text readable (7.38:1) but drops secondary text to 3.05:1.
 
 ```text
 App secondary text on added word requires 4.5:1 contrast (#565551 on #74B47E).

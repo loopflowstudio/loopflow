@@ -40,11 +40,15 @@ impl fmt::Display for CanonicalRepo {
 /// submodule). `None` when no ancestor is one, or `dir` is inside `.git`.
 /// Walks `dir` as spelled; canonicalize first for the resolved root.
 pub fn worktree_root(dir: &Path) -> Option<PathBuf> {
-    let root = dir.ancestors().find(|dir| {
-        let marker = dir.join(".git");
+    worktree_root_with(dir, |marker| {
         marker.join("HEAD").is_file()
-            || std::fs::read(&marker).is_ok_and(|bytes| bytes.starts_with(b"gitdir:"))
-    })?;
+            || std::fs::read(marker).is_ok_and(|bytes| bytes.starts_with(b"gitdir:"))
+    })
+}
+
+/// Served reads supply an observed check for each candidate Git marker.
+pub fn worktree_root_with(dir: &Path, is_git: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let root = dir.ancestors().find(|dir| is_git(&dir.join(".git")))?;
     (!dir.starts_with(root.join(".git"))).then(|| root.to_path_buf())
 }
 

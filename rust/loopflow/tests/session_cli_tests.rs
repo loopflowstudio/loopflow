@@ -2862,6 +2862,18 @@ fn live_session_reports_missing_checkout() {
             );
             assert_eq!(session["workspace"]["task_id"], serde_json::json!(owner));
         }
+        if let Some(task) = owner {
+            db.execute(
+                "INSERT INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+                [task, &id],
+            )
+            .unwrap();
+            let status = lf(&["task", "status", task]);
+            assert!(
+                status.contains("Conversation: running · checkout missing"),
+                "{status}"
+            );
+        }
     }
 }
 

@@ -1,0 +1,134 @@
+<h1>Ship review — one page, one queue (43f204)</h1>
+
+<p>When a Session runs inside a Workspace bound to a different Work, inline <code>ChatPageCard</code> choices and <strong>Companion → Review</strong> now write to the same queue: <code>reviewQueues[pageOwner]</code>. Swift and docs only — no storage, wire, or Rust changes.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>One queue per page.</strong> Picking an option in Chat or in <strong>Companion → Review</strong> writes to the page owner's queue (the Workspace's Work first, else the Session's Work), matching <code>select_execution_work</code> in <code>lf page build</code>. Clicking <strong>Open full page</strong> always restores the exact inline selections.</li>
+  <li><strong>Clear destination when the page belongs to another Work.</strong> Once at least one note is queued on a foreign-owned page, the card renders the same <code>QueuedNotesLine</code> footer Review already uses:
+    <pre><code>1 note goes with your next message in record-run   Open</code></pre>
+    Pressing <strong>Open</strong> switches to that Work, where the next message sends the note. When the queue is empty or the Session's own Work owns the page, no footer appears.</li>
+  <li><strong>Unbound Sessions in a bound Workspace gain inline choices.</strong> Instead of a bare clickable path, the card shows the page's controls, writes to the Workspace's Work queue, and shows the destination footer once a note is queued.</li>
+</ul>
+
+<p>Run the cross-bound acceptance check locally:</p>
+<pre><code>swift test --package-path swift --filter WorkDesktopNavigationTests/chatQueuesPageChoicesWithTheWorkspaceOwner</code></pre>
+
+<h3>Rendered QA captures</h3>
+
+<p>Verified across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme) for all three scenes in <code>.lf/scratch/screenshots/</code>:</p>
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> three-column split, 32pt breadcrumb header, Chat card title/link alignment, and Companion panes align cleanly with no overflow or clipping in all three themes.</li>
+  <li><strong><code>LoopflowDesign</code> controls:</strong> radio rows use <code>checkmark.circle.fill</code> in <code>palette.accentInk</code>, <code>Open full page</code> uses <code>palette.linkInk</code>, and the destination footer renders via shared <code>QueuedNotesLine</code> with <code>LoopflowButtonStyle(.quiet)</code> (no custom chrome, badges, or left accent bars).</li>
+  <li><strong>Zero leaked internals:</strong> breadcrumbs and footer show human titles (<code>fixture-4</code>, <code>record-run</code>, <code>Explore the fixture</code>) with no raw Work/Session IDs or filesystem paths.</li>
+  <li><strong>Empty-footer rule:</strong> the cross-bound scene shows <em>Two viewers</em> checked with <code>1 note goes with your next message in record-run · Open</code>; the bound-Session-in-unbound-Workspace scene (same owner) and the unbound-Session-in-bound-Workspace scene (zero notes queued) show controls without a footer.</li>
+</ul>
+
+<p>
+  <button data-show="capture:cross-dark">Cross-bound · Dark</button>
+  <button data-show="capture:cross-light">Cross-bound · Light</button>
+  <button data-show="capture:cross-terracotta">Cross-bound · Terracotta</button>
+  <button data-show="capture:bound-unbound">Bound Session / Unbound Workspace</button>
+  <button data-show="capture:unbound-brief">Unbound Session / Bound Workspace</button>
+</p>
+
+<section data-panel="capture:cross-dark">
+  <p>Cross-bound Session (<code>fixture-4</code>) in <code>record-run</code> Workspace — <strong>Loopflow Dark</strong>. <em>Two viewers</em> is checked and the footer names <code>record-run</code> with <strong>Open</strong>.</p>
+  <img src="screenshots/desktop-work-cross-bound-session-page-wide-loopflow-dark.png" alt="Cross-bound Session Chat in Loopflow Dark showing Two viewers checked and footer: 1 note goes with your next message in record-run · Open">
+</section>
+
+<section data-panel="capture:cross-light">
+  <p>Cross-bound Session (<code>fixture-4</code>) in <code>record-run</code> Workspace — <strong>Loopflow Light</strong>.</p>
+  <img src="screenshots/desktop-work-cross-bound-session-page-wide-loopflow-light.png" alt="Cross-bound Session Chat in Loopflow Light showing Two viewers checked and footer: 1 note goes with your next message in record-run · Open">
+</section>
+
+<section data-panel="capture:cross-terracotta">
+  <p>Cross-bound Session (<code>fixture-4</code>) in <code>record-run</code> Workspace — <strong>Terracotta</strong> (non-default bundled theme).</p>
+  <img src="screenshots/desktop-work-cross-bound-session-page-wide-terracotta.png" alt="Cross-bound Session Chat in Terracotta showing Two viewers checked and footer: 1 note goes with your next message in record-run · Open">
+</section>
+
+<section data-panel="capture:bound-unbound">
+  <p>Bound Session in an unbound Workspace — <strong>Loopflow Dark</strong> (also verified in Light and Terracotta). Session's own Work owns the page, so controls appear without a destination footer while <strong>Open full page</strong> loads Review.</p>
+  <img src="screenshots/desktop-work-bound-session-unbound-workspace-wide-loopflow-dark.png" alt="Bound Session in unbound Workspace showing inline choices without a destination footer and Companion Review open beside it">
+</section>
+
+<section data-panel="capture:unbound-brief">
+  <p>Unbound Session in a bound Workspace — <strong>Loopflow Dark</strong> (also verified in Light and Terracotta). Controls now render inline instead of a bare link, and the footer stays hidden while zero notes are queued.</p>
+  <img src="screenshots/desktop-work-unbound-session-brief-wide-loopflow-dark.png" alt="Unbound Session in bound Workspace showing inline page choices with no footer when zero notes are queued">
+</section>
+
+<h2>How it works</h2>
+
+<p>Previously, <code>SessionChatActions</code> carried separate optional <code>readPage</code> and <code>openPage</code> closures while <code>ChatPageCard</code> borrowed <code>model.review</code> (the Session's Work queue). A single <code>ChatPages</code> value now binds the file reader, opener, comment queue, and optional foreign destination to the same owner resolved by <code>WorkTreeProjection.pageOwner(_:asking:)</code>.</p>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="730-750">
+  <lf-note line="736">Single source of truth for page ownership: Workspace's Work first, else the Session's Work. Matches WorkReviewView.linkedOwner and Rust select_execution_work.</lf-note>
+  <lf-note line="741">Destination is non-nil only when the page owner differs from the Session's Work (including unbound Sessions in a bound Workspace).</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatPageCard.swift">
+  <lf-note line="14">Dropping the optional comments guard lets unbound Sessions in a bound Workspace render interactive choices using pages.comments.</lf-note>
+  <lf-note line="52">Reuses QueuedNotesLine.page so the sentence and empty-queue hiding stay identical to Companion → Review.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/QueuedNotesLine.swift" lines="1-35">
+  <lf-note line="24">Shared constructor for Review and Chat page cards; returns nothing when queued count is 0.</lf-note>
+</lf-diff>
+
+<h3>Key types</h3>
+
+<table>
+  <thead><tr><th>Type / member</th><th>Location</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td><code>ChatPages</code></td><td><code>swift/Loopflow/Views/Chat/SessionChatView.swift</code></td><td>Bundles <code>comments: ReviewComments</code>, <code>read</code>, <code>open</code>, and optional <code>destination</code> so a card cannot mix one Workspace's file with another Work's queue.</td></tr>
+    <tr><td><code>ChatPages.Destination</code></td><td><code>swift/Loopflow/Views/Chat/SessionChatView.swift</code></td><td>Tuple alias <code>(title: String, open: () -&gt; Void)</code> supplied on Desktop when <code>owner != key.task</code>.</td></tr>
+    <tr><td><code>QueuedNotesLine.page(...)</code></td><td><code>swift/Loopflow/Views/QueuedNotesLine.swift</code></td><td>Shared footer rendered by both <code>PageReader.withQueuedNotes</code> and <code>ChatPageCard</code>.</td></tr>
+    <tr><td><code>WorkTreeProjection.pageOwner(_:asking:)</code></td><td><code>swift/LoopflowMac/Work/WorkTreeProjection.swift</code></td><td>Unchanged owner rule now shared across Chat cards, <code>WorkWindow.openLink</code>, and <code>WorkReviewView.linkedOwner</code>.</td></tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Passed over — Session-first queue routing:</strong> making <strong>Open full page</strong> from Chat write to the Session's Work (T) would require <code>WorkReviewView</code> under T to read a Workspace bound to U (which <code>linkedOwner</code> intentionally rejects) and would still leave Review opened from U's list writing a second queue.</li>
+  <li><strong>Passed over — moving the whole Chat composer queue to the checkout owner:</strong> making <code>model.review</code> follow <code>pageOwner</code> would let the asking Session send the card's answer directly, but <code>model.review</code> is fixed when <code>SessionTranscriptStore</code> opens, T's <strong>Steer</strong> would drain a different queue than T's Chat, and it would reroute <strong>Changes</strong> line notes outside this brief.</li>
+  <li><strong>Intentional behavior change — unbound Session in a bound Workspace:</strong> dropping the <code>model.review != nil</code> precondition gives unbound Sessions inline choices queued to the Workspace's Work (with the destination footer once a note is queued) instead of a bare clickable path. Reverting to a bare path is a one-line guard (<code>key.task != nil</code>) if unwanted.</li>
+  <li><strong>Security &amp; core contracts:</strong> Swift UI and docs only; queues live in memory (<code>ReviewQueues</code>). No credential forwarding, telemetry, auth, storage schema, wire DTO, or release changes — <code>lf security-review</code> and <code>lf tech-review</code> are not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><code>docs/surfaces.md</code>: tightened the inline <code>lf page</code> card copy to state that the foreign-owner destination footer appears once a note is queued (matching <code>docs/view-ontology.md</code>'s "Hide empty counts and footers" rule).</li>
+  <li><code>.lf/scratch/tour.yaml</code>: refreshed <code>at:</code> to HEAD, placed <code>WorkSessionDeckView.swift</code> in the reading order where <code>pageOwner</code> is wired, and removed the stale <code>hide:</code> entry for <code>SimulatorCapture.swift</code> (not touched on this branch).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Two sender rules in one Session pane" recommendation="Drop">
+  <p>The card writes <code>reviewQueues[pageOwner]</code> (U), while the Chat composer sends <code>model.review</code> (the Session's Work, T) and the Steer composer / TUI <strong>Insert</strong> send <code>window.reviewComments(for: selection)</code> (the canvas Work). In a cross-bound Chat, the asking Session's composer cannot send the card's answer directly — the person clicks <strong>Open</strong> to send in U, or inserts from TUI on U's Workspace row.</p>
+  <lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="77-79"></lf-file>
+  <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="536-538"></lf-file>
+  <p>Live fleet check (<code>lf machine state --json</code> across both Machines) found <strong>0</strong> cross-bound Sessions (46 same-Work or both unbound, 1 closed bound-in-unbound). Unifying all Session-pane senders is a separate ~1-day outcome that also changes turn-diff line-note routing. Recommend waiting until real cross-bound usage shows the footer is a dead end.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Unify Session Chat composer and TUI review-queue sender on page owner"}'>File Task</button></p>
+</lf-component>
+
+<ul>
+  <li><strong>Dropped — Footer <code>Open</code> always goes to <code>.work(owner)</code>:</strong> matches Review's footer rather than staying on U's Workspace row when U already owns the canvas; negligible impact with 0 live cross-bound Sessions.</li>
+  <li><strong>Dropped — Mobile reads the card's page via <code>client.file(work:)</code>:</strong> one page still writes one queue on iPhone, <code>docs/surfaces.md</code> scopes Workspace-first ownership to Desktop, and cross-bound Mobile Sessions are not shown reachable.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="1. Finding 1 (two sender rules in one Session pane)">
+  <p>Should we wait to see if cross-bound Sessions hit the footer in practice, or file a follow-up Task now?</p>
+  <button data-value="1a">1a. Wait and drop for now — ship the footer and file only if it proves a dead end (recommended)</button>
+  <button data-value="1b">1b. File a follow-up Task to unify Session Chat composer / TUI / Changes routing on the checkout owner</button>
+</div>
+
+<div data-choice="q2" data-label="2. Unbound Session in a bound Workspace inline choices">
+  <p>Unbound Sessions in a bound Workspace now show inline page choices (queued to the Workspace's Work) instead of a plain path link. Keep this simpler rule?</p>
+  <button data-value="2a">2a. Keep inline choices for unbound Sessions in a bound Workspace (recommended)</button>
+  <button data-value="2b">2b. Restore plain path link for unbound Sessions (gate ChatPages on key.task != nil)</button>
+</div>

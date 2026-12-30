@@ -1,0 +1,28 @@
+<h1>QA: prose guidance vs diagnostic bytes (f2adba)</h1>
+<h2>Acceptance check</h2>
+<ul>
+<li>Rust: <code>engine::</code> 46, <code>machine::wire::</code> 3, <code>server::schema::</code> 23, <code>dto_fixtures::</code> 51 — all pass.</li>
+<li>Swift (ServerProtocol, FailureText, DTOFixture, ServerClient, LaunchRefusals): 121 tests pass.</li>
+<li><code>check_repo_rules.py</code> passes.</li>
+<li><code>check_migrations.py</code> fails on <code>nullable_issue_identifier.sql</code> ("near ALTER: syntax error", local SQLite 3.50.4). That file is untouched by this branch (from #2273 on main); not caused by this change.</li>
+</ul>
+<h2>Rendered captures (Dark, Light, Terracotta; fresh run on HEAD)</h2>
+<p>Server guidance renders as prose; SQLite/YAML/transport diagnostics render beneath in mono. No raw internal IDs, no stock controls, no accent bars.</p>
+<h3>Routing and spend failure</h3>
+<img src="screenshots/Loopflow-Dark/desktop-routing-failure-pane-loopflow-dark.png" width="400">
+<img src="screenshots/Terracotta/desktop-routing-failure-pane-terracotta.png" width="400">
+<h3>Session feed failure (Light)</h3>
+<img src="screenshots/Loopflow-Light/desktop-session-failure-pane-loopflow-light.png" width="500">
+<h3>Missing checkout callout (Dark)</h3>
+<img src="screenshots/Loopflow-Dark/desktop-refused-continue-narrow-loopflow-dark.png" width="400">
+<h3>Mobile</h3>
+<img src="screenshots/waiting-unavailable-Loopflow-Dark.png" width="250">
+<img src="screenshots/change-machine-address-light.png" width="250">
+<h2>Not reached</h2>
+<ul>
+<li>Live demo steps 1–5 (moved checkout, 63/64 peer, locked store) were not re-driven this pass; earlier passes' transcripts remain in <code>.lf/scratch/live.log</code>, <code>peer.log</code>, <code>frames.log</code>.</li>
+<li>Missing-checkout callout capture does not show the bare <code>lf repo --relocate</code> command (the fixture has a found path, so it shows the short sentence + Reconnect).</li>
+<li>No physical device / iOS Simulator run in this pass; mobile PNGs are from the earlier capture.</li>
+</ul>
+<h2>Still broken</h2>
+<p>Nothing found in this change. Pre-existing: migration check failure above.</p>

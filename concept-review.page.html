@@ -1,129 +1,97 @@
-<h1>Concept review: server error text (f2adba)</h1>
+<h1>Concept review: server error text (f2adba), built</h1>
 
-<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over the server protocol to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is a plan review. No code exists on the branch yet, so every "after" below is proposed.</p>
+<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over protocol 64 to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is the built review at <code data-no-check>ee3eef6c3a</code>; the earlier plan review's three fixes (commands stay in <code>sentence</code>, one restating rule, unreadable hello means incompatible) are all in the code.</p>
 
-<p><strong>Verdict.</strong> The split into <code>sentence</code> and <code>machine</code> is the right model and matches Swift's <code>FailureText</code>. The plan gave <code>machine</code> a second job (holding commands), and that is where the model stopped matching the domain. <code>plan.md</code> now has the fix applied, along with one failure case the plan had missed in the upgrade window. No <code>## Review targets</code> section existed, so there is nothing to mark met or unmet.</p>
+<p><strong>Verdict: advance.</strong> The code matches the domain model the plan settled on. One concept still has more than one owner (who tells a person a write may have happened), but its exposure is narrow and fixing it needs no wire change, so it waits for <code>ship-review</code>. Nothing found blocks the outcome or contradicts recorded direction.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>In code today</th><th>Plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>Words Loopflow wrote for a person</td><td>Mixed into <code>Error.message</code></td><td><code>sentence</code></td><td>Yes</td></tr>
-<tr><td>Bytes Loopflow did not write (SQLite, Git, OS, peer, the echoed command that failed)</td><td>Mixed into <code>Error.message</code>; Swift guesses by <code>code</code></td><td><code>machine</code></td><td>Yes, once commands leave it (finding 1)</td></tr>
-<tr><td>A command the person should run</td><td>Backticked inside the message</td><td>Was: <code>machine</code> if free, else bare in <code>sentence</code></td><td>No. Fixed in plan: always bare in <code>sentence</code></td></tr>
-<tr><td>One error restating another</td><td>Three sites edit <code>.message</code> in place, two by substring test</td><td>Was: three ad hoc splits</td><td>Fixed in plan: one rule (finding 2)</td></tr>
-<tr><td>"These two builds disagree"</td><td><code>incompatible</code> code inside the <code>error</code> frame</td><td>Frame changes shape at revision 64</td><td>No on the SSH path. Fixed in plan (finding 3)</td></tr>
-<tr><td>Machine (a computer running Loopflow)</td><td><code>Machine</code>, <code>machine_id</code>, <code>CheckoutRefusal.machine</code></td><td>Field <code>machine</code> also names verbatim text</td><td>Overloaded name, kept (question 1)</td></tr>
-<tr><td>Why a transcript read failed</td><td>Message string <code>"cursor_expired"</code></td><td><code>data.reason</code>, like six other predicates</td><td>Yes</td></tr>
+<tr><td>Words Loopflow wrote for a person, commands included</td><td><code>Error.sentence</code>, wire <code>sentence</code>, Swift <code>FailureText.sentence</code></td><td>Yes. One name in three places.</td></tr>
+<tr><td>Bytes Loopflow did not write for this reader</td><td><code>Error.machine</code>, wire <code>machine</code>, <code>FailureText.machine</code></td><td>Yes in shape. In practice it also holds Loopflow's own <code>bail!</code> text (already deferred).</td></tr>
+<tr><td>An error with no text at all</td><td>Rejected once per language where foreign input enters: <code>Error::from_wire</code>, Swift <code>ServerMessage(line:)</code>, schema <code>anyOf</code></td><td>Yes</td></tr>
+<tr><td>One error restating another</td><td><code>Error::new(code, words).because(inner.to_string())</code> in <code>launch_refusal</code> and <code>unavailable_on</code>; no substring tests remain</td><td>Yes</td></tr>
+<tr><td>"These two builds disagree"</td><td>A hello answer that fails to parse becomes <code>incompatible</code> on both SSH paths (<code>Connection::start</code>, <code>PeerSubscription::open</code>)</td><td>Yes. Tested against a rev-63 frame.</td></tr>
+<tr><td>Why a transcript read failed</td><td><code>data.reason == "cursor_expired"</code>, <code>ServerError.cursorExpired</code></td><td>Yes</td></tr>
+<tr><td>"This write may have happened"</td><td><code>code == outcome_unknown</code> for behavior; the words come from <code>Error::outcome_unknown</code>, or from nine other Rust sites, or from Swift</td><td>No. Finding 1.</td></tr>
+<tr><td>Machine (a computer running Loopflow)</td><td><code>Machine</code>, <code>data.machine_id</code>, and now <code>Error.machine</code> for text</td><td>Overloaded name, kept by recorded direction. Finding 2.</td></tr>
+<tr><td>The one-line form</td><td>Rust <code>Display</code>, Swift <code>FailureText.line</code>, two JavaScript readers</td><td>Same rule four times. Finding 3.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: <code>machine</code> held two concepts</h2>
+<h2>Review targets</h2>
 
-<p>The plan defined <code>machine</code> as "verbatim bytes … or a copyable command", then needed a tiebreak: a command moves to <code>machine</code> "when nothing rawer needs that slot, else leave bare in <code>sentence</code>". A field that needs a contention rule is two concepts. Following the missing-checkout refusal from creation to each reader shows what the rule costs.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section, and this pass adds none. Against the outcome instead:</p>
 
-<p>The producer writes up to three commands and one optional OS error:</p>
+<ul>
+<li><strong>Wire declares the split, zero defaults.</strong> Met. Every nullable key on the frame is required-nullable, and the wire test removes each key in turn and expects a parse failure.</li>
+<li><strong>Swift decodes without reading text or branching on code for words.</strong> Met for decoding. <code>ServerLink.answered</code> matches a typed shape (<code>invalid</code>, <code>data.kind</code>, machine-only), not a prefix.</li>
+<li><strong>CLI still prints one line.</strong> Met. Rust and Swift both pin the joined line from <code>error_outcome_unknown.json</code>.</li>
+<li><strong>Acceptance check.</strong> Rust, Swift and repo-rule stages passed in <code>.lf/scratch/qa-accept.log</code>. <code>check_migrations.py</code> fails there on SQLite 3.50.4 at a migration from main (<code>nullable_issue_identifier.sql</code>); with the plan's Python 3.14 invocation it passes here. Left to CI.</li>
+</ul>
 
-<lf-file path="rust/loopflow-execution/src/repository/location.rs" lines="319-362"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="812-834"></lf-diff>
+
+<h2>Biggest mismatch: three authors for "this write may have happened"</h2>
+
+<p>Before this branch Swift wrote the warning for every <code>outcome_unknown</code>, by code. The plan deleted that as a heuristic and made the server the author. The server's one constructor writes it. Nine other producers set the same code with their own sentence and no diagnostic, and Desktop's main write path never shows the server's words at all.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan as written</strong> (proposed, not built)</p>
-<p>Missing path:</p>
-<pre>sentence: Checkout missing at /Users/you/src/payments.
-          Choose Locate… in Repositories or run it from
-          the checkout. To clone it, run git clone
-          git@github.com:acme/payments.git and then run
-          it from the new checkout.
-machine:  lf repo --relocate repo_30115cfb…</pre>
-<p>Unreadable path, same command:</p>
-<pre>sentence: … Fix the path or run lf repo --relocate
-          repo_30115cfb… from another checkout.
-machine:  Permission denied (os error 13)</pre>
-<p>CLI stderr (the one-line join):</p>
-<pre>… and then run it from the new checkout. lf repo --relocate repo_30115cfb…</pre>
-<p>The same command renders mono in one branch and prose in the other. <code>git clone</code> stays in prose either way. The sentence has to point at "it", which reads wrong once CLI joins the two on one line.</p>
+<p><strong>Base:</strong> one rule in Swift, applied to every uncertain answer.</p>
+<lf-file path="swift/Loopflow/Services/ServerProtocol.swift" lines="118-128" rev="base"></lf-file>
+<p>A pane showing <code>FailureText(error)</code> for "The admitted Workspace or Run was removed or replaced" led with "The request may have gone through; refresh before retrying."</p>
 </div>
 <div slot="after">
-<p><strong>Plan as revised</strong> (proposed, not built)</p>
-<p>Missing path:</p>
-<pre>sentence: Checkout missing at /Users/you/src/payments.
-          Choose Locate… in Repositories or run lf repo
-          --relocate repo_30115cfb… from the checkout.
-          To clone it, run git clone
-          git@github.com:acme/payments.git and then lf
-          repo --relocate repo_30115cfb… from the new
-          checkout.
-machine:  null</pre>
-<p>Unreadable path:</p>
-<pre>sentence: … Fix the path or run lf repo --relocate
-          repo_30115cfb… from another checkout.
-machine:  Permission denied (os error 13)</pre>
-<p>CLI stderr: today's text minus backticks.</p>
-<p>One shape for every branch. <code>machine</code> means one thing, so the plan's claim that untrusted text stays isolated there is true. About 13 authored lines need backticks stripped instead of being rewritten around a slot.</p>
+<p><strong>HEAD:</strong> the constructor carries the warning.</p>
+<lf-file path="rust/loopflow-execution/src/engine/mod.rs" lines="271-277"></lf-file>
+<p>Sites that skip it send only their own words:</p>
+<lf-file path="rust/loopflow-execution/src/ops/run/admission.rs" lines="338-343"></lf-file>
+<p>The same pane now shows that sentence alone.</p>
 </div>
 </lf-component>
 
-<p>This follows what PR #2455 already does in Swift, which has both cases and treats them differently: guidance keeps its command bare ("Open Loopflow, or run lf install server."), while the command that <em>failed</em> travels as evidence:</p>
+<p>The bypassing sites: <code>answers.rs</code> <code>unconfirmed</code>, <code>ops/task.rs:3266</code> ("comment … derived no steer"), <code>admission.rs:81,312,340</code>, <code>creation.rs:361</code> (<code>receipt.explanation</code>), <code>desktop/shells.rs:108</code>, <code>ssh.rs:276</code> (the ssh-did-not-exit branch, which went through <code>outcome_unknown</code> before), and <code>service.rs:2317</code>, which also puts a raw delivery failure in <code>sentence</code>. <code>rental.rs:540</code> and <code>shells.rs</code> already say what to check, so they read complete.</p>
 
-<lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="409-412"></lf-file>
+<p>Why this does not block: the path most writes take does not depend on the server's sentence. <code>PendingChanges</code> writes its own notice by code, and <code>TerminalLink</code> prepends its own guidance.</p>
 
-<p>What a person gives up: in Desktop's missing-checkout callout, <code>lf repo --relocate …</code> no longer sits alone in mono. The sentence is still selectable (<code>InlineCallout</code> enables selection on <code>detail</code>), and the callout already has Reconnect and Open Repositories buttons for the same action.</p>
+<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="116-126"></lf-file>
 
-<p>The same contention showed up at four other sites the plan listed, which is why this is the model and not one awkward message: <code>repair_commands</code> returns labelled lines ("Update studio: …", "Or install studio's build here: …") that the plan sent to mono whole, labels included; the stopped-server line has two commands and a prior error; <code>unavailable_on</code> has a diagnostic and a status check.</p>
+<p>So the regression is limited to surfaces that render <code>FailureText(error)</code> directly for one of the nine sites. It also means demo step 3 (server sentence in prose over the SQLite diagnostic) is true of the frame and of panes that render it, and not of the notice a person gets after an ordinary Desktop edit.</p>
 
-<h2>Findings</h2>
+<p><strong>Recommendation.</strong> One owner in Rust: no <code>Error::new(ErrorCode::OutcomeUnknown, …)</code> outside <code>engine/mod.rs</code>. Give the constructor a form that takes specific authored words and appends the inspect-before-retry instruction, route the nine sites through it, then let <code>PendingChanges</code> show the server's diagnostic under its notice. No wire change, about ten Rust call sites and two Swift readers.</p>
 
-<lf-component name="decision" id="f1" title="1. Commands stay in the sentence; machine holds only foreign bytes" recommendation="Fix here">
-<p><em>This work. Applied to <code>plan.md</code>.</em> Described above. Reversible: it is copy plus which slot a string goes in. The earlier assumption (questions.md #3) was taken headless, not given as direction, and is rewritten there. Demo step 1 changes to match.</p>
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Uncertain-write guidance has no single owner" recommendation="File Task">
+<p><em>Separate outcome.</em> Described above. Cost: roughly ten Rust call sites, one constructor, two Swift readers, no revision bump. Narrow user-visible loss today, so it is recorded under Deferred findings and not as a review target.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Restating an error gets one rule, and loses its substring tests" recommendation="Fix here">
-<p><em>This work. Applied to <code>plan.md</code>.</em> <code>launch_refusal</code>, <code>unavailable_on</code> and <code>after_write</code> all wrap one error in another. The rule: the new words are <code>sentence</code>, the old error's one-line <code>Display</code> is <code>machine</code>, <code>code</code> and <code>data</code> carry over. <code>outcome_unknown</code> already behaves this way through <code>{error:#}</code>, so no new method is needed.</p>
-<p><code>unavailable_on</code> decides whether to add a status check by searching the message for <code>"`ssh "</code>. The plan strips that backtick at <code>machine/ssh.rs</code> and <code>client.rs:1178</code>, so the test would silently stop matching and the check would print twice:</p>
-<lf-file path="rust/loopflow-execution/src/machine/client.rs" lines="1148-1162"></lf-file>
-<p>Revised plan: the sites that already name the Machine and its check attach <code>machine_error_data</code> themselves, so the existing <code>refusal.data.is_some()</code> return on line 1150 skips them and both <code>contains</code> tests go.</p>
+<lf-component name="decision" id="f2" title="2. The field name machine, before revision 64 ships" recommendation="Drop">
+<p><em>This work, challenged constraint, costly to reverse.</em> Recorded direction (questions.md 9) keeps <code>machine</code> "unless the collision bothers a reader of <code>docs/server.md</code>". The built code gives that reader two data points. The docs needed a sentence to disambiguate: "The Machine ID belongs in <code>data.machine_id</code>." And inside the <code>machine/</code> module the two meanings now sit on adjacent lines:</p>
+<lf-file path="rust/loopflow-execution/src/machine/ssh.rs" lines="266-280"></lf-file>
+<p>Renaming to <code>verbatim</code> now touches wire, Rust, about 26 Swift constructions and the design-system parameters. Renaming after merge costs one more revision bump; revisions moved from 61 to 64 within the last twenty commits on main, so that price is real but ordinary. Not blocking: direction is recorded and the choice can be undone. Carried to <code>ship-review</code> with the recommendation to keep, since <code>FailureText.machine</code> predates this Task and one name across Swift and the wire is worth more than the collision costs.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Upgrading the laptop first turns the repair instructions into a serde error" recommendation="Fix here">
-<p><em>This work. Added to <code>plan.md</code> (pass 1, demo step 5).</em> The plan said both sides "still detect the mismatch locally from <code>status</code> and <code>welcome</code>". That holds for the local socket, where <code>open_for_work</code> probes <code>status</code> first. It does not hold over SSH to a peer. There the only carrier of <code>incompatible</code> is the peer's refusal of the hello, and a revision-63 peer sends it in the old shape:</p>
-<lf-file path="rust/loopflow-execution/src/machine/client.rs" lines="425-438"></lf-file>
-<p>Line 425 fails to parse, so line 434 never sees <code>Incompatible</code> and <code>incompatible_on</code> never writes "studio runs lf X … Update studio: ssh studio lf install". In this setup that is the ordinary upgrade order, and the refusal that breaks is the one telling the person how to finish upgrading.</p>
-<p>Fix: <code>start</code> reads a hello answer that fails to parse as <code>incompatible</code>. That is a standing rule about unreadable handshakes, not a reader for the revision-63 shape, so nothing has to be removed later and the next <code>error</code> shape change is covered. The opposite direction (old client, new server) cannot be fixed from new code and stays as questions.md #2 records.</p>
+<lf-component name="decision" id="f3" title="3. The one-line join rule lives in four places" recommendation="Drop">
+<p><em>Note.</em> Rust <code>Display</code>, Swift <code>FailureText.line</code>, <code>page/runtime.js</code> <code>serverErrorLine</code> and <code>harness/server_connection.js</code> each implement "space after <code>.!?</code>, else colon". Rust and Swift pin the same expected line from the shared fixture. The two JavaScript copies are unpinned and also repeat the both-null check. A wire <code>line</code> field would be a second source of truth for the same text, so the duplication stays; if either JavaScript reader grows, pin it to the fixture too.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Both-null is checked where foreign input enters, not on Loopflow's own rows" recommendation="Fix here">
-<p><em>This work. Applied to <code>plan.md</code>.</em> The plan hand-wrote <code>Deserialize</code> for <code>engine::Error</code> to reject <code>(null, null)</code>. The only thing deserializing <code>Error</code> is the answer cache, reading rows this binary wrote, and it already degrades a bad row to <code>outcome_unknown</code> (<code>server/answers.rs:224</code>). Derived <code>Deserialize</code> with required-nullable keys is enough. The check stays in <code>Error::from_wire</code> (peer input, six relays that today each rebuild <code>Error { code, message, data }</code> by hand) and in Swift's decoder.</p>
+<lf-component name="decision" id="f4" title="4. Authored words still land in machine" recommendation="Drop">
+<p><em>Note, already deferred.</em> <code>unanswered</code> with <code>OutcomeUnknown</code> puts "Mini did not answer within 3s; check lf machine ls --check Mini" in <code>machine</code>, and every <code>Error::refused</code> fallback does the same with <code>bail!</code> text. This follows the restating rule and is monotone against main (those lines were all mono before). Fixing finding 1 would move the first case to <code>sentence</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Most refusals will still arrive as machine text" recommendation="Drop">
-<p><em>Note, recorded under Deferred findings.</em> About 33 of ~170 <code>Error::new</code> sites pass a literal. 31 <code>Error::refused</code> and 18 <code>Error::written</code> fallbacks carry <code>anyhow</code> text that Loopflow mostly wrote itself through <code>bail!</code>, and the plan classifies all of it as <code>machine</code>. So in practice <code>machine</code> means "not vouched for as prose", and those refusals stay mono exactly as today. Nothing gets worse. Each <code>bail!</code> promoted to a typed <code>Error::new</code> later moves one more message into prose.</p>
+<lf-component name="decision" id="f5" title="5. Swift's both-null refusal names one key" recommendation="Drop">
+<p><em>Note.</em> A frame with both text keys null throws "Update the client. The server omitted this field" with machine <code>sentence</code>, though either key would have satisfied it. Only a broken server produces this frame.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="6. Commands as structure (a commands list on the frame)" recommendation="File Task">
-<p><em>Separate outcome. Cost: a wire field, a third part on <code>FailureText</code>, a new <code>InlineCallout</code> slot.</em> Held open on purpose. CLI readers want delimiters around a command; Desktop wants none and would like one-click copy. Bare commands in a sentence serve neither perfectly. PR #2455 accepted that for Swift ("Bare lf commands in the UI look less like copyable code. That is the intent"). Worth filing only if someone misses the copy affordance in use.</p>
-</lf-component>
-
-<h2>Checked and left alone</h2>
+<h3>Checked and found aligned</h3>
 
 <ul>
-<li><strong>The migration.</strong> <code>DELETE FROM command_answers WHERE error IS NOT NULL</code> is the right call over a dual-shape reader. A peer outbox can retry a key across the upgrade; with the row gone the write runs again, and only definite refusals were ever cached.</li>
-<li><strong><code>CheckoutRefusal.failure</code> and <code>LaunchRefusals.Entry.failure</code>.</strong> Both collapse a string into the existing <code>FailureText</code>. No new type.</li>
-<li><strong>Field names <code>sentence</code> / <code>machine</code> over the Task title's "guidance" / "diagnostic".</strong> One vocabulary across Rust, wire and Swift is worth more than the title's words.</li>
-<li><strong>Out-of-scope failure strings</strong> (<code>launch_error</code>, <code>WorkReadiness.error</code>, <code>RunStep.error</code> and others). Same pattern, correctly not folded in.</li>
+<li><strong>Restating.</strong> <code>unanswered</code> and the SSH failures attach <code>machine_error_data</code> themselves, so <code>unavailable_on</code>'s <code>data.is_some()</code> return skips them and nothing inspects text.</li>
+<li><strong>Cached refusals.</strong> The migration deletes error rows; <code>answers.rs</code> round-trips an error with both fields through the cache in its test.</li>
+<li><strong>Upgrade window.</strong> <code>older_hello_refusal_names_the_peer_build_and_repairs_on_both_ssh_paths</code> feeds a revision-63 <code>message</code> frame to both the request and subscription paths and gets the repair commands in <code>sentence</code>, nothing in <code>machine</code>.</li>
+<li><strong>Mobile pairing and Session start.</strong> Both keep the two parts in existing slots; the accessibility label keeps the one-line form.</li>
 </ul>
-
-<h2>Open questions</h2>
-
-<div data-choice="q1" data-label="1. Field name machine">
-<p>1. The verbatim-text field shares its name with the Machine noun, in the same frame: <code>"machine": "Permission denied…"</code> beside <code>"data": {"machine_id": …}</code>, and in Swift <code>refusal.machine</code> (a Machine ID) beside <code>refusal.failure.machine</code>. A reader of <code>docs/server.md</code> meets both. Renaming is cheapest before revision 64 ships; afterwards it costs another revision bump. Recommendation: keep, because <code>FailureText</code>, <code>InlineCallout</code> and <code>StateView</code> already say <code>machine</code> and a split vocabulary is worse than an overloaded one.</p>
-<button data-value="1a">1a. Keep <code>machine</code> (recommended; plan as written)</button>
-<button data-value="1b">1b. Rename to <code>verbatim</code> on the wire and in Rust and Swift, in this Task</button>
-</div>
-
-<div data-choice="q2" data-label="2. Commands in the missing-checkout callout">
-<p>2. With finding 1, Desktop's missing-checkout callout shows the relocate command inside the sentence instead of alone in mono beneath it. The headless run proceeds with 2a.</p>
-<button data-value="2a">2a. Commands stay in the sentence everywhere (recommended; plan as revised)</button>
-<button data-value="2b">2b. Put the command back in mono, and accept two text shapes and the dangling CLI line</button>
-</div>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: server error text (f2adba)</title>
+<title>Concept review: server error text (f2adba), built</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,149 +1151,151 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: server error text (f2adba)</h1>
+<h1>Concept review: server error text (f2adba), built</h1>
 
-<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over the server protocol to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is a plan review. No code exists on the branch yet, so every "after" below is proposed.</p>
+<p>Area: the words a refused or failed operation carries from Rust (<code>engine::Error</code>) over protocol 64 to CLI stderr, Desktop and Mobile. Setup judged against: one laptop running Desktop and <code>lf</code>, one always-on Machine reached over SSH, one phone. This is the built review at <code data-no-check>ee3eef6c3a</code>; the earlier plan review's three fixes (commands stay in <code>sentence</code>, one restating rule, unreadable hello means incompatible) are all in the code.</p>
 
-<p><strong>Verdict.</strong> The split into <code>sentence</code> and <code>machine</code> is the right model and matches Swift's <code>FailureText</code>. The plan gave <code>machine</code> a second job (holding commands), and that is where the model stopped matching the domain. <code>plan.md</code> now has the fix applied, along with one failure case the plan had missed in the upgrade window. No <code>## Review targets</code> section existed, so there is nothing to mark met or unmet.</p>
+<p><strong>Verdict: advance.</strong> The code matches the domain model the plan settled on. One concept still has more than one owner (who tells a person a write may have happened), but its exposure is narrow and fixing it needs no wire change, so it waits for <code>ship-review</code>. Nothing found blocks the outcome or contradicts recorded direction.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>In code today</th><th>Plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>Words Loopflow wrote for a person</td><td>Mixed into <code>Error.message</code></td><td><code>sentence</code></td><td>Yes</td></tr>
-<tr><td>Bytes Loopflow did not write (SQLite, Git, OS, peer, the echoed command that failed)</td><td>Mixed into <code>Error.message</code>; Swift guesses by <code>code</code></td><td><code>machine</code></td><td>Yes, once commands leave it (finding 1)</td></tr>
-<tr><td>A command the person should run</td><td>Backticked inside the message</td><td>Was: <code>machine</code> if free, else bare in <code>sentence</code></td><td>No. Fixed in plan: always bare in <code>sentence</code></td></tr>
-<tr><td>One error restating another</td><td>Three sites edit <code>.message</code> in place, two by substring test</td><td>Was: three ad hoc splits</td><td>Fixed in plan: one rule (finding 2)</td></tr>
-<tr><td>"These two builds disagree"</td><td><code>incompatible</code> code inside the <code>error</code> frame</td><td>Frame changes shape at revision 64</td><td>No on the SSH path. Fixed in plan (finding 3)</td></tr>
-<tr><td>Machine (a computer running Loopflow)</td><td><code>Machine</code>, <code>machine_id</code>, <code>CheckoutRefusal.machine</code></td><td>Field <code>machine</code> also names verbatim text</td><td>Overloaded name, kept (question 1)</td></tr>
-<tr><td>Why a transcript read failed</td><td>Message string <code>"cursor_expired"</code></td><td><code>data.reason</code>, like six other predicates</td><td>Yes</td></tr>
+<tr><td>Words Loopflow wrote for a person, commands included</td><td><code>Error.sentence</code>, wire <code>sentence</code>, Swift <code>FailureText.sentence</code></td><td>Yes. One name in three places.</td></tr>
+<tr><td>Bytes Loopflow did not write for this reader</td><td><code>Error.machine</code>, wire <code>machine</code>, <code>FailureText.machine</code></td><td>Yes in shape. In practice it also holds Loopflow's own <code>bail!</code> text (already deferred).</td></tr>
+<tr><td>An error with no text at all</td><td>Rejected once per language where foreign input enters: <code>Error::from_wire</code>, Swift <code>ServerMessage(line:)</code>, schema <code>anyOf</code></td><td>Yes</td></tr>
+<tr><td>One error restating another</td><td><code>Error::new(code, words).because(inner.to_string())</code> in <code>launch_refusal</code> and <code>unavailable_on</code>; no substring tests remain</td><td>Yes</td></tr>
+<tr><td>"These two builds disagree"</td><td>A hello answer that fails to parse becomes <code>incompatible</code> on both SSH paths (<code>Connection::start</code>, <code>PeerSubscription::open</code>)</td><td>Yes. Tested against a rev-63 frame.</td></tr>
+<tr><td>Why a transcript read failed</td><td><code>data.reason == "cursor_expired"</code>, <code>ServerError.cursorExpired</code></td><td>Yes</td></tr>
+<tr><td>"This write may have happened"</td><td><code>code == outcome_unknown</code> for behavior; the words come from <code>Error::outcome_unknown</code>, or from nine other Rust sites, or from Swift</td><td>No. Finding 1.</td></tr>
+<tr><td>Machine (a computer running Loopflow)</td><td><code>Machine</code>, <code>data.machine_id</code>, and now <code>Error.machine</code> for text</td><td>Overloaded name, kept by recorded direction. Finding 2.</td></tr>
+<tr><td>The one-line form</td><td>Rust <code>Display</code>, Swift <code>FailureText.line</code>, two JavaScript readers</td><td>Same rule four times. Finding 3.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: <code>machine</code> held two concepts</h2>
+<h2>Review targets</h2>
 
-<p>The plan defined <code>machine</code> as "verbatim bytes … or a copyable command", then needed a tiebreak: a command moves to <code>machine</code> "when nothing rawer needs that slot, else leave bare in <code>sentence</code>". A field that needs a contention rule is two concepts. Following the missing-checkout refusal from creation to each reader shows what the rule costs.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section, and this pass adds none. Against the outcome instead:</p>
 
-<p>The producer writes up to three commands and one optional OS error:</p>
+<ul>
+<li><strong>Wire declares the split, zero defaults.</strong> Met. Every nullable key on the frame is required-nullable, and the wire test removes each key in turn and expects a parse failure.</li>
+<li><strong>Swift decodes without reading text or branching on code for words.</strong> Met for decoding. <code>ServerLink.answered</code> matches a typed shape (<code>invalid</code>, <code>data.kind</code>, machine-only), not a prefix.</li>
+<li><strong>CLI still prints one line.</strong> Met. Rust and Swift both pin the joined line from <code>error_outcome_unknown.json</code>.</li>
+<li><strong>Acceptance check.</strong> Rust, Swift and repo-rule stages passed in <code>.lf/scratch/qa-accept.log</code>. <code>check_migrations.py</code> fails there on SQLite 3.50.4 at a migration from main (<code>nullable_issue_identifier.sql</code>); with the plan's Python 3.14 invocation it passes here. Left to CI.</li>
+</ul>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:319-362</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>            vec![],</td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        ),</td></tr>
-<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        Some(path) if record.removed =&gt; (removed_sentence(path), &quot;Add repo&quot;, &quot;relocate&quot;, vec![]),</td></tr>
-<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>        Some(path) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>            let checkout = observed.unwrap_or_else(|| observe_checkout(path));</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>            let standing = checkout.sentence(path);</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>            if let Err(error) = &amp;checkout.live {</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>                return refusal(format!(</td></tr>
-<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>                    &quot;{standing} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout.&quot;</td></tr>
-<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>                ));</td></tr>
-<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>            let paths = matches(path).unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>            let action = if paths.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>                &quot;Locate…&quot;</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>                &quot;Reconnect&quot;</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>            (</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>                standing + &amp;found_at_suffix(&amp;paths),</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>                action,</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>                &quot;relocate&quot;,</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>                paths,</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>            )</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    let fix = format!(&quot;lf repo --{command} {id}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>    let from = match found_at.as_slice() {</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>        [] =&gt; &quot;the checkout&quot;,</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>        [only] =&gt; only,</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>        _ =&gt; &quot;the one to keep&quot;,</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>    let mut message =</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>        format!(&quot;{standing} Choose {action} in Repositories or run `{fix}` from {from}.&quot;);</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>    if let Some(url) = record</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>        .remote_url</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>        .as_deref()</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        .filter(|_| found_at.is_empty())</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>        .and_then(|url| shlex::try_quote(url).ok())</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        message.push_str(&amp;format!(</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>            &quot; To clone it, run `git clone {url}` and then `{fix}` from the new checkout.&quot;</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>        ));</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>    refusal(message)</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/wire.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/wire.rs</span><span class="lf-codeblock-range">:812-834</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -810,11 +810,22 @@ pub enum ServerMessage {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="812" data-line="812"><td class="lf-ln lf-ln-old">812</td><td class="lf-ln lf-ln-new">812</td><td class="lf-sign"> </td><td>    /// `id` is null before a request exists. An error for a subscription ends it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="813"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">813</td><td class="lf-sign">+</td><td>    #[schemars(extend(&quot;anyOf&quot; = serde_json::json!([</td></tr>
+<tr class="lf-add lf-code-row" data-line="814"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">814</td><td class="lf-sign">+</td><td>        {&quot;properties&quot;: {&quot;sentence&quot;: {&quot;type&quot;: &quot;string&quot;}}},</td></tr>
+<tr class="lf-add lf-code-row" data-line="815"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">815</td><td class="lf-sign">+</td><td>        {&quot;properties&quot;: {&quot;machine&quot;: {&quot;type&quot;: &quot;string&quot;}}}</td></tr>
+<tr class="lf-add lf-code-row" data-line="816"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">816</td><td class="lf-sign">+</td><td>    ])))]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="813" data-line="817"><td class="lf-ln lf-ln-old">813</td><td class="lf-ln lf-ln-new">817</td><td class="lf-sign"> </td><td>    Error {</td></tr>
+<tr class="lf-add lf-code-row" data-line="818"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">818</td><td class="lf-sign">+</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="814" data-line="819"><td class="lf-ln lf-ln-old">814</td><td class="lf-ln lf-ln-new">819</td><td class="lf-sign"> </td><td>        id: Option&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="815" data-line="820"><td class="lf-ln lf-ln-old">815</td><td class="lf-ln lf-ln-new">820</td><td class="lf-sign"> </td><td>        code: ErrorCode,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="816"><td class="lf-ln lf-ln-old">816</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        message: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="821"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">821</td><td class="lf-sign">+</td><td>        /// Loopflow-authored guidance, including commands to run.</td></tr>
+<tr class="lf-add lf-code-row" data-line="822"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">822</td><td class="lf-sign">+</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="823"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">823</td><td class="lf-sign">+</td><td>        sentence: Option&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="824"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">824</td><td class="lf-sign">+</td><td>        /// Verbatim diagnostics. At least one of sentence and machine must be present.</td></tr>
+<tr class="lf-add lf-code-row" data-line="825"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">825</td><td class="lf-sign">+</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="826"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">826</td><td class="lf-sign">+</td><td>        machine: Option&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="817" data-line="827"><td class="lf-ln lf-ln-old">817</td><td class="lf-ln lf-ln-new">827</td><td class="lf-sign"> </td><td>        /// Structured detail a client can act on, such as the missing resource.</td></tr>
+<tr class="lf-add lf-code-row" data-line="828"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">828</td><td class="lf-sign">+</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="818" data-line="829"><td class="lf-ln lf-ln-old">818</td><td class="lf-ln lf-ln-new">829</td><td class="lf-sign"> </td><td>        data: Option&lt;serde_json::Value&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="819" data-line="830"><td class="lf-ln lf-ln-old">819</td><td class="lf-ln lf-ln-new">830</td><td class="lf-sign"> </td><td>        /// The planning revision if it advanced while the failed write ran,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="820" data-line="831"><td class="lf-ln lf-ln-old">820</td><td class="lf-ln lf-ln-new">831</td><td class="lf-sign"> </td><td>        /// even due to another writer. Otherwise null.</td></tr>
 </tbody></table></div></div>
+
+<h2>Biggest mismatch: three authors for "this write may have happened"</h2>
+
+<p>Before this branch Swift wrote the warning for every <code>outcome_unknown</code>, by code. The plan deleted that as a heuristic and made the server the author. The server's one constructor writes it. Nine other producers set the same code with their own sentence and no diagnostic, and Desktop's main write path never shows the server's words at all.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written</strong> (proposed, not built)</p>
-<p>Missing path:</p>
-<pre>sentence: Checkout missing at /Users/you/src/payments.
-          Choose Locate… in Repositories or run it from
-          the checkout. To clone it, run git clone
-          git@github.com:acme/payments.git and then run
-          it from the new checkout.
-machine:  lf repo --relocate repo_30115cfb…</pre>
-<p>Unreadable path, same command:</p>
-<pre>sentence: … Fix the path or run lf repo --relocate
-          repo_30115cfb… from another checkout.
-machine:  Permission denied (os error 13)</pre>
-<p>CLI stderr (the one-line join):</p>
-<pre>… and then run it from the new checkout. lf repo --relocate repo_30115cfb…</pre>
-<p>The same command renders mono in one branch and prose in the other. <code>git clone</code> stays in prose either way. The sentence has to point at "it", which reads wrong once CLI joins the two on one line.</p>
+<p><strong>Base:</strong> one rule in Swift, applied to every uncertain answer.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerProtocol.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerProtocol.swift</span><span class="lf-codeblock-range">:118-128 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-single">118</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="119"><td class="lf-ln lf-ln-single">119</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="120"><td class="lf-ln lf-ln-single">120</td><td>    static let uncertainOutcome = &quot;The request may have gone through; refresh before retrying.&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-single">121</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-single">122</td><td>    /// Only `outcome_unknown` means the effect may have happened: read state</td></tr>
+<tr class="lf-code-row" data-old-line="123"><td class="lf-ln lf-ln-single">123</td><td>    /// before retrying. Every other code means nothing changed.</td></tr>
+<tr class="lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-single">124</td><td>    public var mayHaveHappened: Bool { code == .outcomeUnknown }</td></tr>
+<tr class="lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-single">125</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="126"><td class="lf-ln lf-ln-single">126</td><td>    public var failure: FailureText {</td></tr>
+<tr class="lf-code-row" data-old-line="127"><td class="lf-ln lf-ln-single">127</td><td>        mayHaveHappened ? .sentence(Self.uncertainOutcome, machine: message) : .machine(message)</td></tr>
+<tr class="lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-single">128</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>A pane showing <code>FailureText(error)</code> for "The admitted Workspace or Run was removed or replaced" led with "The request may have gone through; refresh before retrying."</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan as revised</strong> (proposed, not built)</p>
-<p>Missing path:</p>
-<pre>sentence: Checkout missing at /Users/you/src/payments.
-          Choose Locate… in Repositories or run lf repo
-          --relocate repo_30115cfb… from the checkout.
-          To clone it, run git clone
-          git@github.com:acme/payments.git and then lf
-          repo --relocate repo_30115cfb… from the new
-          checkout.
-machine:  null</pre>
-<p>Unreadable path:</p>
-<pre>sentence: … Fix the path or run lf repo --relocate
-          repo_30115cfb… from another checkout.
-machine:  Permission denied (os error 13)</pre>
-<p>CLI stderr: today's text minus backticks.</p>
-<p>One shape for every branch. <code>machine</code> means one thing, so the plan's claim that untrusted text stays isolated there is true. About 13 authored lines need backticks stripped instead of being rewritten around a slot.</p>
+<p><strong>HEAD:</strong> the constructor carries the warning.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/mod.rs</span><span class="lf-codeblock-range">:271-277</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>    pub fn outcome_unknown(error: &amp;anyhow::Error) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>        Self::new(</td></tr>
+<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>            ErrorCode::OutcomeUnknown,</td></tr>
+<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>            &quot;The request may have gone through. Inspect the affected work before retrying.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>        .because(format!(&quot;{error:#}&quot;))</td></tr>
+<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>Sites that skip it send only their own words:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run/admission.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run/admission.rs</span><span class="lf-codeblock-range">:338-343</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>fn replaced() -&gt; Error {</td></tr>
+<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>    Error::new(</td></tr>
+<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        ErrorCode::OutcomeUnknown,</td></tr>
+<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        &quot;The admitted Workspace or Run was removed or replaced&quot;,</td></tr>
+<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>}</td></tr>
+</tbody></table></div></div>
+<p>The same pane now shows that sentence alone.</p>
 
   </div>
 </div>
 
 
-<p>This follows what PR #2455 already does in Swift, which has both cases and treats them differently: guidance keeps its command bare ("Open Loopflow, or run lf install server."), while the command that <em>failed</em> travels as evidence:</p>
+<p>The bypassing sites: <code>answers.rs</code> <code>unconfirmed</code>, <code>ops/task.rs:3266</code> ("comment … derived no steer"), <code>admission.rs:81,312,340</code>, <code>creation.rs:361</code> (<code>receipt.explanation</code>), <code>desktop/shells.rs:108</code>, <code>ssh.rs:276</code> (the ssh-did-not-exit branch, which went through <code>outcome_unknown</code> before), and <code>service.rs:2317</code>, which also puts a raw delivery failure in <code>sentence</code>. <code>rental.rs:540</code> and <code>shells.rs</code> already say what to check, so they read complete.</p>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range">:409-412</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>        subscribeRead: (@Sendable (ServedRead) -&gt; ServerWatch&lt;ServerSubscriptionUpdate&gt;)? = nil,</td></tr>
-<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>        run: @escaping RegistryRunner = { args, _ in</td></tr>
-<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>            throw RegistryQueryError(&quot;This command runs only on the Machine&quot;, machine: &quot;lf \(args.joined(separator: &quot; &quot;))&quot;)</td></tr>
-<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>        }</td></tr>
+<p>Why this does not block: the path most writes take does not depend on the server's sentence. <code>PendingChanges</code> writes its own notice by code, and <code>TerminalLink</code> prepends its own guidance.</p>
+
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:116-126</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                release(false)</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                guard !invalidated else { return }</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                let failure = error as? ServerError</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                let uncertain = work != nil &amp;&amp; (failure?.mayHaveHappened == true || error is CancellationError)</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>                if shownInline != true {</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>                    let text = uncertain</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                        ? &quot;The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again.&quot;</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                        : &quot;\(subject) couldn&#39;t be \(verb): \(message(for: error))&quot;</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                    notices.post(Notice(text, key: requestID, action: show))</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>                }</td></tr>
 </tbody></table></div></div>
 
-<p>What a person gives up: in Desktop's missing-checkout callout, <code>lf repo --relocate …</code> no longer sits alone in mono. The sentence is still selectable (<code>InlineCallout</code> enables selection on <code>detail</code>), and the callout already has Reconnect and Open Repositories buttons for the same action.</p>
+<p>So the regression is limited to surfaces that render <code>FailureText(error)</code> directly for one of the nine sites. It also means demo step 3 (server sentence in prose over the SQLite diagnostic) is true of the frame and of panes that render it, and not of the notice a person gets after an ordinary Desktop edit.</p>
 
-<p>The same contention showed up at four other sites the plan listed, which is why this is the model and not one awkward message: <code>repair_commands</code> returns labelled lines ("Update studio: …", "Or install studio's build here: …") that the plan sent to mono whole, labels included; the stopped-server line has two commands and a prior error; <code>unavailable_on</code> has a diagnostic and a status check.</p>
+<p><strong>Recommendation.</strong> One owner in Rust: no <code>Error::new(ErrorCode::OutcomeUnknown, …)</code> outside <code>engine/mod.rs</code>. Give the constructor a form that takes specific authored words and appends the inspect-before-retry instruction, route the nine sites through it, then let <code>PendingChanges</code> show the server's diagnostic under its notice. No wire change, about ten Rust call sites and two Swift readers.</p>
 
-<h2>Findings</h2>
+<h2>Findings and open questions</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Commands stay in the sentence; machine holds only foreign bytes</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Uncertain-write guidance has no single owner</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to <code>plan.md</code>.</em> Described above. Reversible: it is copy plus which slot a string goes in. The earlier assumption (questions.md #3) was taken headless, not given as direction, and is rewritten there. Demo step 1 changes to match.</p>
+<p><em>Separate outcome.</em> Described above. Cost: roughly ten Rust call sites, one constructor, two Swift readers, no revision bump. Narrow user-visible loss today, so it is recorded under Deferred findings and not as a review target.</p>
 </div>
-  <div data-choice="f1" data-label="1. Commands stay in the sentence; machine holds only foreign bytes">
+  <div data-choice="f1" data-label="1. Uncertain-write guidance has no single owner">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1303,32 +1305,31 @@ machine:  Permission denied (os error 13)</pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Restating an error gets one rule, and loses its substring tests</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The field name machine, before revision 64 ships</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to <code>plan.md</code>.</em> <code>launch_refusal</code>, <code>unavailable_on</code> and <code>after_write</code> all wrap one error in another. The rule: the new words are <code>sentence</code>, the old error's one-line <code>Display</code> is <code>machine</code>, <code>code</code> and <code>data</code> carry over. <code>outcome_unknown</code> already behaves this way through <code>{error:#}</code>, so no new method is needed.</p>
-<p><code>unavailable_on</code> decides whether to add a status check by searching the message for <code>"`ssh "</code>. The plan strips that backtick at <code>machine/ssh.rs</code> and <code>client.rs:1178</code>, so the test would silently stop matching and the check would print twice:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/client.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/client.rs</span><span class="lf-codeblock-range">:1148-1162</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1148"><td class="lf-ln lf-ln-single">1148</td><td>pub fn unavailable_on(machine: &amp;Machine, error: anyhow::Error) -&gt; anyhow::Error {</td></tr>
-<tr class="lf-code-row" data-line="1149"><td class="lf-ln lf-ln-single">1149</td><td>    let mut refusal = Error::refused(&amp;error, ErrorCode::Unavailable);</td></tr>
-<tr class="lf-code-row" data-line="1150"><td class="lf-ln lf-ln-single">1150</td><td>    if refusal.code != ErrorCode::Unavailable || refusal.data.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="1151"><td class="lf-ln lf-ln-single">1151</td><td>        return error;</td></tr>
-<tr class="lf-code-row" data-line="1152"><td class="lf-ln lf-ln-single">1152</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1153"><td class="lf-ln lf-ln-single">1153</td><td>    if let Some(name) = machine.configured_label() {</td></tr>
-<tr class="lf-code-row" data-line="1154"><td class="lf-ln lf-ln-single">1154</td><td>        let check = status_command(name);</td></tr>
-<tr class="lf-code-row" data-line="1155"><td class="lf-ln lf-ln-single">1155</td><td>        let message = &amp;refusal.message;</td></tr>
-<tr class="lf-code-row" data-line="1156"><td class="lf-ln lf-ln-single">1156</td><td>        // SSH failures, timeouts and an exited `lf` already include a check.</td></tr>
-<tr class="lf-code-row" data-line="1157"><td class="lf-ln lf-ln-single">1157</td><td>        if !message.contains(&quot;`ssh &quot;) &amp;&amp; !message.contains(&amp;check) {</td></tr>
-<tr class="lf-code-row" data-line="1158"><td class="lf-ln lf-ln-single">1158</td><td>            refusal.message = format!(&quot;{name} is unavailable: {message}; check `{check}`&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1159"><td class="lf-ln lf-ln-single">1159</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1160"><td class="lf-ln lf-ln-single">1160</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1161"><td class="lf-ln lf-ln-single">1161</td><td>    refusal.with(machine_error_data(machine)).into()</td></tr>
-<tr class="lf-code-row" data-line="1162"><td class="lf-ln lf-ln-single">1162</td><td>}</td></tr>
+<p><em>This work, challenged constraint, costly to reverse.</em> Recorded direction (questions.md 9) keeps <code>machine</code> "unless the collision bothers a reader of <code>docs/server.md</code>". The built code gives that reader two data points. The docs needed a sentence to disambiguate: "The Machine ID belongs in <code>data.machine_id</code>." And inside the <code>machine/</code> module the two meanings now sit on adjacent lines:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/ssh.rs</span><span class="lf-codeblock-range">:266-280</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>                let sentence = match name {</td></tr>
+<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>                    Some(name) =&gt; format!(&quot;ssh to {name} did not exit&quot;),</td></tr>
+<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>                    None =&gt; &quot;ssh did not exit&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>                let detail = if said.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>                    error.to_string()</td></tr>
+<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>                    format!(&quot;{error}\n{said}&quot;)</td></tr>
+<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>                return Error::new(code, sentence)</td></tr>
+<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>                    .because(detail)</td></tr>
+<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>                    .with(super::client::machine_error_data(&amp;self.machine))</td></tr>
+<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>                    .into();</td></tr>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>            }</td></tr>
 </tbody></table></div></div>
-<p>Revised plan: the sites that already name the Machine and its check attach <code>machine_error_data</code> themselves, so the existing <code>refusal.data.is_some()</code> return on line 1150 skips them and both <code>contains</code> tests go.</p>
+<p>Renaming to <code>verbatim</code> now touches wire, Rust, about 26 Swift constructions and the design-system parameters. Renaming after merge costs one more revision bump; revisions moved from 61 to 64 within the last twenty commits on main, so that price is real but ordinary. Not blocking: direction is recorded and the choice can be undone. Carried to <code>ship-review</code> with the recommendation to keep, since <code>FailureText.machine</code> predates this Task and one name across Swift and the wire is worth more than the collision costs.</p>
 </div>
-  <div data-choice="f2" data-label="2. Restating an error gets one rule, and loses its substring tests">
+  <div data-choice="f2" data-label="2. The field name machine, before revision 64 ships">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1338,31 +1339,13 @@ machine:  Permission denied (os error 13)</pre>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Upgrading the laptop first turns the repair instructions into a serde error</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. The one-line join rule lives in four places</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Added to <code>plan.md</code> (pass 1, demo step 5).</em> The plan said both sides "still detect the mismatch locally from <code>status</code> and <code>welcome</code>". That holds for the local socket, where <code>open_for_work</code> probes <code>status</code> first. It does not hold over SSH to a peer. There the only carrier of <code>incompatible</code> is the peer's refusal of the hello, and a revision-63 peer sends it in the old shape:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/client.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/client.rs</span><span class="lf-codeblock-range">:425-438</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="425"><td class="lf-ln lf-ln-single">425</td><td>        let answer = socket.receive().map_err(|error| match &amp;carrier {</td></tr>
-<tr class="lf-code-row" data-line="426"><td class="lf-ln lf-ln-single">426</td><td>            Carrier::Ssh(machine) =&gt; unanswered(error, machine, within, ErrorCode::Unavailable),</td></tr>
-<tr class="lf-code-row" data-line="427"><td class="lf-ln lf-ln-single">427</td><td>            Carrier::Socket(_) =&gt; stalled(error, &quot;welcome the connection&quot;, within),</td></tr>
-<tr class="lf-code-row" data-line="428"><td class="lf-ln lf-ln-single">428</td><td>        })?;</td></tr>
-<tr class="lf-code-row" data-line="429"><td class="lf-ln lf-ln-single">429</td><td>        let answer =</td></tr>
-<tr class="lf-code-row" data-line="430"><td class="lf-ln lf-ln-single">430</td><td>            answer</td></tr>
-<tr class="lf-code-row" data-line="431"><td class="lf-ln lf-ln-single">431</td><td>                .map(accept_welcome)</td></tr>
-<tr class="lf-code-row" data-line="432"><td class="lf-ln lf-ln-single">432</td><td>                .transpose()</td></tr>
-<tr class="lf-code-row" data-line="433"><td class="lf-ln lf-ln-single">433</td><td>                .map_err(|error: Error| match &amp;carrier {</td></tr>
-<tr class="lf-code-row" data-line="434"><td class="lf-ln lf-ln-single">434</td><td>                    Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>                        crate::runtime::block_on(incompatible_on(machine, error, until))</td></tr>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>                    _ =&gt; error,</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>                })?;</td></tr>
-</tbody></table></div></div>
-<p>Line 425 fails to parse, so line 434 never sees <code>Incompatible</code> and <code>incompatible_on</code> never writes "studio runs lf X … Update studio: ssh studio lf install". In this setup that is the ordinary upgrade order, and the refusal that breaks is the one telling the person how to finish upgrading.</p>
-<p>Fix: <code>start</code> reads a hello answer that fails to parse as <code>incompatible</code>. That is a standing rule about unreadable handshakes, not a reader for the revision-63 shape, so nothing has to be removed later and the next <code>error</code> shape change is covered. The opposite direction (old client, new server) cannot be fixed from new code and stays as questions.md #2 records.</p>
+<p><em>Note.</em> Rust <code>Display</code>, Swift <code>FailureText.line</code>, <code>page/runtime.js</code> <code>serverErrorLine</code> and <code>harness/server_connection.js</code> each implement "space after <code>.!?</code>, else colon". Rust and Swift pin the same expected line from the shared fixture. The two JavaScript copies are unpinned and also repeat the both-null check. A wire <code>line</code> field would be a second source of truth for the same text, so the duplication stays; if either JavaScript reader grows, pin it to the fixture too.</p>
 </div>
-  <div data-choice="f3" data-label="3. Upgrading the laptop first turns the repair instructions into a serde error">
+  <div data-choice="f3" data-label="3. The one-line join rule lives in four places">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1372,13 +1355,13 @@ machine:  Permission denied (os error 13)</pre>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Both-null is checked where foreign input enters, not on Loopflow&#39;s own rows</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. Authored words still land in machine</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to <code>plan.md</code>.</em> The plan hand-wrote <code>Deserialize</code> for <code>engine::Error</code> to reject <code>(null, null)</code>. The only thing deserializing <code>Error</code> is the answer cache, reading rows this binary wrote, and it already degrades a bad row to <code>outcome_unknown</code> (<code>server/answers.rs:224</code>). Derived <code>Deserialize</code> with required-nullable keys is enough. The check stays in <code>Error::from_wire</code> (peer input, six relays that today each rebuild <code>Error { code, message, data }</code> by hand) and in Swift's decoder.</p>
+<p><em>Note, already deferred.</em> <code>unanswered</code> with <code>OutcomeUnknown</code> puts "Mini did not answer within 3s; check lf machine ls --check Mini" in <code>machine</code>, and every <code>Error::refused</code> fallback does the same with <code>bail!</code> text. This follows the restating rule and is monotone against main (those lines were all mono before). Fixing finding 1 would move the first case to <code>sentence</code>.</p>
 </div>
-  <div data-choice="f4" data-label="4. Both-null is checked where foreign input enters, not on Loopflow&#39;s own rows">
+  <div data-choice="f4" data-label="4. Authored words still land in machine">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1388,13 +1371,13 @@ machine:  Permission denied (os error 13)</pre>
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Most refusals will still arrive as machine text</span>
+    <span class="lf-decision-title">5. Swift&#39;s both-null refusal names one key</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, recorded under Deferred findings.</em> About 33 of ~170 <code>Error::new</code> sites pass a literal. 31 <code>Error::refused</code> and 18 <code>Error::written</code> fallbacks carry <code>anyhow</code> text that Loopflow mostly wrote itself through <code>bail!</code>, and the plan classifies all of it as <code>machine</code>. So in practice <code>machine</code> means "not vouched for as prose", and those refusals stay mono exactly as today. Nothing gets worse. Each <code>bail!</code> promoted to a typed <code>Error::new</code> later moves one more message into prose.</p>
+<p><em>Note.</em> A frame with both text keys null throws "Update the client. The server omitted this field" with machine <code>sentence</code>, though either key would have satisfied it. Only a broken server produces this frame.</p>
 </div>
-  <div data-choice="f5" data-label="5. Most refusals will still arrive as machine text">
+  <div data-choice="f5" data-label="5. Swift&#39;s both-null refusal names one key">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1402,46 +1385,16 @@ machine:  Permission denied (os error 13)</pre>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Commands as structure (a commands list on the frame)</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome. Cost: a wire field, a third part on <code>FailureText</code>, a new <code>InlineCallout</code> slot.</em> Held open on purpose. CLI readers want delimiters around a command; Desktop wants none and would like one-click copy. Bare commands in a sentence serve neither perfectly. PR #2455 accepted that for Swift ("Bare lf commands in the UI look less like copyable code. That is the intent"). Worth filing only if someone misses the copy affordance in use.</p>
-</div>
-  <div data-choice="f6" data-label="6. Commands as structure (a commands list on the frame)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<h2>Checked and left alone</h2>
+<h3>Checked and found aligned</h3>
 
 <ul>
-<li><strong>The migration.</strong> <code>DELETE FROM command_answers WHERE error IS NOT NULL</code> is the right call over a dual-shape reader. A peer outbox can retry a key across the upgrade; with the row gone the write runs again, and only definite refusals were ever cached.</li>
-<li><strong><code>CheckoutRefusal.failure</code> and <code>LaunchRefusals.Entry.failure</code>.</strong> Both collapse a string into the existing <code>FailureText</code>. No new type.</li>
-<li><strong>Field names <code>sentence</code> / <code>machine</code> over the Task title's "guidance" / "diagnostic".</strong> One vocabulary across Rust, wire and Swift is worth more than the title's words.</li>
-<li><strong>Out-of-scope failure strings</strong> (<code>launch_error</code>, <code>WorkReadiness.error</code>, <code>RunStep.error</code> and others). Same pattern, correctly not folded in.</li>
+<li><strong>Restating.</strong> <code>unanswered</code> and the SSH failures attach <code>machine_error_data</code> themselves, so <code>unavailable_on</code>'s <code>data.is_some()</code> return skips them and nothing inspects text.</li>
+<li><strong>Cached refusals.</strong> The migration deletes error rows; <code>answers.rs</code> round-trips an error with both fields through the cache in its test.</li>
+<li><strong>Upgrade window.</strong> <code>older_hello_refusal_names_the_peer_build_and_repairs_on_both_ssh_paths</code> feeds a revision-63 <code>message</code> frame to both the request and subscription paths and gets the repair commands in <code>sentence</code>, nothing in <code>machine</code>.</li>
+<li><strong>Mobile pairing and Session start.</strong> Both keep the two parts in existing slots; the accessibility label keeps the one-line form.</li>
 </ul>
-
-<h2>Open questions</h2>
-
-<div data-choice="q1" data-label="1. Field name machine">
-<p>1. The verbatim-text field shares its name with the Machine noun, in the same frame: <code>"machine": "Permission denied…"</code> beside <code>"data": {"machine_id": …}</code>, and in Swift <code>refusal.machine</code> (a Machine ID) beside <code>refusal.failure.machine</code>. A reader of <code>docs/server.md</code> meets both. Renaming is cheapest before revision 64 ships; afterwards it costs another revision bump. Recommendation: keep, because <code>FailureText</code>, <code>InlineCallout</code> and <code>StateView</code> already say <code>machine</code> and a split vocabulary is worse than an overloaded one.</p>
-<button data-value="1a">1a. Keep <code>machine</code> (recommended; plan as written)</button>
-<button data-value="1b">1b. Rename to <code>verbatim</code> on the wire and in Rust and Swift, in this Task</button>
-</div>
-
-<div data-choice="q2" data-label="2. Commands in the missing-checkout callout">
-<p>2. With finding 1, Desktop's missing-checkout callout shows the relocate command inside the sentence instead of alone in mono beneath it. The headless run proceeds with 2a.</p>
-<button data-value="2a">2a. Commands stay in the sentence everywhere (recommended; plan as revised)</button>
-<button data-value="2b">2b. Put the command back in mono, and accept two text shapes and the dangling CLI line</button>
-</div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f2adba"},"steer":{"kind":"work","work_id":"f2adba61-615a-82dd-b46e-9e446c667700"},"operations":[],"images":[],"base":"754b6d0c7ed0f22d1171425317402c7a79d1a1db","head":"754b6d0c7e","path":".lf/scratch/concept-review.html","build_id":"ff8850b39c6821b4","controls":[{"kind":"choice","id":"f1","label":"1. Commands stay in the sentence; machine holds only foreign bytes","reference":"`.lf/scratch/concept-review.html` § 1. Commands stay in the sentence; machine holds only foreign bytes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Restating an error gets one rule, and loses its substring tests","reference":"`.lf/scratch/concept-review.html` § 2. Restating an error gets one rule, and loses its substring tests: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Upgrading the laptop first turns the repair instructions into a serde error","reference":"`.lf/scratch/concept-review.html` § 3. Upgrading the laptop first turns the repair instructions into a serde error: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Both-null is checked where foreign input enters, not on Loopflow's own rows","reference":"`.lf/scratch/concept-review.html` § 4. Both-null is checked where foreign input enters, not on Loopflow's own rows: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Most refusals will still arrive as machine text","reference":"`.lf/scratch/concept-review.html` § 5. Most refusals will still arrive as machine text: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Commands as structure (a commands list on the frame)","reference":"`.lf/scratch/concept-review.html` § 6. Commands as structure (a commands list on the frame): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Field name machine","reference":"`.lf/scratch/concept-review.html` § 1. Field name machine: ","options":[{"value":"1a","label":"1a. Keep machine (recommended; plan as written)","reply":"1a"},{"value":"1b","label":"1b. Rename to verbatim on the wire and in Rust and Swift, in this Task","reply":"1b"}]},{"kind":"choice","id":"q2","label":"2. Commands in the missing-checkout callout","reference":"`.lf/scratch/concept-review.html` § 2. Commands in the missing-checkout callout: ","options":[{"value":"2a","label":"2a. Commands stay in the sentence everywhere (recommended; plan as revised)","reply":"2a"},{"value":"2b","label":"2b. Put the command back in mono, and accept two text shapes and the dangling CLI line","reply":"2b"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f2adba"},"steer":{"kind":"work","work_id":"f2adba61-615a-82dd-b46e-9e446c667700"},"operations":[],"images":[],"base":"e8bcd80b2f4e1a4abf54b5d4de234642a53a90f1","head":"ee3eef6c3a","path":".lf/scratch/concept-review.html","build_id":"f3f96f6fb2be7666","controls":[{"kind":"choice","id":"f1","label":"1. Uncertain-write guidance has no single owner","reference":"`.lf/scratch/concept-review.html` § 1. Uncertain-write guidance has no single owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The field name machine, before revision 64 ships","reference":"`.lf/scratch/concept-review.html` § 2. The field name machine, before revision 64 ships: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The one-line join rule lives in four places","reference":"`.lf/scratch/concept-review.html` § 3. The one-line join rule lives in four places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Authored words still land in machine","reference":"`.lf/scratch/concept-review.html` § 4. Authored words still land in machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Swift's both-null refusal names one key","reference":"`.lf/scratch/concept-review.html` § 5. Swift's both-null refusal names one key: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
 <script>
 (function () {
   "use strict";

@@ -305,6 +305,43 @@ fn pi_attempts(home: &std::path::Path) -> Vec<(String, String, bool)> {
 }
 
 #[test]
+fn pi_resumed_by_id_keeps_the_resolved_file_on_prompt_rejection() {
+    let home = TempDir::new().unwrap();
+    support::seed_store(home.path());
+    let _env = EnvGuard::with_lf_home(&[("pi", PI_RPC)], home.path());
+    let _directory = support::InDirectory::enter(home.path());
+    let _pi = support::ambient::EnvGuard::clear(&["PI_CODING_AGENT_DIR"]);
+    std::env::set_var("PI_CODING_AGENT_DIR", home.path());
+    let id = "cac985ee-d62a-4ce9-abba-f3e66d053410";
+    let project = home.path().join("sessions/--repo--");
+    fs::create_dir_all(&project).unwrap();
+    let file = project.join(format!("2026-11-17T07-26-34-224Z_{id}.jsonl"));
+    fs::write(&file, format!("{{\"type\":\"session\",\"id\":\"{id}\"}}\n")).unwrap();
+    fs::write("pi-launches", "").unwrap();
+    fs::write(
+        "pi-turn-0.jsonl",
+        r#"{"type":"response","success":false,"error":"No API key found for anthropic."}"#,
+    )
+    .unwrap();
+    let launch = AgentConfig {
+        agent: Agent::parse("pi:anthropic/first").unwrap(),
+        fallbacks: AgentFallbacks::Configured(vec![Agent::parse("pi:openai/good").unwrap()]),
+        resume_token: Some(id.into()),
+        cwd: Some(home.path().to_owned()),
+        ..base_launch()
+    };
+    let result = run_agent(&launch, &base_process(), HEADLESS).unwrap();
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert_eq!(
+        result.agent_session,
+        Some(file.display().to_string().into())
+    );
+    let attempts = pi_attempts(home.path());
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[1].0, "openai/good");
+}
+
+#[test]
 fn pi_refusals_replay_the_original_task_and_record_the_move() {
     for (model, trace, next, reason) in [
         (

@@ -33,7 +33,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             harness.stop().await.map_err(|cleanup| {
                 CoreError::ExecutionFailed(format!("{error}; cleanup failed: {cleanup}"))
             })?;
-            return launch_failure(error, launch.start.thread());
+            return launch_failure(error, harness.agent_session());
         }
         let agent_session = harness.agent_session();
         if let Some(runtime) = runtime {
@@ -52,7 +52,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
         let mut completed_turn = None;
         let drive = async {
             if let Err(error) = harness.send_input(&prompt).await {
-                return launch_failure(error, launch.start.thread());
+                return launch_failure(error, harness.agent_session());
             }
             let mut stdout = String::new();
             let mut stderr = String::new();

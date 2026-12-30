@@ -1,36 +1,42 @@
 <header>
   <h1>Concept Review: Session → Workspace Membership (8511c3)</h1>
   <p>
-    <strong>Area &amp; setup:</strong> Session-to-Workspace membership across Machine state projection
-    (<code>loopflow-storage</code>, <code>loopflow-execution</code>, <code>loopflow-model</code>),
-    served reads (<code>machine.state</code>, <code>session.show</code>), and Loopflow Desktop’s
-    Workspace page (<code>WorkTreeProjection</code>, <code>WorkPage</code>, <code>WorkSessionPane</code>),
-    serving one laptop running Desktop alongside one always-on peer Machine with multiple live Workspaces
-    and bound, unbound, and dormant Sessions.
+    <strong>Area &amp; setup:</strong> Session-to-Workspace membership across storage and SQL
+    projection (<code>loopflow-storage</code>), Machine state and served Session reads
+    (<code>loopflow-execution</code>, <code>loopflow-model</code>), and Loopflow Desktop’s
+    Workspace and Session surfaces (<code>WorkTreeProjection</code>, <code>WorkPage</code>,
+    <code>WorkSessionPane</code>, <code>WorkCompanionStore</code>), serving one laptop running
+    Loopflow Desktop (plus CLI <code>lf machine state</code> / <code>lf session</code>) connected
+    to itself and an always-on peer Machine with multiple live Workspaces and bound, unbound,
+    cross-bound, and dormant Sessions.
   </p>
   <p>
-    <strong>Review stage:</strong> Pre-implementation plan review at <code>7dd193eb65</code>
-    (no code diff yet; no <code>## Review targets</code> recorded in <code>.lf/scratch/plan.md</code>).
+    <strong>Review stage:</strong> Built review at <code>87e4124c17</code> (base
+    <code>7dd193eb65</code>; no <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>).
+    <strong>Decision:</strong> <code>advance</code> — domain and code concepts align across
+    storage, protocol 59, and Desktop; all pre-implementation review fixes are committed and
+    verified; below-bar follow-ups wait in <code>## Deferred findings</code> for
+    <code>ship-review</code>.
   </p>
 </header>
 
 <section>
-  <h2>Domain vs. Code Concepts</h2>
+  <h2>Domain vs. Code Concepts at <code>87e4124c17</code></h2>
   <p>
     On a hosting Machine, a Session carries two orthogonal memberships:
   </p>
   <ul>
     <li>
-      <strong>Work membership (<code>work_id</code>):</strong> declared ownership — what outcome the
-      Session serves. Recorded on <code>agent_sessions.{task_id, wave_id}</code> at start or
+      <strong>Work membership (<code>work_id</code>):</strong> declared ownership — what outcome
+      the Session serves. Stored on <code>agent_sessions.{task_id, wave_id}</code> at start or
       <code>lf bind</code>, carried structurally in <code>MachineState</code>
       (<code>works[].sessions</code> vs. <code>unbound_sessions</code>) and explicitly on
       <code>Session.work_id</code>.
     </li>
     <li>
-      <strong>Workspace membership (<code>workspace_id</code>):</strong> physical checkout placement —
-      which live Workspace (<code>workspaces.ended_at IS NULL</code>) currently encloses
-      <code>agent_sessions.cwd</code>. It is derived state: Workspaces can end or be created around a
+      <strong>Workspace membership (<code>workspace_id</code>):</strong> physical checkout
+      placement — which live Workspace (<code>workspaces.ended_at IS NULL</code>) currently
+      encloses <code>agent_sessions.cwd</code>. Derived state: Workspaces can start or end around a
       Session’s path without mutating the Session row.
     </li>
   </ul>
@@ -40,255 +46,240 @@
       <tr>
         <th>Concept</th>
         <th>Domain truth</th>
-        <th>Code at HEAD (<code>7dd193eb65</code>)</th>
-        <th>Planned model (after fixes)</th>
+        <th>Code at base (<code>7dd193eb65</code>)</th>
+        <th>Code at <code>HEAD</code> (<code>87e4124c17</code>)</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td>Workspace membership owner</td>
-        <td>Hosting Machine derives live Workspace from <code>(agent_sessions.cwd, workspaces)</code>.</td>
-        <td>Split: <code>MachineState</code> omits it; <code>session.show</code> probes disk with <code>git::worktree_root</code> + <code>store.workspace_at</code>.</td>
-        <td>Single SQL rule (<code>session_workspace_sql</code>) over <code>workspaces_live_path</code>, projected in both <code>machine_sessions</code> and <code>session_summary</code>.</td>
+        <td>Hosting Machine derives closest live Workspace from <code>(agent_sessions.cwd, workspaces)</code>.</td>
+        <td>Split: <code>MachineState</code> omitted it; <code>session.show</code> probed disk with <code>git::worktree_root</code> + <code>store.workspace_at</code>.</td>
+        <td>Aligned: single SQL rule (<code>session_workspace_sql</code>) over <code>workspaces_live_path</code> shared by <code>machine_sessions</code> (active + dormant arms) and <code>summary_query</code>.</td>
       </tr>
       <tr>
-        <td>Wire location</td>
-        <td>One canonical field on every Session reading.</td>
-        <td>Only on <code>Session.workspace_id</code>; absent from <code>SessionStatus</code>.</td>
-        <td>Moved onto <code>SessionStatus.workspace_id</code> (required-nullable); <code>Session.workspace_id</code> deleted; server protocol bumped <code>58 → 59</code>.</td>
-      </tr>
-      <tr>
-        <td>Desktop Workspace page</td>
-        <td>Shows exact Sessions in that Workspace from frame 1; watches only mounted panes.</td>
-        <td><code>WorkTreeProjection</code> returns a Work-wide or unbound superset; <code>WorkPage</code> opens N <code>observeSession</code> probes and filters via <code>belongsToPage</code>.</td>
-        <td><code>WorkTreeProjection</code> indexes Sessions by <code>workspaceId</code> with Work/primary ordering; <code>WorkPage</code> deletes <code>belongsToPage</code> and watches only <code>mounted</code>.</td>
+        <td>Wire location &amp; framing</td>
+        <td>One canonical required-nullable field on every Session reading; incompatible peers fail at handshake.</td>
+        <td>Only on top-level <code>Session.workspace_id</code>; absent from <code>SessionStatus</code>; rev 58.</td>
+        <td>Aligned: moved to <code>SessionStatus.workspace_id</code>; top-level <code>Session.workspace_id</code> deleted; protocol rev bumped <code>58 → 59</code> with upgrade note.</td>
       </tr>
       <tr>
         <td>Path spelling invariant</td>
         <td><code>agent_sessions.cwd</code> and <code>workspaces.path</code> share one canonical spelling.</td>
-        <td><code>ops/workspace.rs</code> canonicalizes <code>workspaces.path</code>, while chat/CLI Session writes store raw <code>cwd</code> (symlinks, trailing slashes).</td>
-        <td>Write-time normalization via <code>canonicalize_with_missing_tail</code> (fallback strip trailing slash) at Session and Workspace write boundaries; SQL collapses repeated slashes.</td>
+        <td><code>ops/workspace.rs</code> canonicalized <code>workspaces.path</code>; Session writes saved raw symlinks and trailing slashes.</td>
+        <td>Aligned: <code>normalized_cwd</code> runs outside SQLite locks at admission/relocation/reopen; <code>path_key</code> normalizes Workspace writes; SQL collapses repeated slashes while keeping indexed seeks.</td>
+      </tr>
+      <tr>
+        <td>Subscription wakeups</td>
+        <td>Relocating a Session or starting/ending a Workspace pushes updated membership on both streams.</td>
+        <td><code>machine.state</code> had no membership to push; <code>session.show</code> did not re-run on Workspace retirement alone unless watched.</td>
+        <td>Aligned: <code>store_revision_workspaces_*</code> (<code>planning</code>) and <code>store_revision_agent_sessions_*</code> (<code>sessions</code>) both advance <code>StoreRevisions::displayed()</code>, waking <code>Watch::Machine</code> and <code>Watch::History</code>.</td>
+      </tr>
+      <tr>
+        <td>Desktop Workspace page</td>
+        <td>Lists exact Workspace Sessions from frame 1 (Work primary first, own-Work before cross-bound/unbound); watches only mounted panes.</td>
+        <td><code>WorkTreeProjection</code> returned a Work/unbound superset; <code>WorkPage</code> probed N feeds via <code>belongsToPage</code>.</td>
+        <td>Aligned: <code>SessionIndex</code> indexes by <code>.work</code> and <code>.workspace</code>; <code>WorkPage</code> deleted <code>belongsToPage</code> and watches only <code>mounted</code>; <code>WorkSessionPane</code> reads <code>status.workspaceId</code> on frame 1.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>End-to-end trace (one real example)</h3>
+  <h3>Review targets &amp; plan-review verification</h3>
   <p>
-    Start a Task on the always-on Machine with live Workspace <code>ws_a</code> at
-    <code>/Users/jack/.lf/workspaces/repo/task-a</code> (primary Session <code>s_primary</code>),
-    an unbound chat Session <code>s_helper</code> started inside <code>task-a/src</code> via a symlink,
-    and a sibling Workspace <code>ws_b</code> (Session <code>s_sibling</code>):
+    No <code>## Review targets</code> were recorded in <code>.lf/scratch/plan.md</code>. All four
+    conceptual fixes applied during plan review and all outcome criteria hold at
+    <code>87e4124c17</code>:
   </p>
-  <ol>
+  <ul>
     <li>
-      <strong>Write:</strong> <code>create_session</code> normalizes <code>s_helper.cwd</code> with
-      <code>canonicalize_with_missing_tail</code> before taking the SQLite lock so its stored path matches
-      <code>ws_a.path</code>.
+      <strong>Met — Single wire field &amp; protocol 59:</strong>
+      <code>SessionStatus.workspace_id</code> is required-nullable in Rust and Swift,
+      <code>Session.workspace_id</code> is removed, <code>REVISION</code>/<code>MIN_REVISION</code>
+      is <code>59</code>, fixtures and <code>server_schema.json</code> match, and
+      <code>release/unreleased/session-status-workspace-id.md</code> documents the upgrade.
     </li>
     <li>
-      <strong>Project:</strong> <code>machine_sessions</code> and <code>session_summary</code> run
-      <code>session_workspace_sql("s")</code> (O(depth) point seeks on <code>workspaces_live_path</code>).
-      Both <code>s_primary</code> and <code>s_helper</code> emit <code>workspace_id: "ws_a"</code>;
-      <code>s_sibling</code> emits <code>"ws_b"</code>.
+      <strong>Met — Indexed SQL rule &amp; write-time normalization:</strong>
+      <code>query_plans.rs</code> verifies both active and dormant arms of
+      <code>machine_sessions</code> hit <code>SEARCH ws USING INDEX workspaces_live_path (path=?)</code>;
+      <code>session_projection.rs</code> verifies zero growing scans on
+      <code>projected_session_summary</code>; <code>machine_state.rs</code> asserts exact
+      <code>SessionStatus</code> equality between <code>machine.state</code> and
+      <code>session.show</code>; <code>admission_lifecycle_tests.rs</code> proves symlink
+      normalization at admission and relocation.
     </li>
     <li>
-      <strong>Render on laptop Desktop:</strong> opening <code>.workspace(peer, ws_a)</code> queries
-      <code>WorkTreeProjection.chatSessions(for: .workspace(peer, ws_a))</code>, which returns
-      <code>[s_primary, s_helper]</code> (Work primary first, own-Work Sessions ahead of unbound/cross-bound,
-      <code>s_sibling</code> excluded). <code>WorkPage</code> opens exactly <code>1</code>
-      <code>observeSession</code> stream (<code>s_primary</code>), <code>0</code> for <code>s_helper</code>
-      or <code>s_sibling</code>, and <code>WorkSessionPane</code> resolves <code>ws_a</code> from
-      <code>presentation.status.value.workspaceId</code> on frame 1.
+      <strong>Met — Desktop Workspace ordering &amp; probe removal:</strong>
+      <code>WorkDesktopNavigationTests</code> and <code>WorkDesktopTests</code> verify exact
+      <code>chatSessions</code> / <code>liveSessions</code>, local primary preference even when a
+      peer sorts first, 1 <code>observeSession</code> open on mount (0 for siblings), live pane
+      removal on move, and clean renders in Dark, Light, and Terracotta.
     </li>
     <li>
-      <strong>Move / retire:</strong> if <code>s_primary</code> relocates or <code>ws_a</code> ends,
-      existing <code>sessions</code> / <code>planning</code> triggers wake <code>Watch::Machine</code>,
-      pushing a fresh <code>MachineState</code> that removes the pane and closes its feed.
+      <strong>Met — No extra store noun:</strong>
+      <code>SqliteStore::session_workspace</code> was never introduced;
+      <code>SessionSummary.workspace_id</code> is projected in the existing pinned savepoint.
     </li>
-  </ol>
+  </ul>
+
+  <h3>Noun inventory</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Noun</th>
+        <th>Where</th>
+        <th>Verdict</th>
+        <th>Distinct behavior / rationale</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>SessionStatus.workspace_id</code></td>
+        <td><code>loopflow-model</code>, <code>SessionContract.swift</code></td>
+        <td><strong>Keep (canonical)</strong></td>
+        <td>Carries physical checkout placement orthogonal to <code>work_id</code> on every MachineState and Session reading.</td>
+      </tr>
+      <tr>
+        <td><code>Session.workspace_id</code></td>
+        <td><code>loopflow-model</code>, <code>SessionContract.swift</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Collapsed into <code>Session.status.workspace_id</code>; avoids two wire homes for one fact.</td>
+      </tr>
+      <tr>
+        <td><code>WorkPage.belongsToPage</code> / <code>observed</code> probe set</td>
+        <td><code>WorkSessionDeckView.swift</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Temporary client-side discovery workaround from #2422; replaced by exact server membership.</td>
+      </tr>
+      <tr>
+        <td><code>WorkTreeProjection.workSessions(_:)</code>, parallel <code>sessionStatuses</code> / <code>sessionWork</code> maps</td>
+        <td><code>WorkTreeProjection.swift</code></td>
+        <td><strong>Collapsed into <code>SessionIndex</code></strong></td>
+        <td>Single place-indexed lookup (<code>byAddress</code>, <code>byPlace</code>, <code>unbound</code>) serves <code>.work</code>, <code>.workspace</code>, and <code>.session</code>.</td>
+      </tr>
+      <tr>
+        <td><code>session_workspace_sql</code>, <code>normalized_cwd</code>, <code>path_key</code></td>
+        <td><code>loopflow-storage</code></td>
+        <td><strong>Keep (internal)</strong></td>
+        <td>One SQL ancestor-seek rule shared by <code>machine_sessions</code> and <code>summary_query</code>; write-time normalizers keep path keys aligned outside SQLite locks.</td>
+      </tr>
+      <tr>
+        <td><code>SessionWorkspace</code> / <code>ops/session/workspace.rs</code></td>
+        <td><code>loopflow-execution</code> (CLI <code>lf session ls/show</code>)</td>
+        <td><strong>Deferred</strong></td>
+        <td>CLI cards also report missing-on-disk dirs and primary checkouts without a <code>workspaces</code> row; separate medium-cost Task.</td>
+      </tr>
+    </tbody>
+  </table>
 </section>
 
 <section>
-  <h2>Biggest Mismatch &amp; Recommendation</h2>
+  <h2>Biggest Resolved Mismatch (Before vs. After)</h2>
   <p>
-    <strong>Mismatch:</strong> <code>MachineState</code> owns live Workspaces and Session presence, yet
-    leaves Workspace membership off <code>SessionStatus</code>. That forced <code>WorkTreeProjection</code>
-    to return a candidate superset and forced PR #2422 to add a client-side first-reading discovery probe
-    in <code>WorkPage</code> — creating transient sibling feed errors, N mount-time stream opens, revisit
-    focus races, and an over-broad <code>liveSessions(for: .workspace)</code>.
-  </p>
-  <p>
-    <strong>Recommendation:</strong> Move <code>workspace_id</code> onto <code>SessionStatus</code>
-    (deleting <code>Session.workspace_id</code>), derive it once in SQL from
-    <code>agent_sessions.cwd</code> × live <code>workspaces.path</code>, bump server protocol revision
-    <code>58 → 59</code>, enforce write-time path normalization, and delete the Desktop probe completely.
+    At <code>7dd193eb65</code>, <code>MachineState</code> owned live Workspaces and Session
+    presence while leaving <code>workspace_id</code> off <code>SessionStatus</code>. That forced
+    <code>WorkPage</code> to open N speculative <code>observeSession</code> streams and filter
+    panes with <code>belongsToPage</code> after first reading. Moving <code>workspace_id</code>
+    onto <code>SessionStatus</code> via one SQL ancestor-seek deleted the client probe and gave
+    <code>WorkTreeProjection</code> exact place-based indexing from frame 1.
   </p>
 
   <lf-component name="before-after">
     <div slot="before">
-      <p><strong>Existing HEAD:</strong> split wire contract and client-side discovery probe.</p>
-      <lf-file path="rust/loopflow-model/src/contract/session.rs" lines="12-49"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="954-985"></lf-file>
-      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="188-215"></lf-file>
+      <p><strong>Base (<code>7dd193eb65</code>):</strong> split wire contract and client-side discovery probe.</p>
+      <lf-file path="rust/loopflow-model/src/contract/session.rs" lines="11-47" rev="base"></lf-file>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="188-230" rev="base"></lf-file>
     </div>
     <div slot="after">
-      <p><strong>Proposed (not yet written):</strong> single owner on <code>SessionStatus</code>, exact O(1) Workspace lookup, zero probes.</p>
-      <pre><code>// Proposed rust/loopflow-model/src/contract/session.rs
-pub struct Session {
-    pub status: SessionStatus, // workspace_id lives once here
-    pub work_id: Option&lt;WorkId&gt;,
-    // workspace_id removed from top-level Session
-    ...
-}
-
-pub struct SessionStatus {
-    pub id: LfSessionId,
-    pub title: String,
-    pub state: SessionState,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub availability: Option&lt;SessionAvailability&gt;,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub workspace_id: Option&lt;WorkspaceId&gt;,
-}</code></pre>
-      <pre><code>// Proposed WorkTreeProjection.swift (exact .workspace lookup + primary preference)
-func chatSessions(for selection: ViewAddress.Place) -&gt; [SessionAddress] {
-    let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
-    let workId: WorkId? = switch selection {
-    case .work(let id): id
-    case .workspace: workspace(selection)?.value.workId
-    case .portfolio, .session: nil
-    }
-    guard let workId else { return sessions }
-    let preferred = primarySession(for: workId).flatMap { sessions.contains($0) ? $0 : nil }
-        ?? sessions.first { sessionWork[$0] == workId &amp;&amp; sessionStatuses[$0]?.cachedAt == nil }
-        ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
-    guard let preferred else { return sessions }
-    return [preferred] + sessions.filter { $0 != preferred }
-}</code></pre>
-      <pre><code>// Proposed WorkSessionDeckView.swift (probe &amp; belongsToPage deleted)
-let panes = candidates.compactMap { address in
-    deck.presentation(for: address, reading: feeds[address]?.reading, in: window.store.projection)
-}
-let mounted = WorkPanes.mounted(in: panes.map(\.address), keeping: workspace?.open ?? [])
-let observed = mounted // identical across .work, .workspace, and .session</code></pre>
+      <p><strong>HEAD (<code>87e4124c17</code>):</strong> one field on <code>SessionStatus</code>, SQL point seeks, zero probes.</p>
+      <lf-file path="rust/loopflow-model/src/contract/session.rs" lines="11-47"></lf-file>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="188-223"></lf-file>
     </div>
   </lf-component>
+
+  <h3>Single SQL membership rule &amp; Desktop place index</h3>
+  <lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="481-497"></lf-diff>
+  <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="371-389"></lf-file>
+  <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="956-998"></lf-file>
+
+  <h3>Rendered Workspace page</h3>
+  <p>
+    Workspace page at <code>HEAD</code> showing the Workspace’s own conversation beside the
+    Workspace Brief with no sibling feed notices (verified across Loopflow Dark, Light, and
+    Terracotta):
+  </p>
+  <img src="screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png" alt="Desktop Workspace page in Loopflow Dark showing own conversation beside Workspace Brief">
 </section>
 
 <section>
-  <h2>Findings &amp; Plan Updates</h2>
+  <h2>Deferred Findings &amp; Notes</h2>
   <p>
-    Findings 1–4 are applied directly to <code>.lf/scratch/plan.md</code> before implementation.
-    Finding 5 and Notes stay in <code>## Deferred findings</code> for <code>ship-review</code>.
+    No blocking mismatches remain in 8511c3. Two separate-outcome follow-ups and three accepted
+    trade-offs are recorded under <code>## Deferred findings</code> in
+    <code>.lf/scratch/plan.md</code> for <code>ship-review</code>.
   </p>
 
-  <lf-component name="decision" id="f1" title="1. Protocol revision 58 → 59 missing for breaking wire change (This work · Irreversible)" recommendation="Fix here">
+  <lf-component name="decision" id="f1" title="1. Desktop checkouts(for:) &amp; chatActions still gate on workID instead of SessionStatus.workspaceId (Separate outcome · low cost)" recommendation="File Task">
     <p>
-      <strong>Scope:</strong> <em>This work</em>. <strong>Why irreversible:</strong> both Rust
-      (<code>#[serde(deny_unknown_fields)]</code>) and Swift (<code>contractFields</code>) reject unknown
-      or missing keys on <code>SessionStatus</code> and <code>Session</code>.
+      <strong>Scope:</strong> <em>Separate outcome</em> (small Desktop follow-up unlocked by
+      8511c3; pre-existing behavior, does not block 8511c3’s outcome).
     </p>
     <p>
-      <code>plan.md</code> changed <code>SessionStatus</code> and <code>Session</code> without bumping
-      server protocol revision <code>58 → 59</code>. On a laptop + always-on peer Machine, an upgraded
-      Desktop connecting to an un-upgraded peer server would pass the rev 58 handshake and then fail
-      mid-stream with raw JSON decode errors instead of reporting <code>incompatible</code> at handshake.
+      Now that <code>SessionStatus.workspaceId</code> is available on frame 1, two Desktop helpers
+      still derive a Session’s checkout through <code>workID(for:)</code> instead of its
+      <code>workspaceId</code>:
     </p>
-    <lf-file path="rust/loopflow-execution/src/machine/wire.rs" lines="21-28"></lf-file>
-    <p>
-      <strong>Applied to plan:</strong> bump <code>REVISION</code> / <code>MIN_REVISION</code> to
-      <code>59</code> in <code>wire.rs</code> and <code>ServerProtocol.swift</code>, update
-      <code>hello.json</code> / <code>welcome.json</code> / <code>status.json</code> +
-      <code>server_schema.json</code>, and add <code>release/unreleased/session-status-workspace-id.md</code>.
-    </p>
-    <div data-choice="q1" data-label="1. Wire placement &amp; protocol rev 59">
-      <button data-value="1a">1a. Move workspace_id onto SessionStatus, delete Session.workspace_id, bump protocol 58 → 59 (Recommended)</button>
-      <button data-value="1b">1b. Keep top-level Session.workspace_id duplicated alongside SessionStatus.workspace_id (still requires rev 59)</button>
-    </div>
+    <ul>
+      <li>
+        <code>WorkTreeProjection.checkouts(for: .session)</code> returns <code>[]</code> for an
+        unbound Session sitting inside a live Workspace, keeping Files and Shell dock unavailable.
+      </li>
+      <li>
+        <code>WorkSessionPane.chatActions</code> computes <code>let files = work.flatMap(checkoutFiles)</code>,
+        leaving <code>@file</code> completion, <code>readPage</code>, and <code>openPage</code>
+        disabled on unbound Workspace/Session pages even when <code>self.checkout</code> is live.
+        In addition, on a bound Workspace page showing a cross-bound or unbound Session,
+        <code>WorkSessionPane.forkTurn</code> passes <code>work</code> (the Workspace’s Work)
+        whereas <code>transcriptKey</code> and <code>readTurnDiffs</code> pass
+        <code>key.task</code> (the Session’s own Work).
+      </li>
+    </ul>
+    <lf-file path="swift/LoopflowMac/Work/WorkCompanionStore.swift" lines="28-41"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="787-801"></lf-file>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="2. Uncanonicalized Session cwd and trailing-slash Workspace paths break SQL lookup (This work)" recommendation="Fix here">
+  <lf-component name="decision" id="f2" title="2. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)" recommendation="File Task">
     <p>
-      <strong>Scope:</strong> <em>This work</em>. <code>plan.md</code> treated canonicalization as an
-      optional Pass 1 check while joining <code>ON w.path = prefix</code>. In HEAD,
-      <code>ops/workspace.rs</code> canonicalizes <code>workspaces.path</code> (e.g.
-      <code>/private/var/…</code>), whereas <code>session.rs::conversation</code>,
-      <code>capture.rs::record_row</code>, <code>relocate_session</code>, and
-      <code>reopen_moved_session</code> save raw <code>cwd</code> (e.g. <code>/var/…</code> or trailing
-      slashes). Also, repeated slashes (<code>//</code>) break the plan’s <code>instr(rest, '/')</code> split,
-      and <code>w.path</code> cannot be wrapped in <code>rtrim()</code> without defeating
-      <code>workspaces_live_path</code> index seeks.
-    </p>
-    <p>
-      <strong>Applied to plan:</strong> normalize paths outside the SQLite lock with
-      <code>canonicalize_with_missing_tail</code> (falling back to stripping trailing slashes for
-      synthetic test paths) at Session creation/relocation and Workspace reservation boundaries, and use
-      <code>ltrim(rtrim(cwd, '/'), '/')</code> + <code>ltrim(substr(…), '/')</code> in
-      <code>session_workspace_sql</code> so repeated slashes collapse cleanly while preserving
-      <code>SEARCH w USING INDEX workspaces_live_path (path=?)</code>.
-    </p>
-  </lf-component>
-
-  <lf-component name="decision" id="f3" title="3. Workspace page Session ordering &amp; primary preference in WorkTreeProjection (This work)" recommendation="Fix here">
-    <p>
-      <strong>Scope:</strong> <em>This work</em>. <code>WorkTreeProjection.init</code> loops
-      <code>body.unboundSessions</code> <em>before</em> <code>body.works</code>, and
-      <code>chatSessions(for:)</code> currently prefers <code>primarySession(for:)</code> only for
-      <code>.work(id)</code>. Indexing in loop order would mount an unbound helper Session ahead of the
-      Work’s own primary conversation when opening a bound Workspace page. Also,
-      <code>WorkFixtureTransport.swift:1124</code> (<code>moveWorkspace</code>) reads
-      <code>$0.workspaceId</code> and was missing from the plan’s file list.
-    </p>
-    <p>
-      <strong>Applied to plan:</strong> order own-Work Sessions ahead of cross-bound/unbound Sessions on
-      <code>.workspace</code> pages, promote <code>primarySession(for: workId)</code> to index 0 when it
-      sits in that Workspace, and update <code>WorkFixtureTransport.swift:1124</code>.
-    </p>
-  </lf-component>
-
-  <lf-component name="decision" id="f4" title="4. Collapse SqliteStore::session_workspace into SessionSummary.workspace_id (This work)" recommendation="Fix here">
-    <p>
-      <strong>Scope:</strong> <em>This work</em>. <code>plan.md</code> added a standalone
-      <code>SqliteStore::session_workspace(&amp;self, id)</code> called after
-      <code>session_projection::session_summary</code> in <code>ops::session::session_get</code>.
-      In <code>Read::SessionShow</code> subscriptions (<code>read.rs:1559</code>), <code>session_get</code>
-      runs without an enclosing <code>read_snapshot()</code>, so a second store call takes a second lock and
-      can observe a different snapshot from <code>summary</code>.
-    </p>
-    <lf-file path="rust/loopflow-execution/src/ops/session.rs" lines="1981-2025"></lf-file>
-    <p>
-      <strong>Applied to plan:</strong> delete the standalone <code>SqliteStore::session_workspace</code>
-      noun and project <code>workspace_id: Option&lt;WorkspaceId&gt;</code> directly on
-      <code>SessionSummary</code> via <code>session_workspace_sql("s")</code> inside the existing pinned
-      savepoint.
-    </p>
-  </lf-component>
-
-  <lf-component name="decision" id="f5" title="5. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)" recommendation="File Task">
-    <p>
-      <strong>Scope:</strong> <em>Separate outcome</em> (1 focused Task; touches CLI JSON contract for
-      <code>lf session ls</code> / <code>lf session show</code>). <code>ops/session/workspace.rs</code>
-      still computes <code>SessionWorkspace { machine_id, worktree, task_id, unavailable }</code> via
-      <code>git::worktree_root</code> and <code>task_checkout_paths()</code> because CLI list/show also
-      report missing-on-disk directories and primary checkouts with no <code>workspaces</code> row.
-      Explicitly out of scope for 8511c3; recorded under <code>## Deferred findings</code>.
+      <strong>Scope:</strong> <em>Separate outcome</em> (touches CLI JSON contract for
+      <code>lf session ls</code> / <code>lf session show</code>).
+      <code>rust/loopflow-execution/src/ops/session/workspace.rs</code> still computes
+      <code>SessionWorkspace { machine_id, worktree, task_id, unavailable }</code> via
+      <code>git::worktree_root</code> and <code>task_checkout_paths()</code> because CLI cards also
+      distinguish missing-on-disk directories and primary checkouts without a
+      <code>workspaces</code> row.
     </p>
   </lf-component>
 
   <h3>Notes (speculative / accepted trade-offs)</h3>
   <ul>
     <li>
-      <strong>Pre-existing uncanonicalized rows:</strong> an already-open Session recorded before this PR
-      through a macOS symlink (e.g. <code>/var/…</code> while its Workspace is <code>/private/var/…</code>)
-      will report <code>workspace_id: null</code> until restarted or relocated. Managed Workspaces under
-      <code>~/.lf/workspaces</code> are unaffected. No schema migration is warranted unless observed in
-      real use.
+      <strong>Pre-existing uncanonicalized Session rows:</strong> an already-open Session recorded
+      before this PR through a macOS symlink (e.g. <code>/var/…</code> while its Workspace is
+      <code>/private/var/…</code>) reports <code>workspace_id: null</code> until restarted or
+      relocated. Managed checkouts under <code>~/.lf/workspaces/</code> are unaffected; no backfill
+      migration unless seen in real use.
     </li>
     <li>
-      <strong>Unregistered nested git repos:</strong> a <code>cwd</code> inside a nested git repo beneath
-      a live Workspace now maps to the enclosing Workspace rather than <code>null</code> (divergence from
-      the old <code>git::worktree_root</code> rule; matches how submodules or scratch repos inside a Task
-      checkout actually belong to that Workspace).
+      <strong>Unregistered nested Git repositories:</strong> a <code>cwd</code> inside a nested Git
+      repo beneath a live Workspace now maps to the enclosing Workspace rather than
+      <code>null</code>, matching how submodules or scratch repos inside a Task checkout belong to
+      that Workspace.
+    </li>
+    <li>
+      <strong>Cached Machine primary ordering:</strong> when a Machine is disconnected
+      (<code>cachedAt != nil</code>), <code>primarySession(for:among:)</code> returns
+      <code>nil</code>, so a cached Workspace page preserves own-Work-first ordering without
+      promoting the Work’s primary to index 0 — matching existing <code>.work</code> page behavior.
     </li>
   </ul>
 </section>

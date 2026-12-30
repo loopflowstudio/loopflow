@@ -1154,36 +1154,42 @@ button.lf-mark-number {
 <header>
   <h1>Concept Review: Session → Workspace Membership (8511c3)</h1>
   <p>
-    <strong>Area &amp; setup:</strong> Session-to-Workspace membership across Machine state projection
-    (<code>loopflow-storage</code>, <code>loopflow-execution</code>, <code>loopflow-model</code>),
-    served reads (<code>machine.state</code>, <code>session.show</code>), and Loopflow Desktop’s
-    Workspace page (<code>WorkTreeProjection</code>, <code>WorkPage</code>, <code>WorkSessionPane</code>),
-    serving one laptop running Desktop alongside one always-on peer Machine with multiple live Workspaces
-    and bound, unbound, and dormant Sessions.
+    <strong>Area &amp; setup:</strong> Session-to-Workspace membership across storage and SQL
+    projection (<code>loopflow-storage</code>), Machine state and served Session reads
+    (<code>loopflow-execution</code>, <code>loopflow-model</code>), and Loopflow Desktop’s
+    Workspace and Session surfaces (<code>WorkTreeProjection</code>, <code>WorkPage</code>,
+    <code>WorkSessionPane</code>, <code>WorkCompanionStore</code>), serving one laptop running
+    Loopflow Desktop (plus CLI <code>lf machine state</code> / <code>lf session</code>) connected
+    to itself and an always-on peer Machine with multiple live Workspaces and bound, unbound,
+    cross-bound, and dormant Sessions.
   </p>
   <p>
-    <strong>Review stage:</strong> Pre-implementation plan review at <code>7dd193eb65</code>
-    (no code diff yet; no <code>## Review targets</code> recorded in <code>.lf/scratch/plan.md</code>).
+    <strong>Review stage:</strong> Built review at <code>87e4124c17</code> (base
+    <code>7dd193eb65</code>; no <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>).
+    <strong>Decision:</strong> <code>advance</code> — domain and code concepts align across
+    storage, protocol 59, and Desktop; all pre-implementation review fixes are committed and
+    verified; below-bar follow-ups wait in <code>## Deferred findings</code> for
+    <code>ship-review</code>.
   </p>
 </header>
 
 <section>
-  <h2>Domain vs. Code Concepts</h2>
+  <h2>Domain vs. Code Concepts at <code>87e4124c17</code></h2>
   <p>
     On a hosting Machine, a Session carries two orthogonal memberships:
   </p>
   <ul>
     <li>
-      <strong>Work membership (<code>work_id</code>):</strong> declared ownership — what outcome the
-      Session serves. Recorded on <code>agent_sessions.{task_id, wave_id}</code> at start or
+      <strong>Work membership (<code>work_id</code>):</strong> declared ownership — what outcome
+      the Session serves. Stored on <code>agent_sessions.{task_id, wave_id}</code> at start or
       <code>lf bind</code>, carried structurally in <code>MachineState</code>
       (<code>works[].sessions</code> vs. <code>unbound_sessions</code>) and explicitly on
       <code>Session.work_id</code>.
     </li>
     <li>
-      <strong>Workspace membership (<code>workspace_id</code>):</strong> physical checkout placement —
-      which live Workspace (<code>workspaces.ended_at IS NULL</code>) currently encloses
-      <code>agent_sessions.cwd</code>. It is derived state: Workspaces can end or be created around a
+      <strong>Workspace membership (<code>workspace_id</code>):</strong> physical checkout
+      placement — which live Workspace (<code>workspaces.ended_at IS NULL</code>) currently
+      encloses <code>agent_sessions.cwd</code>. Derived state: Workspaces can start or end around a
       Session’s path without mutating the Session row.
     </li>
   </ul>
@@ -1193,295 +1199,501 @@ button.lf-mark-number {
       <tr>
         <th>Concept</th>
         <th>Domain truth</th>
-        <th>Code at HEAD (<code>7dd193eb65</code>)</th>
-        <th>Planned model (after fixes)</th>
+        <th>Code at base (<code>7dd193eb65</code>)</th>
+        <th>Code at <code>HEAD</code> (<code>87e4124c17</code>)</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td>Workspace membership owner</td>
-        <td>Hosting Machine derives live Workspace from <code>(agent_sessions.cwd, workspaces)</code>.</td>
-        <td>Split: <code>MachineState</code> omits it; <code>session.show</code> probes disk with <code>git::worktree_root</code> + <code>store.workspace_at</code>.</td>
-        <td>Single SQL rule (<code>session_workspace_sql</code>) over <code>workspaces_live_path</code>, projected in both <code>machine_sessions</code> and <code>session_summary</code>.</td>
+        <td>Hosting Machine derives closest live Workspace from <code>(agent_sessions.cwd, workspaces)</code>.</td>
+        <td>Split: <code>MachineState</code> omitted it; <code>session.show</code> probed disk with <code>git::worktree_root</code> + <code>store.workspace_at</code>.</td>
+        <td>Aligned: single SQL rule (<code>session_workspace_sql</code>) over <code>workspaces_live_path</code> shared by <code>machine_sessions</code> (active + dormant arms) and <code>summary_query</code>.</td>
       </tr>
       <tr>
-        <td>Wire location</td>
-        <td>One canonical field on every Session reading.</td>
-        <td>Only on <code>Session.workspace_id</code>; absent from <code>SessionStatus</code>.</td>
-        <td>Moved onto <code>SessionStatus.workspace_id</code> (required-nullable); <code>Session.workspace_id</code> deleted; server protocol bumped <code>58 → 59</code>.</td>
-      </tr>
-      <tr>
-        <td>Desktop Workspace page</td>
-        <td>Shows exact Sessions in that Workspace from frame 1; watches only mounted panes.</td>
-        <td><code>WorkTreeProjection</code> returns a Work-wide or unbound superset; <code>WorkPage</code> opens N <code>observeSession</code> probes and filters via <code>belongsToPage</code>.</td>
-        <td><code>WorkTreeProjection</code> indexes Sessions by <code>workspaceId</code> with Work/primary ordering; <code>WorkPage</code> deletes <code>belongsToPage</code> and watches only <code>mounted</code>.</td>
+        <td>Wire location &amp; framing</td>
+        <td>One canonical required-nullable field on every Session reading; incompatible peers fail at handshake.</td>
+        <td>Only on top-level <code>Session.workspace_id</code>; absent from <code>SessionStatus</code>; rev 58.</td>
+        <td>Aligned: moved to <code>SessionStatus.workspace_id</code>; top-level <code>Session.workspace_id</code> deleted; protocol rev bumped <code>58 → 59</code> with upgrade note.</td>
       </tr>
       <tr>
         <td>Path spelling invariant</td>
         <td><code>agent_sessions.cwd</code> and <code>workspaces.path</code> share one canonical spelling.</td>
-        <td><code>ops/workspace.rs</code> canonicalizes <code>workspaces.path</code>, while chat/CLI Session writes store raw <code>cwd</code> (symlinks, trailing slashes).</td>
-        <td>Write-time normalization via <code>canonicalize_with_missing_tail</code> (fallback strip trailing slash) at Session and Workspace write boundaries; SQL collapses repeated slashes.</td>
+        <td><code>ops/workspace.rs</code> canonicalized <code>workspaces.path</code>; Session writes saved raw symlinks and trailing slashes.</td>
+        <td>Aligned: <code>normalized_cwd</code> runs outside SQLite locks at admission/relocation/reopen; <code>path_key</code> normalizes Workspace writes; SQL collapses repeated slashes while keeping indexed seeks.</td>
+      </tr>
+      <tr>
+        <td>Subscription wakeups</td>
+        <td>Relocating a Session or starting/ending a Workspace pushes updated membership on both streams.</td>
+        <td><code>machine.state</code> had no membership to push; <code>session.show</code> did not re-run on Workspace retirement alone unless watched.</td>
+        <td>Aligned: <code>store_revision_workspaces_*</code> (<code>planning</code>) and <code>store_revision_agent_sessions_*</code> (<code>sessions</code>) both advance <code>StoreRevisions::displayed()</code>, waking <code>Watch::Machine</code> and <code>Watch::History</code>.</td>
+      </tr>
+      <tr>
+        <td>Desktop Workspace page</td>
+        <td>Lists exact Workspace Sessions from frame 1 (Work primary first, own-Work before cross-bound/unbound); watches only mounted panes.</td>
+        <td><code>WorkTreeProjection</code> returned a Work/unbound superset; <code>WorkPage</code> probed N feeds via <code>belongsToPage</code>.</td>
+        <td>Aligned: <code>SessionIndex</code> indexes by <code>.work</code> and <code>.workspace</code>; <code>WorkPage</code> deleted <code>belongsToPage</code> and watches only <code>mounted</code>; <code>WorkSessionPane</code> reads <code>status.workspaceId</code> on frame 1.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>End-to-end trace (one real example)</h3>
+  <h3>Review targets &amp; plan-review verification</h3>
   <p>
-    Start a Task on the always-on Machine with live Workspace <code>ws_a</code> at
-    <code>/Users/jack/.lf/workspaces/repo/task-a</code> (primary Session <code>s_primary</code>),
-    an unbound chat Session <code>s_helper</code> started inside <code>task-a/src</code> via a symlink,
-    and a sibling Workspace <code>ws_b</code> (Session <code>s_sibling</code>):
+    No <code>## Review targets</code> were recorded in <code>.lf/scratch/plan.md</code>. All four
+    conceptual fixes applied during plan review and all outcome criteria hold at
+    <code>87e4124c17</code>:
   </p>
-  <ol>
+  <ul>
     <li>
-      <strong>Write:</strong> <code>create_session</code> normalizes <code>s_helper.cwd</code> with
-      <code>canonicalize_with_missing_tail</code> before taking the SQLite lock so its stored path matches
-      <code>ws_a.path</code>.
+      <strong>Met — Single wire field &amp; protocol 59:</strong>
+      <code>SessionStatus.workspace_id</code> is required-nullable in Rust and Swift,
+      <code>Session.workspace_id</code> is removed, <code>REVISION</code>/<code>MIN_REVISION</code>
+      is <code>59</code>, fixtures and <code>server_schema.json</code> match, and
+      <code>release/unreleased/session-status-workspace-id.md</code> documents the upgrade.
     </li>
     <li>
-      <strong>Project:</strong> <code>machine_sessions</code> and <code>session_summary</code> run
-      <code>session_workspace_sql("s")</code> (O(depth) point seeks on <code>workspaces_live_path</code>).
-      Both <code>s_primary</code> and <code>s_helper</code> emit <code>workspace_id: "ws_a"</code>;
-      <code>s_sibling</code> emits <code>"ws_b"</code>.
+      <strong>Met — Indexed SQL rule &amp; write-time normalization:</strong>
+      <code>query_plans.rs</code> verifies both active and dormant arms of
+      <code>machine_sessions</code> hit <code>SEARCH ws USING INDEX workspaces_live_path (path=?)</code>;
+      <code>session_projection.rs</code> verifies zero growing scans on
+      <code>projected_session_summary</code>; <code>machine_state.rs</code> asserts exact
+      <code>SessionStatus</code> equality between <code>machine.state</code> and
+      <code>session.show</code>; <code>admission_lifecycle_tests.rs</code> proves symlink
+      normalization at admission and relocation.
     </li>
     <li>
-      <strong>Render on laptop Desktop:</strong> opening <code>.workspace(peer, ws_a)</code> queries
-      <code>WorkTreeProjection.chatSessions(for: .workspace(peer, ws_a))</code>, which returns
-      <code>[s_primary, s_helper]</code> (Work primary first, own-Work Sessions ahead of unbound/cross-bound,
-      <code>s_sibling</code> excluded). <code>WorkPage</code> opens exactly <code>1</code>
-      <code>observeSession</code> stream (<code>s_primary</code>), <code>0</code> for <code>s_helper</code>
-      or <code>s_sibling</code>, and <code>WorkSessionPane</code> resolves <code>ws_a</code> from
-      <code>presentation.status.value.workspaceId</code> on frame 1.
+      <strong>Met — Desktop Workspace ordering &amp; probe removal:</strong>
+      <code>WorkDesktopNavigationTests</code> and <code>WorkDesktopTests</code> verify exact
+      <code>chatSessions</code> / <code>liveSessions</code>, local primary preference even when a
+      peer sorts first, 1 <code>observeSession</code> open on mount (0 for siblings), live pane
+      removal on move, and clean renders in Dark, Light, and Terracotta.
     </li>
     <li>
-      <strong>Move / retire:</strong> if <code>s_primary</code> relocates or <code>ws_a</code> ends,
-      existing <code>sessions</code> / <code>planning</code> triggers wake <code>Watch::Machine</code>,
-      pushing a fresh <code>MachineState</code> that removes the pane and closes its feed.
+      <strong>Met — No extra store noun:</strong>
+      <code>SqliteStore::session_workspace</code> was never introduced;
+      <code>SessionSummary.workspace_id</code> is projected in the existing pinned savepoint.
     </li>
-  </ol>
+  </ul>
+
+  <h3>Noun inventory</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Noun</th>
+        <th>Where</th>
+        <th>Verdict</th>
+        <th>Distinct behavior / rationale</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>SessionStatus.workspace_id</code></td>
+        <td><code>loopflow-model</code>, <code>SessionContract.swift</code></td>
+        <td><strong>Keep (canonical)</strong></td>
+        <td>Carries physical checkout placement orthogonal to <code>work_id</code> on every MachineState and Session reading.</td>
+      </tr>
+      <tr>
+        <td><code>Session.workspace_id</code></td>
+        <td><code>loopflow-model</code>, <code>SessionContract.swift</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Collapsed into <code>Session.status.workspace_id</code>; avoids two wire homes for one fact.</td>
+      </tr>
+      <tr>
+        <td><code>WorkPage.belongsToPage</code> / <code>observed</code> probe set</td>
+        <td><code>WorkSessionDeckView.swift</code></td>
+        <td><strong>Deleted</strong></td>
+        <td>Temporary client-side discovery workaround from #2422; replaced by exact server membership.</td>
+      </tr>
+      <tr>
+        <td><code>WorkTreeProjection.workSessions(_:)</code>, parallel <code>sessionStatuses</code> / <code>sessionWork</code> maps</td>
+        <td><code>WorkTreeProjection.swift</code></td>
+        <td><strong>Collapsed into <code>SessionIndex</code></strong></td>
+        <td>Single place-indexed lookup (<code>byAddress</code>, <code>byPlace</code>, <code>unbound</code>) serves <code>.work</code>, <code>.workspace</code>, and <code>.session</code>.</td>
+      </tr>
+      <tr>
+        <td><code>session_workspace_sql</code>, <code>normalized_cwd</code>, <code>path_key</code></td>
+        <td><code>loopflow-storage</code></td>
+        <td><strong>Keep (internal)</strong></td>
+        <td>One SQL ancestor-seek rule shared by <code>machine_sessions</code> and <code>summary_query</code>; write-time normalizers keep path keys aligned outside SQLite locks.</td>
+      </tr>
+      <tr>
+        <td><code>SessionWorkspace</code> / <code>ops/session/workspace.rs</code></td>
+        <td><code>loopflow-execution</code> (CLI <code>lf session ls/show</code>)</td>
+        <td><strong>Deferred</strong></td>
+        <td>CLI cards also report missing-on-disk dirs and primary checkouts without a <code>workspaces</code> row; separate medium-cost Task.</td>
+      </tr>
+    </tbody>
+  </table>
 </section>
 
 <section>
-  <h2>Biggest Mismatch &amp; Recommendation</h2>
+  <h2>Biggest Resolved Mismatch (Before vs. After)</h2>
   <p>
-    <strong>Mismatch:</strong> <code>MachineState</code> owns live Workspaces and Session presence, yet
-    leaves Workspace membership off <code>SessionStatus</code>. That forced <code>WorkTreeProjection</code>
-    to return a candidate superset and forced PR #2422 to add a client-side first-reading discovery probe
-    in <code>WorkPage</code> — creating transient sibling feed errors, N mount-time stream opens, revisit
-    focus races, and an over-broad <code>liveSessions(for: .workspace)</code>.
-  </p>
-  <p>
-    <strong>Recommendation:</strong> Move <code>workspace_id</code> onto <code>SessionStatus</code>
-    (deleting <code>Session.workspace_id</code>), derive it once in SQL from
-    <code>agent_sessions.cwd</code> × live <code>workspaces.path</code>, bump server protocol revision
-    <code>58 → 59</code>, enforce write-time path normalization, and delete the Desktop probe completely.
+    At <code>7dd193eb65</code>, <code>MachineState</code> owned live Workspaces and Session
+    presence while leaving <code>workspace_id</code> off <code>SessionStatus</code>. That forced
+    <code>WorkPage</code> to open N speculative <code>observeSession</code> streams and filter
+    panes with <code>belongsToPage</code> after first reading. Moving <code>workspace_id</code>
+    onto <code>SessionStatus</code> via one SQL ancestor-seek deleted the client probe and gave
+    <code>WorkTreeProjection</code> exact place-based indexing from frame 1.
   </p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <p><strong>Existing HEAD:</strong> split wire contract and client-side discovery probe.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/session.rs</span><span class="lf-codeblock-range">:12-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>#[serde(deny_unknown_fields)]</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>pub struct Session {</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    pub status: SessionStatus,</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    pub work_id: Option&lt;WorkId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    pub workspace_id: Option&lt;WorkspaceId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    pub run_id: Option&lt;RunId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    pub run_step_id: Option&lt;RunStepId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    pub ended_at: Option&lt;UnixSeconds&gt;,</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub interactive: bool,</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    pub agent_session_id: Option&lt;AgentSessionId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    pub routed_agent: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    pub actual_agent: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    pub fallback_reason: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    pub viewers: Option&lt;Viewers&gt;,</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    pub usage: TokenUsage,</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td></td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>#[serde(deny_unknown_fields)]</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>pub struct SessionStatus {</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    pub id: LfSessionId,</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    pub title: String,</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    pub state: SessionState,</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    pub availability: Option&lt;SessionAvailability&gt;,</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td></td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
+      <p><strong>Base (<code>7dd193eb65</code>):</strong> split wire contract and client-side discovery probe.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/session.rs</span><span class="lf-codeblock-range">:11-47 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-single">11</td><td>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]</td></tr>
+<tr class="lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-single">12</td><td>#[serde(deny_unknown_fields)]</td></tr>
+<tr class="lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-single">13</td><td>pub struct Session {</td></tr>
+<tr class="lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-single">14</td><td>    pub status: SessionStatus,</td></tr>
+<tr class="lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-single">15</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-single">16</td><td>    pub work_id: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-single">17</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-single">18</td><td>    pub workspace_id: Option&lt;WorkspaceId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-single">19</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-single">20</td><td>    pub run_id: Option&lt;RunId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-single">21</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-single">22</td><td>    pub run_step_id: Option&lt;RunStepId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-single">23</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-single">24</td><td>    pub ended_at: Option&lt;UnixSeconds&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub interactive: bool,</td></tr>
+<tr class="lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-single">26</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-single">27</td><td>    pub agent_session_id: Option&lt;AgentSessionId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-single">28</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-single">29</td><td>    pub routed_agent: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-single">30</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-single">31</td><td>    pub actual_agent: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-single">32</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-single">33</td><td>    pub fallback_reason: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-single">34</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-single">35</td><td>    pub viewers: Option&lt;Viewers&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-single">36</td><td>    pub usage: TokenUsage,</td></tr>
+<tr class="lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-single">37</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-single">38</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-single">39</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
+<tr class="lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-single">40</td><td>#[serde(deny_unknown_fields)]</td></tr>
+<tr class="lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-single">41</td><td>pub struct SessionStatus {</td></tr>
+<tr class="lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-single">42</td><td>    pub id: LfSessionId,</td></tr>
+<tr class="lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-single">43</td><td>    pub title: String,</td></tr>
+<tr class="lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-single">44</td><td>    pub state: SessionState,</td></tr>
+<tr class="lf-code-row" data-old-line="45"><td class="lf-ln lf-ln-single">45</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-single">46</td><td>    pub availability: Option&lt;SessionAvailability&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-single">47</td><td>}</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:954-985</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="954"><td class="lf-ln lf-ln-single">954</td><td>    func chatSessions(for selection: ViewAddress.Place) -&gt; [SessionAddress] {</td></tr>
-<tr class="lf-code-row" data-line="955"><td class="lf-ln lf-ln-single">955</td><td>        let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }</td></tr>
-<tr class="lf-code-row" data-line="956"><td class="lf-ln lf-ln-single">956</td><td>        guard case .work(let id) = selection else { return sessions }</td></tr>
-<tr class="lf-code-row" data-line="957"><td class="lf-ln lf-ln-single">957</td><td>        let preferred = primarySession(for: id) ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }</td></tr>
-<tr class="lf-code-row" data-line="958"><td class="lf-ln lf-ln-single">958</td><td>        guard let preferred else { return sessions }</td></tr>
-<tr class="lf-code-row" data-line="959"><td class="lf-ln lf-ln-single">959</td><td>        return [preferred] + sessions.filter { $0 != preferred }</td></tr>
-<tr class="lf-code-row" data-line="960"><td class="lf-ln lf-ln-single">960</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="961"><td class="lf-ln lf-ln-single">961</td><td></td></tr>
-<tr class="lf-code-row" data-line="962"><td class="lf-ln lf-ln-single">962</td><td>    func sessionStatus(at address: SessionAddress) -&gt; Report&lt;SessionStatus&gt;? {</td></tr>
-<tr class="lf-code-row" data-line="963"><td class="lf-ln lf-ln-single">963</td><td>        sessionStatuses[address]</td></tr>
-<tr class="lf-code-row" data-line="964"><td class="lf-ln lf-ln-single">964</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="965"><td class="lf-ln lf-ln-single">965</td><td></td></tr>
-<tr class="lf-code-row" data-line="966"><td class="lf-ln lf-ln-single">966</td><td>    private func sessionAddresses(for selection: ViewAddress.Place, includingCached: Bool,</td></tr>
-<tr class="lf-code-row" data-line="967"><td class="lf-ln lf-ln-single">967</td><td>                                  where includes: (Report&lt;SessionStatus&gt;) -&gt; Bool) -&gt; [SessionAddress] {</td></tr>
-<tr class="lf-code-row" data-line="968"><td class="lf-ln lf-ln-single">968</td><td>        let reports: [Report&lt;SessionStatus&gt;]</td></tr>
-<tr class="lf-code-row" data-line="969"><td class="lf-ln lf-ln-single">969</td><td>        switch selection {</td></tr>
-<tr class="lf-code-row" data-line="970"><td class="lf-ln lf-ln-single">970</td><td>        case .portfolio: return []</td></tr>
-<tr class="lf-code-row" data-line="971"><td class="lf-ln lf-ln-single">971</td><td>        case .work(let id):</td></tr>
-<tr class="lf-code-row" data-line="972"><td class="lf-ln lf-ln-single">972</td><td>            reports = workSessions(id)</td></tr>
-<tr class="lf-code-row" data-line="973"><td class="lf-ln lf-ln-single">973</td><td>        case .workspace(let machine, _):</td></tr>
-<tr class="lf-code-row" data-line="974"><td class="lf-ln lf-ln-single">974</td><td>            guard let workspace = workspace(selection), includingCached || workspace.cachedAt == nil else { return [] }</td></tr>
-<tr class="lf-code-row" data-line="975"><td class="lf-ln lf-ln-single">975</td><td>            let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions</td></tr>
-<tr class="lf-code-row" data-line="976"><td class="lf-ln lf-ln-single">976</td><td>            reports = candidates.filter { $0.machine == machine }</td></tr>
-<tr class="lf-code-row" data-line="977"><td class="lf-ln lf-ln-single">977</td><td>        case .session:</td></tr>
-<tr class="lf-code-row" data-line="978"><td class="lf-ln lf-ln-single">978</td><td>            reports = session(selection).map { [$0] } ?? []</td></tr>
-<tr class="lf-code-row" data-line="979"><td class="lf-ln lf-ln-single">979</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="980"><td class="lf-ln lf-ln-single">980</td><td>        var seen: Set&lt;SessionAddress&gt; = []</td></tr>
-<tr class="lf-code-row" data-line="981"><td class="lf-ln lf-ln-single">981</td><td>        return reports.filter(includes).compactMap { report in</td></tr>
-<tr class="lf-code-row" data-line="982"><td class="lf-ln lf-ln-single">982</td><td>            let address = SessionAddress(machine: report.machine, id: report.value.id)</td></tr>
-<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>            return seen.insert(address).inserted ? address : nil</td></tr>
-<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>    }</td></tr>
-</tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:188-215</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        let candidates = window.store.projection.chatSessions(for: selection)</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        let panes = candidates.compactMap { address -&gt; WorkSessionPresentation? in</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>            let reading = feeds[address]?.reading</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            guard belongsToPage(reading) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>            return deck.presentation(for: address, reading: reading, in: window.store.projection)</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        let sessions = panes.map(\.address)</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        let mounted = WorkPanes.mounted(in: sessions, keeping: workspace?.open ?? [])</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        let terminals = Set(panes.filter { $0.showsTerminal &amp;&amp; mounted.contains($0.address) }.map(\.address))</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        let composer = window.composer(for: selection)</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        let work = window.store.projection.workID(for: selection)</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>        let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>        let pendingPane = panes.first { $0.address == pendingTerminalFocus }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>        // Only the Session reading identifies its Workspace. Keep it after the probe ends.</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        let observed = if case .workspace = selection {</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>            candidates.filter { feeds[$0]?.reading == nil || mounted.contains($0) }</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        } else { mounted }</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        let sessionNotices = observed.compactMap { address -&gt; SessionNotice? in</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>            guard let reason = feeds[address]?.interruption,</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>                  let session = window.store.projection.wakeableSession(at: address) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>            return SessionNotice(id: address, title: session.title, reason: reason) {</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>                feeds[address]?.attempt += 1</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        let emptySession = sessions.isEmpty &amp;&amp; (checkpoint != nil ||</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>            (composer.hasDraft &amp;&amp; work.map { window.store.projection.children(of: $0).isEmpty } == true))</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>        GeometryReader { geometry in</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:188-230 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>        let candidates = window.store.projection.chatSessions(for: selection)</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td>        let panes = candidates.compactMap { address -&gt; WorkSessionPresentation? in</td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>            let reading = feeds[address]?.reading</td></tr>
+<tr class="lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-single">192</td><td>            guard belongsToPage(reading) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-single">193</td><td>            return deck.presentation(for: address, reading: reading, in: window.store.projection)</td></tr>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>        let sessions = panes.map(\.address)</td></tr>
+<tr class="lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-single">196</td><td>        let mounted = WorkPanes.mounted(in: sessions, keeping: workspace?.open ?? [])</td></tr>
+<tr class="lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-single">197</td><td>        let terminals = Set(panes.filter { $0.showsTerminal &amp;&amp; mounted.contains($0.address) }.map(\.address))</td></tr>
+<tr class="lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-single">198</td><td>        let composer = window.composer(for: selection)</td></tr>
+<tr class="lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-single">199</td><td>        let work = window.store.projection.workID(for: selection)</td></tr>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>        let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>        let pendingPane = panes.first { $0.address == pendingTerminalFocus }</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>        // Only the Session reading identifies its Workspace. Keep it after the probe ends.</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>        let observed = if case .workspace = selection {</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>            candidates.filter { feeds[$0]?.reading == nil || mounted.contains($0) }</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>        } else { mounted }</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>        let sessionNotices = observed.compactMap { address -&gt; SessionNotice? in</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>            guard let reason = feeds[address]?.interruption,</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>                  let session = window.store.projection.wakeableSession(at: address) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>            return SessionNotice(id: address, title: session.title, reason: reason) {</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>                feeds[address]?.attempt += 1</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>        let emptySession = sessions.isEmpty &amp;&amp; (checkpoint != nil ||</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>            (composer.hasDraft &amp;&amp; work.map { window.store.projection.children(of: $0).isEmpty } == true))</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>        GeometryReader { geometry in</td></tr>
+<tr class="lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-single">216</td><td>            canvas(size: geometry.size, panes: panes, emptySession: emptySession,</td></tr>
+<tr class="lf-code-row" data-old-line="217"><td class="lf-ln lf-ln-single">217</td><td>                   checkpoint: checkpoint, sessionNotices: sessionNotices)</td></tr>
+<tr class="lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-single">218</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="219"><td class="lf-ln lf-ln-single">219</td><td>        .background {</td></tr>
+<tr class="lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-single">220</td><td>            ForEach(observed, id: \.self) { address in</td></tr>
+<tr class="lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-single">221</td><td>                let attempt = feeds[address]?.attempt ?? 0</td></tr>
+<tr class="lf-code-row" data-old-line="222"><td class="lf-ln lf-ln-single">222</td><td>                Color.clear.task(id: [attempt, window.store.observationGeneration]) { await read(address) }</td></tr>
+<tr class="lf-code-row" data-old-line="223"><td class="lf-ln lf-ln-single">223</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="224"><td class="lf-ln lf-ln-single">224</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="225"><td class="lf-ln lf-ln-single">225</td><td>        .onChange(of: candidates) { _, current in</td></tr>
+<tr class="lf-code-row" data-old-line="226"><td class="lf-ln lf-ln-single">226</td><td>            let current = Set(current)</td></tr>
+<tr class="lf-code-row" data-old-line="227"><td class="lf-ln lf-ln-single">227</td><td>            feeds = feeds.filter { current.contains($0.key) }</td></tr>
+<tr class="lf-code-row" data-old-line="228"><td class="lf-ln lf-ln-single">228</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="229"><td class="lf-ln lf-ln-single">229</td><td>        .onChange(of: sessions, initial: true) { _, current in</td></tr>
+<tr class="lf-code-row" data-old-line="230"><td class="lf-ln lf-ln-single">230</td><td>            _ = deck.panes(for: selection, sessions: current)</td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <p><strong>Proposed (not yet written):</strong> single owner on <code>SessionStatus</code>, exact O(1) Workspace lookup, zero probes.</p>
-      <pre><code>// Proposed rust/loopflow-model/src/contract/session.rs
-pub struct Session {
-    pub status: SessionStatus, // workspace_id lives once here
-    pub work_id: Option&lt;WorkId&gt;,
-    // workspace_id removed from top-level Session
-    ...
-}
-
-pub struct SessionStatus {
-    pub id: LfSessionId,
-    pub title: String,
-    pub state: SessionState,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub availability: Option&lt;SessionAvailability&gt;,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub workspace_id: Option&lt;WorkspaceId&gt;,
-}</code></pre>
-      <pre><code>// Proposed WorkTreeProjection.swift (exact .workspace lookup + primary preference)
-func chatSessions(for selection: ViewAddress.Place) -&gt; [SessionAddress] {
-    let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
-    let workId: WorkId? = switch selection {
-    case .work(let id): id
-    case .workspace: workspace(selection)?.value.workId
-    case .portfolio, .session: nil
-    }
-    guard let workId else { return sessions }
-    let preferred = primarySession(for: workId).flatMap { sessions.contains($0) ? $0 : nil }
-        ?? sessions.first { sessionWork[$0] == workId &amp;&amp; sessionStatuses[$0]?.cachedAt == nil }
-        ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
-    guard let preferred else { return sessions }
-    return [preferred] + sessions.filter { $0 != preferred }
-}</code></pre>
-      <pre><code>// Proposed WorkSessionDeckView.swift (probe &amp; belongsToPage deleted)
-let panes = candidates.compactMap { address in
-    deck.presentation(for: address, reading: feeds[address]?.reading, in: window.store.projection)
-}
-let mounted = WorkPanes.mounted(in: panes.map(\.address), keeping: workspace?.open ?? [])
-let observed = mounted // identical across .work, .workspace, and .session</code></pre>
+      <p><strong>HEAD (<code>87e4124c17</code>):</strong> one field on <code>SessionStatus</code>, SQL point seeks, zero probes.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/session.rs</span><span class="lf-codeblock-range">:11-47</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>#[serde(deny_unknown_fields)]</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>pub struct Session {</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    pub status: SessionStatus,</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    pub work_id: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    pub run_id: Option&lt;RunId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    pub run_step_id: Option&lt;RunStepId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    pub ended_at: Option&lt;UnixSeconds&gt;,</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    pub interactive: bool,</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub agent_session_id: Option&lt;AgentSessionId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    pub routed_agent: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    pub actual_agent: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    pub fallback_reason: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    pub viewers: Option&lt;Viewers&gt;,</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    pub usage: TokenUsage,</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td></td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>#[serde(deny_unknown_fields)]</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>pub struct SessionStatus {</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    pub id: LfSessionId,</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    pub title: String,</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    pub state: SessionState,</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    pub availability: Option&lt;SessionAvailability&gt;,</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    pub workspace_id: Option&lt;WorkspaceId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>}</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:188-223</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        let sessions = window.store.projection.chatSessions(for: selection)</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        let panes = sessions.compactMap { address in</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>            deck.presentation(for: address, reading: feeds[address]?.reading, in: window.store.projection)</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        let mounted = WorkPanes.mounted(in: sessions, keeping: workspace?.open ?? [])</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        let terminals = Set(panes.filter { $0.showsTerminal &amp;&amp; mounted.contains($0.address) }.map(\.address))</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        let composer = window.composer(for: selection)</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        let work = window.store.projection.workID(for: selection)</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        let pendingPane = panes.first { $0.address == pendingTerminalFocus }</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        let sessionNotices = mounted.compactMap { address -&gt; SessionNotice? in</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            guard let reason = feeds[address]?.interruption,</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                  let session = window.store.projection.wakeableSession(at: address) else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>            return SessionNotice(id: address, title: session.title, reason: reason) {</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                feeds[address]?.attempt += 1</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        let emptySession = sessions.isEmpty &amp;&amp; (checkpoint != nil ||</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>            (composer.hasDraft &amp;&amp; work.map { window.store.projection.children(of: $0).isEmpty } == true))</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        GeometryReader { geometry in</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>            canvas(size: geometry.size, panes: panes, emptySession: emptySession,</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>                   checkpoint: checkpoint, sessionNotices: sessionNotices)</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        .background {</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>            ForEach(mounted, id: \.self) { address in</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                let attempt = feeds[address]?.attempt ?? 0</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                Color.clear.task(id: [attempt, window.store.observationGeneration]) { await read(address) }</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        .onChange(of: sessions, initial: true) { _, current in</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>            let available = Set(current)</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>            feeds = feeds.filter { available.contains($0.key) }</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>            _ = deck.panes(for: selection, sessions: current)</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>            restoreTerminalFocus(in: pendingPane)</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        }</td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
+
+  <h3>Single SQL membership rule &amp; Desktop place index</h3>
+  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:481-497</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -478,6 +478,24 @@ fn available_sql(session: &amp;str, now_param: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="481"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">481</td><td class="lf-sign">+</td><td>// Walk the Session&#39;s directory components so each candidate is an exact</td></tr>
+<tr class="lf-add lf-code-row" data-line="482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">482</td><td class="lf-sign">+</td><td>// lookup in workspaces_live_path, even for a checkout missing from disk.</td></tr>
+<tr class="lf-add lf-code-row" data-line="483"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">483</td><td class="lf-sign">+</td><td>fn session_workspace_sql(session: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="484"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">484</td><td class="lf-sign">+</td><td>    format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="485"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">485</td><td class="lf-sign">+</td><td>        &quot;(WITH RECURSIVE ancestors(path, rest) AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="486"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">486</td><td class="lf-sign">+</td><td>            SELECT &#39;/&#39;, ltrim({session}.cwd, &#39;/&#39;) WHERE substr({session}.cwd, 1, 1) = &#39;/&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="487"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">487</td><td class="lf-sign">+</td><td>            UNION ALL</td></tr>
+<tr class="lf-add lf-code-row" data-line="488"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">488</td><td class="lf-sign">+</td><td>            SELECT rtrim(path, &#39;/&#39;) || &#39;/&#39; || substr(rest, 1, instr(rest || &#39;/&#39;, &#39;/&#39;) - 1),</td></tr>
+<tr class="lf-add lf-code-row" data-line="489"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">489</td><td class="lf-sign">+</td><td>                   ltrim(substr(rest, instr(rest || &#39;/&#39;, &#39;/&#39;) + 1), &#39;/&#39;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="490"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">490</td><td class="lf-sign">+</td><td>            FROM ancestors WHERE rest != &#39;&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="491"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">491</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="492"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">492</td><td class="lf-sign">+</td><td>        SELECT ws.id FROM ancestors</td></tr>
+<tr class="lf-add lf-code-row" data-line="493"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">493</td><td class="lf-sign">+</td><td>        CROSS JOIN workspaces ws INDEXED BY workspaces_live_path</td></tr>
+<tr class="lf-add lf-code-row" data-line="494"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">494</td><td class="lf-sign">+</td><td>        WHERE ws.path=ancestors.path AND ws.ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="495"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">495</td><td class="lf-sign">+</td><td>        ORDER BY length(ws.path) DESC LIMIT 1)&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="496"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">496</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="497"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">497</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="481" data-line="499"><td class="lf-ln lf-ln-old">481</td><td class="lf-ln lf-ln-new">499</td><td class="lf-sign"> </td><td>/// The saved fields Machine state needs from an open Session with no recorded</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="482" data-line="500"><td class="lf-ln lf-ln-old">482</td><td class="lf-ln lf-ln-new">500</td><td class="lf-sign"> </td><td>/// agent exit, or a parked interactive Session whose Work still wants it back.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="483" data-line="501"><td class="lf-ln lf-ln-old">483</td><td class="lf-ln lf-ln-new">501</td><td class="lf-sign"> </td><td>/// Reservations and Sessions with no agent still need a reading.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -486,6 +504,7 @@ pub struct MachineSession {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="486" data-line="504"><td class="lf-ln lf-ln-old">486</td><td class="lf-ln lf-ln-new">504</td><td class="lf-sign"> </td><td>    pub id: LfSessionId,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="487" data-line="505"><td class="lf-ln lf-ln-old">487</td><td class="lf-ln lf-ln-new">505</td><td class="lf-sign"> </td><td>    pub title: String,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="488" data-line="506"><td class="lf-ln lf-ln-old">488</td><td class="lf-ln lf-ln-new">506</td><td class="lf-sign"> </td><td>    pub work: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="489" data-line="508"><td class="lf-ln lf-ln-old">489</td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign"> </td><td>    pub interactive: bool,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="490" data-line="509"><td class="lf-ln lf-ln-old">490</td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign"> </td><td>    pub unviewed: bool,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="491" data-line="510"><td class="lf-ln lf-ln-old">491</td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign"> </td><td>    pub dormant: bool,</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:371-389</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    private struct SessionIndex {</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>        var byAddress: [SessionAddress: (status: Report&lt;SessionStatus&gt;, work: WorkId?)] = [:]</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>        var byPlace: [ViewAddress.Place: [SessionAddress]] = [:]</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        var unbound: [Report&lt;SessionStatus&gt;] = []</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td></td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>        mutating func add(_ status: Report&lt;SessionStatus&gt;, work: WorkId?) {</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>            let address = SessionAddress(machine: status.machine, id: status.value.id)</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>            guard byAddress[address] == nil else { return }</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            byAddress[address] = (status, work)</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            if let work {</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>                byPlace[.work(work), default: []].append(address)</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>                unbound.append(status)</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>            if let id = status.value.workspaceId {</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>                byPlace[.workspace(machineId: status.machine, id: id), default: []].append(address)</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:956-998</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="956"><td class="lf-ln lf-ln-single">956</td><td>    func liveSessions(for selection: ViewAddress.Place) -&gt; [SessionAddress] {</td></tr>
+<tr class="lf-code-row" data-line="957"><td class="lf-ln lf-ln-single">957</td><td>        sessionAddresses(for: selection).filter(hasLiveSession)</td></tr>
+<tr class="lf-code-row" data-line="958"><td class="lf-ln lf-ln-single">958</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="959"><td class="lf-ln lf-ln-single">959</td><td></td></tr>
+<tr class="lf-code-row" data-line="960"><td class="lf-ln lf-ln-single">960</td><td>    func primarySession(for id: WorkId, among candidates: [SessionAddress]? = nil) -&gt; SessionAddress? {</td></tr>
+<tr class="lf-code-row" data-line="961"><td class="lf-ln lf-ln-single">961</td><td>        for report in states[id] ?? [] where report.cachedAt == nil {</td></tr>
+<tr class="lf-code-row" data-line="962"><td class="lf-ln lf-ln-single">962</td><td>            guard let primary = report.value.primarySessionId else { continue }</td></tr>
+<tr class="lf-code-row" data-line="963"><td class="lf-ln lf-ln-single">963</td><td>            let address = SessionAddress(machine: report.machine, id: primary)</td></tr>
+<tr class="lf-code-row" data-line="964"><td class="lf-ln lf-ln-single">964</td><td>            if let candidates, !candidates.contains(address) { continue }</td></tr>
+<tr class="lf-code-row" data-line="965"><td class="lf-ln lf-ln-single">965</td><td>            if work(for: address) == id { return address }</td></tr>
+<tr class="lf-code-row" data-line="966"><td class="lf-ln lf-ln-single">966</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="967"><td class="lf-ln lf-ln-single">967</td><td>        return nil</td></tr>
+<tr class="lf-code-row" data-line="968"><td class="lf-ln lf-ln-single">968</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="969"><td class="lf-ln lf-ln-single">969</td><td></td></tr>
+<tr class="lf-code-row" data-line="970"><td class="lf-ln lf-ln-single">970</td><td>    func chatSessions(for selection: ViewAddress.Place) -&gt; [SessionAddress] {</td></tr>
+<tr class="lf-code-row" data-line="971"><td class="lf-ln lf-ln-single">971</td><td>        let sessions = sessionAddresses(for: selection)</td></tr>
+<tr class="lf-code-row" data-line="972"><td class="lf-ln lf-ln-single">972</td><td>        guard sessions.count &gt; 1, let id = workID(for: selection) else { return sessions }</td></tr>
+<tr class="lf-code-row" data-line="973"><td class="lf-ln lf-ln-single">973</td><td>        let preferred = primarySession(for: id, among: sessions)</td></tr>
+<tr class="lf-code-row" data-line="974"><td class="lf-ln lf-ln-single">974</td><td>            ?? sessions.first { sessionStatus(at: $0)?.cachedAt == nil }</td></tr>
+<tr class="lf-code-row" data-line="975"><td class="lf-ln lf-ln-single">975</td><td>        guard let preferred, preferred != sessions.first else { return sessions }</td></tr>
+<tr class="lf-code-row" data-line="976"><td class="lf-ln lf-ln-single">976</td><td>        return [preferred] + sessions.filter { $0 != preferred }</td></tr>
+<tr class="lf-code-row" data-line="977"><td class="lf-ln lf-ln-single">977</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="978"><td class="lf-ln lf-ln-single">978</td><td></td></tr>
+<tr class="lf-code-row" data-line="979"><td class="lf-ln lf-ln-single">979</td><td>    func sessionStatus(at address: SessionAddress) -&gt; Report&lt;SessionStatus&gt;? {</td></tr>
+<tr class="lf-code-row" data-line="980"><td class="lf-ln lf-ln-single">980</td><td>        sessionIndex.byAddress[address]?.status</td></tr>
+<tr class="lf-code-row" data-line="981"><td class="lf-ln lf-ln-single">981</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="982"><td class="lf-ln lf-ln-single">982</td><td></td></tr>
+<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>    private func sessionAddresses(for selection: ViewAddress.Place) -&gt; [SessionAddress] {</td></tr>
+<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>        switch selection {</td></tr>
+<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>        case .portfolio: return []</td></tr>
+<tr class="lf-code-row" data-line="986"><td class="lf-ln lf-ln-single">986</td><td>        case .session(let machine, let id):</td></tr>
+<tr class="lf-code-row" data-line="987"><td class="lf-ln lf-ln-single">987</td><td>            let address = SessionAddress(machine: machine, id: id)</td></tr>
+<tr class="lf-code-row" data-line="988"><td class="lf-ln lf-ln-single">988</td><td>            return sessionStatus(at: address) == nil ? [] : [address]</td></tr>
+<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>        case .work:</td></tr>
+<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>            return sessionIndex.byPlace[selection] ?? []</td></tr>
+<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>        case .workspace:</td></tr>
+<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>            guard let workspace = workspace(selection) else { return [] }</td></tr>
+<tr class="lf-code-row" data-line="993"><td class="lf-ln lf-ln-single">993</td><td>            let members = sessionIndex.byPlace[selection] ?? []</td></tr>
+<tr class="lf-code-row" data-line="994"><td class="lf-ln lf-ln-single">994</td><td>            return members.sorted {</td></tr>
+<tr class="lf-code-row" data-line="995"><td class="lf-ln lf-ln-single">995</td><td>                work(for: $0) == workspace.value.workId &amp;&amp; work(for: $1) != workspace.value.workId</td></tr>
+<tr class="lf-code-row" data-line="996"><td class="lf-ln lf-ln-single">996</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="997"><td class="lf-ln lf-ln-single">997</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="998"><td class="lf-ln lf-ln-single">998</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+  <h3>Rendered Workspace page</h3>
+  <p>
+    Workspace page at <code>HEAD</code> showing the Workspace’s own conversation beside the
+    Workspace Brief with no sibling feed notices (verified across Loopflow Dark, Light, and
+    Terracotta):
+  </p>
+  <img width="2880" height="1800" data-lf-src="screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png"  alt="Desktop Workspace page in Loopflow Dark showing own conversation beside Workspace Brief">
 </section>
 
 <section>
-  <h2>Findings &amp; Plan Updates</h2>
+  <h2>Deferred Findings &amp; Notes</h2>
   <p>
-    Findings 1–4 are applied directly to <code>.lf/scratch/plan.md</code> before implementation.
-    Finding 5 and Notes stay in <code>## Deferred findings</code> for <code>ship-review</code>.
+    No blocking mismatches remain in 8511c3. Two separate-outcome follow-ups and three accepted
+    trade-offs are recorded under <code>## Deferred findings</code> in
+    <code>.lf/scratch/plan.md</code> for <code>ship-review</code>.
   </p>
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Protocol revision 58 → 59 missing for breaking wire change (This work · Irreversible)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Desktop checkouts(for:) &amp; chatActions still gate on workID instead of SessionStatus.workspaceId (Separate outcome · low cost)</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <strong>Scope:</strong> <em>This work</em>. <strong>Why irreversible:</strong> both Rust
-      (<code>#[serde(deny_unknown_fields)]</code>) and Swift (<code>contractFields</code>) reject unknown
-      or missing keys on <code>SessionStatus</code> and <code>Session</code>.
+      <strong>Scope:</strong> <em>Separate outcome</em> (small Desktop follow-up unlocked by
+      8511c3; pre-existing behavior, does not block 8511c3’s outcome).
     </p>
     <p>
-      <code>plan.md</code> changed <code>SessionStatus</code> and <code>Session</code> without bumping
-      server protocol revision <code>58 → 59</code>. On a laptop + always-on peer Machine, an upgraded
-      Desktop connecting to an un-upgraded peer server would pass the rev 58 handshake and then fail
-      mid-stream with raw JSON decode errors instead of reporting <code>incompatible</code> at handshake.
+      Now that <code>SessionStatus.workspaceId</code> is available on frame 1, two Desktop helpers
+      still derive a Session’s checkout through <code>workID(for:)</code> instead of its
+      <code>workspaceId</code>:
     </p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/wire.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/wire.rs</span><span class="lf-codeblock-range">:21-28</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td></td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>/// Revision 58 uses repository and Work IDs for memory and nullable Machine labels.</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>pub const REVISION: u32 = 58;</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>pub const MIN_REVISION: u32 = 58;</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>pub fn compatible_revision(revision: u32, min_revision: u32) -&gt; Option&lt;u32&gt; {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    let selected = REVISION.min(revision);</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    (selected &gt;= MIN_REVISION &amp;&amp; selected &gt;= min_revision).then_some(selected)</td></tr>
+    <ul>
+      <li>
+        <code>WorkTreeProjection.checkouts(for: .session)</code> returns <code>[]</code> for an
+        unbound Session sitting inside a live Workspace, keeping Files and Shell dock unavailable.
+      </li>
+      <li>
+        <code>WorkSessionPane.chatActions</code> computes <code>let files = work.flatMap(checkoutFiles)</code>,
+        leaving <code>@file</code> completion, <code>readPage</code>, and <code>openPage</code>
+        disabled on unbound Workspace/Session pages even when <code>self.checkout</code> is live.
+        In addition, on a bound Workspace page showing a cross-bound or unbound Session,
+        <code>WorkSessionPane.forkTurn</code> passes <code>work</code> (the Workspace’s Work)
+        whereas <code>transcriptKey</code> and <code>readTurnDiffs</code> pass
+        <code>key.task</code> (the Session’s own Work).
+      </li>
+    </ul>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkCompanionStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkCompanionStore.swift</span><span class="lf-codeblock-range">:28-41</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>extension WorkTreeProjection {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    func checkouts(for place: ViewAddress.Place) -&gt; [WorkspaceAddress] {</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        if case .workspace(let machine, let id) = place {</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            guard let report = workspace(place), report.value.endedAt == nil else { return [] }</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            return [.init(workspace: id, machine: machine)]</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        guard let work = workID(for: place) else { return [] }</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        return (states[work] ?? []).flatMap { report in</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>            report.value.workspaces.filter { $0.endedAt == nil }.map {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>                WorkspaceAddress(workspace: $0.id, machine: report.machine)</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>}</td></tr>
 </tbody></table></div></div>
-    <p>
-      <strong>Applied to plan:</strong> bump <code>REVISION</code> / <code>MIN_REVISION</code> to
-      <code>59</code> in <code>wire.rs</code> and <code>ServerProtocol.swift</code>, update
-      <code>hello.json</code> / <code>welcome.json</code> / <code>status.json</code> +
-      <code>server_schema.json</code>, and add <code>release/unreleased/session-status-workspace-id.md</code>.
-    </p>
-    <div data-choice="q1" data-label="1. Wire placement &amp; protocol rev 59">
-      <button data-value="1a">1a. Move workspace_id onto SessionStatus, delete Session.workspace_id, bump protocol 58 → 59 (Recommended)</button>
-      <button data-value="1b">1b. Keep top-level Session.workspace_id duplicated alongside SessionStatus.workspace_id (still requires rev 59)</button>
-    </div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:787-801</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="787"><td class="lf-ln lf-ln-single">787</td><td>    private func forkTurn(afterOID: String) async throws -&gt; TurnFork {</td></tr>
+<tr class="lf-code-row" data-line="788"><td class="lf-ln lf-ln-single">788</td><td>        try await deck.query.forkTurn(session: address.id, task: work?.rawValue, machine: nil, afterOID: afterOID)</td></tr>
+<tr class="lf-code-row" data-line="789"><td class="lf-ln lf-ln-single">789</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="790"><td class="lf-ln lf-ln-single">790</td><td></td></tr>
+<tr class="lf-code-row" data-line="791"><td class="lf-ln lf-ln-single">791</td><td>    private var checkout: Workspace? {</td></tr>
+<tr class="lf-code-row" data-line="792"><td class="lf-ln lf-ln-single">792</td><td>        window.store.activeCheckout(machine: address.machine, workspace: presentation.status.value.workspaceId)</td></tr>
+<tr class="lf-code-row" data-line="793"><td class="lf-ln lf-ln-single">793</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="794"><td class="lf-ln lf-ln-single">794</td><td></td></tr>
+<tr class="lf-code-row" data-line="795"><td class="lf-ln lf-ln-single">795</td><td>    private func checkoutFiles(_ work: WorkId) -&gt; WorkspaceAddress? {</td></tr>
+<tr class="lf-code-row" data-line="796"><td class="lf-ln lf-ln-single">796</td><td>        if let checkout, checkout.workId == work {</td></tr>
+<tr class="lf-code-row" data-line="797"><td class="lf-ln lf-ln-single">797</td><td>            return WorkspaceAddress(workspace: checkout.id, machine: address.machine)</td></tr>
+<tr class="lf-code-row" data-line="798"><td class="lf-ln lf-ln-single">798</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="799"><td class="lf-ln lf-ln-single">799</td><td>        let choices = window.store.projection.checkouts(for: .work(work)).filter { $0.machine == address.machine }</td></tr>
+<tr class="lf-code-row" data-line="800"><td class="lf-ln lf-ln-single">800</td><td>        return choices.count == 1 ? choices.first : nil</td></tr>
+<tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>    }</td></tr>
+</tbody></table></div></div>
   </div>
-  <div data-choice="f1" data-label="1. Protocol revision 58 → 59 missing for breaking wire change (This work · Irreversible)">
+  <div data-choice="f1" data-label="1. Desktop checkouts(for:) &amp; chatActions still gate on workID instead of SessionStatus.workspaceId (Separate outcome · low cost)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1491,159 +1703,21 @@ let observed = mounted // identical across .work, .workspace, and .session</code
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Uncanonicalized Session cwd and trailing-slash Workspace paths break SQL lookup (This work)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p>
-      <strong>Scope:</strong> <em>This work</em>. <code>plan.md</code> treated canonicalization as an
-      optional Pass 1 check while joining <code>ON w.path = prefix</code>. In HEAD,
-      <code>ops/workspace.rs</code> canonicalizes <code>workspaces.path</code> (e.g.
-      <code>/private/var/…</code>), whereas <code>session.rs::conversation</code>,
-      <code>capture.rs::record_row</code>, <code>relocate_session</code>, and
-      <code>reopen_moved_session</code> save raw <code>cwd</code> (e.g. <code>/var/…</code> or trailing
-      slashes). Also, repeated slashes (<code>//</code>) break the plan’s <code>instr(rest, '/')</code> split,
-      and <code>w.path</code> cannot be wrapped in <code>rtrim()</code> without defeating
-      <code>workspaces_live_path</code> index seeks.
-    </p>
-    <p>
-      <strong>Applied to plan:</strong> normalize paths outside the SQLite lock with
-      <code>canonicalize_with_missing_tail</code> (falling back to stripping trailing slashes for
-      synthetic test paths) at Session creation/relocation and Workspace reservation boundaries, and use
-      <code>ltrim(rtrim(cwd, '/'), '/')</code> + <code>ltrim(substr(…), '/')</code> in
-      <code>session_workspace_sql</code> so repeated slashes collapse cleanly while preserving
-      <code>SEARCH w USING INDEX workspaces_live_path (path=?)</code>.
-    </p>
-  </div>
-  <div data-choice="f2" data-label="2. Uncanonicalized Session cwd and trailing-slash Workspace paths break SQL lookup (This work)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Workspace page Session ordering &amp; primary preference in WorkTreeProjection (This work)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p>
-      <strong>Scope:</strong> <em>This work</em>. <code>WorkTreeProjection.init</code> loops
-      <code>body.unboundSessions</code> <em>before</em> <code>body.works</code>, and
-      <code>chatSessions(for:)</code> currently prefers <code>primarySession(for:)</code> only for
-      <code>.work(id)</code>. Indexing in loop order would mount an unbound helper Session ahead of the
-      Work’s own primary conversation when opening a bound Workspace page. Also,
-      <code>WorkFixtureTransport.swift:1124</code> (<code>moveWorkspace</code>) reads
-      <code>$0.workspaceId</code> and was missing from the plan’s file list.
-    </p>
-    <p>
-      <strong>Applied to plan:</strong> order own-Work Sessions ahead of cross-bound/unbound Sessions on
-      <code>.workspace</code> pages, promote <code>primarySession(for: workId)</code> to index 0 when it
-      sits in that Workspace, and update <code>WorkFixtureTransport.swift:1124</code>.
-    </p>
-  </div>
-  <div data-choice="f3" data-label="3. Workspace page Session ordering &amp; primary preference in WorkTreeProjection (This work)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Collapse SqliteStore::session_workspace into SessionSummary.workspace_id (This work)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p>
-      <strong>Scope:</strong> <em>This work</em>. <code>plan.md</code> added a standalone
-      <code>SqliteStore::session_workspace(&amp;self, id)</code> called after
-      <code>session_projection::session_summary</code> in <code>ops::session::session_get</code>.
-      In <code>Read::SessionShow</code> subscriptions (<code>read.rs:1559</code>), <code>session_get</code>
-      runs without an enclosing <code>read_snapshot()</code>, so a second store call takes a second lock and
-      can observe a different snapshot from <code>summary</code>.
-    </p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:1981-2025</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1981"><td class="lf-ln lf-ln-single">1981</td><td>/// current provider thread, linked Run step, recorded end, viewers and usage.</td></tr>
-<tr class="lf-code-row" data-line="1982"><td class="lf-ln lf-ln-single">1982</td><td>pub fn session_get(</td></tr>
-<tr class="lf-code-row" data-line="1983"><td class="lf-ln lf-ln-single">1983</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-code-row" data-line="1984"><td class="lf-ln lf-ln-single">1984</td><td>    id: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="1985"><td class="lf-ln lf-ln-single">1985</td><td>    terminals: Option&lt;&amp;crate::transport::registry::Registry&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1986"><td class="lf-ln lf-ln-single">1986</td><td>) -&gt; Result&lt;Option&lt;loopflow_model::contract::Session&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1987"><td class="lf-ln lf-ln-single">1987</td><td>    let now = loopflow_storage::rows::now_unix();</td></tr>
-<tr class="lf-code-row" data-line="1988"><td class="lf-ln lf-ln-single">1988</td><td>    let Some(summary) = session_projection::session_summary(store, id, now)? else {</td></tr>
-<tr class="lf-code-row" data-line="1989"><td class="lf-ln lf-ln-single">1989</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="1990"><td class="lf-ln lf-ln-single">1990</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1991"><td class="lf-ln lf-ln-single">1991</td><td>    let root = crate::git::worktree_root(&amp;summary.cwd).unwrap_or_else(|_| summary.cwd.clone());</td></tr>
-<tr class="lf-code-row" data-line="1992"><td class="lf-ln lf-ln-single">1992</td><td>    let workspace_id = store.workspace_at(&amp;root)?.map(|workspace| workspace.id);</td></tr>
-<tr class="lf-code-row" data-line="1993"><td class="lf-ln lf-ln-single">1993</td><td>    let (run_id, run_step_id) = store</td></tr>
-<tr class="lf-code-row" data-line="1994"><td class="lf-ln lf-ln-single">1994</td><td>        .session_run_step(&amp;summary.id)?</td></tr>
-<tr class="lf-code-row" data-line="1995"><td class="lf-ln lf-ln-single">1995</td><td>        .map(|(run, step)| (Some(run), Some(step)))</td></tr>
-<tr class="lf-code-row" data-line="1996"><td class="lf-ln lf-ln-single">1996</td><td>        .unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="1997"><td class="lf-ln lf-ln-single">1997</td><td>    let viewers = terminals</td></tr>
-<tr class="lf-code-row" data-line="1998"><td class="lf-ln lf-ln-single">1998</td><td>        .map(|registry| registry.viewers(&amp;summary.id))</td></tr>
-<tr class="lf-code-row" data-line="1999"><td class="lf-ln lf-ln-single">1999</td><td>        .transpose()?</td></tr>
-<tr class="lf-code-row" data-line="2000"><td class="lf-ln lf-ln-single">2000</td><td>        .flatten();</td></tr>
-<tr class="lf-code-row" data-line="2001"><td class="lf-ln lf-ln-single">2001</td><td>    Ok(Some(loopflow_model::contract::Session {</td></tr>
-<tr class="lf-code-row" data-line="2002"><td class="lf-ln lf-ln-single">2002</td><td>        status: loopflow_model::contract::SessionStatus {</td></tr>
-<tr class="lf-code-row" data-line="2003"><td class="lf-ln lf-ln-single">2003</td><td>            id: summary.id.clone(),</td></tr>
-<tr class="lf-code-row" data-line="2004"><td class="lf-ln lf-ln-single">2004</td><td>            title: summary.title.clone(),</td></tr>
-<tr class="lf-code-row" data-line="2005"><td class="lf-ln lf-ln-single">2005</td><td>            state: session_state(&amp;summary),</td></tr>
-<tr class="lf-code-row" data-line="2006"><td class="lf-ln lf-ln-single">2006</td><td>            availability: session_availability(&amp;summary),</td></tr>
-<tr class="lf-code-row" data-line="2007"><td class="lf-ln lf-ln-single">2007</td><td>        },</td></tr>
-<tr class="lf-code-row" data-line="2008"><td class="lf-ln lf-ln-single">2008</td><td>        work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),</td></tr>
-<tr class="lf-code-row" data-line="2009"><td class="lf-ln lf-ln-single">2009</td><td>        workspace_id,</td></tr>
-<tr class="lf-code-row" data-line="2010"><td class="lf-ln lf-ln-single">2010</td><td>        run_id,</td></tr>
-<tr class="lf-code-row" data-line="2011"><td class="lf-ln lf-ln-single">2011</td><td>        run_step_id,</td></tr>
-<tr class="lf-code-row" data-line="2012"><td class="lf-ln lf-ln-single">2012</td><td>        ended_at: recorded_end(&amp;summary).map(loopflow_model::contract::UnixSeconds),</td></tr>
-<tr class="lf-code-row" data-line="2013"><td class="lf-ln lf-ln-single">2013</td><td>        interactive: summary.interactive,</td></tr>
-<tr class="lf-code-row" data-line="2014"><td class="lf-ln lf-ln-single">2014</td><td>        agent_session_id: store.session_thread(&amp;summary.id)?,</td></tr>
-<tr class="lf-code-row" data-line="2015"><td class="lf-ln lf-ln-single">2015</td><td>        routed_agent: summary.routed_agent,</td></tr>
-<tr class="lf-code-row" data-line="2016"><td class="lf-ln lf-ln-single">2016</td><td>        actual_agent: summary.provider,</td></tr>
-<tr class="lf-code-row" data-line="2017"><td class="lf-ln lf-ln-single">2017</td><td>        fallback_reason: summary.fallback_reason,</td></tr>
-<tr class="lf-code-row" data-line="2018"><td class="lf-ln lf-ln-single">2018</td><td>        viewers,</td></tr>
-<tr class="lf-code-row" data-line="2019"><td class="lf-ln lf-ln-single">2019</td><td>        usage: store.session_usage(&amp;summary.id)?,</td></tr>
-<tr class="lf-code-row" data-line="2020"><td class="lf-ln lf-ln-single">2020</td><td>    }))</td></tr>
-<tr class="lf-code-row" data-line="2021"><td class="lf-ln lf-ln-single">2021</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="2022"><td class="lf-ln lf-ln-single">2022</td><td></td></tr>
-<tr class="lf-code-row" data-line="2023"><td class="lf-ln lf-ln-single">2023</td><td>fn session_work_id(</td></tr>
-<tr class="lf-code-row" data-line="2024"><td class="lf-ln lf-ln-single">2024</td><td>    task: Option&lt;&amp;loopflow_model::durable::TaskId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="2025"><td class="lf-ln lf-ln-single">2025</td><td>    wave: Option&lt;&amp;loopflow_model::id::WaveId&gt;,</td></tr>
-</tbody></table></div></div>
-    <p>
-      <strong>Applied to plan:</strong> delete the standalone <code>SqliteStore::session_workspace</code>
-      noun and project <code>workspace_id: Option&lt;WorkspaceId&gt;</code> directly on
-      <code>SessionSummary</code> via <code>session_workspace_sql("s")</code> inside the existing pinned
-      savepoint.
-    </p>
-  </div>
-  <div data-choice="f4" data-label="4. Collapse SqliteStore::session_workspace into SessionSummary.workspace_id (This work)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)</span>
+    <span class="lf-decision-title">2. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <strong>Scope:</strong> <em>Separate outcome</em> (1 focused Task; touches CLI JSON contract for
-      <code>lf session ls</code> / <code>lf session show</code>). <code>ops/session/workspace.rs</code>
-      still computes <code>SessionWorkspace { machine_id, worktree, task_id, unavailable }</code> via
-      <code>git::worktree_root</code> and <code>task_checkout_paths()</code> because CLI list/show also
-      report missing-on-disk directories and primary checkouts with no <code>workspaces</code> row.
-      Explicitly out of scope for 8511c3; recorded under <code>## Deferred findings</code>.
+      <strong>Scope:</strong> <em>Separate outcome</em> (touches CLI JSON contract for
+      <code>lf session ls</code> / <code>lf session show</code>).
+      <code>rust/loopflow-execution/src/ops/session/workspace.rs</code> still computes
+      <code>SessionWorkspace { machine_id, worktree, task_id, unavailable }</code> via
+      <code>git::worktree_root</code> and <code>task_checkout_paths()</code> because CLI cards also
+      distinguish missing-on-disk directories and primary checkouts without a
+      <code>workspaces</code> row.
     </p>
   </div>
-  <div data-choice="f5" data-label="5. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)">
+  <div data-choice="f2" data-label="2. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1654,22 +1728,28 @@ let observed = mounted // identical across .work, .workspace, and .session</code
   <h3>Notes (speculative / accepted trade-offs)</h3>
   <ul>
     <li>
-      <strong>Pre-existing uncanonicalized rows:</strong> an already-open Session recorded before this PR
-      through a macOS symlink (e.g. <code>/var/…</code> while its Workspace is <code>/private/var/…</code>)
-      will report <code>workspace_id: null</code> until restarted or relocated. Managed Workspaces under
-      <code>~/.lf/workspaces</code> are unaffected. No schema migration is warranted unless observed in
-      real use.
+      <strong>Pre-existing uncanonicalized Session rows:</strong> an already-open Session recorded
+      before this PR through a macOS symlink (e.g. <code>/var/…</code> while its Workspace is
+      <code>/private/var/…</code>) reports <code>workspace_id: null</code> until restarted or
+      relocated. Managed checkouts under <code>~/.lf/workspaces/</code> are unaffected; no backfill
+      migration unless seen in real use.
     </li>
     <li>
-      <strong>Unregistered nested git repos:</strong> a <code>cwd</code> inside a nested git repo beneath
-      a live Workspace now maps to the enclosing Workspace rather than <code>null</code> (divergence from
-      the old <code>git::worktree_root</code> rule; matches how submodules or scratch repos inside a Task
-      checkout actually belong to that Workspace).
+      <strong>Unregistered nested Git repositories:</strong> a <code>cwd</code> inside a nested Git
+      repo beneath a live Workspace now maps to the enclosing Workspace rather than
+      <code>null</code>, matching how submodules or scratch repos inside a Task checkout belong to
+      that Workspace.
+    </li>
+    <li>
+      <strong>Cached Machine primary ordering:</strong> when a Machine is disconnected
+      (<code>cachedAt != nil</code>), <code>primarySession(for:among:)</code> returns
+      <code>nil</code>, so a cached Workspace page preserves own-Work-first ordering without
+      promoting the Work’s primary to index 0 — matching existing <code>.work</code> page behavior.
     </li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8511c3"},"steer":{"kind":"work","work_id":"8511c392-7b0e-88aa-9f85-a5306c667700"},"operations":[],"images":[],"base":"7dd193eb65018186ba2faa659ec02b3da3714d4b","head":"7dd193eb65","path":".lf/scratch/concept-review.html","build_id":"f7dfef7fe6fb0095","controls":[{"kind":"choice","id":"q1","label":"1. Wire placement & protocol rev 59","reference":"`.lf/scratch/concept-review.html` § 1. Wire placement & protocol rev 59: ","options":[{"value":"1a","label":"1a. Move workspace_id onto SessionStatus, delete Session.workspace_id, bump protocol 58 → 59 (Recommended)","reply":"1a"},{"value":"1b","label":"1b. Keep top-level Session.workspace_id duplicated alongside SessionStatus.workspace_id (still requires rev 59)","reply":"1b"}]},{"kind":"choice","id":"f1","label":"1. Protocol revision 58 → 59 missing for breaking wire change (This work · Irreversible)","reference":"`.lf/scratch/concept-review.html` § 1. Protocol revision 58 → 59 missing for breaking wire change (This work · Irreversible): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Uncanonicalized Session cwd and trailing-slash Workspace paths break SQL lookup (This work)","reference":"`.lf/scratch/concept-review.html` § 2. Uncanonicalized Session cwd and trailing-slash Workspace paths break SQL lookup (This work): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Workspace page Session ordering & primary preference in WorkTreeProjection (This work)","reference":"`.lf/scratch/concept-review.html` § 3. Workspace page Session ordering & primary preference in WorkTreeProjection (This work): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Collapse SqliteStore::session_workspace into SessionSummary.workspace_id (This work)","reference":"`.lf/scratch/concept-review.html` § 4. Collapse SqliteStore::session_workspace into SessionSummary.workspace_id (This work): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)","reference":"`.lf/scratch/concept-review.html` § 5. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8511c3"},"steer":{"kind":"work","work_id":"8511c392-7b0e-88aa-9f85-a5306c667700"},"operations":[],"images":[{"src":"screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png","sha256":"7dac632574545735a1b270e6ef5cc8f80907f0b19cb7ba412feb6b869d29229b","width":2880,"height":1800,"mime":"image/png"}],"base":"7dd193eb65","head":"87e4124c17","path":".lf/scratch/concept-review.html","build_id":"86988e2be3d28b2f","controls":[{"kind":"choice","id":"f1","label":"1. Desktop checkouts(for:) & chatActions still gate on workID instead of SessionStatus.workspaceId (Separate outcome · low cost)","reference":"`.lf/scratch/concept-review.html` § 1. Desktop checkouts(for:) & chatActions still gate on workID instead of SessionStatus.workspaceId (Separate outcome · low cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost)","reference":"`.lf/scratch/concept-review.html` § 2. Legacy CLI Session → Workspace resolver remains separate (Separate outcome · medium cost): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
 <script>
 (function () {
   "use strict";

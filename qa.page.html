@@ -1,0 +1,15 @@
+<h1>QA — Workspace membership on SessionStatus</h1>
+<h2>Walked</h2>
+<ul>
+<li>Private LF_HOME, real debug <code>lf</code> server, <code>machine.state</code> subscription (<code>.lf/scratch/subscribe.py</code>): Session in checkout reports its <code>workspace_id</code>; sibling checkout reports null; after moving the second Session into the Workspace both report it; after Workspace retirement both clear to null. Server and subscription exited.</li>
+<li>Workspace page screenshots in Loopflow Dark, Light and Terracotta (earlier pass): own conversation beside Brief, no sibling notices.</li>
+</ul>
+<h3>Transcript</h3>
+<pre>{'inside': 'ws_…01', 'outside': None}
+{'inside': 'ws_…01', 'outside': 'ws_…01'}
+{'inside': None, 'outside': None}</pre>
+<h2>Fixes</h2><p>None needed this pass.</p>
+<h2>Not reached</h2>
+<ul><li>Full Swift/Rust suites (left to gate/CI); live-window click-through (headless run, no display).</li>
+<li>Sessions opened before this change through macOS symlink paths read null until restarted.</li></ul>
+<h2>Still broken</h2><p>Nothing found.</p>

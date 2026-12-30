@@ -67,9 +67,11 @@ but drops to 4.23:1 on raised controls.
 App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
 ```
 
-On plain surfaces, errors name the ink and group matching colors, as in
-`on stage, background, surface` in Loopflow Light. Link text needs 4.5:1
-contrast on the desk and both stages.
+Errors for plain surfaces, links, selected rows, inset grounds (`code well`
+and `request tint`), and selected diff lines name the ink and group surfaces
+that share a color in surface order, as in `on stage, background, surface` in
+Loopflow Light. Link text needs 4.5:1 contrast on the desk and both stages,
+and tertiary text needs 4.5:1 on `code well` and `request tint`.
 
 ## Derived app roles
 
@@ -97,10 +99,11 @@ Under **Selection**, edit **Row selection tint** (`loopflow-selection-fill`)
 and **Row selection opacity** (`loopflow-selection-opacity`). The tint defaults
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 
-Loopflow checks the blended color on the desk, both stages, `loopflow-surface`
-(bordered rows and pickers) and `loopflow-background` (sheets and the Choose
-Theme preview). Primary and secondary text need 4.5:1 contrast. Status icons
-and the keyboard focus ring (`loopflow-accent-ink`) need 3:1.
+Loopflow checks the blended color on the desk, both stages,
+`loopflow-background` (sheets and the Choose Theme preview), and
+`loopflow-surface` (bordered rows and pickers). Primary and secondary text
+need 4.5:1 contrast. Each status ink (`warning ink`, `error ink`, `success
+ink`) and the keyboard focus ring (`loopflow-accent-ink`) need 3:1.
 
 Loopflow uses the row tint and opacity to derive missing app backgrounds,
 text, status colors and focus ink. This import passes on Desktop and Mobile
@@ -116,7 +119,7 @@ Adding `loopflow-accent-ink = #acb2ba` makes the focus ring too faint on
 bordered rows. Choose a lighter ink or omit the key to let Loopflow derive it.
 
 ```text
-App selected row focus ring requires 3.0:1 contrast (#ACB2BA on #5E5E69).
+App selected row focus ring on surface requires 3.0:1 contrast (#ACB2BA on #5E5E69).
 ```
 
 With the default tint, derived colors can keep rows readable through 45%
@@ -126,10 +129,11 @@ contrast falls short.
 
 Explicit `loopflow-` colors stay fixed. In Loopflow Dark, raising opacity to
 18% keeps the desk and stage readable but drops secondary text on bordered rows
-to 4.32:1. Desktop disables **Apply** and reports each failing blend once.
+to 4.32:1. Desktop disables **Apply** and reports each failing blend once,
+listing every surface that shares it.
 
 ```text
-App selected row secondary text requires 4.5:1 contrast (#C9C6C1 on #555657).
+App selected row secondary text on surface requires 4.5:1 contrast (#C9C6C1 on #555657).
 ```
 
 ### Text selection
@@ -218,7 +222,9 @@ tint with 24% `loopflow-accent-ink` and switches line numbers and markers
 from `loopflow-text-secondary` to `loopflow-text`.
 
 Both inks need 4.5:1 contrast on each diff fill. Body text also needs 4.5:1
-on the note tint over the focused stage, unfocused stage, and code well.
+on the note tint (reported as `selected diff line text`) over `stage`,
+`unfocused stage`, and `code well`, merging matching blends into one error
+(such as `on stage, unfocused stage` when stage and desk share a color).
 Import adjusts midtone backgrounds to keep derived colors readable. If
 explicit colors fail, the editor names the failing pair and disables **Apply**.
 

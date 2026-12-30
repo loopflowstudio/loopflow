@@ -142,10 +142,7 @@ final class AppearanceStore {
     }
     var canDelete: Bool { currentLibrary[selectedName, from: .personal] != nil }
     var deleteRevertsToBuiltin: Bool { canDelete && currentLibrary.isBuiltin(selectedName) }
-    var draftErrors: [String] {
-        guard let theme = draft?.theme else { return [] }
-        return theme.readabilityErrors.map { "\(theme.name): \($0)" }
-    }
+    var draftErrors: [String] { draft?.theme?.readabilityErrors ?? [] }
     var canApply: Bool { editing && !saving && draftErrors.isEmpty }
     func themeName(for side: AppearanceMode) -> String { current.name(dark: side == .dark) }
 

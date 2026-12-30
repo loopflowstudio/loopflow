@@ -655,6 +655,7 @@ The bar disappears when the terminal is live again.
 | Message | What to do |
 |---|---|
 | **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
+| **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
 | **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab. |
 | **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. In Shell, click **Reattach**. In a Session, switch to **Chat** or use **Open in…**. |

@@ -189,11 +189,10 @@ struct WorkShellDockView: View {
                         isFocused: focused && visible,
                         onSurfaceCreated: { dock.launched(id) },
                         onSurfaceFailed: { message in Task { failure = message } },
-                        recoveryAction: close == .pending ? nil : ("Reattach", {
+                        recovery: close == .pending ? nil : .init(reattach: {
                             self.attachment = nil
                             attempt += 1
-                        }),
-                        endedAction: close == .pending ? nil : ("New shell", { dock.add(in: window, replacingEnded: id) }),
+                        }, newShell: { dock.add(in: window, replacingEnded: id) }),
                         onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
                             window.openLink($0, files: .workspace(place: window.canvas, machine: dock.checkout.machine,

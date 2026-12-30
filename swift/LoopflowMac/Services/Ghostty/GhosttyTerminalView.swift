@@ -13,14 +13,18 @@ typealias TerminalLinkAction = @MainActor (TerminalHyperlink) async -> Void
 
 @MainActor
 struct GhosttyTerminalView {
+    struct Recovery {
+        let reattach: () -> Void
+        var newShell: (() -> Void)?
+    }
+
     let attachment: WorkTerminalAttachment
     let terminal: TerminalIdentity
     let surfacePool: GhosttySurfacePool
     var isFocused = false
     var onSurfaceCreated: () -> Void = {}
     var onSurfaceFailed: (FailureText) -> Void = { _ in }
-    var recoveryAction: (title: String, perform: () -> Void)?
-    var endedAction: (title: String, perform: () -> Void)?
+    var recovery: Recovery?
     var onFocus: () -> Void = {}
     var chatModel: SessionChatModel? = nil
     var onOpenLink: TerminalLinkAction = { _ in }
@@ -99,8 +103,7 @@ extension GhosttyTerminalView: NSViewRepresentable {
             nsView.command = command
             nsView.onSurfaceCreated = onSurfaceCreated
             nsView.onSurfaceFailed = onSurfaceFailed
-            nsView.recoveryAction = recoveryAction
-            nsView.endedAction = endedAction
+            nsView.recovery = recovery
             nsView.onFocus = onFocus
             nsView.chatModel = chatModel
             nsView.onOpenLink = onOpenLink
@@ -524,11 +527,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private var connectionReadonly = false
     var connectionReading: ServerConnectionReading { serverConnection.reading }
     var connectionAcceptsInput: Bool { !childExited && (command == nil || connectionReading.acceptsInput) }
-    var recoveryAction: (title: String, perform: () -> Void)? {
-        didSet { updateConnectionAction() }
-    }
-    var endedAction: (title: String, perform: () -> Void)? {
-        didSet { updateConnectionAction() }
+    var recovery: GhosttyTerminalView.Recovery? {
+        didSet {
+            if surface != nil, !connectionBar.isHidden { updateConnectionAction() }
+        }
     }
     let connectionLabel = NSTextField(labelWithString: "")
     lazy var retryConnection = NSButton(title: "Retry connection", target: self, action: #selector(retryServerConnection))
@@ -556,9 +558,12 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private var connectionAction: (title: String, perform: () -> Void)? {
-        if serverConnection.canRetry { return ("Retry connection", serverConnection.retry) }
-        if connectionReading.state == .ended { return childExited ? endedAction : nil }
-        return childExited || connectionReading.state == .unavailable ? recoveryAction : nil
+        switch connectionReading.state {
+        case .unavailable where serverConnection.canRetry: ("Retry connection", serverConnection.retry)
+        case .unavailable: recovery.map { ("Reattach", $0.reattach) }
+        case .ended where childExited: recovery?.newShell.map { ("New shell", $0) }
+        default: nil
+        }
     }
 
     @objc private func retryServerConnection() {
@@ -566,13 +571,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func updateConnectionAction() {
-        guard surface != nil, command != nil else { return }
-        let action = connectionAction
-        let title = action?.title ?? ""
-        let hidden = action == nil
-        guard retryConnection.title != title || retryConnection.isHidden != hidden else { return }
+        let title = connectionAction?.title ?? ""
+        guard retryConnection.title != title else { return }
         retryConnection.title = title
-        retryConnection.isHidden = hidden
+        retryConnection.isHidden = title.isEmpty
         superview?.needsLayout = true
     }
 
@@ -857,8 +859,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     func destroySurface() {
         detaching = true
         reportedDirectory = nil
-        recoveryAction = nil
-        endedAction = nil
+        recovery = nil
         pendingChatPlace = nil
         scrollbar = nil
         updateFocus(isFocused: false, isEnabled: false)

@@ -890,7 +890,7 @@ private struct WorkSessionPane: View {
                             terminalFailed(error)
                         }
                     },
-                    recoveryAction: presentation.canOpenTerminal ? ("Reattach", { reattach() }) : nil,
+                    recovery: presentation.canOpenTerminal ? .init(reattach: reattach) : nil,
                     onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)

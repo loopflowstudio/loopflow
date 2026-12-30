@@ -1,0 +1,284 @@
+<h1>Ship review: strict <code>RepositoryId</code>, <code>ProjectId</code>, <code>WaveId</code> &amp; <code>WorkSelector</code> cleanup</h1>
+
+<p>
+  PR #2466 (<code>ffde64ab8</code>, 71 files, +509 &minus;433, pure Rust, no SQLite migration, protocol revision unchanged at 63).
+  <code>RepositoryId</code> and <code>ProjectId</code> now validate at parse, serde, and SQLite decode;
+  <code>RepositoryId</code>, <code>ProjectId</code>, <code>WaveId</code>, and <code>WorkRef</code> convert infallibly into <code>WorkId</code>;
+  and <code>WorkSelector::id()</code>&rsquo;s dead opaque-historical fallback is deleted.
+</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li>
+    <strong>Server wire boundary rejects malformed repository IDs at decode.</strong>
+    Sending a path, name, or bare UUID in any wire <code>RepositoryId</code> field
+    (<code>id</code> on <code>repo.path</code>; <code>repository</code> on <code>memory.*</code>,
+    <code>repositories.set</code> <code>relocate</code>, <code>repo.checkout</code>,
+    <code>plan.tracker</code>, <code>rental.place</code>, and <code>peer_*</code> frames)
+    now returns <code>invalid</code> before touching storage instead of silently normalizing it.
+  </li>
+  <li>
+    <strong>Exact Work lookups only match valid <code>WorkId</code>s.</strong>
+    Malformed IDs like <code>repo_bogus</code> or legacy opaque keys in <code>tasks.id</code>
+    no longer resolve as exact IDs (opaque rows still resolve by name, path, or external identifier),
+    and not-found errors quote what was typed.
+  </li>
+  <li>
+    <strong>Legacy <code>scope_settings</code> recovery stays non-fatal.</strong>
+    If an older database holds a non-UUID repository or Wave scope ID, settings export writes it to
+    <code>settings-recovery.yaml</code> instead of aborting and stranding global preferences.
+  </li>
+</ul>
+
+<p>Wire rejection example (documented in <code>docs/server.md</code> and pinned by <code>repo_path_requires_a_repository_id</code>):</p>
+
+<pre><code>// Request
+{"type":"request","id":"rp-1","idempotency_key":null,"operation":{"kind":"repo.path","id":"github.com/acme/app"}}
+
+// Response (rejected at JSON decode before touching SQLite)
+{"type":"error","id":null,"code":"invalid","message":"…","data":null,"revisions":null}</code></pre>
+
+<p>CLI QA output against a fresh store (<code>lf work show</code> with valid and malformed inputs):</p>
+
+<pre><code>$ lf work show repo_758b2206564b4696b3f918cf777eccc8
+repo_758b2206564b4696b3f918cf777eccc8 · repo
+No live execution recorded here.
+
+$ lf work show repo_bogus
+Error: Work "repo_bogus" was not found</code></pre>
+
+<p>Try the wire and model checks locally in one line:</p>
+
+<pre><code>cargo test -p loopflow-model --lib id:: &amp;&amp; cargo test -p loopflow --lib server::schema::tests::repo_path_requires_a_repository_id</code></pre>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="model" title="loopflow-model" kicker="IDs &amp; conversions" delta="strict default" diff="changed">
+        One <code>prefixed_uuid_id!</code> macro, strict by default; infallible <code>From&lt;T&gt; for WorkId</code>; <code>WorkSelector::id()</code> removed.
+      </lf-node>
+      <lf-node key="storage" title="loopflow-storage" kicker="SQLite &amp; ancestry" delta="contains_work" diff="changed">
+        Strict <code>FromSql</code> on <code>RepositoryId</code>/<code>ProjectId</code>; unified <code>contains_work</code> exact lookup; <code>Option&lt;&amp;WorkId&gt;</code> SQL binding.
+      </lf-node>
+      <lf-node key="migrate" title="loopflow-execution" kicker="Legacy recovery" delta="recover()" diff="changed">
+        Malformed legacy <code>repository</code> and <code>wave</code> <code>scope_settings</code> rows route to <code>settings-recovery.yaml</code>.
+      </lf-node>
+      <lf-node key="wire" title="loopflow &amp; docs" kicker="Wire &amp; CLI" delta="docs + schema" diff="changed">
+        <code>repo.path</code> fixture &amp; schema example updated; <code>work_route.rs</code> reads <code>work.repository_id</code> directly.
+      </lf-node>
+
+      <lf-tier label="Core types">model</lf-tier>
+      <lf-tier label="Consumers &amp; boundaries">storage migrate wire</lf-tier>
+
+      <lf-edge from="model" to="storage" diff="changed"/>
+      <lf-edge from="model" to="migrate" diff="changed"/>
+      <lf-edge from="model" to="wire" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:model">
+      <h3>Strict ID macro, infallible <code>WorkId</code> conversions, and <code>WorkSelector</code></h3>
+      <p>
+        <code>prefixed_uuid_id!</code> is strict by default: it omits <code>from_raw</code> and emits
+        <code>PartialOrd</code>/<code>Ord</code>, <code>From&lt;T&gt; for String</code>, strict serde
+        <code>Deserialize</code>, and <code>rusqlite::ToSql</code>/<code>FromSql</code> via the shared
+        <code>@strict_traits</code> arm (also reused by <code>uuid_id!</code>). The 12 out-of-scope
+        prefixed IDs explicitly opt into the <code>lenient</code> arm.
+      </p>
+      <lf-diff path="rust/loopflow-model/src/id.rs" lines="234-299">
+        <lf-note line="235">The 12 out-of-scope IDs opt into <code>lenient</code>; <code>grep lenient rust/</code> tracks the remaining debt.</lf-note>
+        <lf-note line="252">Default strict arm used by <code>RepositoryId</code> and <code>ProjectId</code>.</lf-note>
+        <lf-note line="256">Shared by <code>prefixed_uuid_id!</code> and <code>uuid_id!</code> (<code>WorkId</code>, <code>WaveId</code>).</lf-note>
+      </lf-diff>
+
+      <p>
+        Because <code>RepositoryId</code>, <code>ProjectId</code>, and <code>WaveId</code> are validated subsets
+        of <code>WorkId</code> with identical lowercasing rules, converting any of them or a <code>WorkRef</code>
+        into <code>WorkId</code> is infallible, deleting ~90 <code>WorkId::parse(x.as_str())</code> calls across the workspace.
+      </p>
+      <lf-diff path="rust/loopflow-model/src/id.rs" lines="395-433">
+        <lf-note line="397">Direct construction inside <code>id.rs</code> — zero re-parsing, no extra constructor exposed.</lf-note>
+      </lf-diff>
+
+      <p>
+        <code>ProjectId::for_wave</code> drops its dead UUIDv5 fallback and <code>made_as</code> drops its redundant
+        prefix check because <code>WaveId</code> and <code>ProjectId</code> are always valid UUIDs.
+        <code>WorkSelector</code> exposes <code>pub input</code> for diagnostics and deletes <code>id()</code>.
+      </p>
+      <lf-diff path="rust/loopflow-model/src/durable.rs" lines="50-68">
+        <lf-note line="56"><code>WaveId</code> is guaranteed to be a UUID by <code>uuid_id!</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-model/src/id.rs" lines="63-123">
+        <lf-note line="66"><code>input</code> is now <code>pub</code> so error messages quote what the caller typed.</lf-note>
+        <lf-note line="117"><code>matches()</code> only checks exact ID when <code>exact_id</code> parsed as a valid <code>WorkId</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:storage">
+      <h3>Typed SQLite decode and unified <code>contains_work</code> exact lookup</h3>
+      <p>
+        In <code>ab770afa5</code> (<code>compress</code>), top-level selection, path segment lookup
+        (<code>select_child</code>), and memory ownership checks (<code>work_memories.rs</code>) converged onto one
+        <code>contains_work</code> SQL helper taking typed <code>Option&lt;&amp;RepositoryId&gt;</code>,
+        <code>Option&lt;&amp;WorkId&gt;</code>, and <code>&amp;WorkId</code>.
+      </p>
+      <lf-diff path="rust/loopflow-storage/src/work/ancestry.rs" lines="174-201">
+        <lf-note line="189">Single exact-ID membership query shared by top-level, child-segment, and memory-ownership checks.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="29-43">
+        <lf-note line="37">Memory ownership now calls <code>contains_work</code> directly instead of string-based <code>select_exact</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="1812-1822">
+        <lf-note line="1816">Binds <code>NULL</code> when <code>exact_id</code> is <code>None</code>, keeping the <code>PRIMARY KEY</code> seek intact.</lf-note>
+      </lf-diff>
+
+      <h4>Columns future work must keep as untyped strings</h4>
+      <table>
+        <thead>
+          <tr><th>Column</th><th>Actual content</th><th>Rule</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>plan_outgoing.repository_id</code>, <code>plan_received.repository_id</code></td>
+            <td>Sync channel <code>WorkId</code> (includes bare personal-root UUID)</td>
+            <td>Bind <code>SyncScope::channel_id()</code>; never decode as <code>RepositoryId</code>.</td>
+          </tr>
+          <tr>
+            <td><code>tracker_items.project_id</code>, <code>pm_items.project_id</code></td>
+            <td>External tracker project UUIDs (no <code>proj_</code> prefix)</td>
+            <td>Keep as tracker IDs, not <code>ProjectId</code>.</td>
+          </tr>
+          <tr>
+            <td><code>tasks.repository_id</code> (personal root row)</td>
+            <td><code>NULL</code> on the personal root row</td>
+            <td>Decode <code>Option&lt;RepositoryId&gt;</code> anywhere the personal root is reachable.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section data-panel="node:migrate">
+      <h3>Non-fatal recovery for malformed legacy preference scopes</h3>
+      <p>
+        In <code>config/migrate.rs</code>, legacy <code>scope_settings</code> rows now parse through
+        <code>FromStr</code> into <code>RepositoryId</code> or <code>WaveId</code>. Unparseable rows route to
+        <code>settings-recovery.yaml</code> via <code>recover()</code> instead of aborting the settings export.
+      </p>
+      <lf-diff path="rust/loopflow-execution/src/config/migrate.rs" lines="102-116">
+        <lf-note line="105">Both <code>repository</code> and <code>wave</code> scopes share the same <code>FromStr</code> + <code>recover()</code> path.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:wire">
+      <h3>Wire contract, schema example, and CLI navigation</h3>
+      <p>
+        <code>docs/server.md</code> and <code>rust/loopflow/src/server/README.md</code> document strict
+        <code>repo_&lt;uuid&gt;</code> decoding. <code>repo_path.json</code> and its embedded example in
+        <code>tests/fixtures/dto/server_schema.json</code> moved from <code>"id":"id"</code> to a valid
+        <code>repo_&lt;uuid&gt;</code>, and <code>work_route.rs</code> reads <code>work.repository_id</code>
+        directly instead of calling <code>RepositoryId::from_raw</code>.
+      </p>
+      <lf-diff path="docs/server.md" lines="266-282"></lf-diff>
+      <lf-diff path="rust/loopflow/src/server/schema.rs" lines="865-878">
+        <lf-note line="875">Pins that <code>repo.path</code> with a remote path fails JSON deserialization.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/work_route.rs" lines="505-518">
+        <lf-note line="508">Reads the typed <code>work.repository_id</code> directly instead of <code>RepositoryId::from_raw(work.id.to_string())</code>.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Kept <code>#[serde(transparent)]</code> on <code>RepositoryId</code> and <code>ProjectId</code>.</strong>
+    Protocol revision stays at 63, schema types/properties in <code>server_schema.json</code> stay unchanged
+    (only the <code>repo.path</code> example string updated), and zero Swift changes are required.
+    Passed over: removing <code>transparent</code> to emit a <code>$defs.RepositoryId</code> alias, which would
+    churn Swift protocol tests without changing wire bytes.
+  </li>
+  <li>
+    <strong>One <code>prefixed_uuid_id!</code> macro with <code>lenient</code> opt-in.</strong>
+    Passed over a parallel <code>strict_prefixed_uuid_id!</code> macro so there is one body to maintain and
+    <code>grep lenient rust/</code> enumerates all 12 un-tightened IDs.
+  </li>
+  <li>
+    <strong>Strict SQLite &amp; peer decode is an intentional tightening.</strong>
+    A malformed persisted ID in a typed column now returns <code>FromSqlConversionFailure</code>, and a peer
+    frame carrying a non-conforming <code>RepositoryId</code> fails with <code>invalid</code>. A read-only scan
+    of the live store and its backup on 2026-12-30 found zero non-conforming rows across all typed columns
+    (<code>tasks</code>, <code>projects</code>, <code>repository_plans</code>, <code>workspaces</code>,
+    <code>work_links</code>, <code>task_creation_intents</code>, <code>steers</code>, <code>tracker_actions</code>,
+    and <code>creation_receipts.result</code>).
+  </li>
+  <li>
+    <strong>Security &amp; review scope.</strong>
+    Pure Rust internal type tightening with no auth, secret, credential-forwarding, telemetry, or release changes
+    — <code>lf security-review</code> is not needed. Consider <code>lf tech-review</code> before scheduling the
+    channel-column migration or tightening the remaining 12 <code>lenient</code> IDs together.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>
+  Two follow-ups are real calls outside this Task&rsquo;s scope. Neither blocks merging PR #2466.
+</p>
+
+<lf-component name="decision" id="d1" title="1. Rename sync-channel repository_id columns (and settle WorkRow/usage_rollups naming)" recommendation="File Task">
+  <p>
+    <code>plan_outgoing.repository_id</code> and <code>plan_received.repository_id</code> store a sync channel
+    <code>WorkId</code> (bare UUID for the personal root). Now that <code>row.get::&lt;_, RepositoryId&gt;</code>
+    compiles, the column name invites a future refactor that breaks the personal channel. In the same area,
+    <code>usage_rollups</code> looks a channel string up in a <code>RepositoryId</code>-keyed map (forcing
+    <code>Borrow&lt;str&gt; for RepositoryId</code>), and <code>WorkRow.repository_id</code> is set only on
+    repository roots rather than every row in a repository. Requires a staged expand/contract SQLite migration
+    across Machines (~1 day).
+  </p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/usage_rollups.rs" lines="695-704"></lf-file>
+  <button data-lf='{"kind":"work.create","title":"Rename plan_outgoing/plan_received repository_id columns to channel_id","request":"Staged expand/contract SQLite migration renaming plan_outgoing.repository_id and plan_received.repository_id to channel_id so future readers do not decode personal-root sync channels as RepositoryId. Also revisit usage_rollups Borrow<str> lookup and WorkRow.repository_id naming."}' data-label="File Task for channel column rename">File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Tighten the remaining 12 lenient prefixed IDs" recommendation="File Task">
+  <p>
+    <code>MachineId</code>, <code>MemoryId</code>, <code>OwnershipEntryId</code>, <code>MoveId</code>,
+    <code>PullRequestId</code>, <code>LandingId</code>, <code>WorkspaceId</code>, <code>RunId</code>,
+    <code>RunStepId</code>, <code>StopId</code>, <code>SteerOriginId</code>, and <code>RentalId</code> still opt
+    into the <code>lenient</code> arm of <code>prefixed_uuid_id!</code>. Each needs a live-store scan before
+    dropping <code>lenient</code> and <code>from_raw</code>; test fixtures such as
+    <code>MachineId::from_raw("peer")</code> show at least one type carries non-UUID literals in tests.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Audit and tighten the remaining 12 lenient prefixed_uuid_id! types","request":"Scan live/backup SQLite stores for MachineId, MemoryId, OwnershipEntryId, MoveId, PullRequestId, LandingId, WorkspaceId, RunId, RunStepId, StopId, SteerOriginId, and RentalId, then drop the lenient token and from_raw on each safe type."}' data-label="File Task for lenient IDs">File Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li>
+    <strong>Two UUID spellings compare unequal (<code>repo_&lt;simple&gt;</code> vs <code>repo_&lt;hyphenated&gt;</code>):</strong>
+    Dropped — <code>parse</code> lowercases while keeping punctuation identically across <code>RepositoryId</code>,
+    <code>ProjectId</code>, and <code>WorkId</code> so <code>From</code> stays exact, and live stores only hold
+    the simple form; canonicalizing punctuation is not worth a store rewrite.
+  </li>
+  <li>
+    <strong>Standalone rename of <code>WorkRow.repository_id</code> / <code>WorkSettings.repository_id</code>:</strong>
+    Dropped as a standalone Task — low leverage on its own; bundle into Finding 1 if filed.
+  </li>
+</ul>
+
+<h3>Open questions</h3>
+<ol>
+  <li>
+    <strong>Channel vs repository naming (Finding 1):</strong>
+    (1a) File one bundled Task for the staged <code>channel_id</code> migration plus <code>usage_rollups</code>/<code>WorkRow.repository_id</code> cleanup, or (1b) drop and keep the current comments/tests.
+  </li>
+  <li>
+    <strong>Remaining 12 <code>lenient</code> IDs (Finding 2):</strong>
+    (2a) File a follow-up Task to audit and tighten them, or (2b) leave them lenient until touched.
+  </li>
+</ol>

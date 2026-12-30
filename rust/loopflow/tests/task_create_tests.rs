@@ -503,7 +503,13 @@ fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
     let task = CreationFixture::new();
     task.repo.push();
     let codex = task.home.path().join("bin/codex");
-    fs::write(&codex, PARENTED_PROVIDER).unwrap();
+    support::install_native_codex(codex.parent().unwrap());
+    fs::rename(&codex, codex.with_file_name("codex-native")).unwrap();
+    fs::write(
+        &codex,
+        PARENTED_PROVIDER.replace("exit 99", r#"exec "$0-native" "$@""#),
+    )
+    .unwrap();
     fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
     // Every `lf` the Start causes, with the agent its environment names.
     let starts = task.home.path().join("lf-starts");
@@ -555,7 +561,7 @@ fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
         .unwrap();
     assert_eq!(provider, "codex");
     let parent = task.provider_parent();
-    // This stub fails in the app-server probe, before the terminal client starts.
+    // The machine server owns the native provider launch.
     assert!(parent.contains("lf server run"), "{parent}");
     let calls = fs::read_to_string(&starts).unwrap();
     assert!(

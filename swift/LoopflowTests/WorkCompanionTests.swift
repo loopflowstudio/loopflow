@@ -73,6 +73,66 @@ struct WorkCompanionTests {
         #expect(ChangesScope(choices, requested: remote.machine).destination == .checkout(remote))
     }
 
+    @Test func changesPrefersAnAvailableMachineButHonorsExplicitRequests() {
+        let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
+        let choices = [files, remote]
+        #expect(ChangesScope(choices, requested: nil, preferred: remote.machine).destination == .checkout(remote))
+        #expect(ChangesScope(choices, requested: files.machine, preferred: remote.machine).destination == .checkout(files))
+        #expect(ChangesScope([files], requested: nil, preferred: remote.machine).destination == .checkout(files))
+        #expect(ChangesScope([files], requested: remote.machine, preferred: files.machine).destination == .chooseMachine)
+    }
+
+    @Test func changesDefaultsToTheSessionMachineAndAsksOnItsWork() async throws {
+        let log = CheckoutReadLog()
+        try await withLiveFixture(query: Fixture.query { await log.append($0) }) { window, transport in
+            let machine = await transport.localMachine()
+            let work = try #require(window.store.machines[machine]?.state?.works.first)
+            let session = try #require(work.sessions.first)
+            let remote = try #require(window.store.projection.unboundWorkspaces.first { $0.machine != machine })
+            let place = ViewAddress.Place.work(work.workId)
+            try await transport.reportWorkspace(remote.value, on: remote.machine, for: work.workId)
+            try await awaitWorkChange { window.store.projection.checkouts(for: place).count == 2 }
+
+            window.navigate(to: .init(place: place, target: .changes()))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
+            defer { mounted.contentView = nil }
+            try await host.waitForAX("Select a Machine")
+            #expect(await log.reads.isEmpty)
+
+            let address = ViewAddress.Place.session(machineId: machine, id: session.id)
+            window.navigate(to: .init(place: address, target: .changes()))
+            host.rootView = WorkDetailView(window: window, selection: address)
+            try await host.waitForAX("func reconnect(to machine: Machine) async throws -> Connection {")
+            #expect(await log.reads.first == .workChanges(work: work.workId, base: "parent", head: nil, machine: machine))
+        }
+    }
+
+    @Test func sessionBriefLinksOnlyItsReportedWorkspace() async throws {
+        try await withLiveFixture { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(state.unboundWorkspaces.first)
+            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            window.navigate(to: .init(place: place, target: .brief))
+            let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
+            defer { mounted.contentView = nil }
+            try await host.waitForAX("Bind to Work…")
+            #expect(host.axElement("Workspace") == nil)
+
+            let missing = WorkspaceId(rawValue: "ws_pruned")
+            try await transport.setSessionWorkspace(missing, for: session.id, on: machine)
+            try await awaitWorkChange { window.store.projection.session(place)?.value.workspaceId == missing }
+            mounted.layoutIfNeeded()
+            #expect(host.axElement("Workspace") == nil)
+
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            try await host.waitForAX("Workspace")
+            try await host.pressAX(workspace.branch)
+            #expect(window.canvas == .workspace(machineId: machine, id: workspace.id))
+        }
+    }
+
     @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let log = CheckoutReadLog()
@@ -855,6 +915,18 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
+    static func pageTranscript(path: String) -> ChatTranscript {
+        let request = ChatItem(key: .init(sourceGen: "agent", recordLocator: "0", partOrdinal: 0),
+                               content: .request(from: .person, body: ChatText("Show me the design.")))
+        let command = ChatItem(key: .init(sourceGen: "agent", recordLocator: "1", partOrdinal: 0),
+            content: .tool(name: "exec", effect: .runs, status: .completed,
+                           subject: .init(kind: .command, text: "lf page show \(path)"),
+                           input: nil, output: nil, duration: nil))
+        let turn = ChatTurn(key: request.key, conversation: .init(harness: "codex", agentSessionID: "agent"),
+                            state: .ended, items: [request, command])
+        return ChatTranscript(source: .read, turns: [turn])
+    }
+
     @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
                                                 height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))

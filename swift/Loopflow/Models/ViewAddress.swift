@@ -18,6 +18,13 @@ public struct ViewAddress: Codable, Hashable, Sendable {
 
         public var selection: Self? { self == .portfolio ? nil : self }
 
+        public var machineId: String? {
+            switch self {
+            case .workspace(let machine, _), .session(let machine, _): machine
+            case .portfolio, .work: nil
+            }
+        }
+
         private enum Key: String, CodingKey { case portfolio, allWork, work, workspace, session, ready, page }
         private enum Field: String, CodingKey { case _0, machineId, id }
 

@@ -186,24 +186,17 @@ struct WorkPage: View {
     private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
 
     var body: some View {
-        let candidates = window.store.projection.chatSessions(for: selection)
-        let panes = candidates.compactMap { address -> WorkSessionPresentation? in
-            let reading = feeds[address]?.reading
-            guard belongsToPage(reading) else { return nil }
-            return deck.presentation(for: address, reading: reading, in: window.store.projection)
+        let sessions = window.store.projection.chatSessions(for: selection)
+        let panes = sessions.compactMap { address in
+            deck.presentation(for: address, reading: feeds[address]?.reading, in: window.store.projection)
         }
-        let sessions = panes.map(\.address)
         let mounted = WorkPanes.mounted(in: sessions, keeping: workspace?.open ?? [])
         let terminals = Set(panes.filter { $0.showsTerminal && mounted.contains($0.address) }.map(\.address))
         let composer = window.composer(for: selection)
         let work = window.store.projection.workID(for: selection)
         let checkpoint = work.flatMap { window.checkpointTarget(for: $0) }
         let pendingPane = panes.first { $0.address == pendingTerminalFocus }
-        // Only the Session reading identifies its Workspace. Keep it after the probe ends.
-        let observed = if case .workspace = selection {
-            candidates.filter { feeds[$0]?.reading == nil || mounted.contains($0) }
-        } else { mounted }
-        let sessionNotices = observed.compactMap { address -> SessionNotice? in
+        let sessionNotices = mounted.compactMap { address -> SessionNotice? in
             guard let reason = feeds[address]?.interruption,
                   let session = window.store.projection.wakeableSession(at: address) else { return nil }
             return SessionNotice(id: address, title: session.title, reason: reason) {
@@ -217,16 +210,14 @@ struct WorkPage: View {
                    checkpoint: checkpoint, sessionNotices: sessionNotices)
         }
         .background {
-            ForEach(observed, id: \.self) { address in
+            ForEach(mounted, id: \.self) { address in
                 let attempt = feeds[address]?.attempt ?? 0
                 Color.clear.task(id: [attempt, window.store.observationGeneration]) { await read(address) }
             }
         }
-        .onChange(of: candidates) { _, current in
-            let current = Set(current)
-            feeds = feeds.filter { current.contains($0.key) }
-        }
         .onChange(of: sessions, initial: true) { _, current in
+            let available = Set(current)
+            feeds = feeds.filter { available.contains($0.key) }
             _ = deck.panes(for: selection, sessions: current)
             restoreTerminalFocus(in: pendingPane)
         }
@@ -411,11 +402,6 @@ struct WorkPage: View {
         }
     }
 
-    private func belongsToPage(_ reading: Session?) -> Bool {
-        guard case .workspace(_, let id) = selection else { return true }
-        return reading?.workspaceId == id
-    }
-
     private func read(_ address: Address) async {
         feeds[address]?.interruption = nil
         let interruption: SessionNotice.Reason
@@ -423,7 +409,6 @@ struct WorkPage: View {
             for try await session in await window.store.observeSession(address) {
                 guard !Task.isCancelled else { return }
                 feeds[address, default: Feed()].reading = session
-                guard belongsToPage(session) else { return }
             }
             interruption = .closed
         } catch {
@@ -804,7 +789,7 @@ private struct WorkSessionPane: View {
     }
 
     private var checkout: Workspace? {
-        window.store.activeCheckout(machine: address.machine, workspace: presentation.reading?.workspaceId)
+        window.store.activeCheckout(machine: address.machine, workspace: presentation.status.value.workspaceId)
     }
 
     private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
@@ -832,7 +817,7 @@ private struct WorkSessionPane: View {
 
     private func openLink(_ link: TerminalHyperlink) {
         window.openLink(link, files: .workspace(place: selection, machine: address.machine,
-                                                workspace: presentation.reading?.workspaceId))
+                                                workspace: presentation.status.value.workspaceId))
     }
 
     private func openTask(_ id: String) {

@@ -1,6 +1,6 @@
 //! Session transactions share the invocation's SQLite transaction and fences.
 
-use loopflow_model::id::{AgentSessionId, LfSessionId, WorkId};
+use loopflow_model::id::{AgentSessionId, LfSessionId, WorkId, WorkspaceId};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -478,6 +478,24 @@ fn available_sql(session: &str, now_param: &str) -> String {
     format!("COALESCE({}<={now_param},0)", availability_at_sql(session))
 }
 
+// Walk the Session's directory components so each candidate is an exact
+// lookup in workspaces_live_path, even for a checkout missing from disk.
+fn session_workspace_sql(session: &str) -> String {
+    format!(
+        "(WITH RECURSIVE ancestors(path, rest) AS (
+            SELECT '/', ltrim({session}.cwd, '/') WHERE substr({session}.cwd, 1, 1) = '/'
+            UNION ALL
+            SELECT rtrim(path, '/') || '/' || substr(rest, 1, instr(rest || '/', '/') - 1),
+                   ltrim(substr(rest, instr(rest || '/', '/') + 1), '/')
+            FROM ancestors WHERE rest != ''
+        )
+        SELECT ws.id FROM ancestors
+        CROSS JOIN workspaces ws INDEXED BY workspaces_live_path
+        WHERE ws.path=ancestors.path AND ws.ended_at IS NULL
+        ORDER BY length(ws.path) DESC LIMIT 1)"
+    )
+}
+
 /// The saved fields Machine state needs from an open Session with no recorded
 /// agent exit, or a parked interactive Session whose Work still wants it back.
 /// Reservations and Sessions with no agent still need a reading.
@@ -486,6 +504,7 @@ pub struct MachineSession {
     pub id: LfSessionId,
     pub title: String,
     pub work: Option<WorkId>,
+    pub workspace: Option<WorkspaceId>,
     pub interactive: bool,
     pub unviewed: bool,
     pub dormant: bool,
@@ -503,12 +522,12 @@ impl SqliteStore {
         };
         let mut query = conn.prepare_cached(&format!(
             "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0
+                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0,{workspace}
              FROM agent_sessions s INDEXED BY machine_session_candidates
              WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
              UNION ALL
              SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1
+                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1,{workspace}
              FROM agent_sessions s INDEXED BY agent_sessions_dormant
              LEFT JOIN tasks t ON t.id=s.task_id
              WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
@@ -517,6 +536,7 @@ impl SqliteStore {
              ORDER BY title,id",
             unviewed = unviewed_sql("s"),
             available_at = availability_at_sql("s"),
+            workspace = session_workspace_sql("s"),
             attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
             scope_kind = primary_scope_sql("s"),
         ))?;
@@ -536,6 +556,7 @@ impl SqliteStore {
                     unviewed: row.get(11)?,
                     available_at: row.get(12)?,
                     dormant: row.get(13)?,
+                    workspace: row.get::<_, Option<String>>(14)?.map(WorkspaceId::from_raw),
                 })
             })())
         })?;
@@ -697,7 +718,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
-        {attended},a.idle_stopped_at
+        {attended},a.idle_stopped_at,{workspace}
         FROM page a
         LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
@@ -705,6 +726,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         LEFT JOIN wave_addresses w ON w.id=a.wave_id
         LEFT JOIN tasks t ON t.id=a.task_id
         ORDER BY {order}",
+        workspace = session_workspace_sql("a"),
         scope = primary_scope_sql("a"),
         unviewed = unviewed_sql("a"),
         task_state = super::durable::task_state_sql("t"),
@@ -807,6 +829,7 @@ fn read_summary(
                 })
                 .transpose()?,
             idle_stopped_at: row.get(52)?,
+            workspace_id: row.get::<_, Option<String>>(53)?.map(WorkspaceId::from_raw),
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
@@ -2107,6 +2130,7 @@ impl SqliteStore {
         session: &LfSession,
         cwd: &Path,
     ) -> StoreResult<LfSession> {
+        let cwd = crate::session::normalized_cwd(cwd);
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Binding can commit after the caller prepares a placeholder's workspace.
@@ -2395,6 +2419,7 @@ impl SqliteStore {
 
     /// The Session continues in `cwd`; its recorded directory is gone.
     pub fn relocate_session(&self, id: &str, cwd: &Path) -> StoreResult<()> {
+        let cwd = crate::session::normalized_cwd(cwd);
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE agent_sessions SET cwd=?2 WHERE id=?1",
@@ -2405,6 +2430,7 @@ impl SqliteStore {
 
     /// A Session that moved away comes back: open again, in `cwd`.
     pub fn reopen_moved_session(&self, id: &str, cwd: &Path) -> StoreResult<()> {
+        let cwd = crate::session::normalized_cwd(cwd);
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE agent_sessions SET completed_at=NULL,moved_to_machine_id=NULL,cwd=?2 WHERE id=?1",
@@ -2841,6 +2867,60 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod metadata_tests {
+    #[test]
+    fn machine_sessions_follow_the_closest_live_workspace() {
+        let (_dir, store, task, _) = crate::test_fixture::task();
+        let reserve = |path: &str, branch: &str| {
+            store
+                .reserve_workspace(
+                    &task.repository_id,
+                    path.as_ref(),
+                    branch,
+                    "base",
+                    branch,
+                    None,
+                )
+                .unwrap()
+                .id
+        };
+        let outer = reserve("/a/ws/", "outer");
+        let inner = reserve("/a/ws/nested", "inner");
+        store.test_session("here", &crate::session_record::new_artifact_key());
+        let check = |cwd: &str, expected: Option<&super::WorkspaceId>| {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute("UPDATE agent_sessions SET cwd=?1 WHERE id='here'", [cwd])
+                .unwrap();
+            let sessions = store.machine_sessions(None).unwrap();
+            assert_eq!(sessions.len(), 1);
+            assert_eq!(sessions[0].workspace.as_ref(), expected, "{cwd}");
+        };
+        check("/a/ws", Some(&outer));
+        check("/a/ws/src/", Some(&outer));
+        check("/a//ws/nested//src", Some(&inner));
+        check("/a/ws-2", None);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "UPDATE agent_sessions SET agent_ended_at=2, idle_stopped_at=2 WHERE id='here';",
+            )
+            .unwrap();
+        check("/a/ws/nested", Some(&inner));
+        store.end_unowned_workspace(&inner).unwrap();
+        check("/a/ws/nested", Some(&outer));
+        store.end_unowned_workspace(&outer).unwrap();
+        check("/a/ws/nested", None);
+        let root = reserve("/", "root");
+        check("/", Some(&root));
+        check("/elsewhere", Some(&root));
+        check("", None);
+        check("relative", None);
+    }
+
     #[test]
     fn checkout_holders_exclude_unlaunched_and_exited_sessions() {
         let home = tempfile::tempdir().unwrap();

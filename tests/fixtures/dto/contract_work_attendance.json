@@ -36,13 +36,15 @@
         "id": "session_00000000000000000000000000000001",
         "title": "Record one Run",
         "state": "detached",
-        "availability": "available"
+        "availability": "available",
+        "workspace_id": "ws_00000000000000000000000000000001"
       },
       {
         "id": "session_00000000000000000000000000000003",
         "title": "Implement",
         "state": "active",
-        "availability": null
+        "availability": null,
+        "workspace_id": null
       }
     ],
     "primary_session_id": null,

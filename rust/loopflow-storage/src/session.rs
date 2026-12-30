@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentSessionId, LfProcessId, LfSessionId, WaveId};
+use loopflow_model::id::{AgentSessionId, LfProcessId, LfSessionId, WaveId, WorkspaceId};
 
 /// Attribution captured before a native request, never from its delayed reply.
 /// This is observation context, not a capability to write to the provider.
@@ -347,10 +347,22 @@ impl Default for SessionFilter {
     }
 }
 
+/// Resolve checkout aliases before taking the store lock. A relative or
+/// empty recording cannot establish membership in an absolute Workspace.
+pub fn normalized_cwd(path: &std::path::Path) -> std::path::PathBuf {
+    if path.is_absolute() {
+        if let Ok(resolved) = crate::copy::canonicalize_with_missing_tail(path) {
+            return resolved;
+        }
+    }
+    path.components().as_path().to_owned()
+}
+
 /// Passive inventory values. Request, transcript, capture and native identity
 /// validation belong to exact detail/actions, never to this row projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSummary {
+    pub workspace_id: Option<WorkspaceId>,
     pub transition: Option<crate::sqlite::provider_transitions::ProviderTransition>,
     pub preview: Option<SessionPreview>,
     pub terminal_id: Option<String>,

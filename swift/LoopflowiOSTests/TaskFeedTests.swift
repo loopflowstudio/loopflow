@@ -244,7 +244,7 @@ actor HeldServer: ServerCarrier {
     static func execution(_ number: Int, status: String, session: String?, workspace: String?,
                           sentence: String, pullRequest: String? = nil) -> [String: Any] {
         let sessions: [[String: Any]] = session.map {
-            [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull()]]
+            [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull(), "workspace_id": NSNull()]]
         } ?? []
         let pr = pullRequest.map { url in
             ["id": "pr_fixture", "phase": "open", "number": 1, "url": url, "head_sha": NSNull()] as [String: Any]

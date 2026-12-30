@@ -419,6 +419,7 @@ struct WorkTreeProjection: Sendable {
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
+    private var workspaceSessions: [String: [WorkspaceId: [Report<SessionStatus>]]] = [:]
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
     /// Reuse the planning tree and search index across Machine frames.
@@ -460,6 +461,9 @@ struct WorkTreeProjection: Sendable {
                 let report = state.withValue(session)
                 unboundSessions.append(report)
                 sessionStatuses[SessionAddress(machine: id, id: session.id)] = report
+                if let workspace = session.workspaceId {
+                    workspaceSessions[id, default: [:]][workspace, default: []].append(report)
+                }
             }
             for work in body.works {
                 let report = state.withValue(work)
@@ -470,7 +474,11 @@ struct WorkTreeProjection: Sendable {
                 if work.attended { attendedOwners[work.workId, default: []].insert(id) }
                 for session in work.sessions {
                     let address = SessionAddress(machine: id, id: session.id)
-                    sessionStatuses[address] = state.withValue(session)
+                    let presence = state.withValue(session)
+                    sessionStatuses[address] = presence
+                    if let workspace = session.workspaceId {
+                        workspaceSessions[id, default: [:]][workspace, default: []].append(presence)
+                    }
                     sessionWork[address] = work.workId
                 }
                 for workspace in work.workspaces {
@@ -942,10 +950,11 @@ struct WorkTreeProjection: Sendable {
         sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
     }
 
-    func primarySession(for id: WorkId) -> SessionAddress? {
+    func primarySession(for id: WorkId, among candidates: [SessionAddress]? = nil) -> SessionAddress? {
         for report in states[id] ?? [] where report.cachedAt == nil {
             guard let primary = report.value.primarySessionId else { continue }
             let address = SessionAddress(machine: report.machine, id: primary)
+            if let candidates, !candidates.contains(address) { continue }
             if sessionWork[address] == id { return address }
         }
         return nil
@@ -953,9 +962,10 @@ struct WorkTreeProjection: Sendable {
 
     func chatSessions(for selection: ViewAddress.Place) -> [SessionAddress] {
         let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
-        guard case .work(let id) = selection else { return sessions }
-        let preferred = primarySession(for: id) ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
-        guard let preferred else { return sessions }
+        guard let id = workID(for: selection) else { return sessions }
+        let preferred = primarySession(for: id, among: sessions)
+            ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
+        guard let preferred, preferred != sessions.first else { return sessions }
         return [preferred] + sessions.filter { $0 != preferred }
     }
 
@@ -970,10 +980,13 @@ struct WorkTreeProjection: Sendable {
         case .portfolio: return []
         case .work(let id):
             reports = workSessions(id)
-        case .workspace(let machine, _):
+        case .workspace(let machine, let id):
             guard let workspace = workspace(selection), includingCached || workspace.cachedAt == nil else { return [] }
-            let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions
-            reports = candidates.filter { $0.machine == machine }
+            let members = workspaceSessions[machine]?[id] ?? []
+            func belongsToWork(_ session: Report<SessionStatus>) -> Bool {
+                sessionWork[SessionAddress(machine: machine, id: session.value.id)] == workspace.value.workId
+            }
+            reports = members.sorted { belongsToWork($0) && !belongsToWork($1) }
         case .session:
             reports = session(selection).map { [$0] } ?? []
         }

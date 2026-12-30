@@ -276,6 +276,7 @@ fn sessions(
             sessions.entry(work).or_default().push(SessionStatus {
                 availability: None,
                 id: session.id,
+                workspace_id: session.workspace,
                 title: session.title,
                 state: SessionState::Closed,
             });
@@ -301,6 +302,7 @@ fn sessions(
         sessions.entry(work).or_default().push(SessionStatus {
             availability: available.then_some(SessionAvailability::Available),
             id: session.id,
+            workspace_id: session.workspace,
             title: session.title,
             state,
         });
@@ -1257,6 +1259,10 @@ mod tests {
                  VALUES('live','{agent}','{attachment}',500,0,0,0);"
         )).unwrap();
 
+        let repository = store.task(&task).unwrap().unwrap().repository_id;
+        let checkout = store
+            .reserve_workspace(&repository, "/repo".as_ref(), "here", "base", "here", None)
+            .unwrap();
         let before_quiet = sessions(&store, Some(&work), 500).unwrap();
         assert_eq!(before_quiet[&Some(work.to_string())][1].availability, None);
         let after_quiet = 500 + crate::session::AVAILABILITY_QUIET_SECONDS;
@@ -1278,6 +1284,8 @@ mod tests {
             let served = crate::ops::session::session_get(&store, row.id.as_str(), None)
                 .unwrap()
                 .expect("a Session on Machine state is gettable");
+            assert_eq!(row.workspace_id.as_ref(), Some(&checkout.id));
+            assert_eq!(row.workspace_id, served.status.workspace_id);
             assert_eq!(
                 row.availability, served.status.availability,
                 "machine.state and session.show must agree on availability of {}",

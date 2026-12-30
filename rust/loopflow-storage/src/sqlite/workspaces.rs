@@ -236,7 +236,7 @@ impl SqliteStore {
         Ok(conn
             .query_row(
                 &format!("SELECT {COLUMNS} FROM workspaces WHERE path=?1 AND ended_at IS NULL"),
-                [path.to_string_lossy()],
+                [path.components().as_path().to_string_lossy()],
                 row,
             )
             .optional()?)
@@ -273,7 +273,7 @@ impl SqliteStore {
             ),
             params![
                 repo.as_str(),
-                path.to_string_lossy(),
+                path.components().as_path().to_string_lossy(),
                 branch,
                 base_commit,
                 slug,
@@ -531,7 +531,10 @@ pub fn read_workspaces_at(
     ))?;
     let mut workspaces = std::collections::HashMap::new();
     for path in paths {
-        if let Some(workspace) = query.query_row([path.to_string_lossy()], row).optional()? {
+        if let Some(workspace) = query
+            .query_row([path.components().as_path().to_string_lossy()], row)
+            .optional()?
+        {
             workspaces.insert(path.clone(), workspace);
         }
     }
@@ -780,7 +783,7 @@ pub(super) fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreRes
         params![
             task.id.as_str(),
             task.repository_id.as_str(),
-            path.to_string_lossy(),
+            path.components().as_path().to_string_lossy(),
             task.branch,
             task.base_commit,
             task.parent_pr_id.as_ref().map(TaskPrId::as_str),

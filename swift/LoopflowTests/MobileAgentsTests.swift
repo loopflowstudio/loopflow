@@ -111,7 +111,7 @@ struct MobileAgentsTests {
         fields["primary_run"] = NSNull()
         fields["agent"] = NSNull()
         fields["sessions"] = session.map {
-            [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull()] as [String: Any]]
+            [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull(), "workspace_id": NSNull()] as [String: Any]]
         } ?? []
         fields.setExecutionStatus(status, failed: failed)
         let execution = try JSONDecoder().decode(WorkExecution.self, from: JSONSerialization.data(withJSONObject: fields))

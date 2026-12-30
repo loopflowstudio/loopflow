@@ -1,0 +1,12 @@
+at: 6a5abe46658d1e17150793ace2f13838c6cd2c44
+first:
+  - path: swift/Loopflow/Views/LandedDetail.swift
+    why: Shared view; shows the FailureText retype
+  - path: swift/Loopflow/Views/Chat/SessionChatView.swift
+    why: turnDiffFailure now carries FailureText
+  - path: swift/LoopflowMac/Work/
+    why: Work detail, deck and shell dock callouts
+  - path: swift/LoopflowMac/
+    why: Remaining catch sites migrated
+  - path: swift/LoopflowTests/
+    why: Tests follow the new error types

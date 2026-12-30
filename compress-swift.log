@@ -1,0 +1,332 @@
+[0/1] Planning build
+Building for debugging...
+[0/9] Write sources
+[3/9] Write swift-version--58304C5D6DBC2206.txt
+[5/13] Emitting module Loopflow
+[6/13] Compiling Loopflow ServerProtocol.swift
+[7/13] Compiling Loopflow ServerLink.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+304 |                 pending[id] = continuation
+305 |                 Task {
+306 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+307 |                 }
+308 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+391 |             let ended: any Error
+392 |             do {
+393 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+394 |                 ended = RegistryQueryError(lost: .disconnected)
+395 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+394 |                 ended = RegistryQueryError(lost: .disconnected)
+395 |             } catch { ended = error }
+396 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+397 |         }
+398 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+423 |                         return message
+424 |                     }
+425 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+426 |                 } catch { settle(id, throwing: error) }
+427 |             }
+[8/13] Compiling Loopflow ServerMessageOrder.swift
+[9/15] Compiling Loopflow PendingChanges.swift
+[10/15] Compiling Loopflow CheckpointReply.swift
+[11/33] Compiling LoopflowMobile WorkFilesTree.swift
+[12/33] Compiling LoopflowMobile SessionTranscriptStream.swift
+[13/33] Compiling LoopflowMobile RemoteWorkObservation.swift
+[14/33] Compiling LoopflowMobile RemoteMobileClient.swift
+[15/33] Compiling LoopflowMobile MachineConnection.swift
+[16/33] Compiling LoopflowMobile MobileReadyFeed.swift
+[17/33] Compiling LoopflowMobile MobileSubmissions.swift
+[18/33] Emitting module LoopflowMobile
+[19/33] Compiling LoopflowMac MachineConnections.swift
+[20/33] Compiling LoopflowMac SettingsTargetPicker.swift
+[21/33] Compiling LoopflowMac SettingsProjects.swift
+[22/33] Compiling LoopflowMac ScopedSettingsModel.swift
+[23/33] Compiling LoopflowMac SessionChatCompletions.swift
+[24/33] Compiling LoopflowMac LiveWorkTransport.swift
+[25/33] Compiling LoopflowMac ServerClient.swift
+[26/33] Compiling LoopflowMac RegistryQueryLocal.swift
+[27/33] Compiling LoopflowMac WorkStore.swift
+[28/33] Emitting module LoopflowMac
+[28/33] Write Objects.LinkFileList
+[29/33] Linking LoopflowMac
+[30/33] Applying LoopflowMac
+[32/43] Compiling LoopflowTests DTOFixtureTests.swift
+[33/43] Compiling LoopflowTests ServerClientTests.swift
+[34/43] Compiling LoopflowTests MobileReadyLiveTests.swift
+[35/43] Compiling LoopflowTests ServerProtocolTests.swift
+[36/43] Compiling LoopflowTests WorkAdmissionVerticalSliceTests.swift
+[37/43] Compiling LoopflowTests MobileRemoteWorkTests.swift
+[38/43] Compiling LoopflowTests MobileControlConnectionTests.swift
+[39/43] Compiling LoopflowTests ServerMessageOrderTests.swift
+[40/43] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[41/43] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1510:24: warning: no calls to throwing functions occur within 'try' expression
+1508 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1509 |             }
+1510 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1511 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1512 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[41/43] Write Objects.LinkFileList
+[42/43] Linking LoopflowSwiftPackageTests
+Build complete! (29.52s)
+Test Suite 'Selected tests' started at 2026-12-30 12:47:01.917.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 12:47:01.918.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 12:47:01.918.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 12:47:01.918.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ServerClientTests started.
+◇ Suite MobileControlConnectionTests started.
+◇ Suite ServerProtocolTests started.
+◇ Test replacementDuringControlOpenClosesTheLateConnectionWithoutSending() started.
+◇ Test aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) started.
+◇ Test writesAnswerWithTheRevisionsTheyAdvanced() started.
+◇ Test idleControlLossAndReturnDoNotNeedATaskListReading() started.
+◇ Test placementStaysTheSameWhenPullRequestMetadataChanges() started.
+◇ Test repositoryReadsAndChangesMatchTheWire() started.
+◇ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test everyEncodedOperationIsTheDescribedOperation() started.
+◇ Test checkpointOutcomesRoundTripAllFourStates() started.
+◇ Test localWritesShareTheRustWriteContract() started.
+◇ Test workReviewRequestsMatchTheWire() started.
+◇ Test workOperationsMatchTheWire() started.
+◇ Test workMemoryReadsAndWritesUseTheSharedFixtures() started.
+◇ Test rejectsEarlierGreetings(_:revision:) started.
+◇ Test theMirrorSpeaksTheDescribedRevision() started.
+◇ Test checkoutMissingPreservesRepositoryAndGuidance() started.
+◇ Test measuredWritesShareTheRustReceiptContract() started.
+◇ Test sessionStartupProgressUsesTheSharedFixture() started.
+◇ Test onlyTheAgentSelectionRefusalOffersAChoice() started.
+◇ Test sessionTurnDiffRequestsAndAnswersMatchTheWire() started.
+◇ Test uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() started.
+◇ Test configurationUsesTheSharedDestinationContract() started.
+◇ Test sessionImageSaveMatchesTheWire() started.
+◇ Test memoryReadingRequiresHubEvenWhenNull() started.
+◇ Test errorFieldsAreRequiredNullableStrings(_:) started.
+◇ Test sessionContinuityRequestsAndAnswersMatchTheWire() started.
+◇ Test plainRequestsMatchTheSharedFixtures() started.
+◇ Test errorsRequireAtLeastOneTextField() started.
+◇ Test sessionLiveTailRequestsAndAnswersMatchTheWire() started.
+◇ Test everyFixtureSwiftSendsIsEncodedHere() started.
+◇ Test mobileOperationsUseTheSharedFixtures() started.
+◇ Test measuredReadsShareTheRustReceiptContract() started.
+◇ Test subscriptionEndedDecodesItsID() started.
+◇ Test subscriptionsCarryTheirRequestId() started.
+◇ Test helloAndWelcomeNegotiateTheRevision() started.
+◇ Test connectionErrorsHaveNoRequestId() started.
+◇ Test steerSendAndSteerGetMatchTheWire() started.
+◇ Test runStepsKeepEachKindOfEvidenceApart() started.
+◇ Test commandTraceAndHeldTerminalShareRustFixtures() started.
+◇ Test workCreationCarriesItsIdentityInTheBody() started.
+◇ Test readinessProbesWithoutHello() started.
+◇ Test sessionTranscriptRequestsAndAnswersMatchTheWire() started.
+◇ Test sessionTurnForkRequestAndAnswerMatchTheWire() started.
+◇ Test configurationEncodingsKeepTheirKindsAndFields() started.
+◇ Test workAndWorkspaceReadsMatchTheWire() started.
+◇ Test graphDeliveryMatchesServerSchema() started.
+◇ Test carriesPlanningAndExecutionAnswers() started.
+◇ Test case passing 1 argument machine → nil to aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) started.
+◇ Test workProofRequestsAndPartialReceiptsMatchTheWire() started.
+◇ Test case passing 1 argument machine → "other-machine" to aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) started.
+◇ Test case passing 1 argument next → "closed" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test errorsBranchOnTheirCode() started.
+◇ Test case passing 1 argument next → "ended" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test sessionImageSaveFitsABulkFrameAtTheByteLimit() started.
+◇ Test case passing 1 argument next → "redeem" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test workReadAndRunAdmissionMatchTheRustRequests() started.
+◇ Test ticketsAdmitTerminalAndBulkConnections() started.
+◇ Test workWritesNameTheWorkAlone() started.
+◇ Test harnessCatalogAndSessionSwitchMatchTheWire() started.
+◇ Test case passing 2 arguments name → "welcome", revision → 63 to rejectsEarlierGreetings(_:revision:) started.
+◇ Test case passing 2 arguments name → "status", revision → 63 to rejectsEarlierGreetings(_:revision:) started.
+◇ Test checkoutRefusalTargetsOnlyTheMachineNamedInTheError() started.
+◇ Test case passing 1 argument next → "expired_again" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test missingRequiredFieldsDoNotBecomeDefaults() started.
+◇ Test linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test case passing 1 argument key → "sentence" to errorFieldsAreRequiredNullableStrings(_:) started.
+◇ Test case passing 1 argument key → "machine" to errorFieldsAreRequiredNullableStrings(_:) started.
+◇ Test case passing 1 argument key → "id" to errorFieldsAreRequiredNullableStrings(_:) started.
+✔ Test sessionStartupProgressUsesTheSharedFixture() passed after 0.008 seconds.
+◇ Test case passing 1 argument loss → .disconnected to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+✔ Test rejectsEarlierGreetings(_:revision:) with 2 test cases passed after 0.008 seconds.
+✔ Test uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() passed after 0.008 seconds.
+✔ Test measuredWritesShareTheRustReceiptContract() passed after 0.008 seconds.
+✔ Test writesAnswerWithTheRevisionsTheyAdvanced() passed after 0.008 seconds.
+✔ Test checkoutMissingPreservesRepositoryAndGuidance() passed after 0.008 seconds.
+✔ Test errorsRequireAtLeastOneTextField() passed after 0.008 seconds.
+✔ Test errorFieldsAreRequiredNullableStrings(_:) with 3 test cases passed after 0.008 seconds.
+✔ Test onlyTheAgentSelectionRefusalOffersAChoice() passed after 0.008 seconds.
+✔ Test checkpointOutcomesRoundTripAllFourStates() passed after 0.009 seconds.
+✔ Test workReviewRequestsMatchTheWire() passed after 0.009 seconds.
+✔ Test configurationUsesTheSharedDestinationContract() passed after 0.009 seconds.
+✔ Test theMirrorSpeaksTheDescribedRevision() passed after 0.009 seconds.
+✔ Test memoryReadingRequiresHubEvenWhenNull() passed after 0.009 seconds.
+✔ Test mobileOperationsUseTheSharedFixtures() passed after 0.009 seconds.
+✔ Test subscriptionEndedDecodesItsID() passed after 0.009 seconds.
+✔ Test measuredReadsShareTheRustReceiptContract() passed after 0.009 seconds.
+✔ Test sessionLiveTailRequestsAndAnswersMatchTheWire() passed after 0.009 seconds.
+✔ Test connectionErrorsHaveNoRequestId() passed after 0.009 seconds.
+✔ Test runStepsKeepEachKindOfEvidenceApart() passed after 0.009 seconds.
+✔ Test sessionTurnDiffRequestsAndAnswersMatchTheWire() passed after 0.009 seconds.
+✔ Test helloAndWelcomeNegotiateTheRevision() passed after 0.009 seconds.
+✔ Test sessionImageSaveMatchesTheWire() passed after 0.009 seconds.
+✔ Test subscriptionsCarryTheirRequestId() passed after 0.009 seconds.
+✔ Test workCreationCarriesItsIdentityInTheBody() passed after 0.009 seconds.
+✔ Test localWritesShareTheRustWriteContract() passed after 0.009 seconds.
+✔ Test readinessProbesWithoutHello() passed after 0.009 seconds.
+✔ Test repositoryReadsAndChangesMatchTheWire() passed after 0.009 seconds.
+✔ Test errorsBranchOnTheirCode() passed after 0.009 seconds.
+✔ Test commandTraceAndHeldTerminalShareRustFixtures() passed after 0.009 seconds.
+✔ Test sessionTurnForkRequestAndAnswerMatchTheWire() passed after 0.009 seconds.
+✔ Test configurationEncodingsKeepTheirKindsAndFields() passed after 0.009 seconds.
+✔ Test checkoutRefusalTargetsOnlyTheMachineNamedInTheError() passed after 0.009 seconds.
+✔ Test carriesPlanningAndExecutionAnswers() passed after 0.009 seconds.
+✔ Test missingRequiredFieldsDoNotBecomeDefaults() passed after 0.009 seconds.
+✔ Test workMemoryReadsAndWritesUseTheSharedFixtures() passed after 0.009 seconds.
+✔ Test workAndWorkspaceReadsMatchTheWire() passed after 0.009 seconds.
+✔ Test sessionContinuityRequestsAndAnswersMatchTheWire() passed after 0.009 seconds.
+✔ Test workProofRequestsAndPartialReceiptsMatchTheWire() passed after 0.009 seconds.
+✔ Test sessionTranscriptRequestsAndAnswersMatchTheWire() passed after 0.009 seconds.
+✔ Test ticketsAdmitTerminalAndBulkConnections() passed after 0.009 seconds.
+◇ Test case passing 1 argument loss → .unanswered to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+◇ Test case passing 1 argument loss → .handshakeExpired to linkLossDependsOnTheCauseEvenWithDiagnostics(_:) started.
+✔ Test linkLossDependsOnTheCauseEvenWithDiagnostics(_:) with 3 test cases passed after 0.008 seconds.
+◇ Test linkLossExcludesClientCloseAndServerReplies() started.
+✔ Test workReadAndRunAdmissionMatchTheRustRequests() passed after 0.010 seconds.
+✔ Test linkLossExcludesClientCloseAndServerReplies() passed after 0.001 seconds.
+✔ Test graphDeliveryMatchesServerSchema() passed after 0.010 seconds.
+◇ Test expiredTransferReportsTheTimeoutThatClosedTheCarrier() started.
+✔ Test replacementDuringControlOpenClosesTheLateConnectionWithoutSending() passed after 0.011 seconds.
+✔ Test aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) with 2 test cases passed after 0.012 seconds.
+✔ Test workWritesNameTheWorkAlone() passed after 0.011 seconds.
+✔ Test steerSendAndSteerGetMatchTheWire() passed after 0.012 seconds.
+✔ Test harnessCatalogAndSessionSwitchMatchTheWire() passed after 0.012 seconds.
+✔ Test everyEncodedOperationIsTheDescribedOperation() passed after 0.013 seconds.
+✔ Test plainRequestsMatchTheSharedFixtures() passed after 0.014 seconds.
+✔ Test expiredTransferReportsTheTimeoutThatClosedTheCarrier() passed after 0.003 seconds.
+◇ Test reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() started.
+✔ Test placementStaysTheSameWhenPullRequestMetadataChanges() passed after 0.015 seconds.
+✔ Test reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() passed after 0.001 seconds.
+◇ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() started.
+✔ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) with 4 test cases passed after 0.017 seconds.
+✔ Test workOperationsMatchTheWire() passed after 0.017 seconds.
+✔ Test sessionImageSaveFitsABulkFrameAtTheByteLimit() passed after 0.059 seconds.
+✔ Test everyFixtureSwiftSendsIsEncodedHere() passed after 0.089 seconds.
+✔ Suite ServerProtocolTests passed after 0.089 seconds.
+✔ Test idleControlLossAndReturnDoNotNeedATaskListReading() passed after 0.092 seconds.
+✔ Suite MobileControlConnectionTests passed after 0.092 seconds.
+✔ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() passed after 1.173 seconds.
+◇ Test persistentWatchRecyclesAStallAndStopsOnTypedRefusal() started.
+✔ Test persistentWatchRecyclesAStallAndStopsOnTypedRefusal() passed after 0.434 seconds.
+◇ Test persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "incompatible" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "bad DTO" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+◇ Test case passing 1 argument reason → "close" to persistentWatchFinishesOnTerminalFailure(reason:) started.
+✔ Test persistentWatchFinishesOnTerminalFailure(reason:) with 3 test cases passed after 0.021 seconds.
+◇ Test sixWorkPanesUseOneFleetSubscription() started.
+✔ Test sixWorkPanesUseOneFleetSubscription() passed after 0.018 seconds.
+◇ Test interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+◇ Test case passing 1 argument operation → "read" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+◇ Test case passing 1 argument operation → "write" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+◇ Test case passing 1 argument operation → "creation" to interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) started.
+✔ Test interactionReceivesItsReadResultAndSQLReceiptTogether(operation:) with 3 test cases passed after 0.006 seconds.
+◇ Test admissionBusyWaitsThenCompletesTheWriteOnce() started.
+✔ Test admissionBusyWaitsThenCompletesTheWriteOnce() passed after 5.149 seconds.
+◇ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() started.
+✔ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() passed after 0.008 seconds.
+◇ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "unavailable" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+✔ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) with 2 test cases passed after 0.646 seconds.
+◇ Test aDispatchedFailureIsNeverRetried(code:) started.
+◇ Test case passing 1 argument code → "busy" to aDispatchedFailureIsNeverRetried(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to aDispatchedFailureIsNeverRetried(code:) started.
+✔ Test aDispatchedFailureIsNeverRetried(code:) with 2 test cases passed after 0.002 seconds.
+◇ Test aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+◇ Test case passing 1 argument parse → true to aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+◇ Test case passing 1 argument parse → false to aRequestTheServerCannotParseNamesBothBuilds(parse:) started.
+✔ Test aRequestTheServerCannotParseNamesBothBuilds(parse:) with 2 test cases passed after 0.001 seconds.
+◇ Test cancelledReadSendsCancelDropsLateAnswerAndKeepsTheConnection() started.
+✔ Test cancelledReadSendsCancelDropsLateAnswerAndKeepsTheConnection() passed after 0.012 seconds.
+◇ Test unansweredReadsExpireThenEndAStalledConnection() started.
+✔ Test unansweredReadsExpireThenEndAStalledConnection() passed after 0.287 seconds.
+◇ Test refusedWriteThrowsItsCodeAndWritesReturnTheirValue() started.
+✔ Test refusedWriteThrowsItsCodeAndWritesReturnTheirValue() passed after 0.002 seconds.
+◇ Test servedReadDeadlineDoesNotExpireWrites() started.
+✔ Test servedReadDeadlineDoesNotExpireWrites() passed after 0.259 seconds.
+◇ Test disconnectFailsEveryPendingRequestAndTheNextReopens() started.
+✔ Test disconnectFailsEveryPendingRequestAndTheNextReopens() passed after 0.006 seconds.
+◇ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() started.
+✔ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() passed after 0.180 seconds.
+◇ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() started.
+✔ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() passed after 0.750 seconds.
+◇ Test stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens() started.
+✔ Test stalledHandshakeFailsWithinTheBoundAndTheNextRequestReopens() passed after 10.554 seconds.
+◇ Test delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() started.
+✔ Test delayedBulkReadingKeepsItsPlaceWithoutBlockingOtherRequests() passed after 0.025 seconds.
+◇ Test bulkAnswersAndOversizeRequestsTravelByTicket() started.
+✔ Test bulkAnswersAndOversizeRequestsTravelByTicket() passed after 0.520 seconds.
+◇ Test oversizedControlResponseIsRefusedEvenWhenItsLastReadContainsTheNewline() started.
+✔ Test oversizedControlResponseIsRefusedEvenWhenItsLastReadContainsTheNewline() passed after 0.025 seconds.
+◇ Test anotherBuildKeepsServingCompatibleReadsAndActions() started.
+✔ Test anotherBuildKeepsServingCompatibleReadsAndActions() passed after 0.002 seconds.
+◇ Test serverEndingASubscriptionFailsItAlone() started.
+✔ Test serverEndingASubscriptionFailsItAlone() passed after 0.001 seconds.
+◇ Test repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() started.
+✔ Test repeatedDiscoveryKeepsSetupGuidanceOutOfServerDiagnostics() passed after 0.001 seconds.
+◇ Test visitorReportsStoppedServerAndRecoversOnNextRead() started.
+✔ Test visitorReportsStoppedServerAndRecoversOnNextRead() passed after 0.001 seconds.
+◇ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → false to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → true to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+✔ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) with 2 test cases passed after 8.797 seconds.
+◇ Test rawOperationForwardsJSONPayloadWithRequestId() started.
+✔ Test rawOperationForwardsJSONPayloadWithRequestId() passed after 0.001 seconds.
+✔ Suite ServerClientTests passed after 28.907 seconds.
+✔ Test run with 87 tests in 3 suites passed after 28.907 seconds.

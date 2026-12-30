@@ -1,0 +1,19 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 49.65s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 3 tests
+test server::service::tests::a_malformed_line_after_hello_gets_a_null_id_error_then_eof ... ok
+test server::peers::tests::older_hello_refusal_names_the_peer_build_and_repairs_on_both_ssh_paths ... ok
+test server::service::tests::hello_negotiates_and_requests_answer_by_id_in_either_order ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 784 filtered out; finished in 0.29s
+

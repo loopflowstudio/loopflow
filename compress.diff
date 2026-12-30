@@ -1,0 +1,1674 @@
+@ docs/server.md
+-servers together. Protocol revision 63 requires an exact match
+-(`x-revision: 63`, `x-min-revision: 63`). Older clients receive `incompatible`.
++servers together. Protocol revision 64 requires an exact match
++(`x-revision: 64`, `x-min-revision: 64`). Older clients receive `incompatible`.
+-{"type":"error","id":null,"code":"invalid","message":"invalid id: …","data":null,"revisions":null}
++{"type":"error","id":null,"code":"invalid","sentence":null,"machine":"invalid id: …","data":null,"revisions":null}
+-  "message": "This draft was already sent.",
++  "sentence": "This draft was already sent.",
++  "machine": null,
++### Error frames
++
++Every `error` frame separates Loopflow-authored guidance (`sentence`) from
++verbatim diagnostic bytes (`machine`), such as output from SQLite, Git, the OS,
++a peer Machine, or an echoed failed command.
++
++```json
++{
++  "type": "error",
++  "id": "wu-1",
++  "code": "outcome_unknown",
++  "sentence": "The request may have gone through. Inspect the affected work before retrying.",
++  "machine": "database is locked",
++  "data": null,
++  "revisions": null
++}
++```
++
++Desktop and Mobile render `sentence` as prose above selectable monospace
++`machine`. The CLI joins both onto one stderr line:
++
++```text
++The request may have gone through. Inspect the affected work before retrying. database is locked
++```
++
++When `sentence` does not end with `.`, `!`, or `?`, the CLI joins with `: `.
++
++- Both `sentence` and `machine` keys are required on every `error` frame, and
++  at least one must be non-null; clients reject missing keys and `(null, null)`.
++- `sentence` is plain text with no Markdown backticks; commands a person should
++  run stay bare in `sentence`.
++- `machine` holds only bytes Loopflow did not author as prose, rendered
++  verbatim without parsing.
++- Machine-readable predicates travel in `data` (for example `data.reason` set
++  to `"draft_sent"`, `"agent_selection"`, `"checkout_missing"`,
++  `"held_by_another"`, `"cursor_expired"`, `"idempotency_conflict"`,
++  `"ticket_expired"`, or `"moved"`). Clients branch on `code` and `data`, never
++  on text inside `sentence` or `machine`.
++
+-  "message": "No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
++  "sentence": "No agent selected. Use -a <harness> for this command or lf set --global default_agent <harness> to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
++  "machine": null,
+-Machine’s message.
++Machine’s refusal.
+-`message` begins with `Checkout unreadable at <path>.` followed by the OS error.
+-The Machine skips the `repo_root` scan and omits **Locate…** and `git clone` guidance.
+-
+-Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+-When the Machine finds a moved checkout under `repo_root`, the message lists
+-each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
++`sentence` begins with `Checkout unreadable at <path>.` and `machine` carries
++the OS error verbatim. The Machine skips the `repo_root` scan and omits
++**Locate…** and `git clone` guidance.
++
++Display `sentence` (and `machine` when present) for
++[recovery instructions](troubleshooting.md#checkout-missing-or-removed).
++When the Machine finds a moved checkout under `repo_root`, `sentence` lists
++each match and suggests **Reconnect** or `lf repo --relocate` instead of
++cloning, with `machine: null`.
+-return `conflict` when a teammate holds the Task. The message names the
+-holder and gives the claim command. Clients can identify this case by
++return `conflict` when a teammate holds the Task. The refusal’s `sentence`
++names the holder and gives the claim command. Clients can identify this case by
+@ docs/telemetry.md
+-  paging and text tokens verbatim. A stale token returns `cursor_expired`, for
+-  example after file replacement or a Pi fork. An OpenCode row update preserves
++  paging and text tokens verbatim. A stale token returns `invalid` with
++  `data.reason` set to `"cursor_expired"`, for example after file replacement or
++  a Pi fork. An OpenCode row update preserves
+@ docs/troubleshooting.md
+-Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from /Users/you/src/payments-api.
++Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa from /Users/you/src/payments-api.
+@ release/unreleased/protocol-64-error-text.md
+new file mode 100644
++# Update clients and servers together for protocol 64
++
++Update Loopflow Desktop, Loopflow Mobile, the CLI, and connected Machine
++servers together. Revision 64 requires an exact match. Older clients may
++fail to decode the upgrade instruction.
++
++Custom clients must read both `sentence` and `machine` on error frames.
++These replace `message`. Either can be null, and at least one must be a
++string. Display the guidance in `sentence` above the verbatim diagnostic
++in `machine`. Detect expired transcript cursors by `data.reason` equal to
++`cursor_expired`.
++
++The automatic migration drops cached refusals and preserves successful
++answers. Retrying a previously refused request with the same idempotency
++key can run it again.
+@ rust/loopflow-definitions/src/builtins/page/runtime.js
++  function serverErrorLine({ sentence, machine }) {
++    if ((sentence !== null && typeof sentence !== "string") ||
++        (machine !== null && typeof machine !== "string") ||
++        (sentence === null && machine === null)) {
++      return "Cannot read the server error. Update Loopflow and rebuild this page.";
++    }
++    if (sentence === null) return machine;
++    if (machine === null) return sentence;
++    return sentence + (/[.!?]$/.test(sentence) ? " " : ": ") + machine;
++  }
++
+-        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
++        handshakeError = serverErrorLine(msg);
+-        else entry.reject(new Error(msg.message || msg.code || "Server error"));
++        else entry.reject(new Error(serverErrorLine(msg)));
+@ rust/loopflow-execution/src/desktop/shells.rs
+-                    .map_err(|failure| {
+-                        Error::new(ErrorCode::OutcomeUnknown, format!("{failure:#}"))
+-                    })?;
++                    .map_err(|failure| Error::outcome_unknown(&failure))?;
+@ rust/loopflow-execution/src/engine/checkout.rs
+-        OpsError::PushFailed(_) => Error::new(ErrorCode::Unavailable, error.to_string()),
++        OpsError::PushFailed(_) => Error::machine(ErrorCode::Unavailable, error.to_string()),
+-        .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
++        .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
+@ rust/loopflow-execution/src/engine/creation.rs
+-        Error::new(ErrorCode::Unavailable, error.to_string())
++        Error::machine(ErrorCode::Unavailable, error.to_string())
+@ rust/loopflow-execution/src/engine/launch.rs
+-use super::{Error, ErrorCode, Result};
++use super::{Error, Result};
+-                Err(Error::new(
+-                    ErrorCode::OutcomeUnknown,
+-                    format!(
+-                        "`lf {}` {reason}; inspect the affected work before retrying",
+-                        args.join(" ")
+-                    ),
+-                ))
++                Err(Error::outcome_unknown(&anyhow::anyhow!(
++                    "lf {} {reason}",
++                    args.join(" ")
++                )))
+-        assert!(error.message.contains("lf run LOO-804"));
+-        assert!(error.message.contains("liveness could not be determined"));
++        assert!(error.machine.as_deref().unwrap().contains("lf run LOO-804"));
+-            .message
+-            .contains("inspect the affected work before retrying"));
++            .machine
++            .as_deref()
++            .unwrap()
++            .contains("liveness could not be determined"));
++        assert!(error
++            .sentence
++            .unwrap()
++            .contains("Inspect the affected work before retrying"));
+-        assert!(error.message.contains("ended without a result"));
++        assert!(error
++            .machine
++            .as_deref()
++            .unwrap()
++            .contains("ended without a result"));
+@ rust/loopflow-execution/src/engine/mod.rs
+-/// message and the CLI prints its message.
++/// message and the CLI prints its Display line.
+-#[error("{message}")]
+-    pub message: String,
++    /// Plain text Loopflow wrote for a person, including commands to run.
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub sentence: Option<String>,
++    /// Verbatim diagnostics, including the command that failed.
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub machine: Option<String>,
++    #[serde(deserialize_with = "Option::deserialize")]
++impl std::fmt::Display for Error {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        if let Some(sentence) = &self.sentence {
++            f.write_str(sentence)?;
++            if self.machine.is_some() {
++                f.write_str(if sentence.ends_with(['.', '!', '?']) {
++                    " "
++                } else {
++                    ": "
++                })?;
++            }
++        }
++        if let Some(machine) = &self.machine {
++            f.write_str(machine)?;
++        }
++        Ok(())
++    }
++}
++
+-    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
++    pub fn new(code: ErrorCode, sentence: impl Into<String>) -> Self {
++        Self {
++            code,
++            sentence: Some(sentence.into()),
++            machine: None,
++            data: None,
++        }
++    }
++
++    pub fn machine(code: ErrorCode, diagnostic: impl Into<String>) -> Self {
+-            message: message.into(),
++            sentence: None,
++            machine: Some(diagnostic.into()),
++    pub fn because(mut self, diagnostic: impl Into<String>) -> Self {
++        self.machine = Some(diagnostic.into());
++        self
++    }
++
++    pub fn from_wire(
++        code: ErrorCode,
++        sentence: Option<String>,
++        machine: Option<String>,
++        data: Option<serde_json::Value>,
++    ) -> Result<Self> {
++        if sentence.is_none() && machine.is_none() {
++            return Err(Self::new(
++                ErrorCode::Unavailable,
++                "The server returned an error without any text.",
++            ));
++        }
++        Ok(Self {
++            code,
++            sentence,
++            machine,
++            data,
++        })
++    }
++
+-            None => Self::new(otherwise, error.to_string()),
++            None if otherwise == ErrorCode::OutcomeUnknown => Self::outcome_unknown(error),
++            None => Self::machine(otherwise, error.to_string()),
+-            Some(code) => Self::new(code, format!("{error:#}")),
++            Some(code) => Self::machine(code, format!("{error:#}")),
+-            format!("{error:#}; inspect the affected work before retrying"),
++            "The request may have gone through. Inspect the affected work before retrying.",
++        .because(format!("{error:#}"))
++    #[test]
++    fn cli_joins_guidance_and_verbatim_diagnostics() {
++        let code = ErrorCode::Invalid;
++        assert_eq!(Error::machine(code, "git: error").to_string(), "git: error");
++        for (sentence, expected) in [
++            ("Cannot read", "Cannot read: EIO"),
++            ("Check permissions.", "Check permissions. EIO"),
++            ("Stop!", "Stop! EIO"),
++            ("Retry?", "Retry? EIO"),
++        ] {
++            let error = Error::new(code, sentence);
++            assert_eq!(error.to_string(), sentence);
++            assert_eq!(error.because("EIO").to_string(), expected);
++        }
++    }
++
+@ rust/loopflow-execution/src/error.rs
+-    #[error("No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.")]
++    #[error("No agent selected. Use -a <harness> for this command or lf set --global default_agent <harness> to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.")]
+@ rust/loopflow-execution/src/harness/agent_process.rs
+-            error
+-                .message
+-                .push_str(&format!(" (lf install server: {detail})"));
++            let setup = format!("lf install server: {detail}");
++            match &mut error.machine {
++                Some(machine) => machine.push_str(&format!(" ({setup})")),
++                None => error.machine = Some(setup),
++            }
+@ rust/loopflow-execution/src/harness/server_connection.js
+-          finish(new Error(`${message.code}: ${message.message}`));
++          const { sentence, machine } = message;
++          if ((sentence !== null && typeof sentence !== "string") ||
++              (machine !== null && typeof machine !== "string") ||
++              (sentence === null && machine === null)) {
++            return finish(new Error("Cannot read the server error. Update Loopflow."));
++          }
++          const line = sentence === null ? machine : machine === null ? sentence :
++            sentence + (/[.!?]$/.test(sentence) ? " " : ": ") + machine;
++          finish(new Error(`${message.code}: ${line}`));
+@ rust/loopflow-execution/src/machine/client.rs
+-                accepted(message)?;
++                message.accepted()?;
+-        .unwrap_or_else(|error| Error::new(ErrorCode::Unavailable, format!("{error:#}")));
++        .unwrap_or_else(|error| Error::machine(ErrorCode::Unavailable, format!("{error:#}")));
+-            error.message = format!("Loopflow server is not running ({}); run `lf install server`, then `lf server status`", error.message);
++            error.machine = Some(error.to_string());
++            error.sentence = Some(
++                "Loopflow server is not running. Run lf install server, then lf server status."
++                    .into(),
++            );
+-    let mut message = format!("Loopflow server is reachable, but Work is {cause}");
+-    if let Some(detail) = &work.error {
+-        message.push_str(": ");
+-        message.push_str(detail);
+-    }
+-    Some(Error::new(ErrorCode::Unavailable, message).with(serde_json::json!({"reason":reason})))
++    let mut error = Error::new(
++        ErrorCode::Unavailable,
++        format!("Loopflow server is reachable, but Work is {cause}."),
++    );
++    error.machine = work.error.clone();
++    Some(error.with(serde_json::json!({"reason":reason})))
+-        let error = readiness_error(&answer).map(|error| error.message);
++        let error = readiness_error(&answer).map(|error| error.to_string());
+-        let answer = socket.receive().map_err(|error| match &carrier {
+-            Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
+-            Carrier::Socket(_) => stalled(error, "welcome the connection", within),
+-        })?;
+-        let answer =
+-            answer
+-                .map(accept_welcome)
+-                .transpose()
+-                .map_err(|error: Error| match &carrier {
+-                    Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
+-                        crate::runtime::block_on(incompatible_on(machine, error, until))
++        // A peer on another revision may refuse hello in a shape we cannot decode.
++        let answer = match socket.receive() {
++            Ok(answer) => answer.map(accept_welcome).transpose(),
++            Err(error) if error.is::<serde_json::Error>() => Err(unreadable_hello()),
++            Err(error) => {
++                return Err(match &carrier {
++                    Carrier::Ssh(machine) => {
++                        unanswered(error, machine, within, ErrorCode::Unavailable)
+-                    _ => error,
+-                })?;
++                    Carrier::Socket(_) => stalled(error, "welcome the connection", within),
++                })
++            }
++        }
++        .map_err(|error| match &carrier {
++            Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
++                crate::runtime::block_on(incompatible_on(machine, error, until))
++            }
++            _ => error,
++        })?;
+-                accepted(message).map_err(RequestError::Refused)?;
++                message.accepted().map_err(RequestError::Refused)?;
+-                message,
++                sentence,
++                machine,
+-                let error = Error {
+-                    code,
+-                    message,
+-                    data,
+-                };
++                let error = Error::from_wire(code, sentence, machine, data)
++                    .map_err(|error| RequestError::Failed(error.into()))?;
++            .accepted()?
+-            ServerMessage::Error {
+-                code,
+-                message,
+-                data,
+-                ..
+-            } => Err(Error {
+-                code,
+-                message,
+-                data,
+-            }
+-            .into()),
+-        match message {
++        match message.accepted()? {
+-            ServerMessage::Error {
+-                code,
+-                message,
+-                data,
+-                ..
+-            } => Err(Error {
+-                code,
+-                message,
+-                data,
+-            }
+-            .into()),
+-/// The message, unless the server refused: then its [`Error`].
+-fn accepted(message: ServerMessage) -> Result<ServerMessage, Error> {
+-    match message {
+-        ServerMessage::Error {
+-            code,
+-            message,
+-            data,
+-            ..
+-        } => Err(Error {
+-            code,
+-            message,
+-            data,
+-        }),
+-        other => Ok(other),
+-    }
+-}
+-
+-        .map(accepted)
++        .map(ServerMessage::accepted)
++pub fn unreadable_hello() -> Error {
++    Error::new(
++        ErrorCode::Incompatible,
++        "Cannot read the server's handshake. Update the older installation.",
++    )
++}
++
+-    match accepted(message)? {
++    match message.accepted()? {
+-            format!("Server did not welcome the connection: {other:?}"),
+-        )),
++            "Server did not welcome the connection.",
++        )
++        .because(format!("{other:?}"))),
+-    refusal.message = format!("{prefix}{}\n{commands}", refusal.message);
++    let sentence = refusal
++        .sentence
++        .as_deref()
++        .unwrap_or("The protocol revisions are incompatible.");
++    refusal.sentence = Some(format!("{prefix}{sentence}\n{commands}"));
+-fn machine_error_data(machine: &Machine) -> serde_json::Value {
++pub(super) fn machine_error_data(machine: &Machine) -> serde_json::Value {
+-        let message = &refusal.message;
+-        // SSH failures, timeouts and an exited `lf` already include a check.
+-        if !message.contains("`ssh ") && !message.contains(&check) {
+-            refusal.message = format!("{name} is unavailable: {message}; check `{check}`");
+-        }
++        refusal = Error::new(
++            refusal.code,
++            format!("{name} is unavailable. Check {check}."),
++        )
++        .because(refusal.to_string());
+-            "{name} did not answer within {seconds}s; check `{}`",
++            "{name} did not answer within {seconds}s; check {}",
++    .with(machine_error_data(machine))
+-        "Loopflow server did not {answer} within {}s; check `lf server status`",
++        "Loopflow server did not {answer} within {}s; check lf server status",
+-        "Loopflow server unavailable; check `lf server status` and the selected installation",
++        "Loopflow server unavailable; check lf server status and the selected installation",
+-    match answer.map(accepted).transpose()? {
++    match answer.map(ServerMessage::accepted).transpose()? {
++    #[test]
++    fn peer_refusals_keep_both_parts_and_reject_empty_frames() {
++        let raw = include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json");
++        let mut frame: serde_json::Value = serde_json::from_str(raw).unwrap();
++        let error = serde_json::from_value::<ServerMessage>(frame.clone())
++            .unwrap()
++            .accepted()
++            .unwrap_err();
++        assert_eq!(error.to_string(), "The request may have gone through. Inspect the affected work before retrying. database is locked");
++        frame["sentence"] = serde_json::Value::Null;
++        let error = serde_json::from_value::<ServerMessage>(frame.clone())
++            .unwrap()
++            .accepted()
++            .unwrap_err();
++        assert_eq!(error.to_string(), "database is locked");
++        frame["machine"] = serde_json::Value::Null;
++        let error = serde_json::from_value::<ServerMessage>(frame)
++            .unwrap()
++            .accepted()
++            .unwrap_err();
++        assert_eq!(error.code, super::ErrorCode::Unavailable);
++    }
++
+-                    " Mini  did not answer within 3s; check `lf machine ls --check ' Mini '`"
++                    " Mini  did not answer within 3s; check lf machine ls --check ' Mini '"
+-                assert!(refusal.message.contains("lf machine update ' Mini '"));
++                assert!(refusal
++                    .sentence
++                    .unwrap()
++                    .contains("lf machine update ' Mini '"));
+-                    refusal.message,
++                    refusal.sentence.unwrap(),
++                if state == "unavailable" {
++                    answer["work"]["error"] = "database is locked".into();
++                }
++            if state == "unavailable" {
++                assert_eq!(error.machine.as_deref(), Some("database is locked"));
++                assert_eq!(
++                    error.sentence.as_deref(),
++                    Some("Loopflow server is reachable, but Work is unavailable.")
++                );
++            }
+-            "Loopflow server did not welcome the connection within 10s; check `lf server status`"
++            "Loopflow server did not welcome the connection within 10s; check lf server status"
+-            "Loopflow server did not issue the attach ticket within 10s; check `lf server status`"
++            "Loopflow server did not issue the attach ticket within 10s; check lf server status"
+@ rust/loopflow-execution/src/machine/connection.rs
+-pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) -> anyhow::Error {
++pub(super) fn connection_guidance(target: &str, kind: FailureKind) -> String {
+-        FailureKind::NeedsSignIn => format!("needs-sign-in: run `{ssh}` to set up SSH key access, then retry"),
+-        FailureKind::HostKeyUnknown => format!("host-key unknown: run `{ssh}` and verify the host fingerprint before accepting it"),
+-        FailureKind::HostKeyChanged => format!("host-key changed: run `{ssh}` to inspect the conflict; verify the new fingerprint with the machine owner before repairing the known_hosts entry SSH identifies"),
+-        FailureKind::Unreachable => format!("unreachable: run `{ssh}` to check the address, network and SSH service"),
+-        FailureKind::MissingLf => format!("no lf on the remote: run `{}`", install_command(target)),
++        FailureKind::NeedsSignIn => format!("needs-sign-in: run {ssh} to set up SSH key access, then retry"),
++        FailureKind::HostKeyUnknown => format!("host-key unknown: run {ssh} and verify the host fingerprint before accepting it"),
++        FailureKind::HostKeyChanged => format!("host-key changed: run {ssh} to inspect the conflict; verify the new fingerprint with the machine owner before repairing the known_hosts entry SSH identifies"),
++        FailureKind::Unreachable => format!("unreachable: run {ssh} to check the address, network and SSH service"),
++        FailureKind::MissingLf => format!("no lf on the remote: run {}", install_command(target)),
+-    ConnectionFailure {
+-        kind,
+-        message: format!(
+-            "machine {target:?}: {guidance}{}",
+-            if detail.is_empty() {
+-                String::new()
+-            } else {
+-                format!("; {detail}")
+-            }
+-        ),
++    format!("machine {target:?}: {guidance}")
++}
++
++pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) -> anyhow::Error {
++    let mut message = connection_guidance(target, kind);
++    if !detail.is_empty() {
++        message.push_str("; ");
++        message.push_str(detail);
+-    .into()
++    ConnectionFailure { kind, message }.into()
+-fn transport_failure_kind(detail: &str) -> FailureKind {
++pub(super) fn transport_failure_kind(detail: &str) -> FailureKind {
+@ rust/loopflow-execution/src/machine/ssh.rs
+-        let destination = |reason: String| match said {
+-            "" => reason,
+-            said => format!("{reason}; the destination said: {said}"),
+-        };
+-            // Clap's usage error: this `lf` has no `server connect`.
++            // Clap's usage error: this lf has no server connect.
+-                    "lf does not support `server connect`",
++                    "lf does not support server connect",
+-            // SSH's own failure: no `lf` ran, and what SSH said names the check.
+-            Ok(Some(255) | None) => {
+-                super::connection::transport_failure(&self.machine.route, said).to_string()
+-            }
+-            Ok(Some(0)) => destination(format!(
++            // SSH's own failure: no lf ran, and what SSH said names the check.
++            Ok(Some(255) | None) => super::connection::connection_guidance(
++                &self.machine.route,
++                super::connection::transport_failure_kind(said),
++            ),
++            Ok(Some(0)) => format!(
+-            )),
+-            // The destination's `lf` ran and failed, most often starting its server.
++            ),
+-                        "{}; check `{}`",
+-                        destination(format!("lf --machine {name} {reason}")),
++                        "lf --machine {name} {reason}. Check {}.",
+-                    None => destination(format!("remote lf {reason}")),
++                    None => format!("remote lf {reason}"),
+-            Err(error) => destination(match name {
+-                Some(name) => format!("ssh to {name} did not exit: {error}"),
+-                None => format!("ssh did not exit: {error}"),
+-            }),
++            Err(error) => {
++                let sentence = match name {
++                    Some(name) => format!("ssh to {name} did not exit"),
++                    None => "ssh did not exit".into(),
++                };
++                let detail = if said.is_empty() {
++                    error.to_string()
++                } else {
++                    format!("{error}\n{said}")
++                };
++                return Error::new(code, sentence)
++                    .because(detail)
++                    .with(super::client::machine_error_data(&self.machine))
++                    .into();
++            }
+-        match code {
+-            ErrorCode::OutcomeUnknown => Error::outcome_unknown(&anyhow::anyhow!(message)),
+-            code => Error::new(code, message),
++        let mut failure = Error::new(code, message);
++        if !said.is_empty() {
++            failure = failure.because(said);
++        }
++        if code == ErrorCode::OutcomeUnknown {
++            failure = Error::outcome_unknown(&failure.into());
+-        .into()
++        failure
++            .with(super::client::machine_error_data(&self.machine))
++            .into()
+@ rust/loopflow-execution/src/machine/wire.rs
+-/// Revision 63 addresses file snapshots and watches by Workspace alone.
+-pub const REVISION: u32 = 63;
+-pub const MIN_REVISION: u32 = 63;
++/// Revision 64 separates error guidance from verbatim diagnostics.
++pub const REVISION: u32 = 64;
++pub const MIN_REVISION: u32 = 64;
++    #[schemars(extend("anyOf" = serde_json::json!([
++        {"properties": {"sentence": {"type": "string"}}},
++        {"properties": {"machine": {"type": "string"}}}
++    ])))]
++        #[serde(deserialize_with = "Option::deserialize")]
+-        message: String,
++        /// Loopflow-authored guidance, including commands to run.
++        #[serde(deserialize_with = "Option::deserialize")]
++        sentence: Option<String>,
++        /// Verbatim diagnostics. At least one of sentence and machine must be present.
++        #[serde(deserialize_with = "Option::deserialize")]
++        machine: Option<String>,
++        #[serde(deserialize_with = "Option::deserialize")]
++    /// Preserve the peer's typed refusal when forwarding a response or subscription.
++    pub fn accepted(self) -> Result<Self, Error> {
++        match self {
++            Self::Error {
++                code,
++                sentence,
++                machine,
++                data,
++                ..
++            } => Err(Error::from_wire(code, sentence, machine, data)?),
++            other => Ok(other),
++        }
++    }
++
+-            message: error.message,
++            sentence: error.sentence,
++            machine: error.machine,
++    #[test]
++    fn uncertain_write_keeps_its_guidance_and_diagnostic() {
++        use crate::engine::Error;
++        let error = Error::outcome_unknown(&anyhow::anyhow!("database is locked"));
++        let frame = ServerMessage::error(Some("wu-1".into()), error);
++        let raw = include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json");
++        let expected: serde_json::Value = serde_json::from_str(raw).unwrap();
++        assert_eq!(serde_json::to_value(frame).unwrap(), expected);
++        for key in ["sentence", "machine", "data", "id", "revisions"] {
++            let mut missing = expected.clone();
++            missing.as_object_mut().unwrap().remove(key);
++            assert!(
++                serde_json::from_value::<ServerMessage>(missing).is_err(),
++                "{key}"
++            );
++        }
++    }
++
++            include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json"),
+@ rust/loopflow-execution/src/ops/machine_state.rs
+-                assert_eq!(refusal.message, format!(
+-                    "{} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout.", row.sentence
+-                ));
++                assert_eq!(refusal.machine, Some(error.to_string()));
++                assert_eq!(
++                    refusal.sentence.unwrap(),
++                    format!(
++                        "{} Fix the path or run lf repo --relocate {id} from another checkout.",
++                        row.sentence
++                    )
++                );
+@ rust/loopflow-execution/src/ops/run/admission.rs
+-            .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
++            .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
+@ rust/loopflow-execution/src/ops/session/image.rs
+-            save(upload(&bytes[..MAX_BYTES + 1])).unwrap_err().message,
++            save(upload(&bytes[..MAX_BYTES + 1]))
++                .unwrap_err()
++                .sentence
++                .unwrap(),
+-            save(upload(&bytes)).unwrap_err().message,
++            save(upload(&bytes)).unwrap_err().sentence.unwrap(),
+@ rust/loopflow-execution/src/ops/task.rs
+-            "Task {} is owned on Machine {}; launch it through `lf --work {}` so the command reaches its owner",
++            "Task {} is owned on Machine {}; launch it through lf --work {} so the command reaches its owner",
+@ rust/loopflow-execution/src/ops/task/pause.rs
+-                "{} is still stopping process {}; repeat `lf task pause {}` to finish cleanup",
++                "{} is still stopping process {}; repeat lf task pause {} to finish cleanup",
+@ rust/loopflow-execution/src/ops/task/tests.rs
+-        error.message
++        error.to_string()
+-    assert!(pr.message.contains("verified merge"));
++    assert!(pr.to_string().contains("verified merge"));
+-    assert!(refused.message.contains("open children"));
++    assert!(refused.to_string().contains("open children"));
+@ rust/loopflow-execution/src/repository/location.rs
+-                    "{standing} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout."
+-                ));
++                    "{standing} Fix the path or run lf repo --relocate {id} from another checkout."
++                ))
++                .because(error.to_string());
+-        format!("{standing} Choose {action} in Repositories or run `{fix}` from {from}.");
++        format!("{standing} Choose {action} in Repositories or run {fix} from {from}.");
+-            " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
++            " To clone it, run git clone {url} and then {fix} from the new checkout."
+-        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record, None).message;
++        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record, None);
+-        let unavailable = refusal();
++        let unavailable = refusal().sentence.unwrap();
+-            refusal(),
++            refusal().sentence.unwrap(),
+-                "Checkout missing at {saved}. Found at {} and {}. Choose Reconnect in Repositories or run `lf repo --relocate {id}` from the one to keep.",
++                "Checkout missing at {saved}. Found at {} and {}. Choose Reconnect in Repositories or run lf repo --relocate {id} from the one to keep.",
+-        assert_eq!(message, format!(
+-            "Checkout unreadable at {saved}. {error}. Fix the path or run `lf repo --relocate {id}` from another checkout."
++        assert_eq!(message.machine, Some(error.to_string()));
++        assert_eq!(message.sentence.unwrap(), format!(
++            "Checkout unreadable at {saved}. Fix the path or run lf repo --relocate {id} from another checkout."
+-            error.message
++            assert!(error.machine.is_none());
++            error.sentence.unwrap()
+@ rust/loopflow-execution/src/transport/registry.rs
+-        Answered::Waiting => return Err(Waiting(waiting(terminal).message).into()),
++        Answered::Waiting => return Err(Waiting(waiting(terminal).to_string()).into()),
+@ rust/loopflow-execution/src/transport/registry_tests.rs
+-        let waiting = super::waiting(terminal).message;
++        let waiting = super::waiting(terminal).to_string();
+-        super::waiting(&terminal).message
++        super::waiting(&terminal).to_string()
+@ rust/loopflow-execution/tests/fixtures/dto/server/error.json
+-{"type":"error","id":null,"code":"incompatible","message":"Server speaks protocol revisions 6–6; the client speaks 7–7; update the selected installation","data":{"server":{"revision":6,"min_revision":6},"update":"server"},"revisions":null}
++{"type":"error","id":null,"code":"incompatible","sentence":"Server speaks protocol revisions 6–6; the client speaks 7–7; update the selected installation","machine":null,"data":{"server":{"revision":6,"min_revision":6},"update":"server"},"revisions":null}
+@ rust/loopflow-execution/tests/fixtures/dto/server/error_agent_selection.json
+-{"type":"error","id":"wc-1","code":"unavailable","message":"No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.","data":{"reason":"agent_selection"},"revisions":null}
++{"type":"error","id":"wc-1","code":"unavailable","sentence":"No agent selected. Use -a <harness> for this command or lf set --global default_agent <harness> to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.","machine":null,"data":{"reason":"agent_selection"},"revisions":null}
+@ rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json
+-  "message": "Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the checkout. To clone it, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the new checkout.",
++  "sentence": "Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa from the checkout. To clone it, run git clone git@github.com:acme/payments.git and then lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa from the new checkout.",
++  "machine": null,
+@ rust/loopflow-execution/tests/fixtures/dto/server/error_outcome_unknown.json
+new file mode 100644
++{
++  "type": "error",
++  "id": "wu-1",
++  "code": "outcome_unknown",
++  "sentence": "The request may have gone through. Inspect the affected work before retrying.",
++  "machine": "database is locked",
++  "data": null,
++  "revisions": null
++}
+@ rust/loopflow-execution/tests/fixtures/dto/server/error_written.json
+-{"type":"error","id":"abandon-1","code":"outcome_unknown","message":"LOO-4 was abandoned, but its branch could not be deleted; retry","data":null,"revisions":{"planning":13}}
++{"type":"error","id":"abandon-1","code":"outcome_unknown","sentence":"LOO-4 was abandoned, but its branch could not be deleted; retry","machine":null,"data":null,"revisions":{"planning":13}}
+@ rust/loopflow-execution/tests/fixtures/dto/server/hello.json
+-  "revision": 63,
+-  "min_revision": 63,
++  "revision": 64,
++  "min_revision": 64,
+@ rust/loopflow-execution/tests/fixtures/dto/server/not_found.json
+-{"type":"error","id":"view-1","code":"not_found","message":"task:INF-404 names no Task","data":{"expression":"task:INF-404"},"revisions":null}
++{"type":"error","id":"view-1","code":"not_found","sentence":"task:INF-404 names no Task","machine":null,"data":{"expression":"task:INF-404"},"revisions":null}
+@ rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
+-  "revision": 63,
+-  "min_revision": 63,
++  "revision": 64,
++  "min_revision": 64,
+@ rust/loopflow-execution/tests/fixtures/dto/server/status.json
+-  "revision": 63,
+-  "min_revision": 63,
++  "revision": 64,
++  "min_revision": 64,
+@ rust/loopflow-execution/tests/fixtures/dto/server/welcome.json
+-  "revision": 63,
+-  "server_revision": 63,
+-  "min_revision": 63,
++  "revision": 64,
++  "server_revision": 64,
++  "min_revision": 64,
+@ rust/loopflow-storage/src/migrations/drop_cached_error_answers.sql
+new file mode 100644
++-- Protocol 64 changes the serialized error. Only definite refusals were cached.
++DELETE FROM command_answers WHERE error IS NOT NULL;
+@ rust/loopflow/src/bin/lf.rs
+-                &loopflow_execution::engine::Error::new(
++                &loopflow_execution::engine::Error::machine(
+@ rust/loopflow/src/lf/commands/install/epoch_fence_tests.rs
+-                              message='work schema is missing', data=None, revisions=None)
++                              sentence='work schema is missing', machine=None, data=None, revisions=None)
+@ rust/loopflow/src/lf/commands/rental.rs
+-                        "{} may already {action}. Check `lf machine ondemand ls` before retrying",
++                        "{} may already {action}. Check lf machine ondemand ls before retrying",
+@ rust/loopflow/src/lf/commands/screens.rs
+-                "Session {id} is not recorded here. Try `lf --machine <machine> session show {id}` for another Machine or `lf session show {id} --history` for a provider ID."
++                "Session {id} is not recorded here. Try lf --machine <machine> session show {id} for another Machine or lf session show {id} --history for a provider ID."
+@ rust/loopflow/src/lf/commands/session_transcript.rs
+-            Error::new(ErrorCode::Invalid, "cursor_expired").into()
++            Error::new(
++                ErrorCode::Invalid,
++                "Transcript cursor expired. Reload the transcript.",
++            )
++            .with(serde_json::json!({"reason":"cursor_expired"}))
++            .into()
+@ rust/loopflow/src/lf/commands/work_route.rs
+-        format!("machine {id} is not added; run `lf machine add {id}` first"),
++        format!("machine {id} is not added; run lf machine add {id} first"),
+-        format!("Cannot confirm creation on its origin Machine {id}: {error:#}"),
++        format!("Cannot confirm creation on its origin Machine {id}."),
++    .because(format!("{error:#}"))
+@ rust/loopflow/src/lf/commands/write.rs
+-        .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
++        .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
+@ rust/loopflow/src/server/README.md
+-publishes revision 63 and each row's `x-effect`, `x-subscribable`, `x-callers`,
++publishes revision 64 and each row's `x-effect`, `x-subscribable`, `x-callers`,
++- `error` frames carry required-nullable `sentence` (Loopflow-authored plain
++  text, bare commands, no Markdown backticks) and `machine` (verbatim foreign
++  diagnostics or an echoed failed command), with at least one non-null. Clients
++  reject missing keys and `(null, null)`, render `sentence` above mono `machine`
++  in UI, and join them onto one line on CLI stderr (`" "` after `.!?`, else
++  `": "`). Stale transcript cursors return `invalid` with
++  `data.reason: "cursor_expired"`.
+@ rust/loopflow/src/server/answers.rs
+-        let refusal = write(Some(&request), false, |_| {
+-            Err(Error::new(ErrorCode::NotFound, "missing"))
+-        });
+-        assert_eq!(refusal.result.unwrap_err().code, ErrorCode::NotFound);
++        let missing = Error::new(ErrorCode::NotFound, "Cannot open checkout.").because("ENOENT");
++        let refusal = write(Some(&request), false, |_| Err(missing.clone()));
++        assert_eq!(refusal.result.unwrap_err(), missing);
+-        assert_eq!(repeat.result.unwrap_err().code, ErrorCode::NotFound);
++        assert_eq!(repeat.result.unwrap_err(), missing);
+@ rust/loopflow/src/server/loopback.rs
+-            .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))??;
++            .map_err(|error| Error::machine(ErrorCode::Unavailable, error.to_string()))??;
+-        Error::new(code, format!("cannot read {}: {error}", path.display()))
++        Error::new(code, format!("Cannot read {}.", path.display())).because(error.to_string())
+-                            id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
++                            id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, sentence: Some(message), ..
+@ rust/loopflow/src/server/machines.rs
+-                "remote lf exited with status 101 before answering; the destination said: failed",
++                "remote lf exited with status 101 before answering: failed",
+-                "Machine runs lf 0.17.0: lf does not support `server connect`\n  Install its build here: lf install --version 0.17.0",
++                "Machine runs lf 0.17.0: lf does not support server connect\n  Install its build here: lf install --version 0.17.0",
+@ rust/loopflow/src/server/peers.rs
+-            let welcome = peer.receive().await?;
++            let welcome = match peer.next_message().await {
++                Ok(message) => client::accept_welcome(message),
++                Err(error) if error.is::<serde_json::Error>() => Err(client::unreadable_hello()),
++                Err(error) => return Err(error),
++            };
+-            let welcome = match client::accept_welcome(welcome) {
++            let welcome = match welcome {
++        Ok(self.next_message().await?.accepted()?)
++    }
++
++    async fn next_message(&mut self) -> Result<ServerMessage> {
+-        match serde_json::from_str(&line)? {
+-            ServerMessage::Error {
+-                code,
+-                message,
+-                data,
+-                ..
+-            } => Err(loopflow_execution::engine::Error {
+-                code,
+-                message,
+-                data,
+-            }
+-            .into()),
+-            message => Ok(message),
+-        }
++        Ok(serde_json::from_str(&line)?)
+-            error.data.expect("Machine diagnosis")["machine_name"],
++            error.data.as_ref().expect("Machine diagnosis")["machine_name"],
+-        error.message
++        error.to_string()
++    #[test]
++    fn older_hello_refusal_names_the_peer_build_and_repairs_on_both_ssh_paths() {
++        let _env = loopflow_test_support::env_lock().lock().unwrap();
++        let bin = tempfile::tempdir().unwrap();
++        let peer = machine();
++        let _path = ssh_script(
++            bin.path(),
++            format!(
++                r#"#!/bin/sh
++case "$*" in
++  *--version*) echo 'lf 0.17.0'; echo '{}'; exit 0 ;;
++esac
++IFS= read -r hello
++echo '{{"type":"error","id":null,"code":"incompatible","message":"protocol 63","data":null,"revisions":null}}'
++"#,
++                peer.id
++            ),
++        );
++
++        let direct = client::Connection::open_peer(&peer, None).unwrap_err();
++        let watch =
++            loopflow_execution::runtime::block_on(PeerSubscription::open(&peer, None, read()))
++                .err()
++                .expect("cannot subscribe across protocol revisions");
++        for error in [direct, watch] {
++            let refusal = error.downcast::<Error>().unwrap();
++            assert_eq!(refusal.code, ErrorCode::Incompatible);
++            assert!(refusal.machine.is_none());
++            let sentence = refusal.sentence.unwrap();
++            assert!(
++                sentence.contains("Fixture Mini runs lf 0.17.0"),
++                "{sentence}"
++            );
++            assert!(
++                sentence.contains("lf machine update 'Fixture Mini'"),
++                "{sentence}"
++            );
++            assert!(
++                sentence.contains("lf install --version 0.17.0"),
++                "{sentence}"
++            );
++        }
++    }
++
+-        let message = unavailable_peer(error);
+-        assert!(
+-            message.contains(
+-                "Fixture Mini is unavailable: its server did not send a welcome within 10s"
+-            ),
+-            "{message}"
++        let refusal = error.downcast::<Error>().unwrap();
++        assert_eq!(refusal.code, ErrorCode::Unavailable);
++        assert_eq!(
++            refusal.sentence.as_deref(),
++            Some("Fixture Mini is unavailable. Check lf machine ls --check 'Fixture Mini'.")
++        );
++        assert_eq!(
++            refusal.machine.as_deref(),
++            Some("its server did not send a welcome within 10s")
+@ rust/loopflow/src/server/plan_sync.rs
+-        _ => Error::new(ErrorCode::Unavailable, error.to_string()),
++        _ => Error::machine(ErrorCode::Unavailable, error.to_string()),
+-                .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
++                .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
+-            assert!(refusal.message.contains(message), "{refusal}");
++            assert!(refusal.to_string().contains(message), "{refusal}");
+-        assert!(answer.unwrap_err().message.contains("lf install"));
++        assert!(answer.unwrap_err().to_string().contains("lf install"));
+-                error.message.contains("upgrade the serving Machine"),
++                error.to_string().contains("upgrade the serving Machine"),
+@ rust/loopflow/src/server/remote.rs
+-                    message, ..
++                    sentence: Some(message), ..
+-                    code: ErrorCode::Invalid, message, ..
++                    code: ErrorCode::Invalid, sentence: Some(message), ..
+-                    id: Some(answered), code: ErrorCode::Invalid, message, ..
++                    id: Some(answered), code: ErrorCode::Invalid, sentence: Some(message), ..
+@ rust/loopflow/src/server/schema.rs
++    #[test]
++    fn error_requires_text_in_at_least_one_field() {
++        let schema = describe();
++        let error = validator(&schema, &arms(&schema, "ServerMessage", "type")["error"]);
++        let mut frame = fixtures()["error"].clone();
++        frame["sentence"] = Value::Null;
++        assert!(!error.is_valid(&frame));
++        frame["machine"] = "database is locked".into();
++        assert!(error.is_valid(&frame));
++    }
++
+@ rust/loopflow/src/server/service.rs
+-            send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?;
++            send(
++                carrier,
++                &ServerMessage::error(None, Error::machine(ErrorCode::Invalid, parse.to_string())),
++            )
++            .await?;
+-            .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;
++            .map_err(|error| Error::refused(&error, ErrorCode::NotFound))?;
+-                            send(lines, &error(None, ErrorCode::Invalid, parse.to_string())).await?;
++                            send(lines, &ServerMessage::error(None, Error::machine(ErrorCode::Invalid, parse.to_string()))).await?;
+-        Err(join) => ServerMessage::error(
+-            Some(id),
+-            Error::new(ErrorCode::OutcomeUnknown, join.to_string()),
+-        ),
++        Err(join) => ServerMessage::error(Some(id), Error::outcome_unknown(&join.into())),
+-        "this server hosts no held terminals; see logs/lf.log and run `lf server restart`",
++        "this server hosts no held terminals; see logs/lf.log and run lf server restart",
++        .accepted()?
+-        ServerMessage::Error {
+-            code,
+-            message,
+-            data,
+-            ..
+-        } => Err(Error {
+-            code,
+-            message,
+-            data,
+-        }),
+-                        send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?
++                        send(
++                            carrier,
++                            &ServerMessage::error(
++                                None,
++                                Error::machine(ErrorCode::Invalid, parse.to_string()),
++                            ),
++                        )
++                        .await?
+-            format!("`{kind}` is not a read, so it has no subscription; send it as a request"),
++            format!("{kind} is not a read, so it has no subscription; send it as a request"),
+-        Some(refusal) => Error::new(ErrorCode::Invalid, format!("{kind}: {refusal}")),
++        Some(refusal) => Error::machine(ErrorCode::Invalid, format!("{kind}: {refusal}")),
+-            format!("this server has no operation `{kind}`; update the selected installation"),
++            format!("this server has no operation {kind}; update the selected installation"),
+-            tracing::warn!(request = %id, %instance, %trace_id, code = %refusal.code, error = %refusal.message, "Server request failed");
++            tracing::warn!(request = %id, %instance, %trace_id, code = %refusal.code, error = %refusal, "Server request failed");
+-                .map_err(|message| Error::new(ErrorCode::Unavailable, message))?;
++                .map_err(|message| Error::machine(ErrorCode::Unavailable, message))?;
+-                .map_err(|error| Error::new(ErrorCode::Unavailable, error))?
++                .map_err(|error| Error::machine(ErrorCode::Unavailable, error))?
+-                    Error::new(ErrorCode::Invalid, "Name the `agent` to continue on")
++                    Error::new(ErrorCode::Invalid, "Name the agent to continue on")
+-            assert!(error.message.contains("peer bridged terminal"), "{error:?}");
++            assert!(
++                error
++                    .machine
++                    .as_deref()
++                    .unwrap()
++                    .contains("peer bridged terminal"),
++                "{error:?}"
++            );
+-                    let ServerMessage::Error { code, message, .. } = &answer else {
++                    let ServerMessage::Error {
++                        code,
++                        sentence: Some(message),
++                        ..
++                    } = &answer
++                    else {
+-                matches!(&answer, ServerMessage::Error { message, .. }
++                matches!(&answer, ServerMessage::Error { machine: Some(message), .. }
+-                let ServerMessage::Error { code, message, .. } = answer else {
++                let ServerMessage::Error {
++                    code,
++                    sentence: Some(message),
++                    ..
++                } = answer
++                else {
+-                message,
++                sentence: Some(message),
+-            let ServerMessage::Error { message, .. } = client.receive().await.unwrap() else {
++            let ServerMessage::Error {
++                machine: Some(message),
++                ..
++            } = client.receive().await.unwrap()
++            else {
+-                    id, code, message, ..
++                    id,
++                    code,
++                    sentence: Some(message),
++                    ..
+-                id, code, message, ..
++                id,
++                code,
++                sentence: Some(message),
++                ..
+-            message,
++            sentence: Some(message),
+-                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
++                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, sentence: Some(message), .. }
+-                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
++                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, sentence: Some(message), .. }
+-                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("No memory entry")),
++                matches!(&reply, ServerMessage::Error { sentence: Some(message), .. } if message.contains("No memory entry")),
+@ rust/loopflow/tests/doctor_tests.rs
+-            message: "unsupported operation".into(),
++            sentence: Some("unsupported operation".into()),
++            machine: None,
+@ rust/loopflow/tests/machine_commands.rs
+-    assert!(error.message.contains("confirm_restart"), "{error}");
++    assert!(error.to_string().contains("confirm_restart"), "{error}");
+-        error.message,
++        error.to_string(),
+-        "{sentence} Choose Reconnect in Repositories or run `{fix}` from {}.",
++        "{sentence} Choose Reconnect in Repositories or run {fix} from {}.",
+-        error.message
++        error.to_string()
+-    assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
+-    assert!(missing.message.contains("Locate…"));
++    assert!(missing
++        .to_string()
++        .contains(plan.remote_path.to_str().unwrap()));
++    assert!(missing.to_string().contains("Locate…"));
+-    let message = missing["message"].as_str().unwrap();
++    let message = missing["machine"].as_str().unwrap();
+-    assert!(!message.contains("inspect the affected work"));
++    assert!(missing["sentence"].is_null());
+-        refused["message"],
++        refused["sentence"],
+-    assert!(refused.message.contains("mini"), "{refused}");
++    assert!(refused.to_string().contains("mini"), "{refused}");
+-    assert!(refused.message.contains("mini"), "{refused}");
++    assert!(refused.to_string().contains("mini"), "{refused}");
+-    let data = offline.data.unwrap();
++    let data = offline.data.as_ref().unwrap();
+-    assert!(offline.message.contains("mini"));
++    assert!(offline.to_string().contains("mini"));
+-        refused.message.contains("peer unavailable") || refused.message.contains("unavailable"),
++        refused.to_string().contains("peer unavailable")
++            || refused.to_string().contains("unavailable"),
+-        format!("machine {owner} is not added; run `lf machine add {owner}` first"),
++        format!("machine {owner} is not added; run lf machine add {owner} first"),
+-        error.contains("mini runs lf 0.15.2: lf does not support `server connect`"),
++        error.contains("mini runs lf 0.15.2: lf does not support server connect"),
+-        "message": "Server speaks protocol revisions 99–99",
++        "sentence": "Server speaks protocol revisions 99–99", "machine": null,
+-            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine ls --check mini`"
++            "lf --machine mini exited with status 101 before answering. Check lf machine ls --check mini. panicked at main.rs"
+-            "unreachable: run `ssh -o ControlPath=none -- 'mini'` to check the address, network and SSH service; ssh: connect to host mini port 22: Connection refused"
++            "unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service: ssh: connect to host mini port 22: Connection refused"
+@ rust/loopflow/tests/page_tests.rs
+-        let ServerMessage::Error { code, message, .. } = reply else {
++        let ServerMessage::Error {
++            code,
++            sentence: Some(message),
++            ..
++        } = reply
++        else {
+-                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
++                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, sentence: Some(message), ..
+-                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")),
++                matches!(&reply, ServerMessage::Error { sentence: Some(message), .. } if message.contains("page grant")),
+-            assert!(matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")), "{reply:?}");
++            assert!(matches!(&reply, ServerMessage::Error { sentence: Some(message), .. } if message.contains("page grant")), "{reply:?}");
+@ rust/loopflow/tests/served_reads.rs
+-    assert_eq!(
+-        (expired.code, expired.message.as_str()),
+-        (ErrorCode::Invalid, "cursor_expired")
+-    );
++    assert_eq!(expired.code, ErrorCode::Invalid);
++    assert_eq!(expired.data.unwrap()["reason"], "cursor_expired");
+-    assert_eq!(error.message, "cursor_expired");
++    assert_eq!(error.data.unwrap()["reason"], "cursor_expired");
+-        error.message,
++        error.to_string(),
+-    assert!(refused.message.contains("read-only"), "{refused:?}");
++    assert!(refused.to_string().contains("read-only"), "{refused:?}");
+-        assert!(!refused.message.is_empty());
++        assert!(!refused.to_string().is_empty());
+-    assert!(String::from_utf8_lossy(&cli.stderr).contains(&refused.message));
++    assert!(String::from_utf8_lossy(&cli.stderr).contains(&refused.to_string()));
+@ rust/loopflow/tests/step4_single_writer_e2e.rs
+-        second_admission.message.contains(&run_id),
++        second_admission.to_string().contains(&run_id),
+-        error.message
++        error.to_string()
+@ rust/loopflow/tests/transport_tests.rs
+-        message,
++        machine: Some(message),
+@ rust/loopflow/tests/work_admission_vertical_slice.rs
+-    assert!(refusal["message"]
++    assert!(refusal["sentence"]
+-            assert!(refusal.message.contains(&run_id));
+-            assert!(refusal.message.contains("lf run"));
++            assert!(refusal.to_string().contains(&run_id));
++            assert!(refusal.to_string().contains("lf run"));
+@ swift/Loopflow/Design/FailureText+Views.swift
+-extension FailureText {
++public extension FailureText {
+@ swift/Loopflow/Services/CheckpointReply.swift
+-                    notices.post(Notice(refusal.message))
++                    notices.post(Notice(refusal.failure.line))
+-        ServerError(code: "outcome_unknown", message: "The Machine did not confirm your reply", data: .null)
++        ServerError(code: "outcome_unknown", failure: .sentence("The Machine did not confirm your reply"), data: .null)
+@ swift/Loopflow/Services/LaunchRefusals.swift
+-        var failure: String?
++        var failure: FailureText?
+-                entries[work]?.failure = (error as? ServerError)?.message ?? error.localizedDescription
++                entries[work]?.failure = FailureText(error)
+@ swift/Loopflow/Services/PendingChanges.swift
+-        (error as? ServerError)?.message ?? describe?(error) ?? error.localizedDescription
++        (error as? ServerError)?.failure.line ?? describe?(error) ?? error.localizedDescription
+-                throw ServerError(code: "outcome_unknown", message: "The retry window expired", data: .null)
++                throw ServerError(code: "outcome_unknown", failure: .sentence("The retry window expired"), data: .null)
+@ swift/Loopflow/Services/ServerLink.swift
+-                case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
++                case .error(_, let code, let failure, let data, let revisions):
++                    throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+-    /// The server (`refused_operation` in `rust/loopflow/src/server/service.rs`) refuses a
+-    /// request it can't decode as `invalid`, with the operation's `kind` and a message
+-    /// starting "<kind>: ". Released servers send that shape, so it is matched as sent.
++    /// Only decode failures from `refused_operation` carry a kind and a bare diagnostic.
+-    private func answered(_ code: String, _ message: String, _ data: JSONValue, _ revisions: Revisions?) -> ServerError {
+-        var message = message
+-        if code == ServerErrorCode.invalid.rawValue, case .string(let kind) = data["kind"], message.hasPrefix("\(kind): ") {
+-            message = "The server (\(welcome.build)) can't read what this Loopflow (\(endpoint.client.version)) asked. Update the older one."
++    private func answered(_ code: String, _ failure: FailureText, _ data: JSONValue, _ revisions: Revisions?) -> ServerError {
++        var failure = failure
++        if code == ServerErrorCode.invalid.rawValue, case .string = data["kind"], case .machine(let detail) = failure {
++            failure = .sentence("The server (\(welcome.build)) can't read what this Loopflow (\(endpoint.client.version)) asked. Update the older one.",
++                                machine: detail)
+-        return ServerError(code: code, message: message, data: data, revisions: revisions)
++        return ServerError(code: code, failure: failure, data: data, revisions: revisions)
+-        case .error(let id?, let code, let message, let data, let revisions):
+-            settle(id, throwing: answered(code, message, data, revisions))
+-        case .error(nil, let code, let message, let data, _):
+-            throw ServerError(code: code, message: message, data: data)
++        case .error(let id?, let code, let failure, let data, let revisions):
++            settle(id, throwing: answered(code, failure, data, revisions))
++        case .error(nil, let code, let failure, let data, let revisions):
++            throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+-                case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
++                case .error(_, let code, let failure, let data, let revisions):
++                    throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+@ swift/Loopflow/Services/ServerProtocol.swift
+-    /// Revision 63 addresses file snapshots and watches by Workspace alone.
+-    public static let revision = 63
+-    public static let minRevision = 63
++    /// Revision 64 separates server guidance from verbatim diagnostics.
++    public static let revision = 64
++    public static let minRevision = 64
+-                    message: "Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation.",
++                    failure: .sentence("Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation."),
+-    public let message: String
++    public let failure: FailureText
+-    public init(code: String, message: String, data: JSONValue, revisions: Revisions? = nil) {
++    public init(code: String, failure: FailureText, data: JSONValue, revisions: Revisions? = nil) {
+-        self.message = message
++        self.failure = failure
+-    static let uncertainOutcome = "The request may have gone through; refresh before retrying."
+-
+-
+-    public var failure: FailureText {
+-        mayHaveHappened ? .sentence(Self.uncertainOutcome, machine: message) : .machine(message)
+-    }
+-    public let message: String
++    public let failure: FailureText
++    public var cursorExpired: Bool {
++        code == .invalid && data["reason"] == .string("cursor_expired")
++    }
++
+-        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : message
++        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : failure.line
+-        return CheckoutRefusal(machine: machine, repository: WorkId(repository), message: message)
++        return CheckoutRefusal(machine: machine, repository: WorkId(repository), failure: failure)
+-    case error(id: String?, code: String, message: String, data: JSONValue, revisions: Revisions?)
++    case error(id: String?, code: String, failure: FailureText, data: JSONValue, revisions: Revisions?)
++        func nullableText(_ key: String) throws -> String? {
++            try field(key).isNull ? nil : text(key)
++        }
+-            self = .error(id: try fields["id"].flatMap { $0.isNull ? nil : try text("id") }, code: try text("code"),
+-                          message: try text("message"), data: try field("data").decode(JSONValue.self),
++            let failure: FailureText
++            switch (try nullableText("sentence"), try nullableText("machine")) {
++            case (let sentence?, let machine): failure = .sentence(sentence, machine: machine)
++            case (nil, let machine?): failure = .machine(machine)
++            case (nil, nil):
++                throw RegistryQueryError("Update the client. The server omitted this field", machine: "sentence")
++            }
++            self = .error(id: try nullableText("id"), code: try text("code"),
++                          failure: failure, data: try field("data").decode(JSONValue.self),
+@ swift/Loopflow/Views/MissingCheckoutCallout.swift
+-        InlineCallout(headline, detail: paths.isEmpty ? nil : row?.sentence,
+-                      machine: paths.isEmpty ? refusal.message : nil, tone: .warning) {
++        InlineCallout(headline, detail: paths.isEmpty ? refusal.failure.sentence : row?.sentence,
++                      machine: paths.isEmpty ? refusal.failure.machine : nil, tone: .warning) {
+-                Text(verbatim: failure).font(Typography.mono).textSelection(.enabled)
++                failure.inlineText
+@ swift/LoopflowMac/SessionTranscriptStore.swift
+-        guard let error = error as? ServerError, error.code == .invalid, error.message == "cursor_expired" else {
++        guard let error = error as? ServerError, error.cursorExpired else {
+@ swift/LoopflowMac/Work/LiveWorkTransport.swift
+-                          message: "The server link was lost before the change was confirmed",
++                          failure: .sentence("The server link was lost before the change was confirmed"),
+@ swift/LoopflowMobile/MachineConnection.swift
+-            case .error(_, let code, let message, let data, _): throw ServerError(code: code, message: message, data: data)
++            case .error(_, let code, let failure, let data, let revisions):
++                throw ServerError(code: code, failure: failure, data: data, revisions: revisions)
+@ swift/LoopflowMobile/MobileSubmissions.swift
+-                    resolve(id, work: work, explanation: error.message)
++                    resolve(id, work: work, explanation: error.failure.line)
+-            pending[index].state = .refused(error.message)
+-            do { try store.save(submission, refusal: error.message) }
++            pending[index].state = .refused(error.failure.line)
++            do { try store.save(submission, refusal: error.failure.line) }
+@ swift/LoopflowMobile/MobileWorkCreation.swift
+-                if agentChoices.isEmpty { error = refusal.message }
++                if agentChoices.isEmpty { error = refusal.failure.line }
+@ swift/LoopflowMobile/SessionTranscriptStream.swift
+-        } catch let error as ServerError where error.code == .invalid && error.message == "cursor_expired" {
++        } catch let error as ServerError where error.cursorExpired {
+@ swift/LoopflowMobile/TerminalLink.swift
+-                let sentence = failure.machine == nil ? "\(guidance) \(failure.line)" : guidance
++                let sentence = failure.sentence.map { "\(guidance) \($0)" } ?? guidance
+@ swift/LoopflowTests/ChatCheckpointTests.swift
+-            throw ServerError(code: "invalid", message: "Choice unavailable", data: .null)
++            throw ServerError(code: "invalid", failure: .sentence("Choice unavailable"), data: .null)
+@ swift/LoopflowTests/ContextSettingsWorkflowTests.swift
+-                #expect(error.message.contains(".lf/config.yaml is read-only to lf"))
++                #expect(error.failure.line.contains(".lf/config.yaml is read-only to lf"))
+@ swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift
+-            case .controls: CGSize(width: 720, height: 1240)
++            case .controls: CGSize(width: 720, height: 1380)
++            InlineCallout("Rename unconfirmed", failure: .sentence(
++                "The request may have gone through. Inspect the affected work before retrying.",
++                machine: "database is locked"))
+@ swift/LoopflowTests/FailureTextTests.swift
+-        #expect(FailureText(ServerError(code: "invalid", message: message, data: .null)) == .machine(message))
++        #expect(FailureText(ServerError(code: "invalid", failure: .machine(message), data: .null)) == .machine(message))
+-    @Test func uncertainWriteKeepsItsDiagnosticVerbatim() {
++    @Test func singleLinePresentationKeepsTheDiagnosticVerbatim() {
+-        let failure = FailureText(ServerError(code: "outcome_unknown", message: diagnostic, data: .null))
+-        let guidance = "The request may have gone through; refresh before retrying."
+-        #expect(failure == .sentence(guidance, machine: diagnostic))
+-        #expect(failure.line == guidance + " " + diagnostic)
++        for guidance in ["Retry.", "Retry!", "Retry?"] {
++            let failure = FailureText.sentence(guidance, machine: diagnostic)
++            #expect(failure.line == guidance + " " + diagnostic)
++        }
+@ swift/LoopflowTests/LaunchRefusalsTests.swift
++import LoopflowDesign
+-    ServerError(code: "not_found", message: "Checkout missing at /work/app.", data: .object([
++    ServerError(code: "not_found", failure: .sentence("Checkout missing at /work/app."), data: .object([
++    @Test func unreadableCheckoutKeepsTheOSDiagnosticSeparate() throws {
++        let failure = FailureText.sentence("Check access to /work/app.", machine: "Permission denied (os error 13)")
++        let error = ServerError(code: "not_found", failure: failure, data: missingCheckout().data)
++        #expect(refusals.take(error, for: work))
++        let view = try #require(callout(nil))
++        #expect(try view.inspect().find(text: "Check access to /work/app.").attributes().font() == Typography.meta)
++        #expect(try view.inspect().find(text: "Permission denied (os error 13)").attributes().font() == Typography.mono)
++    }
++
+-            throw ServerError(code: "invalid", message: "Folder changed.", data: .null)
++            throw ServerError(code: "invalid", failure: .sentence("Folder changed.", machine: "Permission denied"), data: .null)
+-        #expect(refusals.entries[work]?.failure == "Folder changed.")
++        #expect(refusals.entries[work]?.failure == .sentence("Folder changed.", machine: "Permission denied"))
++        let view = try #require(callout(machines["away"]))
++        #expect(try view.inspect().find(text: "Folder changed.").attributes().font() == Typography.meta)
++        #expect(try view.inspect().find(text: "Permission denied").attributes().font() == Typography.mono)
+@ swift/LoopflowTests/MobileControlConnectionTests.swift
+-        let expired = ServerError(code: "conflict", message: "Ticket expired", data: .object(["reason": .string("ticket_expired")]))
++        let expired = ServerError(code: "conflict", failure: .sentence("Ticket expired"), data: .object(["reason": .string("ticket_expired")]))
+-                            "message": "Shell ended", "data": NSNull(), "revisions": NSNull()]
++                            "machine": NSNull(), "sentence": "Shell ended", "data": NSNull(), "revisions": NSNull()]
+@ swift/LoopflowTests/MobileReadyTests.swift
+-            throw ServerError(code: "invalid", message: "Choice refused", data: .null)
++            throw ServerError(code: "invalid", failure: .sentence("Choice refused"), data: .null)
+-            throw ServerError(code: "invalid", message: "Late refusal", data: .null)
++            throw ServerError(code: "invalid", failure: .sentence("Late refusal"), data: .null)
+@ swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+-                await transport.failShellClose(ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null))
++                await transport.failShellClose(ServerError(code: "outcome_unknown", failure: .sentence("Inspect the shell before retrying.", machine: "transport: connection lost"), data: .null))
+-        await transport.failViewerLaunch(ServerError(code: "unavailable", message: "Ghostty is not installed.", data: .null))
++        await transport.failViewerLaunch(ServerError(code: "unavailable", failure: .sentence("Ghostty is not installed."), data: .null))
+@ swift/LoopflowTests/PendingChangesTests.swift
+-        await machine.fail(ServerError(code: "invalid", message: "Memory has moved", data: .null))
++        await machine.fail(ServerError(code: "invalid", failure: .sentence("Memory has moved"), data: .null))
+-            throw ServerError(code: "conflict", message: "Run changed", data: .null,
++            throw ServerError(code: "conflict", failure: .sentence("Run changed"), data: .null,
+-        await machine.fail(ServerError(code: "conflict", message: "its PR #12 is open", data: .null,
++        await machine.fail(ServerError(code: "conflict", failure: .sentence("its PR #12 is open"), data: .null,
+-            throw ServerError(code: "outcome_unknown", message: "Answer lost", data: .null)
++            throw ServerError(code: "outcome_unknown", failure: .sentence("Answer lost"), data: .null)
+-            await machine.fail(ServerError(code: "conflict", message: "Work changed", data: .null))
++            await machine.fail(ServerError(code: "conflict", failure: .sentence("Work changed"), data: .null))
+-        await machine.fail(ServerError(code: "outcome_unknown", message: "Lost reply", data: missingCheckout().data))
++        let failure = FailureText.sentence("Check the Run.", machine: "Lost reply")
++        await machine.fail(ServerError(code: "outcome_unknown", failure: failure, data: missingCheckout().data))
+-        #expect(notices.current?.text.contains("Lost reply") == true)
++        #expect(notices.current?.text.contains("Check the Run. Lost reply") == true)
+@ swift/LoopflowTests/RepositoriesTests.swift
+-        _ = try inline.find(text: refusal.message)
++        _ = try inline.find(text: refusal.failure.line)
+-        _ = try rows.inspect().find(text: error.message)
++        _ = try rows.inspect().find(text: error.failure.line)
+@ swift/LoopflowTests/ServerClientTests.swift
+-        #expect(!ServerLink.lostLink(ServerError(code: "unavailable", message: LinkLoss.disconnected.sentence, data: .null)))
++        #expect(!ServerLink.lostLink(ServerError(code: "unavailable", failure: .sentence(LinkLoss.disconnected.sentence), data: .null)))
+-                         "message": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
++                         "machine": NSNull(), "sentence": "Refused by the owner", "data": NSNull(), "revisions": NSNull()])
+-            #expect(error.code == .unavailable && error.message == "Refused by the owner")
++            #expect(error.code == .unavailable && error.failure == .sentence("Refused by the owner"))
+-                         "message": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
++                         "machine": NSNull(), "sentence": "Upgrade needed", "data": NSNull(), "revisions": NSNull()])
+-                         "message": "server capacity reached; retry shortly",
++                         "machine": NSNull(), "sentence": "server capacity reached; retry shortly",
+-                         "message": "Could not confirm delivery", "data": NSNull()])
++                         "machine": NSNull(), "sentence": "Could not confirm delivery", "data": NSNull()])
+-                     "message": "reply could not be delivered", "data": ["limit": "retained_bytes"]])
++                     "machine": NSNull(), "sentence": "reply could not be delivered", "data": ["limit": "retained_bytes"]])
+-        // What a 0.16.0 server answers for `config.theme` without `path`, or for an operation it lacks.
+-        let refusal = parse ? "config.theme: missing field `path`" : "this server has no operation `config.theme`; update the selected installation"
++        // A malformed request and an unknown operation both identify the kind.
++        let diagnostic = "config.theme: missing field `path`"
++        let instruction = "this server has no operation config.theme; update the selected installation"
++        let refusal = parse ? FailureText.machine(diagnostic) : .sentence(instruction)
+-                     "message": refusal, "data": ["kind": "config.theme"]])
++                     "sentence": refusal.sentence as Any, "machine": refusal.machine as Any,
++                     "data": ["kind": "config.theme"]])
+-            #expect(error.localizedDescription == (parse
+-                ? "The server (test) can't read what this Loopflow (\(client)) asked. Update the older one."
+-                : refusal))
++            let guidance = "The server (test) can't read what this Loopflow (\(client)) asked. Update the older one."
++            #expect(FailureText(error) == (parse ? .sentence(guidance, machine: diagnostic) : refusal))
+-                         "message": "Dashboard changed; read it again before editing", "data": NSNull()])
++                         "machine": NSNull(), "sentence": "Dashboard changed; read it again before editing", "data": NSNull()])
+-                respond(["type": "error", "id": id, "code": "invalid", "message": "Unknown operation: \(kind)",
++                respond(["type": "error", "id": id, "code": "invalid", "machine": NSNull(), "sentence": "Unknown operation: \(kind)",
+-            #expect(error.message.contains("work.proof"))
++            #expect(error.failure.sentence?.contains("work.proof") == true)
+-                respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "message": "gone", "data": NSNull()])
++                respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "machine": NSNull(), "sentence": "gone", "data": NSNull()])
+-                         "message": "bad operation", "data": NSNull()])
++                         "sentence": NSNull(), "machine": "bad operation", "data": NSNull()])
+-            #expect(error.code == .invalid && error.message == "bad operation")
++            #expect(error.code == .invalid && error.failure == .machine("bad operation"))
+@ swift/LoopflowTests/ServerProtocolTests.swift
++            #expect(error.failure.sentence?.contains("Update the selected Loopflow installation.") == true)
++            #expect(error.failure.machine == nil)
+-        let unknown = ServerError(code: "outcome_unknown", message: "launch ended without a result", data: .null)
++        let unknown = ServerError(code: "outcome_unknown", failure: .machine("launch ended without a result"), data: .null)
++        #expect(FailureText(unknown) == .machine("launch ended without a result"))
+-        let busy = ServerError(code: "busy", message: "too many connections", data: .null)
++        let busy = ServerError(code: "busy", failure: .sentence("too many connections"), data: .null)
+-        #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
++        #expect(ServerError(code: "throttled", failure: .sentence("later"), data: .null).code == nil)
++    }
++
++    @Test func uncertainAnswerKeepsTheServersGuidanceAndDiagnostic() throws {
++        guard case .error("wu-1", let code, let failure, let data, let revisions) = try message("error_outcome_unknown") else {
++            Issue.record("Missing uncertain answer")
++            return
++        }
++        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
++        #expect(error.mayHaveHappened)
++        #expect(FailureText(error) == .sentence("The request may have gone through. Inspect the affected work before retrying.",
++                                               machine: "database is locked"))
++        #expect(error.localizedDescription == "The request may have gone through. Inspect the affected work before retrying. database is locked")
+-        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_checkout_missing") else {
++        guard case .error(let id, let code, let failure, let data, let revisions) = try message("error_checkout_missing") else {
+-        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
++        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
++        #expect(failure.sentence?.contains("lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa") == true)
++        #expect(failure.machine == nil)
+-        #expect(error.localizedDescription == text)
++        #expect(error.localizedDescription == failure.sentence)
+-        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: text))
++        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, failure: failure))
+-        let older = ServerError(code: "not_found", message: "Moved", data: .object(fields))
+-        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: "Moved"))
++        let older = ServerError(code: "not_found", failure: .sentence("Moved"), data: .object(fields))
++        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, failure: .sentence("Moved")))
+-        let peer = ServerError(code: "not_found", message: "Moved", data: .object(fields))
+-        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, message: "Moved"))
+-        let unknown = ServerError(code: "outcome_unknown", message: "Moved", data: .object(fields))
++        let peer = ServerError(code: "not_found", failure: .sentence("Moved"), data: .object(fields))
++        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, failure: .sentence("Moved")))
++        let unknown = ServerError(code: "outcome_unknown", failure: .sentence("Moved"), data: .object(fields))
+-        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_agent_selection") else {
++        guard case .error(let id, let code, let failure, let data, let revisions) = try message("error_agent_selection") else {
+-        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
++        let error = ServerError(code: code, failure: failure, data: data, revisions: revisions)
+-        #expect(error.localizedDescription == text)
++        #expect(error.localizedDescription == failure.sentence)
+-        #expect(!ServerError(code: code, message: text, data: .null).needsAgentChoice)
+-        #expect(!ServerError(code: "outcome_unknown", message: text, data: data).needsAgentChoice)
++        #expect(!ServerError(code: code, failure: failure, data: .null).needsAgentChoice)
++        #expect(!ServerError(code: "outcome_unknown", failure: failure, data: data).needsAgentChoice)
+-        guard case .error(let id, let code, let message, let data, _) = try message("error") else { Issue.record("Missing error"); return }
++        guard case .error(let id, let code, let failure, let data, _) = try message("error") else { Issue.record("Missing error"); return }
+-        #expect(message.contains("update the selected installation"))
++        #expect(failure.sentence?.contains("update the selected installation") == true)
++        #expect(failure.machine == nil)
+-    @Test func invalidStringFieldNamesTheKeySeparately() {
++    @Test(arguments: ["sentence", "machine", "id"])
++    func errorFieldsAreRequiredNullableStrings(_ key: String) throws {
++        var frame = try #require(JSONSerialization.jsonObject(with: fixture("error_outcome_unknown")) as? [String: Any])
++        frame[key] = nil
++        #expect {
++            try ServerMessage(line: JSONSerialization.data(withJSONObject: frame))
++        } throws: { error in
++            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: key)
++        }
++        frame[key] = 42
++        #expect {
++            try ServerMessage(line: JSONSerialization.data(withJSONObject: frame))
++        } throws: { error in
++            FailureText(error) == .sentence("Update the client. This server field must be a string", machine: key)
++        }
++    }
++
++    @Test func errorsRequireAtLeastOneTextField() {
+-            try ServerMessage(line: Data(#"{"type":"error","code":"invalid","message":42,"data":null,"revisions":null}"#.utf8))
++            try ServerMessage(line: Data(#"{"type":"error","id":null,"code":"invalid","sentence":null,"machine":null,"data":null,"revisions":null}"#.utf8))
+-            FailureText(error) == .sentence("Update the client. This server field must be a string", machine: "message")
++            FailureText(error) == .sentence("Update the client. The server omitted this field", machine: "sentence")
+@ swift/LoopflowTests/SessionContinuityControllerTests.swift
+-            throw ServerError(code: "conflict", message: "Sent", data: .object(["reason": .string("draft_sent")]))
++            throw ServerError(code: "conflict", failure: .sentence("Sent"), data: .object(["reason": .string("draft_sent")]))
+-                throw ServerError(code: "conflict", message: "Work moved", data: .object(["reason": .string("moved")]))
++                throw ServerError(code: "conflict", failure: .sentence("Work moved"), data: .object(["reason": .string("moved")]))
+@ swift/LoopflowTests/SessionTranscriptStoreTests.swift
+-                throw ServerError(code: "invalid", message: "cursor_expired", data: .null)
++                throw ServerError(code: "invalid", failure: .sentence("Reload the transcript."),
++                                  data: .object(["reason": .string("cursor_expired")]))
+-                case "outcome_unknown", "unknown_code": throw ServerError(code: failure, message: "Unknown outcome", data: .null)
++                case "outcome_unknown", "unknown_code": throw ServerError(code: failure, failure: .sentence("Unknown outcome"), data: .null)
+-                throw ServerError(code: "invalid", message: "Conflict", data: .object(["reason": .string("idempotency_conflict")]))
++                throw ServerError(code: "invalid", failure: .sentence("Conflict"), data: .object(["reason": .string("idempotency_conflict")]))
+-            throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
++            throw ServerError(code: "busy", failure: .sentence("The Machine is busy"), data: .null)
+@ swift/LoopflowTests/SessionTranscriptStreamTests.swift
+-                try refusal(id, "invalid", "cursor_expired")
++                try refusal(id, "invalid", "Reload the transcript.", data: ["reason": "cursor_expired"])
+-    private func refusal(_ id: String, _ code: String, _ reason: String) throws {
+-        try emit(["type": "error", "id": id, "code": code, "message": reason, "data": NSNull(), "revisions": NSNull()])
++    private func refusal(_ id: String, _ code: String, _ sentence: String, data: Any = NSNull()) throws {
++        try emit(["type": "error", "id": id, "code": code, "sentence": sentence, "machine": NSNull(),
++                  "data": data, "revisions": NSNull()])
+@ swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift
+-                        #expect(error.message.contains(recovered.runId.rawValue))
+-                        #expect(error.message.contains("lf run"))
++                        #expect(error.failure.line.contains(recovered.runId.rawValue))
++                        #expect(error.failure.line.contains("lf run"))
+@ swift/LoopflowTests/WorkDesktopTests.swift
+-                throw ServerError(code: failure, message: "Unknown outcome", data: .null)
++                throw ServerError(code: failure, failure: .sentence("Unknown outcome"), data: .null)
+-                throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
++                throw ServerError(code: "outcome_unknown", failure: .sentence("Lost reply"), data: .null)
+-            let transient = ServerError(code: "unavailable", message: "Attachment is temporarily unavailable", data: .null)
++            let transient = ServerError(code: "unavailable", failure: .sentence("Attachment is temporarily unavailable"), data: .null)
+-            await transport.failAttachments([ServerError(code: "internal", message: second, data: .null)])
++            await transport.failAttachments([ServerError(code: "internal", failure: .machine(second), data: .null)])
+-    await transport.failAttachments([ServerError(code: "internal", message: message, data: .null)])
++    await transport.failAttachments([ServerError(code: "internal", failure: .machine(message), data: .null)])
+@ swift/LoopflowTests/WorkFixtureTransport.swift
+-            throw ServerError(code: "outcome_unknown", message: "Reply lost.", data: .null)
++            throw ServerError(code: "outcome_unknown", failure: .sentence("Reply lost."), data: .null)
+-            throw ServerError(code: "unavailable", message: "No live Sessions match this Steer target.", data: .null)
++            throw ServerError(code: "unavailable", failure: .sentence("No live Sessions match this Steer target."), data: .null)
+@ swift/LoopflowTests/WorkReviewTests.swift
+-                throw ServerError(code: "outcome_unknown", message: "transport: connection lost", data: .null)
++                throw ServerError(code: "outcome_unknown", failure: .sentence("Check for an existing revert before retrying.", machine: "transport: connection lost"), data: .null)
+-            try await host.waitForAX(ServerError.uncertainOutcome)
++            try await host.waitForAX("Check for an existing revert before retrying.")
+@ swift/LoopflowTests/WorkShellDockTests.swift
+-            for (code, guidance) in [("unavailable", nil), ("outcome_unknown", ServerError.uncertainOutcome)] {
+-                await transport.failShellClose(ServerError(code: code, message: "Offline", data: .null))
++            for (code, failure) in [("unavailable", FailureText.machine("Offline")),
++                                    ("outcome_unknown", .sentence("Inspect the shell before retrying.", machine: "Offline"))] {
++                await transport.failShellClose(ServerError(code: code, failure: failure, data: .null))
+-                #expect(callout.machine == "Offline" && callout.detail == guidance)
++                #expect(callout.machine == "Offline" && callout.detail == failure.sentence)
+@ swift/LoopflowTests/WorkStoreTests.swift
+-            throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
++            throw ServerError(code: "unavailable", failure: .sentence("Owner refused the change"), data: .null)
+-        let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
++        let failure = ServerError(code: code.rawValue, failure: .sentence("Owner did not confirm Open"), data: .null)
+-        let unconfirmed = ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
++        let unconfirmed = ServerError(code: "outcome_unknown", failure: .sentence("Owner did not confirm Close"), data: .null)
+-            throw ServerError(code: "conflict", message: "Owner refused the change", data: .null)
++            throw ServerError(code: "conflict", failure: .sentence("Owner refused the change"), data: .null)
+@ swift/LoopflowiOS/MachineConnectionView.swift
+-    @State private var error: String?
++    @State private var error: FailureText?
+-                            Text(error)
+-                                .font(Typography.text)
+-                                .foregroundStyle(theme.palette.textSecondary)
+-                                .accessibilityLabel("Connection issue: \(error)")
+-                                .id("machine-connection-error")
++                            VStack(alignment: .leading, spacing: Spacing.xs) {
++                                error.inlineText
++                            }
++                            .foregroundStyle(theme.palette.textSecondary)
++                            .accessibilityElement(children: .combine)
++                            .accessibilityLabel("Connection issue: \(error.line)")
++                            .id("machine-connection-error")
+-            self.error = "Enter the Tailscale address shown in Desktop’s Mobile settings."
++            self.error = .sentence("Enter the Tailscale address shown in Desktop’s Mobile settings.")
+-                if !Task.isCancelled { self.error = machineConnectionMessage(error).line }
++                if !Task.isCancelled { self.error = machineConnectionMessage(error) }
+@ swift/LoopflowiOSTests/MachinePairingTests.swift
++import LoopflowDesign
+-        let error = ServerError(code: "incompatible", message: message, data: .null)
+-        XCTAssertEqual(machineConnectionMessage(error), .machine(message))
++        let error = ServerError(code: "incompatible", failure: .sentence(message), data: .null)
++        XCTAssertEqual(machineConnectionMessage(error), .sentence(message))
+-        guard case .error(nil, let code, let message, let data, _) = try ServerMessage(line: Data(contentsOf: url)) else {
++        guard case .error(nil, let code, let failure, let data, _) = try ServerMessage(line: Data(contentsOf: url)) else {
+-        let error = ServerError(code: code, message: message, data: data)
++        let error = ServerError(code: code, failure: failure, data: data)
+-        XCTAssertTrue(machineConnectionMessage(error).machine?.contains("update the selected installation") == true)
++        XCTAssertTrue(machineConnectionMessage(error).sentence?.contains("update the selected installation") == true)
+-        for (name, style, size) in [("light", ColorScheme.light, DynamicTypeSize.large),
++        for (name, theme, size) in [("light", ThemeDefinition.light, DynamicTypeSize.large),
+-            let view = form.environment(\.colorScheme, style).environment(\.dynamicTypeSize, size)
++            let view = form.scene(theme).environment(\.dynamicTypeSize, size)
+@ swift/LoopflowiOSTests/MobileWorkCreationTests.swift
+-    private let checkoutMissing = ServerError(code: "not_found", message: "Run lf repo --relocate",
++    private let checkoutMissing = ServerError(code: "not_found", failure: .sentence("Run lf repo --relocate"),
+-        try store.save(client.request("Test the release build"), refusal: client.refusal.message)
++        try store.save(client.request("Test the release build"), refusal: client.refusal.failure.line)
+-        client.failure = ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
++        client.failure = ServerError(code: "outcome_unknown", failure: .sentence("Lost reply"), data: .null)
+-                XCTAssertEqual(restored.note(for: client.work.id), updated == .inspect ? client.explanation : client.refusal.message)
++                XCTAssertEqual(restored.note(for: client.work.id), updated == .inspect ? client.explanation : client.refusal.failure.line)
+-            XCTAssertEqual(model.error, client.noAgent.message)
++            XCTAssertEqual(model.error, client.noAgent.failure.line)
+-        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.message))
++        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.failure.line))
+-        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.message)])
++        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.failure.line)])
+-        XCTAssertEqual(model.error, client.refusal.message)
++        XCTAssertEqual(model.error, client.refusal.failure.line)
+-        XCTAssertEqual(refused.state, .refused(client.refusal.message))
++        XCTAssertEqual(refused.state, .refused(client.refusal.failure.line))
+-            XCTAssertEqual(retry.error, client.refusal.message)
++            XCTAssertEqual(retry.error, client.refusal.failure.line)
+-            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.message)])
++            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.failure.line)])
+-    let refusal = ServerError(code: "invalid", message: "Choose a repository with a checkout.", data: .null)
+-    let noAgent = ServerError(code: "unavailable", message: "Select a default agent.",
++    let refusal = ServerError(code: "invalid", failure: .sentence("Choose a repository with a checkout."), data: .null)
++    let noAgent = ServerError(code: "unavailable", failure: .sentence("Select a default agent."),
+@ swift/LoopflowiOSTests/SessionChatTests.swift
+-        let waiting = "rpc: read tcp: connection reset by peer"
++        let guidance = "Check the connection to Studio and try again."
++        let diagnostic = "rpc: read tcp: connection reset by peer"
++        let waiting = FailureText.sentence(guidance, machine: diagnostic)
+-                XCTAssertEqual(fixture.feed.ready.failure, .machine(waiting))
++                XCTAssertEqual(fixture.feed.ready.failure, waiting)
+-                XCTAssertEqual(try pane.find(text: waiting).attributes().font(), Typography.mono)
++                XCTAssertEqual(try pane.find(text: guidance).attributes().font(), Typography.text)
++                XCTAssertEqual(try pane.find(text: diagnostic).attributes().font(), Typography.mono)
+-
+-private extension View {
+-    func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
+-        environment(\.scenePhase, phase).environment(\.theme, theme)
+-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+-    }
+-}
+@ swift/LoopflowiOSTests/SimulatorCapture.swift
++import LoopflowDesign
++extension View {
++    func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
++        environment(\.scenePhase, phase).environment(\.theme, theme)
++            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
++    }
++}
++
+@ swift/LoopflowiOSTests/WorkFeedTests.swift
+-    private var waitingFailure: String?
++    private var waitingFailure: FailureText?
+-    func failBriefAndWaiting(brief: String, waiting: String) {
++    func failBriefAndWaiting(brief: String, waiting: FailureText) {
+-        if kind == "waiting", let waitingFailure {
+-            return reading(id, body: nil, unavailable: waitingFailure)
+-        }
+-        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "Checkout missing at /src/archive.",
++        deliver(["type": "error", "id": id as Any, "code": "not_found", "machine": NSNull(), "sentence": "Checkout missing at /src/archive.",
++                if filter == "waiting", let waitingFailure {
++                    return deliver(["type": "error", "id": id, "code": "unavailable",
++                                    "sentence": waitingFailure.sentence as Any, "machine": waitingFailure.machine as Any,
++                                    "data": NSNull(), "revisions": NSNull()])
++                }
+-                deliver(["type": "error", "id": id as Any, "code": "conflict", "message": refusal,
++                deliver(["type": "error", "id": id as Any, "code": "conflict", "machine": NSNull(), "sentence": refusal,
+-                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "message": briefFailure,
++                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "sentence": NSNull(), "machine": briefFailure,
+-        deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "not read here",
++        deliver(["type": "error", "id": id as Any, "code": "not_found", "machine": NSNull(), "sentence": "not read here",
+-        let error = ServerError(code: "not_found", message: "Checkout missing.", data: .object([
++        let error = ServerError(code: "not_found", failure: .sentence("Checkout missing."), data: .object([
+@ tests/fixtures/dto/server_schema.json
++          "anyOf": [
++            {
++              "properties": {
++                "sentence": {
++                  "type": "string"
++                }
++              }
++            },
++            {
++              "properties": {
++                "machine": {
++                  "type": "string"
++                }
++              }
++            }
++          ],
+-            "message": {
+-              "type": "string"
++            "machine": {
++              "description": "Verbatim diagnostics. At least one of sentence and machine must be present.",
++              "type": [
++                "string",
++                "null"
++              ]
++            "sentence": {
++              "description": "Loopflow-authored guidance, including commands to run.",
++              "type": [
++                "string",
++                "null"
++              ]
++            },
+-            "message",
++            "sentence",
++            "machine",
+-  "x-min-revision": 63,
+-  "x-revision": 63,
++  "x-min-revision": 64,
++  "x-revision": 64,

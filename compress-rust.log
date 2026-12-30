@@ -1,0 +1,14 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f2adba-separate-prose-guidance/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 10s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 4 tests
+test engine::tests::cli_joins_guidance_and_verbatim_diagnostics ... ok
+test machine::wire::tests::uncertain_write_keeps_its_guidance_and_diagnostic ... ok
+test engine::launch::tests::a_child_that_exits_without_a_report_ended_without_a_result ... ok
+test engine::launch::tests::unknown_liveness_returns_an_uncertain_outcome_after_the_grace ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2073 filtered out; finished in 0.13s
+

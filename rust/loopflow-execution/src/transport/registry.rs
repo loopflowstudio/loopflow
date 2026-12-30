@@ -132,6 +132,11 @@ pub fn entrance() -> Result<PathBuf> {
 /// server is running, which says nothing about the terminal's agent; a server
 /// that does not host the terminal answers `not_found`.
 pub fn connect(terminal: &TerminalId) -> Result<UnixStream> {
+    connect_if_hosted(terminal)?.ok_or_else(|| ended(terminal).into())
+}
+
+/// Only a confirmed end returns None. A recovering terminal or unreachable server can retry.
+pub(super) fn connect_if_hosted(terminal: &TerminalId) -> Result<Option<UnixStream>> {
     let mut socket = UnixStream::connect(entrance()?)
         .context("Loopflow server is not running; run lf server status")?;
     socket.set_read_timeout(Some(ARRIVAL))?;
@@ -159,12 +164,11 @@ pub fn connect(terminal: &TerminalId) -> Result<UnixStream> {
     }
     match answer.answer {
         Answered::Hosted => {}
-        // Not an engine error: the relay keeps trying, as for a lost server.
         Answered::Waiting => return Err(Waiting(waiting(terminal).message).into()),
-        Answered::Ended => return Err(ended(terminal).into()),
+        Answered::Ended => return Ok(None),
     }
     socket.set_read_timeout(None)?;
-    Ok(socket)
+    Ok(Some(socket))
 }
 
 /// The refusal in the entrance's answer `line`, for a client of the server

@@ -1920,50 +1920,12 @@ exit 7
 }
 
 #[test]
-fn server_status_unobserved_local_end_stops_retrying() {
-    let fixture = Fixture::new();
-    let mut service = ServerProof::start(&fixture, false);
-    let path = fixture.waiting_provider();
-    let session = service.prepare_held_session(None);
-    let terminal = service.start_held_session(&session);
-    let launches = fixture.launches(1);
-    let provider = launches[0].split(':').next().unwrap().parse().unwrap();
-    let provider_guard = KillOnDrop(provider);
-    let (mut relay, status) = fixture.desktop_session("resume", &terminal, session.as_str(), &path);
-
-    service.stop();
-    status.wait_for("reconnecting", 2);
-    // Only the restarted server can record the exit in held_terminals.
-    drop(provider_guard);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while alive(provider) {
-        assert!(Instant::now() < deadline, "the provider did not exit");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    service.restart();
-    service.ready();
-
-    let ended = status.wait_for("ended", 2);
-    assert_eq!(ended.get("close"), Some(&Value::Null));
-    assert_eq!(
-        ended["message"],
-        "Session terminal ended while disconnected; reattach to continue."
-    );
-    relay.wait_exit();
-    fixture.held_ends(&terminal);
-}
-
-#[test]
 fn server_status_terminal_gone_before_first_attach() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
+    let terminal = TerminalId::new();
     let (mut relay, status) = fixture.desktop_relay(
-        &[
-            "session",
-            "resume",
-            "--terminal",
-            TerminalId::new().as_str(),
-        ],
+        &["session", "resume", "--terminal", terminal.as_str()],
         "/usr/bin:/bin",
     );
     let ended = status.wait_for("ended", 1);
@@ -5690,7 +5652,7 @@ exit 3
 "#,
     );
     let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", path).env("RESUME_FIXTURE", "supplied");
+    command.env("PATH", &path).env("RESUME_FIXTURE", "supplied");
     let mut view = Terminal::spawn_with_placement(command, Some(true));
     let started = fixture.launches(1).pop().unwrap();
     let agent: libc::pid_t = started.split(':').next().unwrap().parse().unwrap();
@@ -5771,8 +5733,10 @@ exit 3
         "{text:?}"
     );
 
-    // SIGKILL the server; the agent exits 3 while none runs.
+    // SIGKILL the server; the agent exits 3 while neither viewer can observe its close.
+    let (mut desktop, status) = fixture.desktop_session("resume", &terminal, &session, &path);
     service.stop();
+    status.wait_for("reconnecting", 2);
     std::fs::write(home.join("stop"), "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while alive(agent) {
@@ -5810,7 +5774,15 @@ exit 3
             .any(|name| name.to_string_lossy() == terminal),
         "the terminal's directory outlived its settlement: {receipts:?}"
     );
-    // The view ends as the agent did, not as a refused attach.
+    let reading = status.wait_for("ended", 2);
+    assert_eq!(reading.get("close"), Some(&Value::Null));
+    assert_eq!(
+        reading["message"],
+        "Session terminal ended while disconnected; reattach to continue."
+    );
+    desktop.wait_exit();
+
+    // The CLI view ends as the agent did, not as a refused attach.
     assert_eq!(view.wait_exit().code(), Some(3));
     // The same line a view connected at the exit prints.
     view.wait_text("claude exited with 3.");

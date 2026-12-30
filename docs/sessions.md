@@ -649,10 +649,10 @@ draft intact so an idle provider can shut down on schedule
 
 An empty pane shows a spinner after a short delay. An open **TUI** or
 **Shell** keeps its screen, selection, and focus through a connection loss or
-terminal close. If `lf restart -a codex` replaces the Session terminal—or the
-terminal ends while your Mac is asleep or the server restarts—you can still
-[scroll, find, and copy](surfaces.md#copy-in-terminal-panes) on the last screen
-before clicking **Reattach**.
+terminal close. If `lf restart -a codex` replaces the Session terminal or it
+ends while your Mac is asleep, you can still
+[scroll, find, and copy](surfaces.md#copy-in-terminal-panes) on the last
+screen before clicking **Reattach**.
 The bar disappears when the terminal is live again.
 
 | Message | What to do |
@@ -662,11 +662,11 @@ The bar disappears when the terminal is live again.
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
 | **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |
 | **Session terminal retired; resume when needed.** | Click **Reattach** to resume the Session after Task completion or unassignment. |
-| **Session terminal ended while disconnected; reattach to continue.** or **Session terminal ended; reattach to continue.** | The terminal ended before Desktop could attach or while it was disconnected. Click **Reattach** to join a replacement terminal or resume the Session. |
+| **Session terminal ended while disconnected; reattach to continue.** or **Session terminal ended; reattach to continue.** | Click **Reattach** to join a replacement terminal or resume the Session. |
 | **Session ended.** | The Session finished while connected. Copy what you need from the final screen, then switch to **Chat** or leave the pane. |
 | **Shell ended** | **New shell** replaces only the ended tab, even after Task completion or unassignment. |
 | **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. Click **Reattach** to open a fresh viewer. If **Reattach** is missing in a Session, switch to **Chat** or use **Open in…**. |
-| An error message on the connection bar | The Session failed to open before attaching. Fix the cause and click **Reattach** to try again. |
+| An error opening the Session | Fix the cause and click **Reattach** to try again. |
 
 Retry and reattach leave running Flows and providers untouched and never replay
 keystrokes. See [Keep reading through a reconnect](surfaces.md#keep-reading-through-a-reconnect)

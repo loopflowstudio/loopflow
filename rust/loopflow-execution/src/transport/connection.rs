@@ -29,11 +29,7 @@ pub(super) enum Connector {
 impl Connector {
     fn attach(&self) -> Result<Option<UnixStream>> {
         match self {
-            Self::Local(terminal) => match super::registry::connect(terminal) {
-                // Only an Ended answer is an engine error. Waiting and lost servers retry.
-                Err(error) if error.is::<crate::engine::Error>() => Ok(None),
-                result => result.map(Some),
-            },
+            Self::Local(terminal) => super::registry::connect_if_hosted(terminal),
             Self::Remote(attach) | Self::Shell(attach) => attach(),
         }
     }

@@ -157,7 +157,7 @@ pub fn commit(
         progress,
     )
     .map_err(|error| match error {
-        OpsError::PushFailed(_) => Error::new(ErrorCode::Unavailable, error.to_string()),
+        OpsError::PushFailed(_) => Error::machine(ErrorCode::Unavailable, error.to_string()),
         error => outcome_unknown(error),
     })?;
     Ok(Committed {
@@ -183,7 +183,7 @@ pub fn create(
 ) -> Result<Checkout> {
     let repo = repo_root(directory)?;
     let segment = crate::git::worktrees::WorktreeSegment::parse(name)
-        .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+        .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
     crate::ops::workspace::place(&repo, segment, preview, persistent, stack, progress)
         .map_err(|error| Error::refused(&error.into(), ErrorCode::OutcomeUnknown))
 }

@@ -7642,7 +7642,7 @@ fn a_queued_restart_is_superseded_by_an_explicit_agent_on_open() {
         .downcast::<Error>()
         .unwrap();
     assert_eq!(error.code, ErrorCode::Invalid);
-    assert!(error.message.contains("confirm_restart"), "{error}");
+    assert!(error.to_string().contains("confirm_restart"), "{error}");
     assert!(store.pending_session_move(&id).unwrap().is_none());
 
     assert_success(&fixture.run(&[
@@ -8123,7 +8123,7 @@ fn assert_agent_refusal(
         Some(serde_json::json!({"reason":"agent_selection"}))
     );
     assert_eq!(
-        error.message,
+        error.to_string(),
         loopflow_execution::error::LoadError::AgentSelection.to_string()
     );
 }
@@ -8240,7 +8240,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
         moved.display()
     );
     let guidance = format!(
-        "{sentence} Choose Reconnect in Repositories or run `{fix}` from {}.",
+        "{sentence} Choose Reconnect in Repositories or run {fix} from {}.",
         moved.display()
     );
     assert!(stderr.contains(&guidance), "{stderr}");
@@ -8259,7 +8259,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
             .unwrap();
         assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
         assert_eq!(error.data.as_ref(), Some(&data), "{error:?}");
-        error.message
+        error.to_string()
     };
     let read = Operation::Read(Read::RepoPath {
         id: repository.clone(),
@@ -8523,8 +8523,10 @@ fn admission_refusals_survive_gateway_retries_only_while_reachable() {
             "machine_id": report["machine"],
         }))
     );
-    assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
-    assert!(missing.message.contains("Locate…"));
+    assert!(missing
+        .to_string()
+        .contains(plan.remote_path.to_str().unwrap()));
+    assert!(missing.to_string().contains("Locate…"));
     assert_no_launch(&fixture.root.path().join("remote/store"), &moved);
 
     fs::write(flags.join("down"), "").unwrap();
@@ -8584,12 +8586,12 @@ fn creation_without_an_agent_can_start_after_the_phone_saves_a_default() {
 
     let missing = phone.request_frame(create("unknown-flow", Some("no-such-flow")), None);
     assert_eq!(missing["code"], "unavailable", "{missing}");
-    let message = missing["message"].as_str().unwrap();
+    let message = missing["machine"].as_str().unwrap();
     assert!(
         message.contains("Flow \"no-such-flow\" was not found"),
         "{message}"
     );
-    assert!(!message.contains("inspect the affected work"));
+    assert!(missing["sentence"].is_null());
     assert!(missing["data"].is_null());
     assert_eq!(counts(), (0, 0));
 
@@ -8597,7 +8599,7 @@ fn creation_without_an_agent_can_start_after_the_phone_saves_a_default() {
     assert_eq!(refused["code"], "unavailable", "{refused}");
     assert_eq!(refused["data"]["reason"], "agent_selection");
     assert_eq!(
-        refused["message"],
+        refused["sentence"],
         loopflow_execution::error::LoadError::AgentSelection.to_string()
     );
     assert_eq!(counts(), (0, 0));
@@ -9788,14 +9790,14 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .downcast::<Error>()
         .unwrap();
     assert_eq!(refused.code, ErrorCode::Unavailable);
-    assert!(refused.message.contains("mini"), "{refused}");
+    assert!(refused.to_string().contains("mini"), "{refused}");
     let refused = client
         .query(delivery_there())
         .unwrap_err()
         .downcast::<Error>()
         .unwrap();
     assert_eq!(refused.code, ErrorCode::Unavailable);
-    assert!(refused.message.contains("mini"), "{refused}");
+    assert!(refused.to_string().contains("mini"), "{refused}");
 
     let local_text = "on laptop ".repeat(800);
     seed_session("local", &plan.local, local_thread, &local_text);
@@ -10464,10 +10466,10 @@ exit 1
         .downcast::<Error>()
         .unwrap();
     assert_eq!(offline.code, ErrorCode::Unavailable);
-    let data = offline.data.unwrap();
+    let data = offline.data.as_ref().unwrap();
     assert_eq!(data["resource"], "machine");
     assert_eq!(data["machine_label"], "mini");
-    assert!(offline.message.contains("mini"));
+    assert!(offline.to_string().contains("mini"));
 }
 
 #[test]
@@ -10548,7 +10550,8 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
         .downcast::<loopflow_execution::engine::Error>()
         .unwrap();
     assert!(
-        refused.message.contains("peer unavailable") || refused.message.contains("unavailable"),
+        refused.to_string().contains("peer unavailable")
+            || refused.to_string().contains("unavailable"),
         "{refused:?}"
     );
     assert_eq!(
@@ -11342,7 +11345,7 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
     let sibling = status();
     assert_eq!(
         sibling["reading"]["reason"],
-        format!("machine {owner} is not added; run `lf machine add {owner}` first"),
+        format!("machine {owner} is not added; run lf machine add {owner} first"),
         "{sibling}"
     );
     assert_eq!(sibling["runs_on"]["machine"]["id"], owner.as_str());
@@ -11974,7 +11977,7 @@ esac
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("mini runs lf 0.15.2: lf does not support `server connect`"),
+        error.contains("mini runs lf 0.15.2: lf does not support server connect"),
         "{error}"
     );
     assert!(
@@ -11997,7 +12000,7 @@ fn a_peer_protocol_refusal_names_both_exact_build_repairs() {
         .id;
     let refusal = serde_json::json!({
         "type": "error", "id": null, "code": "incompatible", "revisions": null,
-        "message": "Server speaks protocol revisions 99–99",
+        "sentence": "Server speaks protocol revisions 99–99", "machine": null,
         "data": {"server": {"revision": 99, "min_revision": 99}, "update": "client"}
     });
     executable(
@@ -12046,7 +12049,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(
-            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine ls --check mini`"
+            "lf --machine mini exited with status 101 before answering. Check lf machine ls --check mini. panicked at main.rs"
         ),
         "{error}"
     );
@@ -12165,7 +12168,7 @@ fn an_unreachable_destination_names_the_ssh_check_not_its_server() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(
-            "unreachable: run `ssh -o ControlPath=none -- 'mini'` to check the address, network and SSH service; ssh: connect to host mini port 22: Connection refused"
+            "unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service: ssh: connect to host mini port 22: Connection refused"
         ),
         "{error}"
     );

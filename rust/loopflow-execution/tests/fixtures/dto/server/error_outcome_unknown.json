@@ -1,0 +1,9 @@
+{
+  "type": "error",
+  "id": "wu-1",
+  "code": "outcome_unknown",
+  "sentence": "The request may have gone through. Inspect the affected work before retrying.",
+  "machine": "database is locked",
+  "data": null,
+  "revisions": null
+}

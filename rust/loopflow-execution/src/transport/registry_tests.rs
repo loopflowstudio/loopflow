@@ -71,7 +71,7 @@ impl View {
     }
 
     fn attach_sized(terminal: &TerminalId, from: Option<u64>, cols: u16) -> Self {
-        let waiting = super::waiting(terminal).message;
+        let waiting = super::waiting(terminal).to_string();
         let mut socket = None;
         wait_until("the server to admit the viewer", || {
             match connect(terminal) {
@@ -1134,7 +1134,7 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     output.write_all(&old).unwrap();
     assert_eq!(
         connect(&terminal).unwrap_err().to_string(),
-        super::waiting(&terminal).message
+        super::waiting(&terminal).to_string()
     );
 
     // The holder skipped a discarded range and sent a new query in the same

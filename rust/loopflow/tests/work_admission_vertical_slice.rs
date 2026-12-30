@@ -360,7 +360,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let refusal: Value = serde_json::from_str(&refusal).unwrap();
     assert_eq!(refusal["id"], "admit");
     assert_eq!(refusal["code"], "invalid");
-    assert!(refusal["message"]
+    assert!(refusal["sentence"]
         .as_str()
         .unwrap()
         .contains("takes no idempotency_key"));
@@ -472,8 +472,8 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
             .expect("server returned a typed conflict");
         assert_eq!(refusal.code, ErrorCode::Conflict);
         if id == "req-fresh" {
-            assert!(refusal.message.contains(&run_id));
-            assert!(refusal.message.contains("lf run"));
+            assert!(refusal.to_string().contains(&run_id));
+            assert!(refusal.to_string().contains("lf run"));
         }
     }
     assert_eq!(

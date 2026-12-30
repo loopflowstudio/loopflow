@@ -11476,6 +11476,22 @@
         },
         {
           "additionalProperties": false,
+          "anyOf": [
+            {
+              "properties": {
+                "sentence": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              }
+            }
+          ],
           "description": "`id` is null before a request exists. An error for a subscription ends it.",
           "properties": {
             "code": {
@@ -11490,8 +11506,12 @@
                 "null"
               ]
             },
-            "message": {
-              "type": "string"
+            "machine": {
+              "description": "Verbatim diagnostics. At least one of sentence and machine must be present.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "revisions": {
               "anyOf": [
@@ -11504,6 +11524,13 @@
               ],
               "description": "The planning revision if it advanced while the failed write ran,\neven due to another writer. Otherwise null."
             },
+            "sentence": {
+              "description": "Loopflow-authored guidance, including commands to run.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "const": "error",
               "type": "string"
@@ -11513,7 +11540,8 @@
             "type",
             "id",
             "code",
-            "message",
+            "sentence",
+            "machine",
             "data",
             "revisions"
           ],
@@ -22304,8 +22332,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 63,
-  "x-revision": 63,
+  "x-min-revision": 64,
+  "x-revision": 64,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

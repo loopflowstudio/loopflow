@@ -333,7 +333,8 @@ fn doctor_warns_when_the_server_refuses() {
         let error = ServerMessage::Error {
             id: None,
             code: loopflow_execution::engine::ErrorCode::Invalid,
-            message: "unsupported operation".into(),
+            sentence: Some("unsupported operation".into()),
+            machine: None,
             data: None,
             revisions: None,
         };

@@ -539,7 +539,7 @@ fn hub_rental<T: serde::de::DeserializeOwned>(
                 Error::new(
                     ErrorCode::OutcomeUnknown,
                     format!(
-                        "{} may already {action}. Check `lf machine ondemand ls` before retrying",
+                        "{} may already {action}. Check lf machine ondemand ls before retrying",
                         hub.name()
                     ),
                 )

@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 63 addresses file snapshots and watches by Workspace alone.
-pub const REVISION: u32 = 63;
-pub const MIN_REVISION: u32 = 63;
+/// Revision 64 separates error guidance from verbatim diagnostics.
+pub const REVISION: u32 = 64;
+pub const MIN_REVISION: u32 = 64;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -810,11 +810,22 @@ pub enum ServerMessage {
         id: String,
     },
     /// `id` is null before a request exists. An error for a subscription ends it.
+    #[schemars(extend("anyOf" = serde_json::json!([
+        {"properties": {"sentence": {"type": "string"}}},
+        {"properties": {"machine": {"type": "string"}}}
+    ])))]
     Error {
+        #[serde(deserialize_with = "Option::deserialize")]
         id: Option<String>,
         code: ErrorCode,
-        message: String,
+        /// Loopflow-authored guidance, including commands to run.
+        #[serde(deserialize_with = "Option::deserialize")]
+        sentence: Option<String>,
+        /// Verbatim diagnostics. At least one of sentence and machine must be present.
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<String>,
         /// Structured detail a client can act on, such as the missing resource.
+        #[serde(deserialize_with = "Option::deserialize")]
         data: Option<serde_json::Value>,
         /// The planning revision if it advanced while the failed write ran,
         /// even due to another writer. Otherwise null.
@@ -903,6 +914,20 @@ pub struct Limits {
 }
 
 impl ServerMessage {
+    /// Preserve the peer's typed refusal when forwarding a response or subscription.
+    pub fn accepted(self) -> Result<Self, Error> {
+        match self {
+            Self::Error {
+                code,
+                sentence,
+                machine,
+                data,
+                ..
+            } => Err(Error::from_wire(code, sentence, machine, data)?),
+            other => Ok(other),
+        }
+    }
+
     /// The `error` message that answers request `id` (null: the connection) with `error`.
     pub fn error(id: Option<String>, error: Error) -> Self {
         Self::written_error(id, error, None)
@@ -913,7 +938,8 @@ impl ServerMessage {
         Self::Error {
             id,
             code: error.code,
-            message: error.message,
+            sentence: error.sentence,
+            machine: error.machine,
             data: error.data,
             revisions,
         }
@@ -923,6 +949,24 @@ impl ServerMessage {
 #[cfg(test)]
 mod tests {
     use super::ServerMessage;
+
+    #[test]
+    fn uncertain_write_keeps_its_guidance_and_diagnostic() {
+        use crate::engine::Error;
+        let error = Error::outcome_unknown(&anyhow::anyhow!("database is locked"));
+        let frame = ServerMessage::error(Some("wu-1".into()), error);
+        let raw = include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json");
+        let expected: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_value(frame).unwrap(), expected);
+        for key in ["sentence", "machine", "data", "id", "revisions"] {
+            let mut missing = expected.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(
+                serde_json::from_value::<ServerMessage>(missing).is_err(),
+                "{key}"
+            );
+        }
+    }
 
     #[test]
     fn checkout_missing_matches_the_shared_refusal() {
@@ -961,6 +1005,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/error_agent_selection.json"),
             include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json"),
             include_str!("../../tests/fixtures/dto/server/error_written.json"),
+            include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json"),
             include_str!("../../tests/fixtures/dto/server/not_found.json"),
             include_str!("../../tests/fixtures/dto/server/remote.json"),
             include_str!("../../tests/fixtures/dto/server/mobile_status.json"),

@@ -12,6 +12,10 @@ if "--version" in sys.argv:
     sys.exit(0)
 
 args = sys.argv[1:]
+if "unknown-model" in args:
+    print('Error: Model "unknown-model" not found. Use --list-models to see available models.', file=sys.stderr)
+    print("Warning: check settings", file=sys.stderr)
+    sys.exit(1)
 file = (
     Path(args[args.index("--session") + 1])
     if "--session" in args
@@ -21,8 +25,21 @@ file = (
 ASK = Path(os.environ.get("LF_HOME", ".")) / "ask-question"
 # And this one to make any prompt start a turn that never ends on its own.
 HOLD = Path(os.environ.get("LF_HOME", ".")) / "hold-turn"
-if not file.exists():
-    file.write_text('{"type":"session","id":"fixture","version":3}\n')
+# Replay one recorded turn per process before Pi has persisted a session.
+launches = HOLD.with_name("pi-launches")
+trace = None
+if launches.exists():
+    index = len(launches.read_text().splitlines())
+    trace = launches.with_name(f"pi-turn-{index}.jsonl")
+
+
+def _ensure_session():
+    if not file.exists():
+        file.write_text('{"type":"session","id":"fixture","version":3}\n')
+
+
+if "lazy-session" not in args and "unpersisted" not in args and not (trace and trace.exists()):
+    _ensure_session()
 
 
 def _emit(value):
@@ -188,8 +205,26 @@ for line in sys.stdin:
     elif command == "prompt":
         text = request["message"]
         _record(text)
+        if trace:
+            with launches.open("a") as log:
+                model = args[args.index("--model") + 1]
+                log.write(json.dumps([model, text, "--session" in args]) + "\n")
+            if trace.exists():
+                events = [json.loads(line) for line in trace.read_text().splitlines()]
+                if events and events[0]["type"] == "response":
+                    _emit(response | events[0])
+                    continue
+                _emit(response | {"data": {"disposition": "started"}})
+                if not events:  # RPC disconnect
+                    sys.exit(9)
+                for event in events:
+                    _emit(event)
+                continue
+        if text == "early extension error":
+            _emit({"type": "extension_error", "error": "503 Service Unavailable"})
+            continue
         if text == "reject":
-            response.update(success=False, error="Model not found: fixture")
+            response.update(success=False, error="No API key found for the selected model.")
         else:
             response["data"] = {"disposition": "started"}
     _emit(response)
@@ -262,6 +297,7 @@ for line in sys.stdin:
             }
         )
     _tool_turn()
+    _ensure_session()
     entries = [json.loads(line) for line in file.read_text().splitlines()]
     count = sum(entry.get("message", {}).get("role") == "user" for entry in entries) + 1
     answer = '{"path":"alpha"}' if "PI_ROUTE_SENTINEL" in text else f"answer {count}: {text}"

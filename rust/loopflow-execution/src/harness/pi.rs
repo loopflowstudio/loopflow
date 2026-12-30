@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -18,11 +18,11 @@ use tokio::task::JoinHandle;
 use super::fact_writer::FactWriter;
 use super::Recording;
 use super::{Driver as StreamDriver, HarnessError};
-use crate::agent::AgentConfig;
+use crate::agent::{AgentConfig, AgentFailure};
 use crate::steer::NativeBoundary;
 use crate::steer::{Endpoints, Inbox, Reach};
 use loopflow_harness::fact::{Decoded, ProviderFact, ProviderTurn};
-use loopflow_harness::pi_decode::{self, Turn};
+use loopflow_harness::pi_decode::{self, Turn, TurnError};
 use loopflow_harness::{Harness, HarnessKind};
 use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
 use loopflow_model::id::AgentSessionId;
@@ -32,25 +32,29 @@ struct State {
     turn: Option<Turn>,
     /// Writes what this process's turns establish; present once started.
     writer: Option<FactWriter>,
+    pending_session: Option<AgentSessionId>,
     responses: HashMap<String, oneshot::Sender<Value>>,
-    dead: bool,
+    dead: Option<TurnError>,
 }
 
 impl State {
-    /// Record a turn's facts and hand back its display events.
-    fn record(&mut self, decoded: Vec<Decoded>) -> Result<Vec<ConversationEvent>> {
-        self.writer
+    fn record(&mut self, decoded: &[Decoded]) -> Result<()> {
+        let writer = self
+            .writer
             .as_mut()
-            .ok_or_else(|| anyhow!("Pi has not started"))?
-            .record(&decoded)?;
-        Ok(decoded
-            .into_iter()
-            .filter_map(|decoded| match decoded {
-                Decoded::Display(event) => Some(event),
-                Decoded::Fact(_) => None,
-            })
-            .collect())
+            .ok_or_else(|| anyhow!("Pi has not started"))?;
+        // get_state can reserve a path before the first prompt. Only a saved
+        // conversation can be resumed instead of replaying that prompt.
+        if let Some(thread) = self.pending_session.take_if(|path| persisted(path)) {
+            writer.record(&[ProviderFact::SessionObserved(thread).into()])?;
+        }
+        writer.record(decoded)?;
+        Ok(())
     }
+}
+
+fn persisted(path: &AgentSessionId) -> bool {
+    Path::new(path.as_str()).is_file()
 }
 
 #[derive(Debug)]
@@ -155,6 +159,24 @@ pub fn options(config: &AgentConfig, context_file: Option<&Path>) -> Vec<String>
     args
 }
 
+fn failure_code(code: &str) -> Option<AgentFailure> {
+    match code {
+        "pi_disconnected" => Some(AgentFailure::Transport),
+        "pi_signed_out" => Some(AgentFailure::SignedOut),
+        _ => AgentFailure::from_code(code),
+    }
+}
+
+fn launch_error(error: anyhow::Error) -> anyhow::Error {
+    match error
+        .downcast_ref::<TurnError>()
+        .and_then(|e| failure_code(e.code()))
+    {
+        Some(failure) => anyhow::Error::new(failure).context(error.to_string()),
+        None => error,
+    }
+}
+
 impl Driver {
     pub fn new(
         launch: &super::Launch<'_>,
@@ -186,15 +208,16 @@ impl Driver {
             .take()
             .ok_or_else(|| anyhow!("Pi stdin is closed"))?;
         let line = format!("{value}\n");
+        // Only a failed pipe write is a disconnect. Keep attachment errors local.
         let (stdin, result) = tokio::task::spawn_blocking(move || {
             let result = store.with_session_dispatch(&session, &attachment, || {
-                super::dispatch::write_fenced(&mut stdin, line.as_bytes())
+                Ok(super::dispatch::write_fenced(&mut stdin, line.as_bytes()))
             });
             (stdin, result)
         })
         .await?;
         self.stdin = Some(stdin);
-        result?;
+        result?.map_err(|error| TurnError::new("pi_disconnected", &error.to_string()))?;
         Ok(())
     }
 
@@ -203,11 +226,13 @@ impl Driver {
         let id = uuid::Uuid::new_v4().to_string();
         value["id"] = json!(id);
         let (tx, rx) = oneshot::channel();
-        self.state
-            .lock()
-            .expect("Pi state lock poisoned")
-            .responses
-            .insert(id.clone(), tx);
+        {
+            let mut state = self.state.lock().expect("Pi state lock poisoned");
+            if let Some(error) = &state.dead {
+                return Err(error.clone().into());
+            }
+            state.responses.insert(id.clone(), tx);
+        }
         let result = async {
             self.write(&value).await?;
             tokio::time::timeout(Duration::from_secs(15), rx)
@@ -216,18 +241,30 @@ impl Driver {
                 .context("Pi exited before responding")
         }
         .await;
-        self.state
-            .lock()
-            .expect("Pi state lock poisoned")
-            .responses
-            .remove(&id);
-        let response = result?;
-        anyhow::ensure!(
-            response["success"] == true,
-            "Pi {}: {}",
-            command,
-            response["error"].as_str().unwrap_or("command failed")
-        );
+        let mut state = self.state.lock().expect("Pi state lock poisoned");
+        state.responses.remove(&id);
+        let response = match result {
+            Ok(response) => response,
+            Err(error) => {
+                if let Some(cause) = &state.dead {
+                    return Err(cause.clone().into());
+                }
+                if error.is::<tokio::time::error::Elapsed>()
+                    || error.is::<oneshot::error::RecvError>()
+                {
+                    let cause =
+                        TurnError::new("pi_disconnected", &format!("Pi {command}: {error}"));
+                    return Err(error.context(cause));
+                }
+                return Err(error);
+            }
+        };
+        if response["success"] != true {
+            return Err(TurnError::model(
+                response["error"].as_str().unwrap_or("Pi command failed"),
+            )
+            .into());
+        }
         Ok(response["data"].clone())
     }
 
@@ -275,13 +312,23 @@ impl Driver {
         );
         self.stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("Pi stdout was piped");
-        self.stderr = child
-            .stderr
-            .take()
-            .map(|stderr| super::common::spawn_stderr_logger(stderr, "pi", None));
+        let stderr = child.stderr.take().expect("Pi stderr was piped");
         self.child = Some(child);
+        // Signal cleanup exits the process without waiting for the reader to
+        // see EOF. Settle the open turn before that exit can lose its receipt.
+        let state = Arc::downgrade(&self.state);
+        crate::agent::register_interrupt_cleanup(move || {
+            let Some(state) = state.upgrade() else { return };
+            let mut state = state.lock().expect("Pi state lock poisoned");
+            if let Some(mut turn) = state.turn.take() {
+                let decoded = turn.finish(Lifecycle::Interrupted, None);
+                if let Err(error) = state.record(&decoded) {
+                    tracing::warn!(%error, "could not retain Pi interruption");
+                }
+            }
+        });
         self.reader = Some(self.spawn_reader(stdout));
-        let info = self.request(json!({"type":"get_state"})).await?;
+        let info = self.startup_state(stderr).await.map_err(launch_error)?;
         let file = info["sessionFile"]
             .as_str()
             .filter(|f| Path::new(f).is_absolute())
@@ -293,11 +340,50 @@ impl Driver {
             );
         }
         self.session = Some(file.into());
-        self.state
-            .lock()
-            .expect("Pi state lock poisoned")
-            .record(vec![ProviderFact::SessionObserved(file.into()).into()])?;
+        let mut state = self.state.lock().expect("Pi state lock poisoned");
+        state.pending_session = self.session.clone();
+        state.record(&[])?;
         Ok(())
+    }
+
+    async fn startup_state(&mut self, mut stderr: tokio::process::ChildStderr) -> Result<Value> {
+        // Pi prints the model rejection first, followed by unrelated warnings.
+        let mut diagnostic = Vec::new();
+        let result = {
+            let drain = async {
+                let _ = (&mut stderr).take(4096).read_to_end(&mut diagnostic).await;
+                let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+            };
+            let request = self.request(json!({"type":"get_state"}));
+            tokio::pin!(drain, request);
+            tokio::select! {
+                _ = &mut drain => request.await,
+                result = &mut request => {
+                    // A broken pipe can win the race with the last diagnostic.
+                    if result.as_ref().is_err_and(|e| !e.is::<tokio::time::error::Elapsed>()) {
+                        let _ = tokio::time::timeout(Duration::from_secs(1), drain).await;
+                    }
+                    result
+                }
+            }
+        };
+        if result.is_ok() {
+            self.stderr = Some(super::common::spawn_stderr_logger(stderr, "pi", None));
+        }
+        // A specific RPC rejection takes precedence over stderr warnings.
+        result.map_err(|error| {
+            let message = String::from_utf8_lossy(&diagnostic);
+            if !message.trim().is_empty()
+                && !error.is::<tokio::time::error::Elapsed>()
+                && error
+                    .downcast_ref::<TurnError>()
+                    .is_some_and(|e| e.code() == "pi_disconnected")
+            {
+                TurnError::model(message.trim()).into()
+            } else {
+                error
+            }
+        })
     }
 
     fn spawn_reader(&self, stdout: ChildStdout) -> JoinHandle<()> {
@@ -308,8 +394,9 @@ impl Driver {
             let mut code = "pi_disconnected";
             let outcome: Result<()> = async {
                 while let Some(line) = lines.next_line().await? {
-                    let value: Value =
-                        serde_json::from_str(&line).context("Invalid Pi RPC JSON")?;
+                    let value: Value = serde_json::from_str(&line)
+                        .inspect_err(|_| code = "pi_protocol_error")
+                        .context("Invalid Pi RPC JSON")?;
                     let mut state = state.lock().expect("Pi state lock poisoned");
                     if value["type"] == "response" {
                         if let Some(tx) = value["id"]
@@ -321,6 +408,7 @@ impl Driver {
                         continue;
                     }
                     if value["type"] == "extension_error" {
+                        code = "pi_extension_error";
                         bail!(
                             "Pi extension failed: {}",
                             value["error"].as_str().unwrap_or("unknown extension error")
@@ -343,15 +431,12 @@ impl Driver {
                     }
                     if let Some(turn) = state.turn.as_mut() {
                         let decoded = turn.event(&value);
-                        let mapped = state.record(decoded)?;
-                        let complete = mapped
-                            .iter()
-                            .any(|e| matches!(e, ConversationEvent::TurnCompleted { .. }));
-                        for event in mapped {
+                        state.record(&decoded)?;
+                        for event in display(decoded) {
+                            if matches!(event, ConversationEvent::TurnCompleted { .. }) {
+                                state.turn = None;
+                            }
                             let _ = events.send(event);
-                        }
-                        if complete {
-                            state.turn = None;
                         }
                     }
                 }
@@ -359,36 +444,30 @@ impl Driver {
             }
             .await;
             let mut state = state.lock().expect("Pi state lock poisoned");
-            state.dead = true;
-            state.responses.clear();
+
             // A signal ending lf takes Pi with it: that turn was interrupted.
             let interrupted = crate::agent::interrupted();
             let message = outcome
                 .expect_err("Pi reader returns only after an error or EOF")
                 .to_string();
+            let error = TurnError::new(code, &message);
+            state.dead = Some(error.clone());
+            state.responses.clear();
             if let Some(mut turn) = state.turn.take() {
                 let decoded = if interrupted {
                     turn.finish(Lifecycle::Interrupted, None)
                 } else {
-                    let error = loopflow_model::chat::types::turn_error(code, &message);
                     turn.finish(Lifecycle::Failed, Some(error))
                 };
-                let mapped = display(&decoded);
-                if let Err(error) = state.record(decoded) {
+                if let Err(error) = state.record(&decoded) {
                     tracing::warn!(%error, "could not retain Pi failure");
                 }
-                for event in mapped {
+                for event in display(decoded) {
                     let _ = events.send(event);
                 }
+            } else if !interrupted {
+                let _ = events.send(error.event());
             }
-            if interrupted {
-                return;
-            }
-            let _ = events.send(ConversationEvent::Error {
-                code: code.into(),
-                message,
-                evidence: None,
-            });
         })
     }
 }
@@ -396,7 +475,10 @@ impl Driver {
 #[async_trait]
 impl StreamDriver for Driver {
     fn agent_session(&self) -> Option<AgentSessionId> {
-        self.session.clone()
+        self.session
+            .as_ref()
+            .filter(|path| persisted(path))
+            .cloned()
     }
     fn pid(&self) -> Option<u32> {
         self.child.as_ref().and_then(Child::id)
@@ -423,10 +505,9 @@ impl StreamDriver for Driver {
         let id = uuid::Uuid::new_v4().to_string();
         {
             let mut state = self.state.lock().expect("Pi state lock poisoned");
-            anyhow::ensure!(
-                !state.dead,
-                "Pi process exited; resume the Session to continue"
-            );
+            if let Some(error) = &state.dead {
+                return Err(launch_error(error.clone().into()));
+            }
             if state.turn.is_some() {
                 return Err(HarnessError::TurnAlreadyInProgress.into());
             }
@@ -438,7 +519,7 @@ impl StreamDriver for Driver {
                 thread,
                 turn: id.clone(),
             };
-            state.record(vec![ProviderFact::TurnAnswered {
+            state.record(&[ProviderFact::TurnAnswered {
                 turn: turn.clone(),
                 request: id.clone(),
             }
@@ -459,23 +540,33 @@ impl StreamDriver for Driver {
             .and_then(|data| {
                 anyhow::ensure!(
                     matches!(data["disposition"].as_str(), Some("started" | "queued")),
-                    "Pi did not start a model run (disposition: {}); RPC requires Pi 1.3 or later",
-                    data["disposition"]
+                    TurnError::new("pi_protocol_error", &format!("Pi did not start a model run (disposition: {}); RPC requires Pi 1.3 or later", data["disposition"]))
                 );
                 Ok(())
             });
         if let Err(error) = result {
-            let mapped = {
+            let decoded = {
                 let mut state = self.state.lock().expect("Pi state lock poisoned");
                 match state.turn.take() {
-                    Some(mut turn) => state.record(turn.finish(Lifecycle::Failed, None))?,
+                    Some(mut turn) => {
+                        let cause =
+                            error
+                                .downcast_ref::<TurnError>()
+                                .cloned()
+                                .unwrap_or_else(|| {
+                                    TurnError::new("pi_protocol_error", &error.to_string())
+                                });
+                        let decoded = turn.finish(Lifecycle::Failed, Some(cause));
+                        state.record(&decoded)?;
+                        decoded
+                    }
                     None => Vec::new(),
                 }
             };
-            for event in mapped {
+            for event in display(decoded) {
                 let _ = self.events.send(event);
             }
-            return Err(error);
+            return Err(launch_error(error));
         }
         Ok(())
     }
@@ -506,14 +597,11 @@ impl StreamDriver for Driver {
     }
 }
 
-fn display(decoded: &[Decoded]) -> Vec<ConversationEvent> {
-    decoded
-        .iter()
-        .filter_map(|decoded| match decoded {
-            Decoded::Display(event) => Some(event.clone()),
-            Decoded::Fact(_) => None,
-        })
-        .collect()
+fn display(decoded: Vec<Decoded>) -> impl Iterator<Item = ConversationEvent> {
+    decoded.into_iter().filter_map(|decoded| match decoded {
+        Decoded::Display(event) => Some(event),
+        Decoded::Fact(_) => None,
+    })
 }
 
 /// Record one event the native extension reported over its `session.boundary`
@@ -654,8 +742,13 @@ impl super::Launcher for loopflow_harness::Pi {
         )
     }
     fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
-        // Pi retries a transient failure itself.
-        crate::agent::routing_failure(code, message)
+        match code {
+            "pi_extension_error"
+            | "pi_protocol_error"
+            | "pi_empty_turn"
+            | loopflow_model::chat::types::UNANSWERED_QUESTION => None,
+            _ => failure_code(code).or_else(|| failure_code(pi_decode::classify(message)?.code())),
+        }
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints

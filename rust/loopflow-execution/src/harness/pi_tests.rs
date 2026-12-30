@@ -280,6 +280,74 @@ fn pi_missing_conversation_is_not_recreated() {
 }
 
 #[tokio::test]
+async fn pi_startup_preserves_model_rejection_before_warnings() {
+    let mut config = AgentConfig::default();
+    let (_ledger, _env, recording) = fixture(&mut config);
+    config.agent.model = Some("unknown-model".into());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut pi = PiDriver::new(
+        &crate::harness::launch_for_test(loopflow_harness::HarnessKind::Pi, &config, &recording),
+        tx,
+    );
+    let error = pi.start().await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref(),
+        Some(&crate::agent::AgentFailure::ModelUnavailable),
+        "{error}"
+    );
+    assert!(error.to_string().contains("unknown-model"));
+}
+
+#[tokio::test]
+async fn pi_records_the_reserved_session_only_after_the_first_turn_saves_it() {
+    let mut config = AgentConfig::default();
+    let (ledger, _env, recording) = fixture(&mut config);
+    config.agent.model = Some("lazy-session".into());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut pi = PiDriver::new(
+        &crate::harness::launch_for_test(loopflow_harness::HarnessKind::Pi, &config, &recording),
+        tx,
+    );
+    let saved = || recording.store.session_thread(&recording.session).unwrap();
+    pi.start().await.unwrap();
+    assert_eq!(pi.agent_session(), None);
+    assert_eq!(saved(), None);
+
+    pi.send_input("hello").await.unwrap();
+    completed(&mut rx).await;
+    let path = ledger
+        .home()
+        .canonicalize()
+        .unwrap()
+        .join("pi-conversation.jsonl");
+    assert_eq!(pi.agent_session(), Some(path.display().to_string().into()));
+    assert_eq!(saved(), pi.agent_session());
+    pi.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn pi_extension_failure_before_prompt_ack_does_not_retry_or_resume() {
+    let mut config = AgentConfig::default();
+    let (_ledger, _env, recording) = fixture(&mut config);
+    config.agent.model = Some("unpersisted".into());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut pi = PiDriver::new(
+        &crate::harness::launch_for_test(loopflow_harness::HarnessKind::Pi, &config, &recording),
+        tx,
+    );
+    pi.start().await.unwrap();
+    assert_eq!(pi.agent_session(), None);
+    let error = pi.send_input("early extension error").await.unwrap_err();
+    assert!(!error.is::<crate::agent::AgentFailure>());
+    assert!(error.to_string().contains("pi_extension_error"));
+    let events = completed(&mut rx).await;
+    assert!(
+        matches!(events.as_slice(), [.., ConversationEvent::Error {code, ..}, ConversationEvent::TurnCompleted { .. }] if code == "pi_extension_error")
+    );
+    pi.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn pi_rejected_prompt_and_malformed_stream_remain_failures() {
     let mut config = crate::agent::AgentConfig::default();
     let (_ledger, _env, recording) = fixture(&mut config);
@@ -290,14 +358,15 @@ async fn pi_rejected_prompt_and_malformed_stream_remain_failures() {
         tx,
     );
     pi.start().await.unwrap();
-    assert!(pi
-        .send_input("reject")
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("Model not found"));
+    let error = pi.send_input("reject").await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref(),
+        Some(&crate::agent::AgentFailure::SignedOut)
+    );
+    let events = completed(&mut rx).await;
+    assert!(events.iter().any(|event| matches!(event, ConversationEvent::Error { code, message, .. } if code == "pi_signed_out" && message.contains("No API key"))));
     assert!(matches!(
-        completed(&mut rx).await.last(),
+        events.last(),
         Some(ConversationEvent::TurnCompleted {
             status: Lifecycle::Failed,
             ..
@@ -325,7 +394,7 @@ async fn pi_headless_dialogs_and_extension_failures_do_not_hang_or_succeed() {
         ),
         (
             "extension error",
-            "pi_disconnected",
+            "pi_extension_error",
             "context delivery failed",
         ),
     ] {
@@ -343,16 +412,11 @@ async fn pi_headless_dialogs_and_extension_failures_do_not_hang_or_succeed() {
         );
         pi.start().await.unwrap();
         pi.send_input(input).await.unwrap();
-        assert!(matches!(
-            completed(&mut rx).await.last(),
-            Some(ConversationEvent::TurnCompleted {
-                status: Lifecycle::Failed,
-                ..
-            })
-        ));
-        assert!(
-            matches!(rx.recv().await.unwrap(), ConversationEvent::Error { code, message, .. } if code == failed && message.contains(reason))
-        );
+        let events = completed(&mut rx).await;
+        assert!(matches!(events.as_slice(), [..,
+            ConversationEvent::Error { code, message, .. },
+            ConversationEvent::TurnCompleted { status: Lifecycle::Failed, .. }
+        ] if code == failed && message.contains(reason)));
         pi.stop().await.unwrap();
     }
 }
@@ -518,7 +582,7 @@ fn a_failed_pi_turn_keeps_why_on_its_completion() {
     let settled = turn.event(&json!({"type":"agent_settled","aborted":false}));
     assert_eq!(
         completed_error(settled),
-        json!({"code":"pi_model_error","message":"429 quota exceeded"})
+        json!({"code":"provider_usage_limit","message":"429 quota exceeded"})
     );
 
     let mut turn = Turn::new(provider_turn());
@@ -530,9 +594,12 @@ fn a_failed_pi_turn_keeps_why_on_its_completion() {
     turn.event(&json!({"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"overloaded"}}));
     let died = turn.finish(
         Lifecycle::Failed,
-        Some(json!({"code":"pi_disconnected","message":"Pi RPC stream closed"})),
+        Some(loopflow_harness::pi_decode::TurnError::new(
+            "pi_disconnected",
+            "Pi RPC stream closed",
+        )),
     );
-    assert_eq!(completed_error(died)["code"], "pi_model_error");
+    assert_eq!(completed_error(died)["code"], "provider_capacity");
 }
 
 #[test]

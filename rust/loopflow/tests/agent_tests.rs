@@ -291,6 +291,267 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
     }
 }
 
+const PI_RPC: &str = concat!(
+    "#!/usr/bin/python3 -I\n",
+    include_str!("../../loopflow-execution/src/harness/testdata/pi_rpc.py")
+);
+
+fn pi_attempts(home: &std::path::Path) -> Vec<(String, String, bool)> {
+    fs::read_to_string(home.join("pi-launches"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn pi_resumed_by_id_keeps_the_resolved_file_on_prompt_rejection() {
+    let home = TempDir::new().unwrap();
+    support::seed_store(home.path());
+    let _env = EnvGuard::with_lf_home(&[("pi", PI_RPC)], home.path());
+    let _directory = support::InDirectory::enter(home.path());
+    let _pi = support::ambient::EnvGuard::clear(&["PI_CODING_AGENT_DIR"]);
+    std::env::set_var("PI_CODING_AGENT_DIR", home.path());
+    let id = "cac985ee-d62a-4ce9-abba-f3e66d053410";
+    let project = home.path().join("sessions/--repo--");
+    fs::create_dir_all(&project).unwrap();
+    let file = project.join(format!("2026-11-17T07-26-34-224Z_{id}.jsonl"));
+    fs::write(&file, format!("{{\"type\":\"session\",\"id\":\"{id}\"}}\n")).unwrap();
+    fs::write("pi-launches", "").unwrap();
+    fs::write(
+        "pi-turn-0.jsonl",
+        r#"{"type":"response","success":false,"error":"No API key found for anthropic."}"#,
+    )
+    .unwrap();
+    let launch = AgentConfig {
+        agent: Agent::parse("pi:anthropic/first").unwrap(),
+        fallbacks: AgentFallbacks::Configured(vec![Agent::parse("pi:openai/good").unwrap()]),
+        resume_token: Some(id.into()),
+        cwd: Some(home.path().to_owned()),
+        ..base_launch()
+    };
+    let result = run_agent(&launch, &base_process(), HEADLESS).unwrap();
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert_eq!(
+        result.agent_session,
+        Some(file.display().to_string().into())
+    );
+    let attempts = pi_attempts(home.path());
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[1].0, "openai/good");
+}
+
+#[test]
+fn pi_refusals_replay_the_original_task_and_record_the_move() {
+    for (model, trace, next, reason) in [
+        (
+            "anthropic/first",
+            include_str!("../../loopflow-harness/src/testdata/pi_usage_limit.jsonl"),
+            "claude:fable",
+            "provider_usage_limit",
+        ),
+        (
+            "google/first",
+            include_str!("../../loopflow-harness/src/testdata/pi_auth_error.jsonl"),
+            "pi:openai/good",
+            "provider_credential_invalidated",
+        ),
+        (
+            "anthropic/first",
+            r#"{"type":"response","success":false,"error":"No API key found for anthropic."}"#,
+            "pi:openai/good",
+            "provider_credential_invalidated",
+        ),
+        (
+            "openai/bad",
+            include_str!("../../loopflow-harness/src/testdata/pi_model_not_found.jsonl"),
+            "pi:openai/good",
+            "provider_model_unavailable",
+        ),
+        (
+            "unknown-model",
+            "",
+            "pi:openai/good",
+            "provider_model_unavailable",
+        ),
+    ] {
+        let home = TempDir::new().unwrap();
+        support::seed_store(home.path());
+        let claude = claude_script("text = 'finished on Claude'");
+        let _env = EnvGuard::with_lf_home(&[("pi", PI_RPC), ("claude", &claude)], home.path());
+        let _directory = support::InDirectory::enter(home.path());
+        fs::write("pi-launches", "").unwrap();
+        if !trace.is_empty() {
+            fs::write("pi-turn-0.jsonl", trace).unwrap();
+        }
+        let mut agents = vec![];
+        if reason == "provider_credential_invalidated" {
+            let upstream = model.split_once('/').unwrap().0;
+            agents.push(Agent::parse(&format!("pi:{upstream}/skip")).unwrap());
+        }
+        agents.push(Agent::parse(next).unwrap());
+        let launch = AgentConfig {
+            agent: Agent::parse(&format!("pi:{model}")).unwrap(),
+            fallbacks: AgentFallbacks::Configured(agents),
+            cwd: Some(home.path().to_owned()),
+            ..base_launch()
+        };
+        // Commands take the same route without the Graph's minute-long refusal waits.
+        let result = run_agent(&launch, &base_process(), HEADLESS).unwrap();
+        assert_eq!(result.exit_code, 0, "{model}: {}", result.stderr);
+        if next == "claude:fable" {
+            assert_eq!(result.stdout, "finished on Claude");
+        } else {
+            assert_eq!(result.stdout, "answer 1: prompt");
+            assert_eq!(
+                pi_attempts(home.path()).last().unwrap(),
+                &("openai/good".into(), "prompt".into(), false)
+            );
+        }
+        let history = rusqlite::Connection::open("history.db").unwrap();
+        let route: (String, String) = history
+            .query_row(
+                "SELECT routed_agent, fallback_reason FROM turns ORDER BY id DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(route, (format!("pi:{model}"), reason.into()));
+    }
+}
+
+#[test]
+fn pi_answer_prose_and_unclassified_errors_never_move() {
+    for (trace, expected) in [
+        (
+            include_str!("../../loopflow-harness/src/testdata/pi_prose_not_error.jsonl"),
+            None,
+        ),
+        (
+            r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"content_filter"}}
+{"type":"agent_settled","aborted":false}"#,
+            Some("content_filter"),
+        ),
+        (
+            r#"{"type":"extension_error","error":"503 Service Unavailable"}"#,
+            Some("503 Service Unavailable"),
+        ),
+    ] {
+        let home = TempDir::new().unwrap();
+        support::seed_store(home.path());
+        let _env = EnvGuard::with_lf_home(&[("pi", PI_RPC)], home.path());
+        let _directory = support::InDirectory::enter(home.path());
+        fs::write("pi-launches", "").unwrap();
+        fs::write("pi-turn-0.jsonl", trace).unwrap();
+        let launch = AgentConfig {
+            agent: Agent::parse("pi:fixture/first").unwrap(),
+            fallbacks: AgentFallbacks::Configured(vec![Agent::parse("pi:fixture/second").unwrap()]),
+            cwd: Some(home.path().to_owned()),
+            ..base_launch()
+        };
+        let result = run_agent(&launch, &base_process(), HEADLESS).unwrap();
+        assert_eq!(pi_attempts(home.path()).len(), 1);
+        assert_eq!(result.failure, None);
+        if let Some(error) = expected {
+            assert_ne!(result.exit_code, 0);
+            assert!(result.stderr.contains(error), "{}", result.stderr);
+        } else {
+            assert_eq!(result.exit_code, 0);
+            assert_eq!(
+                result.stdout,
+                "You've hit your usage limit or 503 Service Unavailable"
+            );
+        }
+    }
+}
+
+#[test]
+fn pi_graph_records_a_missing_key_without_waiting() {
+    let missing =
+        r#"{"type":"response","success":false,"error":"No API key found for anthropic."}"#;
+    check_pi_graph(&[missing], "provider_credential_invalidated");
+}
+
+#[test]
+fn pi_graph_retries_transient_failures_then_moves_without_a_refusal() {
+    let overloaded =
+        include_str!("../../loopflow-harness/src/testdata/pi_transient_retry_exhausted.jsonl");
+    let unavailable = r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"OpenAI API error (503): Service Unavailable"}}
+{"type":"agent_settled","aborted":false}"#;
+    check_pi_graph(
+        &[overloaded, unavailable, "", overloaded, ""],
+        "provider_transport",
+    );
+}
+
+fn check_pi_graph(traces: &[&str], expected_reason: &str) {
+    let home = TempDir::new().unwrap();
+    support::seed_store(home.path());
+    let claude = claude_script("text = 'finished on Claude'");
+    let _env = EnvGuard::with_lf_home(&[("pi", PI_RPC), ("claude", &claude)], home.path());
+    let repo = loopflow_test_support::TestRepo::new();
+    repo.create_file(".lf/graphs/recover.yaml", "- recover-turn\n");
+    repo.create_file(".lf/skills/recover-turn.md", "Finish the fixture turn.\n");
+    repo.stage_all();
+    repo.commit("Define Pi recovery Graph");
+    fs::write(
+        home.path().join("config.yaml"),
+        "agents: [pi:anthropic/first, claude:fable]\n",
+    )
+    .unwrap();
+    fs::write(home.path().join("pi-launches"), "").unwrap();
+    for (index, trace) in traces.iter().enumerate() {
+        fs::write(home.path().join(format!("pi-turn-{index}.jsonl")), trace).unwrap();
+    }
+    let output = Command::new(loopflow_test_support::lf_binary())
+        .current_dir(repo.path())
+        .args(["flow", "run", "recover", "--batch"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("finished on Claude"),
+        "{stdout}\n{stderr}"
+    );
+    let attempts = pi_attempts(home.path());
+    assert_eq!(attempts.len(), traces.len());
+    assert!(!attempts[0].1.is_empty() && !attempts[0].2);
+    assert!(
+        attempts.iter().all(|attempt| attempt == &attempts[0]),
+        "{attempts:?}"
+    );
+    let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
+    let reason: String = history
+        .query_row(
+            "SELECT fallback_reason FROM turns ORDER BY id DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(reason, expected_reason);
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let mut query = db
+        .prepare("SELECT reason, retry_at FROM agent_limit_recoveries WHERE provider='pi'")
+        .unwrap();
+    let mut rows = query.query([]).unwrap();
+    if expected_reason == "provider_transport" {
+        assert!(
+            stderr.contains("provider transport after 4 retries"),
+            "{stderr}"
+        );
+        assert!(rows.next().unwrap().is_none());
+    } else {
+        let row = rows.next().unwrap().expect("missing Pi refusal");
+        let movement: String = row.get(0).unwrap();
+        assert!(
+            movement.contains("No API key found") && movement.ends_with("claude:fable"),
+            "{movement}"
+        );
+        assert_eq!(row.get::<_, Option<i64>>(1).unwrap(), None);
+    }
+}
+
 #[test]
 fn codex_usage_limit_requires_a_provider_signal_before_moving() {
     // Codex's refusal from LOO-974. The apostrophe in the message is U+2019.

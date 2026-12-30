@@ -12,7 +12,7 @@ pub fn sanitize_error_message(message: &str) -> String {
     // authorization-header value survives as a stop boundary for the next
     // pattern — otherwise `Bearer <tok>, token=abc123` lets the authorization
     // regex eat through `token=abc123` before the param redaction runs.
-    let redactions: [(Regex, &str); 3] = [
+    let redactions: [(Regex, &str); 4] = [
         (
             Regex::new(r"(?i)bearer\s+[^,\s]+").expect("valid credential pattern"),
             "bearer [redacted]",
@@ -20,6 +20,11 @@ pub fn sanitize_error_message(message: &str) -> String {
         (
             Regex::new(r"(?i)authorization:\s*[^\n,]+").expect("valid credential pattern"),
             "authorization: [redacted]",
+        ),
+        (
+            Regex::new(r"(?i)(incorrect api key provided:)\s*[^,\s]+")
+                .expect("valid credential pattern"),
+            "$1 [redacted]",
         ),
         (
             Regex::new(r"(?i)(token|key|access_token|api_key)=\S+")

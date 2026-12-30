@@ -73,7 +73,7 @@ enum GhosttyThemeMapping {
             let stage = dark ? ground : surface
             let desk = Self.desk(for: stage)
             let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: textEnd)
-            return canRead(reservedFill.over(desk)) && lines.allSatisfy(canRead)
+            return canRead(reservedFill.over(desk)) && lines.allSatisfy { canRead($0.rgb) }
         } ?? groundEnd
         let surface = surfaceTint.over(background)
         let muted = background.mixed(with: textEnd, amount: 0.045)
@@ -87,7 +87,7 @@ enum GhosttyThemeMapping {
         let seed = quiet(indexed[4], retaining: 0.55)
         let accentInk = seed.readable(on: grounds, dark: lightInk)
             .readable(on: reservedRows, dark: lightInk, ratio: 3)
-        let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: accentInk)
+        let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: accentInk).map(\.rgb)
         let failureSeed = quiet(indexed[1], retaining: 0.6)
         let successSeed = quiet(indexed[2], retaining: 0.6)
         let warningSeed = quiet(indexed[3], retaining: 0.6)

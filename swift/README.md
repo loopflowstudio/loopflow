@@ -1,7 +1,7 @@
 # Loopflow for macOS
 
 See [Desktop behavior](../docs/surfaces.md), [design rules](../DESIGN.md), and [view architecture](../docs/view-ontology.md).
-Keep shared visual primitives and controls in [LoopflowDesign](LoopflowDesign/) and domain adapters in [Loopflow/Design](Loopflow/Design/).
+Keep shared visual primitives and controls in [LoopflowDesign](LoopflowDesign/), shared domain adapters in [Loopflow/Design](Loopflow/Design/), and phone-only domain adapters (`WorkListRow`) in [LoopflowMobile/Design](LoopflowMobile/Design/).
 
 ## Build & test
 

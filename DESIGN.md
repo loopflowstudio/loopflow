@@ -2,7 +2,7 @@
 
 One design system for **Loopflow Desktop** (macOS 26), **Loopflow Mobile** (iOS 18), and the **Loopflow Website** (`website/static/style.css`; web editorial pages share the same voice, materials, and restraint without desktop pane geometry).
 
-Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`WorkListRow` and the controls in `TaskWorkflowControls.swift`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
+Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Shared domain adapters (such as `TaskWorkflowControls.swift` and `WorkExecution+StatusMark.swift`) stay in `swift/Loopflow/Design/`, and phone-only domain adapters (`WorkListRow`) live in `swift/LoopflowMobile/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
 
 ## Framing a Desktop window
 

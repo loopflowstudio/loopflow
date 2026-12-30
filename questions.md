@@ -6,3 +6,8 @@
 
 2. **CLI surface:**
    - The brief named `lf -b session resume <id> --message <text>`, which was replaced since LOO-984 by `lf -b steer <id> <text>` (`rust/loopflow/src/lf/commands/session.rs:334` -> `run::resume`). The plan targets `lf -b steer` (same underlying `resolve_session_config` / `run_agent` / `conversation_log` path) without reviving the retired `session resume --message` flag.
+
+3. **Where a stale selected thread is cleared (concept review):**
+   - **Chosen:** At admission. The transaction that admits a launch writes `agent_sessions.provider_thread` to the saved thread it resumes or `NULL`, and a headless turn's new input row carries that thread forward. Exit only records a transcript that exists.
+   - **Passed over:** Reconciling `agent_sessions.provider_thread` at exit (skipped when `lf` is killed; a managed Pi relaunch would then be refused by `Activate`), and a resolver that falls back from `session_inputs` to `agent_sessions` (keeps two columns answering one question).
+   - Reversible: no schema or wire change either way.

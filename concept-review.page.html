@@ -1,0 +1,62 @@
+<h1>LOO-1008 concept review — saved provider threads</h1>
+<p>Area: how a conversation remembers the provider thread it can resume, across interactive opens and headless turns (<code>lf -b steer</code>), on one Machine with five harnesses. Reviewed at plan stage: the branch holds no code yet, so this reads <code>.lf/scratch/plan.md</code> against <code>HEAD</code>.</p>
+<p><strong>Verdict:</strong> the plan's direction holds — record a thread only once the provider saved it, and send every resuming reader through one resolver. Its model had one seam: it called the two columns "live" and "saved", then let the resolver fall back from saved to live and added an exit-time repair to make that fallback safe. The plan now states three rules with one owner each, and exit reconciliation is gone before it was built.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+<tbody>
+<tr><td>The thread a conversation can resume</td><td><code>session_inputs.provider_thread</code>, written before <code>spawn()</code> and on an empty <code>SessionStart</code></td><td><strong>Mismatch.</strong> The column records a name lf handed out, and readers treat it as a transcript. This is the bug in the brief.</td></tr>
+<tr><td>The thread the attached process speaks in</td><td><code>agent_sessions.provider_thread</code></td><td><strong>Overloaded.</strong> Also read as a resume reference after exit (<code>conversation_resume_token</code>, <code>open_native</code>), which is why clearing <code>resume_token</code> alone changed nothing.</td></tr>
+<tr><td>"Is it saved?"</td><td><code>thread_lost</code> on two interactive paths; <code>has_provider_history</code> from SQLite everywhere else</td><td><strong>Split.</strong> Interactive asks the disk; headless, fork, list and explain ask a column that can lie.</td></tr>
+<tr><td>A headless turn</td><td>Appends an input whose thread is <code>NULL</code> until <code>system/init</code></td><td><strong>Mismatch.</strong> A turn that fails early makes the conversation look unsaved; only the fallback to the selection hides it, and only for headless.</td></tr>
+<tr><td>Starting fresh</td><td><code>replace_agent(resume_thread)</code> sets the selection outright; input admission keeps whatever was there</td><td>Half matched. The precedent exists; headless admission does not use it.</td></tr>
+</tbody>
+</table>
+
+<h2>Review targets</h2>
+<p>The plan had none. This pass added six, all unmet because nothing is built: no resuming caller of <code>session_thread</code>; no selection read inside <code>saved_thread</code>; no exit path writing the selection; a failed headless turn keeps <code>has_provider_history</code> true; a managed Pi relaunch after <code>SIGKILL</code> is accepted; no boolean thread flag on <code>continue_with_context</code>.</p>
+
+<h2>Biggest mismatch: one question, two columns, four guards</h2>
+<p>The plan as written enforced "never resume an unsaved thread" in four places: truthful writes, a read-time <code>thread_lost</code> check, an exit-time rewrite of the selection, and a clear inside <code>continue_with_context</code>. The third and fourth exist only because readers resume from the selection. The fallback below is where that happens.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Now:</strong> the headless launch asks the selection when the input names nothing.</p>
+<lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="759-765"></lf-file>
+<lf-file path="rust/loopflow-execution/src/process/runtime.rs" lines="207-218"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed (not built):</strong> admission names the thread, as agent replacement already does, and writes it onto the appended input too. The fallback has nothing left to answer.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/processes.rs" lines="147-158"></lf-file>
+<p>Then <code>saved_thread</code> reads <code>session_inputs</code> alone, exit only records a transcript that exists, and <code>conversation_resume_token</code> can go once its other callers are traced.</p>
+</div>
+</lf-component>
+<p>Why exit is the wrong owner, concretely: Pi's <code>session_start</code> arrives as <code>Activate</code>, which refuses a thread that differs from a set selection.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="117-134"></lf-file>
+<p>Under the plan a failed Pi launch leaves a phantom path selected and no saved thread, so the retry starts fresh, reports a new path, and lands in the refusal above — unless something cleared the selection. Exit code does not run when <code>lf</code> is killed; admission always does.</p>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="1. Selection is set at admission; exit reconciliation dropped" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. <code>claim_input</code> takes <code>resume_thread</code> and writes it to the selection and to the new input row. Removes the planned <code>reconcile_session_thread</code>, its attachment-ownership check, and the late-exit race it guarded.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="2. A failed headless turn keeps the conversation saved" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. What a person sees: after turn 1 saves and turn 2 dies before the provider starts, <code>lf session list</code> still offers <code>Open here</code> and <code>lf resume</code> resumes turn 1's thread. Today interactive open starts over from the first request in that state while headless resumes — the two disagree.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="3. conversation_resume_token deleted if its callers allow" recommendation="Fix here">
+<p><em>This work, conditional.</em> Not verified here: whether a Graph step continuing a worker reaches <code>run_admitted_agent</code> with a runtime and no <code>resume_token</code>. The plan says trace first; a caller that needs it moves to <code>saved_thread</code>, and failing that the function stays behind a <code>thread_lost</code> check.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="4. One resume_thread value, not a clear_thread flag" recommendation="Fix here">
+<p><em>This work.</em> The plan left the signature open between the two. One optional thread says both what resumes and what clears.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="5. Pre-fix rows still read Open here in the list" recommendation="Drop">
+<p><em>Accepted limit.</em> Opening one recovers it. A sweep would put a filesystem probe per Session into the busiest read.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="6. Failed cross-provider turn, then a plain retry" recommendation="Drop">
+<p><em>Note, speculative.</em> <code>lf -b -a codex steer</code> that dies before Codex starts leaves the Session on Codex with nothing saved; the next plain <code>lf -b steer</code> carries the first request and not the Claude log. Separate outcome, small, if it is ever seen.</p>
+</lf-component>
+<lf-component name="decision" id="f7" title="7. thread_lost matches providers by string" recommendation="File Task">
+<p><em>Separate outcome.</em> <code>thread_lost</code> hardcodes Claude and Codex beside a <code>Launcher::locate_transcript</code> every harness implements. Folding it into the launcher touches five harnesses and is not needed for this outcome.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone: no schema, wire or stored-format change in either the original or the revised plan. The carried assumptions are in <code>.lf/scratch/questions.md</code> (what an unsaved headless turn carries; the CLI is <code>lf -b steer</code>; the selection is cleared at admission).</p>

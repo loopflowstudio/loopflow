@@ -1,0 +1,49 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-execution)
+error[E0308]: mismatched types
+    --> rust/loopflow-execution/src/ops/task/tests.rs:2111:52
+     |
+2111 |                     super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
+     |                                               ---- ^^^^^^^^^^^^^^^^^ expected `&str`, found `&WorkId`
+     |                                               |
+     |                                               arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&str`
+                found reference `&loopflow_model::id::WorkId`
+help: the type constructed contains `&loopflow_model::id::WorkId` due to the type of the argument passed
+    --> rust/loopflow-execution/src/ops/task/tests.rs:2111:47
+     |
+2111 |                     super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
+     |                                               ^^^^^-----------------^
+     |                                                    |
+     |                                                    this argument influences the type of `Some`
+note: tuple variant defined here
+    --> /opt/homebrew/Cellar/rust/1.98.1/lib/rustlib/src/rust/library/core/src/option.rs:606:5
+     |
+ 606 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0308]: mismatched types
+    --> rust/loopflow-execution/src/ops/task/tests.rs:2115:52
+     |
+2115 |                     super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
+     |                                               ---- ^^^^^^^^^^^^^^^^^ expected `&str`, found `&WorkId`
+     |                                               |
+     |                                               arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&str`
+                found reference `&loopflow_model::id::WorkId`
+help: the type constructed contains `&loopflow_model::id::WorkId` due to the type of the argument passed
+    --> rust/loopflow-execution/src/ops/task/tests.rs:2115:47
+     |
+2115 |                     super::task_status(&repo, Some(&snapshot.task_id), |_| false).unwrap(),
+     |                                               ^^^^^-----------------^
+     |                                                    |
+     |                                                    this argument influences the type of `Some`
+note: tuple variant defined here
+    --> /opt/homebrew/Cellar/rust/1.98.1/lib/rustlib/src/rust/library/core/src/option.rs:606:5
+     |
+ 606 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `loopflow-execution` (lib test) due to 2 previous errors

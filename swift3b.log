@@ -1,0 +1,111 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-30 07:22:00.003.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 07:22:00.004.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 07:22:00.004.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 07:22:00.004.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ServerProtocolTests started.
+◇ Test measuredReadsShareTheRustReceiptContract() started.
+◇ Test sessionStartupProgressUsesTheSharedFixture() started.
+◇ Test mobileOperationsUseTheSharedFixtures() started.
+◇ Test sessionImageSaveFitsABulkFrameAtTheByteLimit() started.
+◇ Test configurationEncodingsKeepTheirKindsAndFields() started.
+◇ Test theMirrorSpeaksTheDescribedRevision() started.
+◇ Test sessionContinuityRequestsAndAnswersMatchTheWire() started.
+◇ Test workReviewRequestsMatchTheWire() started.
+◇ Test sessionTurnDiffRequestsAndAnswersMatchTheWire() started.
+◇ Test measuredWritesShareTheRustReceiptContract() started.
+◇ Test everyFixtureSwiftSendsIsEncodedHere() started.
+◇ Test sessionTurnForkRequestAndAnswerMatchTheWire() started.
+◇ Test ticketsAdmitTerminalAndBulkConnections() started.
+◇ Test workAndWorkspaceReadsMatchTheWire() started.
+◇ Test missingRequiredFieldsDoNotBecomeDefaults() started.
+◇ Test sessionLiveTailRequestsAndAnswersMatchTheWire() started.
+◇ Test readinessProbesWithoutHello() started.
+◇ Test helloAndWelcomeNegotiateTheRevision() started.
+◇ Test workOperationsMatchTheWire() started.
+◇ Test steerSendAndSteerGetMatchTheWire() started.
+◇ Test workProofRequestsAndPartialReceiptsMatchTheWire() started.
+◇ Test checkoutRefusalTargetsOnlyTheMachineNamedInTheError() started.
+◇ Test connectionErrorsHaveNoRequestId() started.
+◇ Test workWritesNameTheWorkAlone() started.
+◇ Test commandTraceAndHeldTerminalShareRustFixtures() started.
+◇ Test plainRequestsMatchTheSharedFixtures() started.
+◇ Test repositoryReadsAndChangesMatchTheWire() started.
+◇ Test workReadAndRunAdmissionMatchTheRustRequests() started.
+◇ Test workCreationCarriesItsIdentityInTheBody() started.
+◇ Test everyEncodedOperationIsTheDescribedOperation() started.
+◇ Test memoryReadingRequiresHubEvenWhenNull() started.
+◇ Test runStepsKeepEachKindOfEvidenceApart() started.
+◇ Test configurationUsesTheSharedDestinationContract() started.
+◇ Test writesAnswerWithTheRevisionsTheyAdvanced() started.
+◇ Test graphDeliveryMatchesServerSchema() started.
+◇ Test subscriptionsCarryTheirRequestId() started.
+◇ Test rejectsEarlierGreetings(_:revision:) started.
+◇ Test sessionImageSaveMatchesTheWire() started.
+◇ Test checkoutMissingPreservesRepositoryAndGuidance() started.
+◇ Test localWritesShareTheRustWriteContract() started.
+◇ Test checkpointOutcomesRoundTripAllFourStates() started.
+◇ Test harnessCatalogAndSessionSwitchMatchTheWire() started.
+◇ Test subscriptionEndedDecodesItsID() started.
+◇ Test workMemoryReadsAndWritesUseTheSharedFixtures() started.
+◇ Test carriesPlanningAndExecutionAnswers() started.
+◇ Test onlyTheAgentSelectionRefusalOffersAChoice() started.
+◇ Test errorsBranchOnTheirCode() started.
+◇ Test sessionTranscriptRequestsAndAnswersMatchTheWire() started.
+◇ Test case passing 2 arguments name → "status", revision → 61 to rejectsEarlierGreetings(_:revision:) started.
+◇ Test case passing 2 arguments name → "welcome", revision → 61 to rejectsEarlierGreetings(_:revision:) started.
+✔ Test sessionStartupProgressUsesTheSharedFixture() passed after 0.006 seconds.
+✔ Test measuredReadsShareTheRustReceiptContract() passed after 0.006 seconds.
+✔ Test measuredWritesShareTheRustReceiptContract() passed after 0.006 seconds.
+✔ Test configurationEncodingsKeepTheirKindsAndFields() passed after 0.006 seconds.
+✔ Test sessionTurnForkRequestAndAnswerMatchTheWire() passed after 0.006 seconds.
+✔ Test readinessProbesWithoutHello() passed after 0.006 seconds.
+✔ Test checkoutRefusalTargetsOnlyTheMachineNamedInTheError() passed after 0.006 seconds.
+✔ Test sessionLiveTailRequestsAndAnswersMatchTheWire() passed after 0.006 seconds.
+✔ Test ticketsAdmitTerminalAndBulkConnections() passed after 0.006 seconds.
+✔ Test mobileOperationsUseTheSharedFixtures() passed after 0.006 seconds.
+✔ Test helloAndWelcomeNegotiateTheRevision() passed after 0.006 seconds.
+✔ Test connectionErrorsHaveNoRequestId() passed after 0.006 seconds.
+✔ Test missingRequiredFieldsDoNotBecomeDefaults() passed after 0.006 seconds.
+✔ Test workReviewRequestsMatchTheWire() passed after 0.006 seconds.
+✔ Test theMirrorSpeaksTheDescribedRevision() passed after 0.006 seconds.
+✔ Test workCreationCarriesItsIdentityInTheBody() passed after 0.006 seconds.
+✔ Test workAndWorkspaceReadsMatchTheWire() passed after 0.006 seconds.
+✔ Test memoryReadingRequiresHubEvenWhenNull() passed after 0.006 seconds.
+✔ Test runStepsKeepEachKindOfEvidenceApart() passed after 0.006 seconds.
+✔ Test workProofRequestsAndPartialReceiptsMatchTheWire() passed after 0.006 seconds.
+✔ Test sessionTurnDiffRequestsAndAnswersMatchTheWire() passed after 0.006 seconds.
+✔ Test writesAnswerWithTheRevisionsTheyAdvanced() passed after 0.006 seconds.
+✔ Test workReadAndRunAdmissionMatchTheRustRequests() passed after 0.006 seconds.
+✔ Test rejectsEarlierGreetings(_:revision:) with 2 test cases passed after 0.006 seconds.
+✔ Test configurationUsesTheSharedDestinationContract() passed after 0.006 seconds.
+✔ Test checkoutMissingPreservesRepositoryAndGuidance() passed after 0.006 seconds.
+✔ Test subscriptionEndedDecodesItsID() passed after 0.006 seconds.
+✔ Test commandTraceAndHeldTerminalShareRustFixtures() passed after 0.006 seconds.
+✔ Test subscriptionsCarryTheirRequestId() passed after 0.006 seconds.
+✔ Test workWritesNameTheWorkAlone() passed after 0.007 seconds.
+✔ Test errorsBranchOnTheirCode() passed after 0.006 seconds.
+✔ Test sessionContinuityRequestsAndAnswersMatchTheWire() passed after 0.007 seconds.
+✔ Test checkpointOutcomesRoundTripAllFourStates() passed after 0.006 seconds.
+✔ Test onlyTheAgentSelectionRefusalOffersAChoice() passed after 0.006 seconds.
+✔ Test carriesPlanningAndExecutionAnswers() passed after 0.006 seconds.
+✔ Test graphDeliveryMatchesServerSchema() passed after 0.007 seconds.
+✔ Test repositoryReadsAndChangesMatchTheWire() passed after 0.007 seconds.
+✔ Test localWritesShareTheRustWriteContract() passed after 0.008 seconds.
+✔ Test sessionImageSaveMatchesTheWire() passed after 0.008 seconds.
+✔ Test steerSendAndSteerGetMatchTheWire() passed after 0.008 seconds.
+✔ Test workMemoryReadsAndWritesUseTheSharedFixtures() passed after 0.008 seconds.
+✔ Test sessionTranscriptRequestsAndAnswersMatchTheWire() passed after 0.008 seconds.
+✔ Test harnessCatalogAndSessionSwitchMatchTheWire() passed after 0.008 seconds.
+✔ Test plainRequestsMatchTheSharedFixtures() passed after 0.009 seconds.
+✔ Test everyEncodedOperationIsTheDescribedOperation() passed after 0.011 seconds.
+✔ Test workOperationsMatchTheWire() passed after 0.013 seconds.
+✔ Test sessionImageSaveFitsABulkFrameAtTheByteLimit() passed after 0.046 seconds.
+✔ Test everyFixtureSwiftSendsIsEncodedHere() passed after 0.071 seconds.
+✔ Suite ServerProtocolTests passed after 0.072 seconds.
+✔ Test run with 48 tests in 1 suite passed after 0.072 seconds.

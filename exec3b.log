@@ -1,0 +1,27 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.15s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-20d41e532f2d94fc)
+
+running 6 tests
+test machine::wire::tests::checkout_missing_matches_the_shared_refusal ... ok
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+test ops::session::workspace::tests::cards_and_machine_follow_the_same_live_workspace ... ok
+test ops::task::adoption::tests::binding_selects_the_task_conversation ... FAILED
+test ops::task::tests::deleted_task_status_requires_explicit_history_lookup ... ok
+test ops::task::tests::task_checkout_machine_survives_without_lifecycle_reconciliation ... ok
+
+failures:
+
+---- ops::task::adoption::tests::binding_selects_the_task_conversation stdout ----
+
+thread 'ops::task::adoption::tests::binding_selects_the_task_conversation' (44156804) panicked at rust/loopflow-execution/src/ops/task/adoption/tests.rs:525:64:
+called `Result::unwrap()` on an `Err` value: creation receipt is missing
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ops::task::adoption::tests::binding_selects_the_task_conversation
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 2067 filtered out; finished in 1.67s
+
+error: test failed, to rerun pass `-p loopflow-execution --lib`

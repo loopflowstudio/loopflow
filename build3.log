@@ -1,0 +1,35 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow)
+error[E0308]: mismatched types
+  --> rust/loopflow/src/lf/commands/screens.rs:45:17
+   |
+45 |             id: row.task.work.id,
+   |                 ^^^^^^^^^^^^^^^^ expected `String`, found `WorkId`
+   |
+help: try using a conversion method
+   |
+45 |             id: row.task.work.id.to_string(),
+   |                                 ++++++++++++
+
+error[E0308]: mismatched types
+    --> rust/loopflow/src/lf/commands/waves.rs:1238:46
+     |
+1238 |         children: join(&completion.children, &mut rows)?,
+     |                   ----                       ^^^^^^^^^ expected `&mut HashMap<String, RelatedWork>`, found `&mut HashMap<WorkId, RelatedWork>`
+     |                   |
+     |                   arguments to this function are incorrect
+     |
+     = note: expected mutable reference `&mut HashMap<std::string::String, _>`
+                found mutable reference `&mut HashMap<WorkId, _>`
+note: function defined here
+    --> rust/loopflow/src/lf/commands/waves.rs:1201:8
+     |
+1201 |     fn join(
+     |        ^^^^
+1202 |         children: &[ChildCompletion],
+1203 |         rows: &mut HashMap<String, RelatedWork>,
+     |         ---------------------------------------
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `loopflow` (lib) due to 2 previous errors

@@ -1,0 +1,64 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.55s
+     Running tests/integration.rs (target/debug/deps/integration-582b76f52f09430c)
+
+running 51 tests
+test dto_fixtures::repository_identity_preserves_explicit_local_locators ... ok
+test dto_fixtures::creation_recovery_dispositions_round_trip ... ok
+test dto_fixtures::retention_summary_keeps_states_expiries_and_policies_exactly ... ok
+test dto_fixtures::a_died_run_carries_where_it_died_and_how_to_restart ... ok
+test dto_fixtures::opening_receipts_distinguish_focus_from_attachment ... ok
+test dto_fixtures::a_breakpoint_position_requires_the_nullable_blocker ... ok
+test dto_fixtures::a_parked_task_names_the_arrival_its_conversation_can_continue ... ok
+test dto_fixtures::session_history_lists_turns_beside_observations ... ok
+test dto_fixtures::graph_detail_keeps_its_launched_graph_and_every_step ... ok
+test dto_fixtures::harness_catalog_requires_fields_and_keeps_the_discovery_error_nullable ... ok
+test dto_fixtures::session_live_tail_requires_nullable_lines ... ok
+test dto_fixtures::roadmap_rejects_selectors_in_work_ids ... ok
+test dto_fixtures::session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct ... ok
+test dto_fixtures::roadmap_requires_lifecycle_and_working_group ... ok
+test dto_fixtures::session_switch_requires_outcome_and_keeps_nullable_fields ... ok
+test dto_fixtures::closed_task_pages_round_trip_plan_rows_and_their_continuation ... ok
+test dto_fixtures::context_explanation_reports_the_tracker_sync_time ... ok
+test dto_fixtures::session_draft_writes_require_a_nullable_id ... ok
+test dto_fixtures::session_workspace_requires_a_nullable_work_id ... ok
+test dto_fixtures::session_image_save_uses_nullable_selectors_and_redacts_bytes ... ok
+test dto_fixtures::steer_receipt_requires_its_delivery_and_nullable_machine ... ok
+test dto_fixtures::context_report_keeps_unknown_sources_distinct_from_zero ... ok
+test dto_fixtures::session_resume_explanations_preserve_intent_and_unavailable_evidence ... ok
+test dto_fixtures::session_steers_say_when_each_was_read ... ok
+test dto_fixtures::task_checkout_explanations_keep_proposals_separate_from_admission ... ok
+test dto_fixtures::task_comments_keep_authorship_and_require_every_field ... ok
+test dto_fixtures::task_locations_preserve_owner_freshness_and_unavailable_evidence ... ok
+test dto_fixtures::graph_compositions_round_trip_distinct_compositions_and_required_children ... ok
+test dto_fixtures::task_overview_excludes_diagnostic_process_history ... ok
+test dto_fixtures::task_work_preserves_sessions_graph_runs_and_graph ... ok
+test dto_fixtures::session_input_history_retains_distinct_native_results_and_unknown_process ... ok
+test dto_fixtures::subscribe_frames_carry_each_reads_json_result ... ok
+test dto_fixtures::prepared_checkout_retains_owning_home_without_starting_execution ... ok
+test dto_fixtures::tracker_connect_requires_the_key_even_for_asana ... ok
+test dto_fixtures::unplaced_wave_preserves_nullable_machine ... ok
+test dto_fixtures::task_planning_explanations_preserve_intent_and_effects ... ok
+test dto_fixtures::work_authors_preserve_names_and_historical_attribution ... ok
+test dto_fixtures::wave_added_receipt_round_trips ... ok
+test dto_fixtures::task_run_explanations_preserve_actions_and_missing_evidence ... ok
+test dto_fixtures::task_detail_says_each_fact_once ... ok
+test dto_fixtures::work_creation_receipt_carries_one_work_row ... ok
+test dto_fixtures::task_create_answers_with_the_conversation_without_a_planning_row ... ok
+test dto_fixtures::tracker_sync_preserves_sent_actions_and_retirement_notices ... ok
+test dto_fixtures::work_list_area_section_round_trips ... ok
+test dto_fixtures::task_files_share_exact_bases_rename_paths_and_lossless_revisions ... ok
+test dto_fixtures::work_links_carry_readable_labels_routes_and_conversation_relation ... ok
+test dto_fixtures::task_detail_requires_where_it_runs_and_whose_reading_it_is ... ok
+test dto_fixtures::task_status_preserves_canonical_work_and_tracker_state ... ok
+test dto_fixtures::roadmap_round_trips_and_keeps_workspace_facts ... ok
+test dto_fixtures::composed_lifecycle_hides_the_run_but_retains_carrier_history ... ok
+test dto_fixtures::task_delivery_preserves_execution_and_due_unstarted_tasks ... ok
+
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 646 filtered out; finished in 0.02s
+

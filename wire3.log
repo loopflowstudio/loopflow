@@ -1,0 +1,19 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/6a74fe-unify-rust-taskid/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.16s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-51d9f429fc04da40)
+
+running 6 tests
+test lf::commands::screens::tests::board_keeps_unavailable_planning_distinct_from_empty ... ok
+test lf::commands::screens::tests::card_reports_live_detached_dead_and_unknown_without_inventing_text ... ok
+test lf::commands::screens::tests::board_keeps_sections_and_waiting_without_runtime_payload ... ok
+test server::schema::tests::tracker_claim_and_rental_place_require_work_ids ... ok
+test lf::commands::screens::tests::screen_dto_fixtures_round_trip_and_require_fields ... ok
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 778 filtered out; finished in 0.03s
+

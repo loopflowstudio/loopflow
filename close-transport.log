@@ -1,0 +1,49 @@
+   Compiling serde v1.0.229
+   Compiling tokio-util v0.7.19
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-storage)
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.4
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-execution)
+   Compiling schemars v1.2.2
+   Compiling serde_yaml_ng v0.10.0
+   Compiling tower-http v0.6.11
+   Compiling h2 v0.4.13
+   Compiling serde_urlencoded v0.7.1
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-definitions)
+   Compiling chrono v0.4.45
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-model)
+   Compiling hyper v1.8.1
+   Compiling secrecy v0.8.0
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-test-support)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling hyper-util v0.1.20
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow)
+   Compiling hyper-rustls v0.27.7
+   Compiling axum v0.8.9
+   Compiling reqwest v0.13.5
+   Compiling ahash v0.8.12
+   Compiling fluent-uri v0.4.1
+   Compiling jsonschema-value v0.60.2
+   Compiling email_address v0.2.9
+   Compiling referencing v0.60.2
+   Compiling jsonschema v0.60.2
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/0bd99c-add-structured-close/rust/loopflow-harness)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.52s
+     Running tests/transport_tests.rs (target/debug/deps/transport_tests-4fc744a84bbceb7f)
+
+running 6 tests
+test server_status_close_reason_for_retired_shell ... ok
+test desktop_shell_reconnect_keeps_the_same_process_and_reports_exit ... ok
+test server_status_close_reason_for_retired_session ... ok
+test decoded_relay_close_disables_input_and_keeps_the_exit_code ... ok
+test relay_marker_is_accepted_after_session_attach ... ok
+test server_close_replaced_reattaches_by_session_then_finished_stops ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 9.30s
+

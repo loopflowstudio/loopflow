@@ -87,20 +87,7 @@ Migration-only pieces: none (ephemeral per-surface Unix socket protocol; no SQLi
 
 ## Passes
 
-1. **Rust wire contract & transport proof (riskiest: cross-connector close emission).**
-   - In `connection.rs`, introduce `State` enum, add `close: Option<CloseReason>` to `Reading` with `#[serde(deserialize_with = "Option::deserialize")]` on `message` and `close`, remove dead `transition` + `current_transition()`, and thread `close` through `Status::publish` / `Status::ended`.
-   - Update all four `Status::ended` callers: `relay.rs:586` (`Some(close.reason)`), `connection.rs:327` (`None`), `transport.rs:306` (`None`), and `transport.rs:1296` (`None`).
-   - In `relay.rs`, pass `target: Option<TicketView<'_>>` into `view()` so `Tag::Close` on `TicketView::Shell` publishes `ended(Some(close.reason), Some("Shell ended"))` without writing Session retirement prose to the Shell terminal.
-   - Pin `tests/fixtures/dto/server_connection_reading_ended_replaced.json` and add unit tests in `connection.rs` verifying exact serialization, round-trip deserialization, and missing-key rejection for `close` and `message`.
-   - Add/extend `rust/loopflow/tests/transport_tests.rs` to assert `reading["close"]` for connected (`null`), Session `Finished` (`"finished"`), `Replaced` (`"replaced"`), `Retired` (`"retired"`), and a retired Shell (`close: "retired"`, `message: "Shell ended"`).
-2. **Swift strict decoding & fixture round-trip.**
-   - Update `ServerConnectionReading` (`Close` enum, required-nullable `message` and `close`, explicit memberwise init, no `reopensBySession`) and the 3 `ServerConnection` call sites.
-   - Update `ServerConnectionTests.swift` (`Relay.reading` + `publish` with `close: String? = nil` and without dead `"transition"`, fixture decode test for `server_connection_reading_ended_replaced.json`, missing-`close` and missing-`message` decode failure tests, and expanded `orderlyClose` assertions), plus `"close":null` in `GhosttyTerminalInputTests.swift` and `DesktopTerminalFixtures.swift`.
-3. **Desktop connection action, behavioral tests, docs & screenshots.**
-   - Update `GhosttyMetalView.connectionAction` (`(.ended, _) where isShellPane` → **New shell** on `childExited`; `(.ended, .replaced)` / `(.ended, .retired)` → **Reattach** immediately).
-   - Extend `WorkDesktopTests.sessionTerminalPostConnectReattach` (verify `close: "replaced"` offers **Reattach** immediately and after relay exit and opens a fresh viewer; `close: "retired"` offers **Reattach**; `close: "finished"` stays buttonless and copyable) and `WorkShellDockTests` (verify a retired Shell with `close: "retired"` still offers **New shell**, not **Reattach**).
-   - Verify `docs/sessions.md` (edited in place during `write-docs`) matches the shipped connection-bar messages.
-   - Add `.replacedTUI` and `.endedTUI` snapshot scenes in `OffscreenSnapshotHarnessTests.swift`, run `uv run python scripts/loopflow-dev.py screenshots`, and inspect the rendered PNGs across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Built all three passes in `e747652bc8`. Rust fixture and six transport tests passed, Swift status, Session and Shell tests passed, and all 83 screenshot cases passed. Inspected `desktop-{replaced,ended}-tui-wide-*.png` in `.lf/scratch/screenshots/` across the three themes. Reattach fits beside the replacement message, finished Sessions retain selectable output without a button, and retired Shells show New shell.
 
 ## Deferred findings
 

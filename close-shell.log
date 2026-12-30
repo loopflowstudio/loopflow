@@ -1,0 +1,18 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-30 02:48:37.430.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 02:48:37.431.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 02:48:37.431.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 02:48:37.431.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkShellDockTests started.
+◇ Test shellKeepsItsScreenUntilExplicitReplacement(ended:) started.
+◇ Test case passing 1 argument ended → false to shellKeepsItsScreenUntilExplicitReplacement(ended:) started.
+◇ Test case passing 1 argument ended → true to shellKeepsItsScreenUntilExplicitReplacement(ended:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test shellKeepsItsScreenUntilExplicitReplacement(ended:) with 2 test cases passed after 1.495 seconds.
+✔ Suite WorkShellDockTests passed after 1.495 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.495 seconds.

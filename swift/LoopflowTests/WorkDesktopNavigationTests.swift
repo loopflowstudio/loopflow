@@ -87,6 +87,40 @@ struct WorkDesktopNavigationTests {
         #expect(cached.portfolioRows(.init(attendedOnly: true, attended: [failed.workId], machine: studio)).last?.id == failed.workId)
     }
 
+    @Test func workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() async throws {
+        let fixture = try WorkFixtureTransport()
+        let laptop = await fixture.localMachine()
+        let snapshot = await fixture.snapshot()
+        var machine = try #require(snapshot.machines[laptop])
+        let state = try #require(machine.state)
+        let work = try #require(state.works.first)
+        let workspace = try #require(work.workspaces.first)
+        let primary = try #require(work.sessions.first)
+        let loose = try #require(state.unboundSessions.first)
+        var body = try fields(state)
+        var row = try fields(work)
+        var second = try fields(primary)
+        second["id"] = "second"
+        row["sessions"] = [second, try fields(primary)]
+        body["works"] = [row]
+        var unbound = try fields(loose)
+        unbound["workspace_id"] = workspace.id.rawValue
+        body["unbound_sessions"] = [unbound]
+        machine.state = try decode(body) as MachineState
+        machine.stateReach = .live
+
+        let place = ViewAddress.Place.workspace(machineId: laptop, id: workspace.id)
+        // A peer sorted first reports the same IDs. Only this Machine's primary can lead.
+        let live = WorkTreeProjection(works: [], machines: [laptop: machine, "another": machine])
+        let expected = [primary.id, "second", loose.id].map { WorkTreeProjection.SessionAddress(machine: laptop, id: $0) }
+        #expect(live.chatSessions(for: place) == expected)
+        #expect(Set(live.liveSessions(for: place)) == Set(expected))
+
+        let cached = WorkTreeProjection(works: [], machines: [laptop: machine.cached])
+        #expect(cached.liveSessions(for: place).isEmpty)
+        #expect(cached.chatSessions(for: place).map(\.id) == ["second", primary.id, loose.id])
+    }
+
     @Test func runningWorkWithoutAskCountsAsMoving() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()

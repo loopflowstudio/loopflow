@@ -568,6 +568,13 @@ mod tests {
             .find(|sql| sql.contains("COALESCE(s.task_id,s.wave_id)=?1"))
             .unwrap();
         let plan = super::query_plan(&conn, scoped);
+        assert_eq!(
+            plan.iter()
+                .filter(|line| line.contains("SEARCH ws USING INDEX workspaces_live_path (path=?)"))
+                .count(),
+            2,
+            "active and dormant Sessions must seek by path: {plan:?}"
+        );
         assert!(
             plan.iter()
                 .any(|line| line.contains("SEARCH s USING INDEX machine_session_candidates")),

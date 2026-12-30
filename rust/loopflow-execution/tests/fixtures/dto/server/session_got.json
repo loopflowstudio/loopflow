@@ -7,10 +7,10 @@
       "id": "session_5e55105e000040008000000000000001",
       "title": "MTG-419 parser",
       "state": "active",
-      "availability": "available"
+      "availability": "available",
+      "workspace_id": "ws_00000000000000000000000000000001"
     },
     "work_id": "task_00000000000040008000000000000001",
-    "workspace_id": "ws_00000000000000000000000000000001",
     "interactive": true,
     "agent_session_id": "0f9c2d4e-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
     "routed_agent": null,

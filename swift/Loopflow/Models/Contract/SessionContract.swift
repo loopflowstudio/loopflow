@@ -14,7 +14,6 @@ public enum SessionAvailability: String, Codable, Sendable, Hashable {
 public struct Session: Codable, Equatable, Sendable {
     public let status: SessionStatus
     public let workId: WorkId?
-    public let workspaceId: WorkspaceId?
     public let endedAt: UnixSeconds?
     public let runStepId: RunStepId?
     public let runId: RunId?
@@ -29,7 +28,6 @@ public struct Session: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case status, interactive, viewers, usage
         case workId = "work_id"
-        case workspaceId = "workspace_id"
         case endedAt = "ended_at"
         case runStepId = "run_step_id"
         case runId = "run_id"
@@ -43,7 +41,6 @@ public struct Session: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         status = try fields.decode(SessionStatus.self, forKey: .status)
         workId = try fields.decode(WorkId?.self, forKey: .workId)
-        workspaceId = try fields.decode(WorkspaceId?.self, forKey: .workspaceId)
         endedAt = try fields.decode(UnixSeconds?.self, forKey: .endedAt)
         runStepId = try fields.decode(RunStepId?.self, forKey: .runStepId)
         runId = try fields.decode(RunId?.self, forKey: .runId)
@@ -60,7 +57,6 @@ public struct Session: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(status, forKey: .status)
         try fields.encode(workId, forKey: .workId)
-        try fields.encode(workspaceId, forKey: .workspaceId)
         try fields.encode(endedAt, forKey: .endedAt)
         try fields.encode(runStepId, forKey: .runStepId)
         try fields.encode(runId, forKey: .runId)
@@ -79,9 +75,11 @@ public struct SessionStatus: Codable, Equatable, Sendable {
     public let title: String
     public let state: SessionState
     public let availability: SessionAvailability?
+    public let workspaceId: WorkspaceId?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, title, state, availability
+        case workspaceId = "workspace_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -90,6 +88,7 @@ public struct SessionStatus: Codable, Equatable, Sendable {
         title = try fields.decode(String.self, forKey: .title)
         state = try fields.decode(SessionState.self, forKey: .state)
         availability = try fields.decode(SessionAvailability?.self, forKey: .availability)
+        workspaceId = try fields.decode(WorkspaceId?.self, forKey: .workspaceId)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -98,6 +97,7 @@ public struct SessionStatus: Codable, Equatable, Sendable {
         try fields.encode(title, forKey: .title)
         try fields.encode(state, forKey: .state)
         try fields.encode(availability, forKey: .availability)
+        try fields.encode(workspaceId, forKey: .workspaceId)
     }
 }
 

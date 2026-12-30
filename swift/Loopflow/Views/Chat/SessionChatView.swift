@@ -206,17 +206,17 @@ public struct SessionChatView: View {
             if link == .connected, let started = model.awaitingFirstLive, model.reading.value != nil {
                 wakeNotice(started: started, inTranscript: true)
             } else if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
-                banner(Self.staleTitle(for: model, session: session), sentence: reason.sentence, machine: reason.machine) { retry }
+                banner(Self.staleTitle(for: model, session: session), detail: reason) { retry }
             }
             if let waitingInTerminal, let openTerminal = actions.openTerminal,
                model.lastReadSucceeded, session?.isHeadless != true {
-                banner("Waiting in terminal", sentence: waitingInTerminal) {
+                banner("Waiting in terminal", detail: .sentence(waitingInTerminal)) {
                     Button("Open TUI", action: openTerminal)
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
             if let notice = model.continuityNotice {
-                banner("Chat continuity", sentence: notice) {
+                banner("Chat continuity", detail: .sentence(notice)) {
                     Button("Dismiss", action: model.dismissContinuityNotice)
                         .buttonStyle(LoopflowButtonStyle())
                 }
@@ -326,7 +326,7 @@ public struct SessionChatView: View {
                         if value.hasOlder { loadEarlier }
                     }
                 } else {
-                    banner(title, sentence: reason) { EmptyView() }
+                    banner(title, detail: .sentence(reason)) { EmptyView() }
                     timeline(hasOlder: value.hasOlder)
                 }
             } else {
@@ -337,7 +337,7 @@ public struct SessionChatView: View {
         } else if link == .connected, let started = model.awaitingFirstLive {
             wakeNotice(started: started, inTranscript: false)
         } else if link == .connected, let reason = model.reading.failure {
-            StateView("Transcript unreadable", sentence: reason.sentence, machine: reason.machine) { retry }
+            StateView("Transcript unreadable", failure: reason) { retry }
         } else {
             StateView("Reading transcript")
         }
@@ -617,16 +617,20 @@ public struct SessionChatView: View {
     }
 
     private func banner<Actions: View>(
-        _ title: String, sentence: String? = nil, machine: String? = nil, @ViewBuilder actions: () -> Actions
+        _ title: String, detail: FailureText? = nil, @ViewBuilder actions: () -> Actions
     ) -> some View {
-        ViewThatFits(in: .horizontal) {
+        let text = VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text(verbatim: title).contentStrongFont()
+            detail?.inlineText.foregroundStyle(palette.textSecondary)
+        }
+        return ViewThatFits(in: .horizontal) {
             HStack(spacing: Spacing.sm) {
-                bannerText(title, sentence: sentence, machine: machine).fixedSize()
+                text.fixedSize()
                 Spacer(minLength: 0)
                 actions()
             }
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                bannerText(title, sentence: sentence, machine: machine)
+                text
                 actions()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -635,17 +639,6 @@ public struct SessionChatView: View {
         .padding(.vertical, Spacing.xs)
         .ground(.surfaceMuted)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline) }
-    }
-
-    private func bannerText(_ title: String, sentence: String?, machine: String?) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(verbatim: title).contentStrongFont()
-            Group {
-                if let sentence { Text(verbatim: sentence).font(Typography.meta) }
-                if let machine { Text(verbatim: machine).font(Typography.mono).textSelection(.enabled) }
-            }
-            .foregroundStyle(palette.textSecondary)
-        }
     }
 
     private struct ScrollExtent: Equatable {

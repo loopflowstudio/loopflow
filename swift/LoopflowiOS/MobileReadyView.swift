@@ -61,7 +61,7 @@ struct MobileReadyView: View {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
                 } else if !hasRecovery, let failure = ready.failure, reports.isEmpty {
-                    StateView("Couldn’t load Waiting", sentence: failure.sentence, machine: failure.machine) {
+                    StateView("Couldn’t load Waiting", failure: failure) {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                 } else if !hasRecovery && ready.loaded && ready.failure == nil

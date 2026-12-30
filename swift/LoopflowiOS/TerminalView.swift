@@ -108,7 +108,7 @@ struct TerminalView: View {
 
     private func state(_ title: String, failure: FailureText? = nil, action: String,
                        perform: @escaping () -> Void) -> some View {
-        StateView(title, sentence: failure?.sentence, machine: failure?.machine) {
+        StateView(title, failure: failure) {
             Button(action, action: perform).buttonStyle(LoopflowButtonStyle(.accent))
         }
         .ground(.background)

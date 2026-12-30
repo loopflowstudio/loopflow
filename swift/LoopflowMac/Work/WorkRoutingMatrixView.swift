@@ -43,12 +43,12 @@ private struct WorkRoutingScopeView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             WorkRoutingTable(window: window, routes: routes, usage: usage) { editing = $0 }
             if let routingError {
-                InlineCallout("Routing unavailable", detail: routingError.sentence, machine: routingError.machine, tone: .failure) {
+                InlineCallout("Routing unavailable", failure: routingError) {
                     Button("Retry") { routingAttempt += 1 }
                 }
             }
             if let usageError {
-                InlineCallout("Spend unavailable", detail: usageError.sentence, machine: usageError.machine, tone: .failure) {
+                InlineCallout("Spend unavailable", failure: usageError) {
                     Button("Retry") { usageAttempt += 1 }
                 }
             }

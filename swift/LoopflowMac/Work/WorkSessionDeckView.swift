@@ -449,7 +449,7 @@ enum PaneNotice {
         case .insertNotesFailed(let error):
             InlineCallout("Could not insert notes", machine: error, tone: .failure)
         case .startTerminalFailed(let error):
-            InlineCallout("Terminal failed to start", detail: error.sentence, machine: error.machine, tone: .failure)
+            InlineCallout("Terminal failed to start", failure: error)
         case .attachTerminalFailed(let error):
             InlineCallout("Could not attach terminal", machine: error, tone: .failure)
         case .attachmentUnavailable:

@@ -209,24 +209,20 @@ actor ServerLocation {
                     }
                     if !startsServer {
                         let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
-                        throw ServerWatchUnavailable(status.error.map { .both(sentence: guidance, machine: $0) } ?? .sentence(guidance))
+                        throw ServerWatchUnavailable(.sentence(guidance, machine: status.error))
                     }
                     throw ServerWatchUnavailable(status.error.map(FailureText.machine) ?? .sentence("Loopflow server unavailable"))
                 }
                 return status.socket
             } catch {
                 // Every concurrent waiter gets the same actionable diagnosis.
-                if let previousSetupError {
-                    let failures = [previousSetupError, FailureText(error)]
-                    let guidance = (["Initial setup failed."] + failures.compactMap(\.sentence)).joined(separator: " ")
-                    let diagnostics = failures.compactMap(\.machine)
-                    let failure: FailureText = diagnostics.isEmpty
-                        ? .sentence(guidance)
-                        : .both(sentence: guidance, machine: diagnostics.joined(separator: "\n"))
-                    if error is ServerWatchUnavailable { throw ServerWatchUnavailable(failure) }
-                    throw RegistryQueryError(failure: failure)
-                }
-                throw error
+                guard let previousSetupError else { throw error }
+                let failures = [previousSetupError, FailureText(error)]
+                let guidance = (["Initial setup failed."] + failures.compactMap(\.sentence)).joined(separator: " ")
+                let diagnostics = failures.compactMap(\.machine)
+                let failure = FailureText.sentence(guidance, machine: diagnostics.isEmpty ? nil : diagnostics.joined(separator: "\n"))
+                if error is ServerWatchUnavailable { throw ServerWatchUnavailable(failure) }
+                throw RegistryQueryError(failure: failure)
             }
         }
         endpoint = task
@@ -328,7 +324,7 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
             if failure == ENOENT || failure == ECONNREFUSED {
                 throw ServerWatchUnavailable(.sentence("Loopflow server socket is unavailable"))
             }
-            throw RegistryQueryError(sentence: "Cannot connect to Loopflow server.", machine: String(cString: strerror(failure)))
+            throw RegistryQueryError("Cannot connect to Loopflow server.", machine: String(cString: strerror(failure)))
         }
         var uid: uid_t = 0
         var gid: gid_t = 0

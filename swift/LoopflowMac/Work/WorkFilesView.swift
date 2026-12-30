@@ -113,7 +113,7 @@ struct WorkFilesView: View {
             if !bound {
                 MetaLine([.init("Opening files and following edits require a bound Work.")])
             } else if let failure = tree.failure {
-                InlineCallout("Live updates unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure) {
+                InlineCallout("Live updates unavailable", failure: failure) {
                     Button("Retry") {
                         if window.store.isLive(files.machine) { watchAttempt += 1 }
                         else { window.store.retryFleet() }

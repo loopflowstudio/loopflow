@@ -18,6 +18,6 @@ struct FailureTextTests {
         #expect(failure.sentence == "It may have happened; refresh before retrying.")
         #expect(failure.machine == diagnostic)
         #expect(failure.line == "It may have happened; refresh before retrying. " + diagnostic)
-        #expect(FailureText.both(sentence: "unreachable", machine: diagnostic).line == "unreachable: " + diagnostic)
+        #expect(FailureText.sentence("unreachable", machine: diagnostic).line == "unreachable: " + diagnostic)
     }
 }

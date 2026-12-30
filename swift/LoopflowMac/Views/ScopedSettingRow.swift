@@ -59,7 +59,7 @@ struct ScopedSettingRow: View {
                 if let patch = preview.current {
                     Text(patch).font(Typography.mono).textSelection(.enabled)
                 } else if let failure = preview.failure {
-                    InlineCallout("Preview unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure)
+                    InlineCallout("Preview unavailable", failure: failure)
                 } else {
                     Text("Preparing preview…")
                 }
@@ -192,7 +192,7 @@ struct ScopedSettingRow: View {
                     Button("Apply") { commitText() }.disabled(preview.current == nil)
                 }.disabled(draft?.text == nil)
                 if let failure = preview.failure {
-                    InlineCallout("Preview unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure) {
+                    InlineCallout("Preview unavailable", failure: failure) {
                         Button("Refresh") { refreshRow() }
                     }
                 } else if let patch = preview.current { Text(patch).font(Typography.mono).textSelection(.enabled) }

@@ -458,7 +458,7 @@ struct SessionChatViewTests {
         model.apply(running.failed(.machine("Machine unreachable")))
         let stale = try view.inspect()
         _ = try stale.find(textWhere: { text, _ in text.hasPrefix("Was working as of ") })
-        _ = try stale.find(text: "Machine unreachable")
+        #expect(try stale.find(text: "Machine unreachable").attributes().font() == Typography.mono)
         _ = try stale.find(text: "Last good reply")
         #expect(try stale.submitButton("Steer").isDisabled())
         try stale.find(button: "Retry").tap()

@@ -91,6 +91,7 @@ final class SessionTranscriptStore {
     let draftFile: ChatDraftFile
     private(set) var pagingFailure: String?
 
+    private static let waitingForTranscript = FailureText.sentence("Waiting for a fresh transcript")
     private let key: SessionTranscriptKey
     private let query: RegistryQuery
     @ObservationIgnored private let continuity: SessionContinuityController
@@ -134,7 +135,7 @@ final class SessionTranscriptStore {
         self.liveTail = SessionLiveTailController(model: model, query: query, session: key.sessionId, task: key.task, machine: key.machineId)
         if let saved {
             window.replaceTail(saved.page)
-            model.apply(.unavailable(lastGood: window.transcript, reason: .sentence("Waiting for a fresh transcript")),
+            model.apply(.unavailable(lastGood: window.transcript, reason: Self.waitingForTranscript),
                         receivedAt: saved.receivedAt)
             model.markTranscriptGap(since: saved.receivedAt)
         }
@@ -182,8 +183,8 @@ final class SessionTranscriptStore {
         model.stopWaitingForMachine()
         sleeping = false
         delivery = nil
-        if let last = model.reading.current {
-            model.apply(.unavailable(lastGood: last, reason: .sentence("Waiting for a fresh transcript"), readAt: model.reading.readAt))
+        if model.reading.current != nil {
+            model.apply(model.reading.failed(Self.waitingForTranscript))
         } else if model.reading.failure != nil {
             model.apply(model.reading)
         }
@@ -193,7 +194,7 @@ final class SessionTranscriptStore {
         guard mounted, !sleeping else { return }
         stopReading()
         if remote { model.beginWaking() }
-        failed(.sentence("Waiting for a fresh transcript"), explicit: false)
+        failed(Self.waitingForTranscript, explicit: false)
         continuity.start()
         follow()
         liveTail.setVisible(showsChat)
@@ -204,7 +205,7 @@ final class SessionTranscriptStore {
         guard mounted, !sleeping else { return }
         sleeping = true
         stopReading()
-        failed(.sentence("Waiting for a fresh transcript"), explicit: false)
+        failed(Self.waitingForTranscript, explicit: false)
     }
 
     func wake() {

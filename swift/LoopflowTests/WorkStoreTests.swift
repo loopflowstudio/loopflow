@@ -541,7 +541,7 @@ struct WorkStoreTests {
         report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
         #expect(report.freshness == "unreachable: offline")
         #expect(report.staleness == "unreachable: offline")
-        #expect(report.unavailability == .both(sentence: "unreachable", machine: "offline"))
+        #expect(report.unavailability == .sentence("unreachable", machine: "offline"))
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -180,7 +180,7 @@ struct WorkShellDockView: View {
                     }.padding([.horizontal, .top], Spacing.paneInset)
                 }
                 if let failure, !deck.surfaces.hasSurface(terminal) {
-                    StateView("Shell unavailable", sentence: failure.sentence, machine: failure.machine) {
+                    StateView("Shell unavailable", failure: failure) {
                         Button("Reattach") { attempt += 1 }
                         Button("New shell") { dock.add(in: window) }
                     }

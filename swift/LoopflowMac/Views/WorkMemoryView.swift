@@ -87,7 +87,7 @@ struct WorkMemoryView: View {
                     .keyboardShortcut(.cancelAction)
             }
             if let failure = reading.failure {
-                InlineCallout("Memory did not load.", detail: failure.sentence, machine: failure.machine, tone: .failure) {
+                InlineCallout("Memory did not load.", failure: failure) {
                     Button("Retry") { observation = UUID() }
                 }
             }

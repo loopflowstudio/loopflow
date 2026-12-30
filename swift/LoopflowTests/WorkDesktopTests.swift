@@ -741,7 +741,7 @@ struct WorkDesktopTests {
             (.insertNotesFailed(error), "Could not insert notes", nil, error, .failure),
             (.startTerminalFailed(.machine(error)), "Terminal failed to start", nil, error, .failure),
             (.startTerminalFailed(.sentence("Terminal unavailable.")), "Terminal failed to start", "Terminal unavailable.", nil, .failure),
-            (.startTerminalFailed(.both(sentence: "Status unavailable.", machine: error)),
+            (.startTerminalFailed(.sentence("Status unavailable.", machine: error)),
              "Terminal failed to start", "Status unavailable.", error, .failure),
             (.attachTerminalFailed(error), "Could not attach terminal", nil, error, .failure),
             (.attachmentUnavailable, "Terminal attachment unavailable", "Use Open in… to try another viewer.", nil, .failure),
@@ -1008,7 +1008,7 @@ extension WorkStore {
 func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
     let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
     let root = try #require(window.store.projection.ancestors(of: task).last)
-    await transport.fail(.routing, with: .init(sentence: "Check the routing file.", machine: "yaml: line 8: invalid key"))
+    await transport.fail(.routing, with: .init("Check the routing file.", machine: "yaml: line 8: invalid key"))
     await transport.fail(.usage, with: .init(machine: "sqlite: database is locked (5)"))
     return WorkRoutingMatrixView(window: window, work: root.id)
 }
@@ -1019,8 +1019,8 @@ func failedWorkflowAndShell(_ window: WorkWindow, _ transport: WorkFixtureTransp
     let machine = try #require(window.checkpointTarget(for: work)?.machine)
     let checkout = try #require(window.store.projection.checkouts(for: .work(work)).first)
     let dock = WorkShellDockStore(checkout: checkout, store: window.store)
-    await transport.fail(.run, with: .init(sentence: "Check the connection.", machine: "rpc: stream reset"))
-    await transport.fail(.shell, with: .init(sentence: "Check the workspace path.", machine: "chdir /src/fixture: ENOENT"))
+    await transport.fail(.run, with: .init("Check the connection.", machine: "rpc: stream reset"))
+    await transport.fail(.shell, with: .init("Check the workspace path.", machine: "chdir /src/fixture: ENOENT"))
     return VStack(spacing: Spacing.sm) {
         WorkWorkflowView(window: window, query: CompanionFixture.query(), work: work, machine: machine)
         WorkShellDockView(window: window, dock: dock, id: dock.selected, focused: true,

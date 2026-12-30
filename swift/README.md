@@ -62,17 +62,5 @@ swift test --package-path swift \
 - Keep counts stable while loading. Show one delayed spinner per empty pane or toolbar progress over content.
 - Give icon-only `.plain` buttons a hover state, tooltip and toggle state.
 - Use [`InputField`](../DESIGN.md) for SwiftUI text input, search (`InputField.search`), and mono editors (`InputField.code`). Paint enclosing [surfaces](../DESIGN.md#surfaces-borders-radii--lift) with `.ground(_:)`, `.codeWell()`, or `.listRowGround(_:)` so selection follows the background.
-- Carry errors across views and models as `FailureText` (`Loopflow/Services/FailureText.swift`) so authored Loopflow prose and verbatim machine bytes stay separate instead of being flattened into one `String`:
-
-  ```swift
-  let failure = FailureText(error) // .sentence, .machine, or .both(sentence:machine:)
-
-  StateView("Workflow unavailable", sentence: failure.sentence, machine: failure.machine) {
-      Button("Retry", action: retry)
-  }
-  InlineCallout("Routing unavailable", detail: failure.sentence, machine: failure.machine, tone: .failure) {
-      Button("Retry", action: retry)
-  }
-  ```
-
-  Authored guidance renders in Atkinson sans (`sentence:` / `detail:`) and raw server, OS, or subprocess bytes render beneath it in selectable Spline Sans Mono (`machine:`). Use `failure.line` only on single-line surfaces (`WindowHeader.alert`, `Notice`, tooltips). When throwing `RegistryQueryError`, `RegistryQueryError("…")` marks Loopflow prose (`.sentence`), while `RegistryQueryError(machine:)` and `RegistryQueryError(sentence:machine:)` tag raw external bytes.
+- Keep errors as `FailureText(error)` and pass them via `failure:` to `StateView` or `InlineCallout`. Both keep guidance in Atkinson and verbatim diagnostics in selectable Spline Sans Mono. Use `failure.line` for compact labels and notices.
+- Throw `RegistryQueryError("Check the connection.")` for guidance. Pass server, OS, or subprocess output via `machine:`, with or without guidance.

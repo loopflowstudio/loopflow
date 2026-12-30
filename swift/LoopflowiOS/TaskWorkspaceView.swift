@@ -490,7 +490,7 @@ struct TaskWorkspaceView: View {
             switch brief {
             case .loading: StateView("Reading brief…")
             case .failed(let failure):
-                StateView("Brief unavailable", sentence: failure.sentence, machine: failure.machine) {
+                StateView("Brief unavailable", failure: failure) {
                     Button("Retry") { retryDetails += 1 }.buttonStyle(LoopflowButtonStyle())
                 }
             case .value(let detail):
@@ -678,7 +678,7 @@ struct TaskChangesView: View {
                 }
             case .loading: ProgressView()
             case .failed(let failure):
-                StateView("Changes unavailable", sentence: failure.sentence, machine: failure.machine) {
+                StateView("Changes unavailable", failure: failure) {
                     Button("Retry") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
                 }
             case .value(let changes?):
@@ -760,7 +760,7 @@ struct TaskFileView: View {
             switch file {
             case .loading: ProgressView()
             case .failed(let failure):
-                StateView("Couldn’t load", sentence: failure.sentence, machine: failure.machine) {
+                StateView("Couldn’t load", failure: failure) {
                     Button("Try again") { attempt += 1 }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .value(let file):
@@ -827,7 +827,7 @@ struct TaskDiffView: View {
             switch diff {
             case .loading: ProgressView()
             case .failed(let failure):
-                StateView("Couldn’t load", sentence: failure.sentence, machine: failure.machine) {
+                StateView("Couldn’t load", failure: failure) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .value(let diff) where diff.binary:

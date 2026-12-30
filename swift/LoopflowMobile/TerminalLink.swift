@@ -181,18 +181,15 @@ public final class TerminalLink {
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {
             guard opening == generation else { return }
-            fail(.machine(refusal.message))
+            fail(FailureText(refusal))
         } catch {
             guard opening == generation else { return }
             switch target {
             case .session:
                 let guidance = "Starting was not confirmed. Reconnect to check before trying again."
                 let failure = FailureText(error)
-                if let machine = failure.machine {
-                    fail(.both(sentence: guidance, machine: machine))
-                } else {
-                    fail(.sentence("\(guidance) \(failure.line)"))
-                }
+                let sentence = failure.machine == nil ? "\(guidance) \(failure.line)" : guidance
+                fail(.sentence(sentence, machine: failure.machine))
             case .shell:
                 // A repeated shell ID starts nothing, so trying again is safe.
                 fail(machineConnectionMessage(error))

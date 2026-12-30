@@ -839,7 +839,7 @@ struct ServerClientTests {
             FailureText(error) == .sentence("Enable background items.")
         }
         await #expect { try await location.path() } throws: { error in
-            FailureText(error) == .both(sentence: "Initial setup failed. Enable background items.", machine: "connect: ECONNREFUSED")
+            FailureText(error) == .sentence("Initial setup failed. Enable background items.", machine: "connect: ECONNREFUSED")
         }
     }
 

@@ -14,7 +14,7 @@ struct StateViewTests {
     func failedReadSeparatesGuidanceFromDiagnosticsAndRetries(hasContent: Bool) throws {
         let bytes = "rpc: EOF\n  /tmp/worker.sock"
         let guidance = "Check the connection."
-        let failure = FailureText(RegistryQueryError(sentence: guidance, machine: bytes))
+        let failure = FailureText(RegistryQueryError(guidance, machine: bytes))
         let reading = Reading<String>.unavailable(lastGood: hasContent ? "Last good" : nil, reason: failure)
         var attempts = 0
         let view = try ReadingView(reading, loading: "Loading", unavailable: "Read failed",

@@ -2,9 +2,8 @@ import Foundation
 
 /// Keep recovery copy separate from the diagnostic someone may need to copy.
 public enum FailureText: Hashable, Sendable {
-    case sentence(String)
+    case sentence(String, machine: String? = nil)
     case machine(String)
-    case both(sentence: String, machine: String)
 
     public init(_ error: any Error) {
         switch error {
@@ -14,7 +13,7 @@ public enum FailureText: Hashable, Sendable {
             self = error.failure
         case let error as ServerError:
             self = error.mayHaveHappened
-                ? .both(sentence: ServerError.uncertainOutcome, machine: error.message)
+                ? .sentence(ServerError.uncertainOutcome, machine: error.message)
                 : .machine(error.message)
         default:
             self = .machine(error.localizedDescription)
@@ -22,25 +21,22 @@ public enum FailureText: Hashable, Sendable {
     }
 
     public var sentence: String? {
-        switch self {
-        case .sentence(let text), .both(let text, _): text
-        case .machine: nil
-        }
+        if case .sentence(let text, _) = self { text } else { nil }
     }
 
     public var machine: String? {
         switch self {
-        case .machine(let text), .both(_, let text): text
-        case .sentence: nil
+        case .machine(let text): text
+        case .sentence(_, let text): text
         }
     }
 
     /// For surfaces with room for only one string, such as a tooltip.
     public var line: String {
         switch self {
-        case .sentence(let text), .machine(let text):
+        case .sentence(let text, nil), .machine(let text):
             return text
-        case .both(let sentence, let machine):
+        case .sentence(let sentence, let machine?):
             let separator = sentence.last.map { ".!?".contains($0) } == true ? " " : ": "
             return sentence + separator + machine
         }

@@ -31,6 +31,7 @@ public final class SessionTranscriptStream {
     public private(set) var notice: String?
     public var draftWarning: String? { draftFile?.warning }
 
+    private static let waitingForTranscript = FailureText.sentence("Waiting for a live transcript.")
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     private var draftFile: ChatDraftFile?
@@ -64,7 +65,7 @@ public final class SessionTranscriptStream {
         guard !invalidated else { return }
         if let saved = cache.tails.load(sessionID) {
             window.replaceTail(saved.page)
-            model.apply(.unavailable(lastGood: window.transcript, reason: .sentence("Waiting for a live transcript.")),
+            model.apply(.unavailable(lastGood: window.transcript, reason: Self.waitingForTranscript),
                         receivedAt: saved.receivedAt)
             model.markTranscriptGap(since: saved.receivedAt)
         }
@@ -125,13 +126,13 @@ public final class SessionTranscriptStream {
         stop()
         window.discardHistory()
         if wasLive || model.reading.value != nil {
-            unavailable(.sentence("Waiting for a live transcript."))
+            unavailable(Self.waitingForTranscript)
         }
     }
 
     public func retry() {
         stop()
-        unavailable(.sentence("Waiting for a live transcript."))
+        unavailable(Self.waitingForTranscript)
         resume()
     }
 

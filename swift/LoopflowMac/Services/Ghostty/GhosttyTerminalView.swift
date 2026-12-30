@@ -668,7 +668,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             do {
                 try serverConnection.start { [weak self] reading in self?.showConnection(reading) }
             } catch {
-                onSurfaceFailed(.both(sentence: "Cannot open native connection status.", machine: error.localizedDescription))
+                onSurfaceFailed(.sentence("Cannot open native connection status.", machine: error.localizedDescription))
                 return
             }
             let script = "export LF_SERVER_STATUS=\(shellEscape(serverConnection.path)); export LF_SERVER=1; export LF_RELAY_FOCUSED=0; export LF_TERMINAL_ID=\(shellEscape(terminalMarker)); export LF_TERMINAL_TTY=\"$(tty)\"; exec \(command)"

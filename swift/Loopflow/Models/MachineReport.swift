@@ -74,7 +74,7 @@ public struct MachineReport: Codable, Equatable, Sendable {
         case .unreachable(let lastSeenAt, let reason):
             let latest = [state?.observedAt, lastSeenAt].compactMap { $0 }.max { $0.rawValue < $1.rawValue }
             let status = latest.map { "\(Self.asOf($0)) · unreachable" } ?? "unreachable"
-            return .both(sentence: status, machine: reason)
+            return .sentence(status, machine: reason)
         }
     }
 

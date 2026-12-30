@@ -55,10 +55,7 @@ public struct ProofOfWorkStrip<Revision: Equatable>: View {
             }
             if let reason = proof.failure {
                 Text("Could not refresh verification receipts.")
-                if let sentence = reason.sentence { Text(verbatim: sentence).font(Typography.meta) }
-                if let machine = reason.machine {
-                    Text(verbatim: machine).font(Typography.mono).textSelection(.enabled)
-                }
+                reason.inlineText
                 Button("Retry verification receipts") { retry += 1 }.buttonStyle(LoopflowButtonStyle())
             }
         }

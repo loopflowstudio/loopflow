@@ -93,10 +93,7 @@ struct ChatTurnDiffCard: View {
                 Button("Show more files") { fileLimit += 12 }.buttonStyle(LoopflowButtonStyle())
             }
         } else if let reason = patch.failure {
-            if let sentence = reason.sentence { Text(verbatim: sentence).font(Typography.meta) }
-            if let machine = reason.machine {
-                Text(verbatim: machine).font(Typography.mono).textSelection(.enabled)
-            }
+            reason.inlineText
             Button("Retry patch") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
         } else {
             ProgressView("Loading patch…").controlSize(.small)

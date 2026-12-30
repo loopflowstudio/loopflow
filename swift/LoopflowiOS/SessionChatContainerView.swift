@@ -108,7 +108,7 @@ struct SessionFileReferenceView: View {
     var body: some View {
         Group {
             if let failure {
-                StateView("Couldn’t open the file reference", sentence: failure.sentence, machine: failure.machine) {
+                StateView("Couldn’t open the file reference", failure: failure) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {

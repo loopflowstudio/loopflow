@@ -104,17 +104,17 @@ struct RepositoriesWindowView: View {
 
     @ViewBuilder private var errors: some View {
         if let failure = work.workListError ?? work.fleetError {
-            InlineCallout("Couldn’t update Work", detail: failure.sentence, machine: failure.machine, tone: .failure) {
+            InlineCallout("Couldn’t update Work", failure: failure) {
                 Button("Retry") { work.retryFleet() }
             }
         }
         if let failure = work.repositoryUsage.failure {
-            InlineCallout("Couldn’t refresh usage", detail: failure.sentence, machine: failure.machine, tone: .failure) {
+            InlineCallout("Couldn’t refresh usage", failure: failure) {
                 Button("Retry") { refresh += 1 }
             }
         }
         if let failure = store.repositories.failure {
-            InlineCallout("Couldn’t read repository membership", detail: failure.sentence, machine: failure.machine, tone: .failure) {
+            InlineCallout("Couldn’t read repository membership", failure: failure) {
                 Button("Retry") { refresh += 1 }
             }
         }

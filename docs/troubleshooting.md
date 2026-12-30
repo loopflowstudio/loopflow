@@ -159,13 +159,32 @@ lf doctor          # installation and store health
 ## "Loopflow server is not running"
 
 ```bash
-lf install server
-lf server status
+lf server status   # check listening, ready, work.state, and error
+lf install server  # start a stopped server or replace one with confirmed stalled Work
 ```
 
 Task/Wave launches and Desktop shells require the local server (plain `lf`,
-`lf <skill>`, and standalone Flows via `lf flow run` do not). For a remote Machine, run
-`lf --machine <machine> install server`.
+`lf <skill>`, and standalone Flows via `lf flow run` do not). Managed launches
+report the specific cause instead of masking every refusal as not running:
+
+- **Not running (`server_not_running`):** run `lf install server`, then check
+  `lf server status`. For a remote Machine, run
+  `lf --machine <machine> install server`.
+- **Work is stalled (`work_stalled`):** `lf server status` shows
+  `"listening": true`, `"ready": false`, and `"work": {"state": "stalled", ...}`.
+  Run `lf install server`: it confirms repeated timeouts on the same `instance`
+  under the install lock, replaces the server once confirmed, waits for
+  `work.state: "ready"`, and leaves live holders and terminal attachments
+  running.
+- **Work is unavailable (`work_unavailable`):** `lf server status` shows
+  `"work": {"state": "unavailable", "error": "..."}` (for example, an
+  unreadable store or unmet reader floor). Fix the reported error (`lf install`
+  for a reader-floor mismatch) rather than restarting the same binary.
+- **Server is busy (`server_busy`):** all control slots are full with healthy
+  work (`work.state: "ready"`). Wait briefly and retry; Loopflow will not
+  restart a healthy busy server.
+- **Incompatible protocol revision (`server_incompatible`):** run `lf install`
+  (or `lf machine update <name>` for a remote Machine).
 
 If `lf install` reports that Loopflow was updated but its server is
 unavailable, the new build is already selected. Check `lf server status`,
@@ -284,6 +303,11 @@ run `lf resume`.
 
 ## Setup failed or unconfirmed Task creation
 
+- **Conversation failed to start after `lf work create --run`:** the Task is
+  already saved. The command prints the saved Task receipt alongside the launch
+  failure (`launch_error` in `--json` and served `work.create`) and exits
+  non-zero. Fix the reported server issue and reopen the saved Task with
+  `lf resume --work <ID>` instead of running `lf work create` again.
 - **Setup failed in a new Task's conversation** (`Setup stopped: checkout failed`):
   fix the reported Git/worktree error and run `lf resume <ID>` to retry
   setup.

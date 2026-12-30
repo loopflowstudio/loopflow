@@ -10,14 +10,16 @@ lf install                     # update Loopflow and keep its server registratio
 Loopflow Desktop and held Task conversations connect through a local client
 server on your Machine. `lf install` registers and updates it automatically:
 no manual daemon setup or Tailscale configuration needed for local use.
-`lf server status` is read-only: it reports readiness, the socket path, and the
-running build as JSON without installing or modifying anything. `ready` means
-the server answers at a protocol revision this `lf` speaks, whichever build is
-asking; `executable_sha256` names the server's own executable.
+`lf server status` is read-only: it reports readiness, the socket path, Work
+readiness, and the running build as JSON without installing or modifying
+anything. `ready` is `true` when the server speaks this `lf`'s protocol
+revision and `work.state` is not `stalled` or `unavailable` (older servers
+without the Work probe report `work.state: "unknown"`); `executable_sha256`
+names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 58 requires an exact match
-(`x-revision: 58`, `x-min-revision: 58`). Older clients receive `incompatible`.
+servers together. Protocol revision 59 requires an exact match
+(`x-revision: 59`, `x-min-revision: 59`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -101,6 +103,24 @@ receipt exists or the check fails, the outcome may still be unknown.
 A pre-filing refusal for `work.create` can signal a
 [missing default agent](#missing-default-agent) (when `run: true`) or a
 [missing or removed checkout](#missing-or-removed-checkout).
+
+When `work.create` (`run: true`) or `lf work create --run` saves the Task but
+cannot start its conversation (for example, the server is stopped, busy,
+incompatible, or has stalled Work), Loopflow returns the saved Task receipt
+with `launch_error` set to the cause instead of dropping the receipt:
+
+```text
+$ lf work create "Retry stalled probes" --run
+LOO-42 · Retry stalled probes
+  parent: runtime
+Error: Loopflow server is reachable, but Work is stalled: Work readiness probe timed out after 2s
+Open its conversation after recovery: lf resume --work LOO-42
+```
+
+In `--json` mode and over served `work.create`, the receipt object carries
+`"launch_error": "<reason>"` alongside `task` (and `"launch_error": null` when
+launch succeeds or `--run` is omitted). Reopen the saved Task with
+`lf resume --work <ID>` rather than filing a duplicate.
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
@@ -245,7 +265,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine reads its own live pages and retained pages under `<lf_home>/review/<work_id>/` (for landed Works without a live Workspace in the same read), alongside synced landings and follow-ups. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` unchanged (up to 8 MiB; returns `not_found` when missing or expired). |
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
-| `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
+| `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error` (`null` unless `run: true` saved the Task but could not start its conversation). Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
@@ -265,7 +285,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `memory.*` | All except `memory.budget` (which takes `directory`) use `repository` (`RepositoryId`). `memory.ls` takes `work_id`, `local`, and `retired`. `memory.add` takes `work_id` and `body`. Edit, retire, and promote take the note's `id`. Edit also requires `body` and promote requires `target` (an ancestor's `WorkId` or `null` for one level up). The registered plan works without a checkout folder. Unknown or removed registrations return `not_found` with reason `checkout_missing`. Unresolved or foreign Work IDs, changed repository selections, and mismatched peer repositories return `invalid`. |
 | `repo.*`, `usage.*` | `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
 | `repositories.{get,set}` | Read [repository membership](#repositories-and-usage) on this Machine (`repositories.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`repositories.set`). |
-| `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
+| `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server and Work readiness (`server.status`, answered directly on the async reactor without consuming blocking workers), local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models (`id`, `monospace`, `is_default`), and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
 ### Client envelope, idempotency, and replay
@@ -953,6 +973,59 @@ See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/
 and [response](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set_answer.json),
 and [repository selection settings](config.md#repositories).
 
+## Server readiness and stalled Work
+
+A reachable server can still accept connections and answer greetings while its
+Work cache or SQLite store is wedged. `lf server status` and served
+`server.status` run a single-flight, 2-second Work readiness probe outside
+control connection permits and outside the blocking worker pool, checking the
+observation cache and (when `loopflow.db` exists) a read-only validated store
+read without creating a store in an uninitialized home.
+
+```text
+$ lf server status
+{
+  "socket": "/Users/you/.lf/machine.sock",
+  "ready": false,
+  "listening": true,
+  "instance": "server-1",
+  "revision": 59,
+  "executable_sha256": "aaaa...",
+  "clients": [],
+  "work": {
+    "state": "stalled",
+    "error": "Work readiness probe timed out after 2s"
+  },
+  "error": "Loopflow server is reachable, but Work is stalled: Work readiness probe timed out after 2s"
+}
+```
+
+| `work.state` | `ready` | Meaning |
+|---|---|---|
+| `ready` | `true` (when protocol matches) | Observation cache and store (when present) answered within 2 seconds. Healthy connection or worker saturation stays `ready`. |
+| `stalled` | `false` | Work probe timed out after 2 seconds. Eligible for repeated-timeout replacement via `lf install server`. |
+| `unavailable` | `false` | Work probe failed immediately (for example, corrupt/unreadable store or unmet reader floor). Fix the reported `work.error`; `lf install server` does not blindly restart a matching binary. |
+| `unknown` | depends on protocol | Not probed (server is not listening, or an older server answered legacy `status` without the Work probe). |
+
+Managed conversation launches (`lf work create --run`, `lf resume`, `lf run`,
+and held terminals) report the typed cause rather than collapsing refusals into
+`"Loopflow server is not running"`:
+
+- `server_not_running` (`unavailable`): no listener on the socket; outside a
+  served request, Loopflow runs `lf install server` once before failing.
+- `work_stalled` (`unavailable`): Work probe timed out; outside a served
+  request, Loopflow runs `lf install server` once (which confirms repeated
+  timeouts before replacing).
+- `work_unavailable` (`unavailable`): store or observation error; surfaced
+  directly without restarting.
+- `server_busy` (`busy`): all control slots are occupied by healthy work;
+  returned immediately without restarting the server.
+- `server_incompatible` (`incompatible`): protocol revision mismatch; run
+  `lf install` (or `lf machine update <name>` for a remote Machine).
+
+Plain `lf`, `lf <skill>`, and standalone batch runs bypass this check and keep
+working without the server.
+
 ## Restart the server
 
 Run `lf server restart` after editing shell startup files such as `.zshrc`
@@ -994,6 +1067,13 @@ until needed. The supervisor runs `lf server run`.
   steers stay queued.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
+- When `lf install server` finds a reachable server running the selected build
+  with `work.state: "stalled"`, it confirms two consecutive `stalled` probes on
+  the same `instance` under the install lock before replacing it, waits for the
+  replacement to pass `work.state: "ready"`, and keeps live holder PIDs and
+  terminal attachments running. A transient single timeout or a healthy
+  saturated server is not replaced. If `work.state` is `unavailable`, it
+  surfaces the error without restarting a matching binary.
 
 If a remote Machine refuses the protocol revision, run `lf machine update <name>`
 to install this build there. To match its build here, follow the
@@ -1104,9 +1184,10 @@ Local server access and SSH Machines work independently of phone access.
 Saved phone access and new setup wait for the server to read its Machine
 identity. The server keeps the first successful read until it restarts.
 `lf server mobile --status` shows why the identity is unavailable, including
-any read error. Use `lf server mobile --off` to cancel pending setup.
-If stalled Work occupies every blocking worker, `--off` waits for one to
-save the disabled setting.
+any read error. Use `lf server mobile --off` to cancel pending setup. Both
+`--off` and `--status` return promptly even when stalled Work occupies the
+server's blocking workers, because mobile config saves run off that shared
+pool.
 Without phone access enabled, the server listens only on the private Unix
 socket and loopback `127.0.0.1` (never on a non-loopback network interface).
 

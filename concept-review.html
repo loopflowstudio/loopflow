@@ -1153,13 +1153,49 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept Review — Mobile Work Vocabulary (b452e0)</h1>
 
-<p><strong>Area &amp; setup:</strong> Loopflow Mobile’s Work list, live observation pipeline, and panel views (<code>swift/LoopflowMobile/</code> and <code>swift/LoopflowiOS/</code>), serving one iPhone paired over Tailscale to a primary Machine and observing Work across a fleet of Machines.</p>
+<p><strong>Area &amp; setup:</strong> Loopflow Mobile’s Work list, live observation pipeline, and two-panel detail/reader views (<code>swift/LoopflowMobile/</code>, <code>swift/LoopflowiOS/</code>, their tests, <code>docs/view-ontology.md</code>, <code>swift/LoopflowiOS/README.md</code>, and <code>.github/workflows/macos.yml</code>), serving one iPhone paired over Tailscale to a primary Machine and observing Work across a fleet of Machines.</p>
 
-<p><strong>Review stage:</strong> Pre-implementation plan review (no production diff yet; <code>.lf/scratch/plan.md</code> has no <code>## Review targets</code>). Conceptual fixes below have been applied directly to <code>.lf/scratch/plan.md</code>; separate-outcome items are recorded under <code>## Deferred findings</code> for <code>ship-review</code>. Zero irreversible choices block implementation.</p>
+<p><strong>Review stage:</strong> Built-code review at <code>7d0fbbecd2</code> (over base <code>ac729ce51f</code>) after implementation (<code>55bd62dc2f</code>), doc updates (<code>914eef80e0</code>), compression (<code>7d0fbbecd2</code>), and QA. Every planned rename and seam closure holds with zero <code>typealias</code> shims and zero stale references outside historical prototypes. No blocking findings; separate-outcome vocabulary and ID-boundary cleanups stay under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for <code>ship-review</code>.</p>
+
+<section data-region="review-targets">
+  <h2>Plan outcomes &amp; review targets</h2>
+  <p><code>.lf/scratch/plan.md</code> carries no open <code>## Review targets</code>. Every conceptual fix agreed in plan review is verified in the built diff:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>Status</th>
+        <th>Evidence at <code>7d0fbbecd2</code></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Close observation pipeline split (<code>RemoteWorkObservation</code>, <code>observeWork</code>, <code>work(id:)</code>)</td>
+        <td><strong>Met</strong></td>
+        <td><code>RemoteWorkObservation.swift</code> + <code>RemoteMobileClient.swift</code> lines 90–96 &amp; 262–266; sole production caller is <code>WorkFeed</code>.</td>
+      </tr>
+      <tr>
+        <td>Close panel-view and files-tree split (<code>WorkPanelsView</code>, 4 co-located views, <code>WorkFilesTree</code>, <code>WorkFilesTreeView</code>)</td>
+        <td><strong>Met</strong></td>
+        <td><code>WorkPanelsView.swift</code> hosts <code>WorkChangesView</code>, <code>WorkFileView</code>, <code>WorkDiffView</code>, <code>WorkSessionPicker</code> beside <code>WorkFilesTreeView</code> / <code>WorkFilesTree</code>; zero <code>Task*.swift</code> views remain in <code>swift/LoopflowiOS/</code> beyond excluded <code>MobileNewTaskView.swift</code>.</td>
+      </tr>
+      <tr>
+        <td>Co-locate opened-Work handle with list row (<code>MobileWork</code> beside <code>MobileWorkRow</code>)</td>
+        <td><strong>Met</strong></td>
+        <td><code>MobileWork</code> moved out of <code>MobileTaskCreation.swift</code> into <code>MobileWorkList.swift</code> (lines 6–36) beside <code>MobileWorkRow</code> and <code>MobileWorkTree</code>.</td>
+      </tr>
+      <tr>
+        <td>Zero compatibility shims, zero stale references, accurate CI &amp; docs</td>
+        <td><strong>Met</strong></td>
+        <td>Zero <code>typealias</code> shims; <code>rg</code> across <code>swift/</code>, <code>docs/</code>, <code>scripts/</code>, <code>.github/</code> returns zero stale symbols; <code>docs/view-ontology.md</code>, <code>swift/LoopflowiOS/README.md</code>, and <code>.github/workflows/macos.yml</code> updated.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
 
 <section data-region="architecture-map">
   <h2>Domain vs. code concepts</h2>
-  <p>Walk from first contact on a paired phone (Home → <strong>Waiting</strong> / <strong>Work</strong> → drill down repositories &amp; parent Work → open one Work into <strong>Chat</strong> / <strong>Companion</strong> / nested sheets → survive link loss &amp; cold deep links) through the live observation pipeline:</p>
+  <p>Tracing one real Work on a paired phone — from Home (<strong>Waiting</strong> / <strong>Work</strong>) through repository/parent scoping, live observation, opening Chat/Companion, and surviving link loss or cold deep links — against the code at <code>HEAD</code>:</p>
 
   <div class="lf-split">
     <div class="lf-sticky">
@@ -1231,142 +1267,176 @@ button.lf-mark-number {
     <div>
       <section data-panel="concept:client">
         <h3>RemoteMobileClient</h3>
-        <p><strong>Aligned:</strong> One control connection owns subscriptions, RPCs, and offline <code>SavedReadings</code>.</p>
-        <p><strong>Mismatch fixed in plan:</strong> <code>observeTasks</code> returned a <code>RemoteTaskObservation</code> producing <code>Reading&lt;MobileWorkTree&gt;</code> right beside <code>observeWorkTree()</code> and <code>work(id:)</code>. Renamed to <code>observeWork</code>.</p>
-        <p><strong>Deferred mismatch:</strong> RPC helpers <code>file(task:)</code>, <code>checkout(task:)</code>, <code>shell(task:)</code>, and <code>terminalReplies(for:)</code> still pass raw <code>String</code> instead of <code>WorkId</code> (tracked in F3).</p>
+        <p><strong>Aligned:</strong> One control connection owns subscriptions, RPCs, and offline <code>SavedReadings</code>. <code>observeWork(deliver:)</code> and <code>work(id:)</code> now match <code>observeWorkTree()</code> and <code>observeSessions(work:machine:)</code>.</p>
+        <p><strong>Remaining mismatch (deferred, F1):</strong> File/checkout/shell/terminal helpers (<code>file(task:)</code>, <code>checkout(task:)</code>, <code>shell(task:)</code>, <code>primarySession(task:)</code>, <code>terminalReplies(for:)</code>) still accept raw <code>String</code> instead of <code>WorkId</code>.</p>
       </section>
 
       <section data-panel="concept:obs">
         <h3>RemoteWorkObservation</h3>
-        <p><strong>Mismatch fixed in plan:</strong> Subscribes to <code>.workLs(includeEnded: true)</code> and <code>.machinesState()</code>, joins them off-main into <code>Reading&lt;MobileWorkTree&gt;</code>, and restores cached wire frames on launch — yet was still named <code>RemoteTaskObservation</code>. Its only production caller is <code>WorkFeed</code>, and every test referencing it is already edited in this PR.</p>
+        <p><strong>Aligned:</strong> Subscribes to <code>.workLs(includeEnded: true)</code> and <code>.machinesState()</code>, joins them off-main into <code>Reading&lt;MobileWorkTree&gt;</code>, and restores cached wire frames on offline launch under one <code>Work</code> name.</p>
       </section>
 
       <section data-panel="concept:tree">
         <h3>MobileWorkTree &amp; MobileWorkRow</h3>
-        <p><strong>Aligned:</strong> One uniform tree and row type represents repositories, parent branches, and leaf Work using shared <code>WorkScopes</code> rules, joined with fleet <code>WorkExecution</code> placements and <code>PendingChanges</code>.</p>
-        <p><strong>Verdict:</strong> <code>MobileTaskRow</code> → <code>MobileWorkRow</code> in <code>MobileWorkList.swift</code>.</p>
+        <p><strong>Aligned:</strong> Single uniform tree and row type representing repositories, parent branches, and leaf Work using shared <code>WorkScopes</code> rules, joined with fleet <code>WorkExecution</code> placements and <code>PendingChanges</code> overlays.</p>
       </section>
 
       <section data-panel="concept:handle">
         <h3>MobileWork (opened-Work handle)</h3>
-        <p><strong>Why it survives beside MobileWorkRow:</strong> A phone can open a Work before <code>MobileWorkTree</code> contains it — from a cold <code>loopflow://</code> deep link (<code>work.show</code>), a <code>work.create</code> receipt, or a <code>MobileReadyView</code> checkpoint tap. <code>MobileWork</code> carries the minimal seed (<code>id</code>, <code>identifier</code>, <code>title</code>, <code>primarySession</code>, <code>workspace</code>) until <code>WorkFeed.row(_:)</code> resolves live.</p>
-        <p><strong>Mismatch deferred (F3):</strong> <code>MobileWork.id</code> is <code>String</code> while <code>MobileWorkRow.id</code> is <code>WorkId</code>, forcing <code>WorkId(work.id)</code> wrappers across <code>MobilePanelDeck</code>, <code>MobileDeckView</code>, and <code>WorkPanelsView</code>.</p>
+        <p><strong>Why it survives beside MobileWorkRow:</strong> A phone can open Work before <code>MobileWorkTree</code> contains its row — from a cold <code>loopflow://</code> deep link (<code>work.show</code>), a <code>work.create</code> receipt, or a <code>MobileReadyView</code> tap. <code>MobileWork</code> seeds <code>title</code>, <code>primarySession</code>, and <code>workspace</code> until <code>WorkFeed.row(_:)</code> resolves live.</p>
+        <p><strong>Remaining mismatch (deferred, F1):</strong> <code>MobileWork.id</code> is <code>String</code> while <code>MobileWorkRow.id</code> is <code>WorkId</code>, forcing <code>WorkId(work.id)</code> wrappers across <code>WorkPanelsView</code>, <code>MobileDeckView</code>, <code>MobilePanelDeck</code>, and <code>MobileSubmissions</code>.</p>
       </section>
 
       <section data-panel="concept:feed">
         <h3>WorkFeed &amp; WorkListView</h3>
-        <p><strong>Aligned:</strong> Single owner of the Mobile Work tree reading, offline cache fallback, filter/search, completion policy, and <code>AgentsGrid</code> projection. Renaming <code>TaskFeed</code> → <code>WorkFeed</code> and <code>TaskListView</code> → <code>WorkListView</code> matches Desktop’s <code>Work*</code> vocabulary.</p>
+        <p><strong>Aligned:</strong> Single owner of the live <code>Reading&lt;MobileWorkTree&gt;</code>, offline cache fallback, search/filter projection, completion policy, and <code>AgentsGrid</code>. Matches Desktop’s <code>Work*</code> vocabulary.</p>
+        <p><strong>Remaining mismatches (deferred, F2/F4):</strong> Still opens <code>MobileNewTaskView</code> (creation cluster) and renders rows through shared <code>Loopflow.TaskRow</code>.</p>
       </section>
 
       <section data-panel="concept:panels">
         <h3>WorkPanelsView &amp; companion/sheet readers</h3>
-        <p><strong>Aligned:</strong> Renaming <code>TaskWorkspaceView</code> → <code>WorkPanelsView</code> (never <code>WorkWorkspaceView</code>) preserves the domain rule that <em>Workspace</em> means a git checkout on a Machine.</p>
-        <p><strong>Mismatch fixed in plan:</strong> The initial plan renamed <code>TaskWorkspaceView.swift</code> → <code>WorkPanelsView.swift</code> and <code>TaskFilesTreeView.swift</code> → <code>WorkFilesTreeView.swift</code>, yet left <code>TaskChangesView</code>, <code>TaskFileView</code>, <code>TaskDiffView</code>, and <code>TaskSessionPicker</code> unchanged inside <code>WorkPanelsView.swift</code> (only 3 external test lines, all in files already touched).</p>
+        <p><strong>Aligned:</strong> Named <code>WorkPanelsView</code> (never <code>WorkWorkspaceView</code>) so <em>Workspace</em> stays reserved for a git checkout on a Machine. All four co-located views (<code>WorkChangesView</code>, <code>WorkFileView</code>, <code>WorkDiffView</code>, <code>WorkSessionPicker</code>) align with <code>WorkFilesTreeView</code>.</p>
       </section>
 
       <section data-panel="concept:files">
         <h3>WorkFilesTree</h3>
-        <p><strong>Mismatch fixed in plan:</strong> <code>WorkFilesTreeView</code> took <code>let tree: TaskFilesTree</code>. Only 3 files outside <code>TaskFilesTree.swift</code> reference it, all already edited by this PR. Renamed to <code>WorkFilesTree</code> (<code>WorkFilesTree.swift</code>).</p>
+        <p><strong>Aligned:</strong> Model and SwiftUI view now share the <code>WorkFilesTree</code> / <code>WorkFilesTreeView</code> name.</p>
+        <p><strong>Remaining mismatch (deferred, F1/F3):</strong> Stores <code>private let issue: String</code> and tracks <code>found: TaskCheckout?</code> across <code>client.checkout(task:)</code> (retired <code>Task</code> + <code>Checkout</code> nouns, plus <code>String</code> ID).</p>
       </section>
     </div>
   </div>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>The initial plan drew an arbitrary line through the middle of two tightly coupled pipelines: renaming <code>TaskFeed</code> → <code>WorkFeed</code> while keeping its sole observation dependency as <code>RemoteTaskObservation</code> / <code>client.observeTasks</code>, and renaming <code>TaskWorkspaceView</code> + <code>TaskFilesTreeView</code> while leaving its four co-located views (<code>TaskChangesView</code>, <code>TaskFileView</code>, <code>TaskDiffView</code>, <code>TaskSessionPicker</code>) and <code>TaskFilesTree</code> model named <code>Task*</code>. Closing both seams touches zero new consumer files and zero runtime behavior.</p>
+  <h2>Committed seam closure &amp; biggest remaining mismatch</h2>
+
+  <h3>Committed in this branch: unified Work observation, panels, and CI filter</h3>
+  <p>The split seams caught in plan review are now closed in code — <code>observeWork</code>, <code>WorkPanelsView</code> with its sibling readers, and the two-Machine CI filter (which also dropped the long-deleted <code>RemoteTaskWorkspaceTests</code> entry):</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:88-98</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -87,11 +87,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="88" data-line="88"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="89" data-line="89"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Tasks in the fleet’s visible repositories, kept current.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func observeTasks(</td></tr>
+<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>    /// Work in the fleet’s visible repositories, kept current.</td></tr>
+<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>    public func observeWork(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="92" data-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>        deliver: @escaping @MainActor (Result&lt;Reading&lt;MobileWorkTree&gt;, any Error&gt;) -&gt; Void</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    ) -&gt; RemoteTaskObservation {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        RemoteTaskObservation(saved: savedReadings, observe: observe, deliver: deliver)</td></tr>
+<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>    ) -&gt; RemoteWorkObservation {</td></tr>
+<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>        RemoteWorkObservation(saved: savedReadings, observe: observe, deliver: deliver)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="95" data-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="96"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>    /// A Work&#39;s unfinished Sessions on the Machine that runs it, headless ones</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:515-531</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="515"><td class="lf-ln lf-ln-single">515</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="516"><td class="lf-ln lf-ln-single">516</td><td>                    .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">WorkChangesView sits cleanly beside WorkFilesTreeView (line 521) with no Task* view seam.</td></tr>
+<tr class="lf-code-row" data-line="517"><td class="lf-ln lf-ln-single">517</td><td>                    .padding(Spacing.lg)</td></tr>
+<tr class="lf-code-row" data-line="518"><td class="lf-ln lf-ln-single">518</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="519"><td class="lf-ln lf-ln-single">519</td><td>                .refreshable { retryDetails += 1 }</td></tr>
+<tr class="lf-code-row" data-line="520"><td class="lf-ln lf-ln-single">520</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="521"><td class="lf-ln lf-ln-single">521</td><td>        case .mode(.changes):</td></tr>
+<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td>            WorkChangesView(client: client, work: work, machine: workspace?.machineId, sheet: sheet,</td></tr>
+<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>                            reportsAsOf: link != .connected &amp;&amp; deck.resting == .companion,</td></tr>
+<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>                            connectionRetry: connectionRetry)</td></tr>
+<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>                .id(workspace)</td></tr>
+<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>        case .mode(.files):</td></tr>
+<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>            WorkFilesTreeView(tree: files, path: &quot;&quot;, open: sheet.present)</td></tr>
+<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>                .preference(key: MobilePanelAsOf.self, value: link != .connected &amp;&amp; deck.resting == .companion</td></tr>
+<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>                            ? MobileConnectionLine.asOf(filesAsOf) : nil)</td></tr>
+<tr class="lf-code-row" data-line="530"><td class="lf-ln lf-ln-single">530</td><td>                .task(id: scenePhase == .active ? connectionRetry : nil) {</td></tr>
+<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>                    guard scenePhase == .active else { return }</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path=".github/workflows/macos.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.github/workflows/macos.yml</span><span class="lf-codeblock-range">:32-38</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -31,8 +31,8 @@ jobs:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>      # headless model and view tests stay under the six-minute PR limit.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>      SWIFT_WORKFLOW_TESTS: &#39;LoopflowTests\.(ContextSettingsWorkflowTests|SettingsWorkflowTests|LiveWorkTransportTests|WorkAdmissionVerticalSliceTests|MobileReadyTests)/&#39;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      # Desktop and phone use two real servers joined by a stand-in ssh.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      SWIFT_MACHINE_TESTS: &#39;LoopflowTests\.(RemoteTaskWorkspaceTests|MobileRemoteTaskWorkspaceTests)/&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>      # Mobile uses two real servers joined by a stand-in ssh.</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>      SWIFT_MACHINE_TESTS: &#39;LoopflowTests\.MobileRemoteWorkTests/&#39;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="36"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>      # Rendering all scenes in each theme takes several minutes on CI.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="37"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td>      SWIFT_SNAPSHOT_TESTS: &#39;LoopflowTests\.OffscreenSnapshotHarnessTests/&#39;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="38" data-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>    steps:</td></tr>
+</tbody></table></div></div>
+
+  <h3>Biggest remaining mismatch (separate outcome, F1): <code>String</code> vs. <code>WorkId</code> boundary</h3>
+  <p>Inside <code>MobileWorkList.swift</code>, <code>MobileWorkRow.id</code> is a typed <code>WorkId</code> while <code>MobileWork.id</code> right above it is still a raw <code>String</code>. That split ripples through <code>WorkPanelsView</code> (forcing a separate <code>workID: WorkId</code> computed property), <code>MobileDeckView</code>, <code>MobilePanelDeck</code>, <code>WorkFilesTree</code>, and <code>TaskCheckout</code>. Changing <code>MobileWork.id</code> alone only trades <code>WorkId(work.id)</code> wrappers for <code>work.id.rawValue</code> unwraps because <code>RemoteMobileClient</code> and <code>RegistryQuery</code> file/checkout/terminal helpers still take <code>String</code> — so the right fix is one dedicated <code>WorkId</code> boundary pass rather than mixing type changes into this mechanical rename.</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Before (split seam in initial plan)</h4>
-      <p><code>WorkFeed</code> observes <code>RemoteTaskObservation</code> via <code>observeTasks</code> to get <code>MobileWorkTree</code>:</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteTaskObservation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteTaskObservation.swift</span><span class="lf-codeblock-range">:4-11</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>/// The phone&#39;s Task list: `work.ls` joined to `machines.state`. Whole replacement</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>/// readings may coalesce while they are built off-main. The refresh finishes</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>/// after the joined reading has been delivered. A lost connection resumes the</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>/// same reading on the next one. Each good frame&#39;s wire bytes are saved for the</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>/// next launch.</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>@MainActor</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>public final class RemoteTaskObservation {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Already decodes work.ls + machines.state into Reading&lt;MobileWorkTree&gt;; only caller is WorkFeed.</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    private typealias Part = SavedReadings.Part</td></tr>
+      <h4>Current at HEAD (String/WorkId split)</h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileWorkList.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileWorkList.swift</span><span class="lf-codeblock-range">:6-22</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>public struct MobileWork: Hashable, Sendable {</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public let id: String</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">MobileWork.id is String while MobileWorkRow.id (line 52) is WorkId — line 14 unwraps row.id.rawValue.</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    public let identifier: String?</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    public let title: String</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    public internal(set) var primarySession: String?</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    public let workspace: WorkspaceIdentity?</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td></td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public init(_ row: MobileWorkRow) {</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        id = row.id.rawValue</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        identifier = row.identifier</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        title = row.title</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        primarySession = row.primarySession</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        workspace = row.location</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td></td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    init(_ detail: WorkDetail, primarySession: String?) {</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        id = detail.work.id.rawValue</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:90-95</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    /// Tasks in the fleet’s visible repositories, kept current.</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>    public func observeTasks(</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        deliver: @escaping @MainActor (Result&lt;Reading&lt;MobileWorkTree&gt;, any Error&gt;) -&gt; Void</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>    ) -&gt; RemoteTaskObservation {</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        RemoteTaskObservation(saved: savedReadings, observe: observe, deliver: deliver)</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    }</td></tr>
-</tbody></table></div></div>
-      <p>And inside <code>WorkPanelsView.swift</code>, <code>WorkFilesTreeView</code> sits beside unrenamed <code>Task*</code> sibling views and model:</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:520-531</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="520"><td class="lf-ln lf-ln-single">520</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="521"><td class="lf-ln lf-ln-single">521</td><td>        case .mode(.changes):</td></tr>
-<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td>            TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Already edited for work: MobileWork, yet left as TaskChangesView beside WorkFilesTreeView.</td></tr>
-<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>                            reportsAsOf: link != .connected &amp;&amp; deck.resting == .companion,</td></tr>
-<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>                            connectionRetry: connectionRetry)</td></tr>
-<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>                .id(workspace)</td></tr>
-<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>        case .mode(.files):</td></tr>
-<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>            TaskFilesTreeView(tree: files, path: &quot;&quot;, open: sheet.present)</td></tr>
-<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>                .preference(key: MobilePanelAsOf.self, value: link != .connected &amp;&amp; deck.resting == .companion</td></tr>
-<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>                            ? MobileConnectionLine.asOf(filesAsOf) : nil)</td></tr>
-<tr class="lf-code-row" data-line="530"><td class="lf-ln lf-ln-single">530</td><td>                .task(id: scenePhase == .active ? connectionRetry : nil) {</td></tr>
-<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>                    guard scenePhase == .active else { return }</td></tr>
+      <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:55-68</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    private var workID: WorkId { WorkId(work.id) }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Extra workID wrapper needed for feed.row(workID), while sessionChats.stream still passes raw work.id (line 63).</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    /// The Work as the Machines last read it, with this phone&#39;s pending changes.</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    private var row: MobileWorkRow? { feed.row(workID) }</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    private var primarySession: String? { row?.primarySession ?? work.primarySession }</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    private var session: String? { selectedSession ?? primarySession }</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    private var sessionSeed: TranscriptSession? {</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        taskSessions.first { $0.id == session }?.transcriptSession</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    private var sessionStream: SessionTranscriptStream? {</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        session.map { feed.sessionChats.stream(for: $0, task: work.id) }</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td></td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    private var sheetStream: SessionTranscriptStream? {</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, task: work.id) }</td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>After (updated plan — clean Work seam)</h4>
-      <pre><code>// swift/LoopflowMobile/RemoteWorkObservation.swift
-public final class RemoteWorkObservation { ... }
+      <h4>Recommended follow-up (dedicated WorkId pass, F1)</h4>
+      <pre><code>// swift/LoopflowMobile/MobileWorkList.swift
+public struct MobileWork: Hashable, Sendable {
+    public let id: WorkId
+    ...
+    public init(_ row: MobileWorkRow) {
+        id = row.id
+        ...
+    }
+}
 
-// swift/LoopflowMobile/RemoteMobileClient.swift
-public func observeWork(
-    deliver: @escaping @MainActor (Result&lt;Reading&lt;MobileWorkTree&gt;, any Error&gt;) -&gt; Void
-) -&gt; RemoteWorkObservation
-
-// swift/LoopflowMobile/WorkFilesTree.swift
-public final class WorkFilesTree { ... }
+// swift/LoopflowMobile/TaskCheckout.swift → WorkWorkspaceLookup.swift
+public func workspace(of work: WorkId) async throws -> WorkWorkspace
+public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -> TaskFileSnapshot
 
 // swift/LoopflowiOS/WorkPanelsView.swift
-case .mode(.changes):
-    WorkChangesView(client: client, work: work, ...)
-case .mode(.files):
-    WorkFilesTreeView(tree: files, path: "", open: sheet.present)
-// + WorkFileView, WorkDiffView, WorkSessionPicker in the same file</code></pre>
-      <p><strong>Collision check:</strong> <code>LoopflowMac.WorkChangesView</code> lives in a separate module never imported by <code>LoopflowiOS</code> or <code>LoopflowiOSTests</code>; all other names are globally unique across <code>swift/</code>.</p>
+private var row: MobileWorkRow? { feed.row(work.id) }
+private var sessionStream: SessionTranscriptStream? {
+    session.map { feed.sessionChats.stream(for: $0, work: work.id) }
+}</code></pre>
+      <p><strong>Why deferred:</strong> Touches <code>RegistryQuery</code>, <code>SessionChats</code>, <code>TerminalReplies</code>, <code>TaskCheckout</code>, and <code>WorkFilesTree</code> signatures — outside b452e0’s pure type/file rename scope.</p>
     
   </div>
 </div>
 
-
-  <h3>Secondary mismatch (deferred): String vs. WorkId boundary</h3>
-  <p><code>MobileWorkRow.id</code> is <code>WorkId</code>, while <code>MobileWork.id</code> is <code>String</code> — forcing <code>WorkId(work.id)</code> in <code>MobilePanelDeck</code>, <code>MobileDeckView</code>, and <code>WorkPanelsView</code> (where it forces a separate <code>workID: WorkId</code> accessor). Changing <code>MobileWork.id</code> alone only swaps <code>WorkId(work.id)</code> wrappers for <code>work.id.rawValue</code> unwraps because <code>RemoteMobileClient.file(task:)</code>, <code>SessionChats.stream(for:task:)</code>, <code>WorkFilesTree.issue</code>, and <code>RegistryQuery.workDetail(_:)</code> still take <code>String</code>. Deferring the full <code>LoopflowMobile</code> <code>WorkId</code> pass keeps this PR a pure mechanical rename.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileTaskCreation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileTaskCreation.swift</span><span class="lf-codeblock-range">:20-35</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>/// The Task as its phone workspace shows it: from `work.create`&#39;s answer on</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>/// Start, `work.show` on a deep link, or a row in the Task list.</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>public struct MobileTask: Hashable, Sendable {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    public let id: String</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">String ID here vs WorkId on MobileWorkRow.id (line 29 unwraps row.id.rawValue).</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    public let identifier: String?</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    public let title: String</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    public internal(set) var primarySession: String?</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    public let workspace: WorkspaceIdentity?</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td></td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    public init(_ row: MobileTaskRow) {</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        id = row.id.rawValue</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        identifier = row.identifier</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        title = row.title</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        primarySession = row.primarySession</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        workspace = row.location</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    }</td></tr>
-</tbody></table></div></div>
 </section>
 
 <section data-region="noun-inventory">
@@ -1384,50 +1454,56 @@ case .mode(.files):
       <tr>
         <td><code>MobileTaskRow</code></td>
         <td><code>MobileWorkRow</code></td>
-        <td>Survives (this work)</td>
+        <td>Landed (renamed)</td>
         <td>Planning row from <code>work.ls</code> joined to fleet <code>WorkExecution</code> placements.</td>
       </tr>
       <tr>
         <td><code>MobileTask</code></td>
         <td><code>MobileWork</code></td>
-        <td>Survives &amp; moves (this work)</td>
-        <td>Opened-Work handle seeding Chat/Companion before <code>MobileWorkTree</code> contains the row (deep links, creation receipts, Waiting opens).</td>
+        <td>Landed (renamed &amp; moved)</td>
+        <td>Opened-Work handle seeding Chat/Companion before <code>MobileWorkTree</code> contains the row (cold deep links, creation receipts, Waiting opens).</td>
       </tr>
       <tr>
         <td><code>RemoteTaskObservation</code> / <code>observeTasks</code></td>
         <td><code>RemoteWorkObservation</code> / <code>observeWork</code></td>
-        <td>Survives (added to this work)</td>
-        <td>Joins <code>work.ls</code> + <code>machines.state</code> into <code>Reading&lt;MobileWorkTree&gt;</code>; sole consumer is <code>WorkFeed</code>.</td>
+        <td>Landed (renamed)</td>
+        <td>Joins <code>work.ls</code> + <code>machines.state</code> into <code>Reading&lt;MobileWorkTree&gt;</code>; sole production consumer is <code>WorkFeed</code>.</td>
       </tr>
       <tr>
         <td><code>RemoteMobileClient.task(id:)</code></td>
         <td><code>RemoteMobileClient.work(id:)</code></td>
-        <td>Survives (this work)</td>
+        <td>Landed (renamed)</td>
         <td>Fetches one <code>MobileWork</code> via <code>work.show</code> + primary Session lookup.</td>
       </tr>
       <tr>
         <td><code>TaskFilesTree</code> / <code>TaskFilesTreeView</code></td>
         <td><code>WorkFilesTree</code> / <code>WorkFilesTreeView</code></td>
-        <td>Survive (added model to this work)</td>
+        <td>Landed (renamed)</td>
         <td>Workspace directory tree model and SwiftUI reader; removes the model/view name split.</td>
       </tr>
       <tr>
         <td><code>TaskFeed</code> / <code>TaskListView</code></td>
         <td><code>WorkFeed</code> / <code>WorkListView</code></td>
-        <td>Survive (this work)</td>
+        <td>Landed (renamed)</td>
         <td>Live Work feed and scoped tree/Agents list.</td>
       </tr>
       <tr>
         <td><code>TaskWorkspaceView</code></td>
         <td><code>WorkPanelsView</code></td>
-        <td>Survives (this work)</td>
+        <td>Landed (renamed)</td>
         <td>Chat + Companion panels &amp; nested sheets (avoids overloading <em>Workspace</em>).</td>
       </tr>
       <tr>
         <td><code>TaskChangesView</code>, <code>TaskFileView</code>, <code>TaskDiffView</code>, <code>TaskSessionPicker</code></td>
         <td><code>WorkChangesView</code>, <code>WorkFileView</code>, <code>WorkDiffView</code>, <code>WorkSessionPicker</code></td>
-        <td>Survive (added to this work)</td>
+        <td>Landed (renamed)</td>
         <td>Internal subviews inside <code>WorkPanelsView.swift</code>; closes half-renamed seam inside one file.</td>
+      </tr>
+      <tr>
+        <td><code>MobileRemoteTaskWorkspaceTests</code>, <code>TaskFeedTests</code>, <code>TaskActionsTests</code></td>
+        <td><code>MobileRemoteWorkTests</code>, <code>WorkFeedTests</code>, <code>WorkActionsTests</code></td>
+        <td>Landed (renamed)</td>
+        <td>Matching macOS two-Machine and iOS test suites; CI filter in <code>macos.yml</code> updated and dead <code>RemoteTaskWorkspaceTests</code> dropped.</td>
       </tr>
       <tr>
         <td><code>typealias</code> shims</td>
@@ -1441,23 +1517,49 @@ case .mode(.files):
 
 <section data-region="findings">
   <h2>Findings &amp; open questions</h2>
+  <p>Zero findings meet the <code>## Review targets</code> bar for b452e0. Remaining Mobile vocabulary and ID-boundary mismatches are queued under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for <code>ship-review</code>:</p>
 
-  <h3>Applied to <code>.lf/scratch/plan.md</code> (this work)</h3>
-  <ul>
-    <li><strong>F1 — Close observation pipeline split (<em>this work</em>, tiny cost):</strong> Rename <code>RemoteTaskObservation</code> → <code>RemoteWorkObservation</code> and <code>RemoteMobileClient.observeTasks</code> → <code>observeWork</code>. Zero new consumer files; every caller and test file is already edited.</li>
-    <li><strong>F2 — Close panel-view and files-tree split (<em>this work</em>, tiny cost):</strong> Rename <code>TaskFilesTree</code> → <code>WorkFilesTree</code> and the four internal views inside <code>WorkPanelsView.swift</code> (<code>WorkChangesView</code>, <code>WorkFileView</code>, <code>WorkDiffView</code>, <code>WorkSessionPicker</code>). Only 3 external test call sites, all in files already edited.</li>
-  </ul>
-
-  <h3>Deferred for <code>ship-review</code> (separate outcomes)</h3>
-  <div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Separate outcome · medium cost.</strong> Eliminates ~10 <code>WorkId(work.id)</code> wrappers (including <code>WorkPanelsView.workID</code>) and <code>row.id.rawValue</code> comparisons across <code>MobilePanelDeck</code>, <code>MobileDeckView</code>, <code>WorkListView</code>, <code>AgentsGrid</code>, <code>WorkFilesTree</code>, <code>RemoteMobileClient</code>, and <code>SessionChats</code>. Keeping it separate avoids mixing type changes into a pure rename.</p>
+    <p><strong>Separate outcome · medium cost.</strong> Eliminates <code>WorkId(work.id)</code> wrappers (including <code>WorkPanelsView.workID</code>) and <code>row.id.rawValue</code> unwraps across <code>MobilePanelDeck</code>, <code>MobileDeckView</code>, <code>WorkListView</code>, <code>AgentsGrid</code>, <code>WorkFilesTree</code>, <code>RemoteMobileClient</code>, <code>TaskCheckout</code>, <code>SessionChats</code>, and <code>RegistryQuery</code>. Keeping it separate avoids mixing type changes into a pure rename.</p>
   </div>
-  <div data-choice="f3" data-label="Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId">
+  <div data-choice="f1" data-label="Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView)</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Separate outcome · medium cost.</strong> Renames <code>MobileTaskCreation</code>, <code>MobileTaskDraft</code>, <code>MobileTaskSubmission</code>, <code>MobileTaskCreationClient</code>, <code>MobileNewTaskView</code>, and <code>MobileTaskCreationTests</code> alongside wire <code>TaskCreated</code> / <code>receipt.task</code> alignment.</p>
+  </div>
+  <div data-choice="f2" data-label="Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView)">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><strong>Separate outcome · small–medium cost.</strong> <code>TaskCheckout</code> uses two retired nouns (<code>Task</code> and <code>Checkout</code>) while keeping a real RPC role (separating unreachable owner from reachable-without-Workspace); <code>TaskRow</code> / <code>TaskRowStatus</code> live in shared <code>Loopflow</code> with Desktop snapshot/palette test callers. Best paired with F1 or a shared-<code>Loopflow</code> vocabulary pass.</p>
+  </div>
+  <div data-choice="f3" data-label="Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1467,45 +1569,13 @@ case .mode(.files):
 
   <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView)</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Separate outcome · medium cost.</strong> Renames <code>MobileTaskCreation</code>, <code>MobileTaskDraft</code>, <code>MobileTaskSubmission</code>, <code>MobileTaskCreationClient</code>, <code>MobileNewTaskView</code>, and <code>MobileTaskCreationTests</code> alongside wire <code>TaskCreated</code> / <code>receipt.task</code> alignment.</p>
-  </div>
-  <div data-choice="f4" data-label="Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><strong>Separate outcome · small–medium cost.</strong> <code>TaskCheckout</code> uses two retired nouns (<code>Task</code> and <code>Checkout</code>) while keeping a real RPC role (separating unreachable owner from reachable-without-Workspace); <code>TaskRow</code>/<code>TaskRowStatus</code> live in shared <code>Loopflow</code> with snapshot/palette test callers. Best paired with F3 or a shared-<code>Loopflow</code> vocabulary pass.</p>
-  </div>
-  <div data-choice="f5" data-label="Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Align MobileReadyFeed / MobileReadyView to Waiting vocabulary</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p><strong>Separate outcome · small–medium cost.</strong> UI chrome already uses <strong>Waiting</strong> per <code>docs/view-ontology.md</code>; internal types still use retired <code>Ready</code> naming. Out of scope for <code>Task*</code> → <code>Work*</code>.</p>
   </div>
-  <div data-choice="f6" data-label="Align MobileReadyFeed / MobileReadyView to Waiting vocabulary">
+  <div data-choice="f4" data-label="Align MobileReadyFeed / MobileReadyView to Waiting vocabulary">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1515,12 +1585,13 @@ case .mode(.files):
 
   <h3>Notes (non-blocking deliberate constraints)</h3>
   <ul>
-    <li><strong>Note — Runtime identifiers &amp; Perf/Notice keys:</strong> Accessibility IDs (<code>"task-agents"</code>, <code>"task-metadata-menu"</code>, <code>"task-actions-refusal"</code>), notice keys (<code>"tasks"</code>), and Perf keys (<code>"tasks_saved"</code>, <code>"tasks_current"</code>) stay unchanged by design so telemetry and UI test selectors remain invariant.</li>
-    <li><strong>Open questions:</strong> None blocking. Every naming choice in <code>plan.md</code> is internal and reversible; recorded in <code>.lf/scratch/questions.md</code>.</li>
+    <li><strong>Runtime identifiers &amp; Perf/Notice keys:</strong> Accessibility IDs (<code>"task-agents"</code>, <code>"task-metadata-menu"</code>, <code>"task-actions-refusal"</code>), notice keys (<code>"tasks"</code>), and Perf signpost keys (<code>"tasks_saved"</code>, <code>"tasks_current"</code>) stay unchanged by design so telemetry and UI test selectors remain invariant.</li>
+    <li><strong>CI filter cleanup:</strong> <code>.github/workflows/macos.yml</code> dropped <code>RemoteTaskWorkspaceTests</code> alongside renaming <code>MobileRemoteTaskWorkspaceTests</code> → <code>MobileRemoteWorkTests</code>; verified removed in <code>c777cc5592</code> (#2177), so <code>MobileRemoteWorkTests</code> is the sole remaining two-Machine test suite.</li>
+    <li><strong>Open questions:</strong> None blocking. Every naming choice is internal and reversible, recorded in <code>.lf/scratch/questions.md</code>.</li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b452e0"},"steer":{"kind":"work","work_id":"b452e03c-df0c-8ed5-ae59-91f86c667700"},"operations":[],"images":[],"base":"ac729ce51f198d35c8a04dde2b5749410c3c27b9","head":"ac729ce51f","path":".lf/scratch/concept-review.html","build_id":"d97c5f7f6de6cdba","controls":[{"kind":"choice","id":"f3","label":"Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId","reference":"`.lf/scratch/concept-review.html` § Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView)","reference":"`.lf/scratch/concept-review.html` § Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus","reference":"`.lf/scratch/concept-review.html` § Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Align MobileReadyFeed / MobileReadyView to Waiting vocabulary","reference":"`.lf/scratch/concept-review.html` § Align MobileReadyFeed / MobileReadyView to Waiting vocabulary: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b452e0"},"steer":{"kind":"work","work_id":"b452e03c-df0c-8ed5-ae59-91f86c667700"},"operations":[],"images":[],"base":"ac729ce51f198d35c8a04dde2b5749410c3c27b9","head":"7d0fbbecd2","path":".lf/scratch/concept-review.html","build_id":"b142f507dbd3f9e3","controls":[{"kind":"choice","id":"f1","label":"Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId","reference":"`.lf/scratch/concept-review.html` § Migrate MobileWork.id and LoopflowMobile ID boundary from String to WorkId: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView)","reference":"`.lf/scratch/concept-review.html` § Rename Mobile Task creation cluster (MobileTaskCreation*, MobileNewTaskView): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus","reference":"`.lf/scratch/concept-review.html` § Rename TaskCheckout / TaskNotStarted and shared Loopflow TaskRow / TaskRowStatus: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Align MobileReadyFeed / MobileReadyView to Waiting vocabulary","reference":"`.lf/scratch/concept-review.html` § Align MobileReadyFeed / MobileReadyView to Waiting vocabulary: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":58,"min_revision":58}}</script>
 <script>
 (function () {
   "use strict";

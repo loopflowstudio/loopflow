@@ -130,7 +130,7 @@ This change edits files under `swift/LoopflowiOS/` and runs on the `mobile` flow
 
 ## Passes
 
-Built all three passes in `55bd62dc2f` with docs in `914eef80e0`. All 87 headless tests and 37 focused Simulator tests passed, 33 screenshots inspected in `.lf/scratch/screenshots/`, stale symbols and filenames absent from Swift and docs, both repository checks passed. Full unfiltered iOS suite remains for CI.
+Built all three passes in `55bd62dc2f` with docs in `914eef80e0`, compressed chat tests and updated `.github/workflows/macos.yml` in `7d0fbbecd2`, and passed QA (87 headless macOS tests + 165 iOS Simulator tests, zero stale symbols). Built `concept-review` (pass 1 at `7d0fbbecd2`) confirmed every planned rename and seam closure holds with zero blocking `## Review targets`; remaining Mobile vocabulary and `WorkId` boundary items stay under `## Deferred findings` for `ship-review`. Full unfiltered iOS/macOS suites remain for CI.
 
 ## Edited docs
 

@@ -6,7 +6,7 @@ public enum Ground: Hashable, CaseIterable, Sendable {
     case desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement
 
     static let link: [Ground] = [.desk, .stage, .stageUnfocused]
-    static let selectedRow: [Ground] = [.desk, .stage, .stageUnfocused, .surface, .background]
+    static let selectedRow: [Ground] = [.desk, .stage, .stageUnfocused, .background, .surface]
 
     var name: String {
         switch self {

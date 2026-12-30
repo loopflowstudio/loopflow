@@ -28,6 +28,6 @@
   Importing the row and status by name from LoopflowMobile makes the existing row tests
   fail to compile if either type moves back to Loopflow. The snapshot harness uses a
   regular module import.
-- **Reuse the existing target list where it matches.** Rename inputTargets to viewTargets
-  for the four checks that now scan exactly the same directories. Keep narrower rules
-  explicit, including the measure check that excludes LoopflowiOS.
+- **Group design checks by target.** Default to all views and name the phone and app
+  targets once. Keep the existing coverage, including the measure rule's LoopflowiOS
+  exclusion and the serif rule's catalog exclusion.

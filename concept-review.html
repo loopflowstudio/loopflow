@@ -1157,20 +1157,26 @@ button.lf-mark-number {
 </header>
 
 <section>
-  <h2>Review targets</h2>
-  <p>No <code>## Review targets</code> exist yet in <code>.lf/scratch/plan.md</code> (pre-implementation plan review at base commit <code>6845ddf3a</code>). Clear conceptual fixes from this review have been applied directly to <code>.lf/scratch/plan.md</code>, and outside/wire-breaking findings are logged under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
+  <h2>Review targets &amp; outcome check</h2>
+  <p>Built review at <code>dbff8beff</code> (base <code>6845ddf3a</code>). No unmet <code>## Review targets</code> exist in <code>.lf/scratch/plan.md</code>, and every in-scope conceptual goal from the plan and pre-implementation review now holds:</p>
+  <ul>
+    <li><strong>Single Workspace membership rule — met:</strong> <code>summary_query</code> joins <code>workspaces</code> on <code>session_workspace_sql("a")</code>, the same ancestor walk powering <code>machine_sessions</code> and <code>SessionStatus.workspace_id</code>. Verified end-to-end across <code>ops::session::list</code>, <code>listed</code>, <code>surface</code>, and <code>machine_state</code> in <code>ops::session::workspace::tests::cards_and_machine_follow_the_same_live_workspace</code>.</li>
+    <li><strong>Single synchronous CLI projection — met:</strong> <code>ops::session::card</code> and <code>Store::task_checkout_paths</code> are deleted; <code>listed</code>, <code>list</code>, and <code>surface</code> share one synchronous <code>workspace::associate</code> pass, bringing <code>lf task status</code> and <code>TaskDetail.current_session</code> into parity with <code>lf session show</code> and <code>lf session ls</code>.</li>
+    <li><strong>Served-read observation &amp; SQLite plan — met:</strong> fallback worktree lookup uses <code>observe::try_canonicalize</code> / <code>try_file_type</code> / <code>is_file</code> / <code>file_bytes</code> through shared <code>address::worktree_root_with</code>; <code>query_plans::tests::session_summaries_seek_the_closest_workspace_once</code> confirms zero growing scans and one <code>workspaces_live_path</code> + one PK seek per query.</li>
+    <li><strong>CLI distinctions preserved — met:</strong> missing-on-disk directories still report <code>unavailable: "Checkout is missing on disk"</code> (with <code>worktree = cwd</code>) and append <code> · checkout missing</code> to running Sessions; primary and unregistered Git checkouts outside <code>workspaces</code> still resolve their display root.</li>
+  </ul>
 </section>
 
 <section>
   <h2>Domain vs. code concepts</h2>
-  <p>PR #2426 (<code>6deb2419a</code>) settled one domain rule for Session Workspace membership: a Session belongs to the closest enclosing live row in <code>workspaces</code> (<code>ended_at IS NULL</code>) matching ancestors of its normalized <code>cwd</code> via <code>workspaces_live_path</code> — regardless of nested unregistered <code>.git</code> directories or whether the directory is still on disk. That rule already powers <code>SessionStatus.workspace_id</code> in <code>machine.state</code>, <code>work.show</code>, and <code>session.show</code>.</p>
+  <p>PR #2426 (<code>6deb2419a</code>) settled one domain rule for Session Workspace membership: a Session belongs to the closest enclosing live row in <code>workspaces</code> (<code>ended_at IS NULL</code>) along ancestors of its normalized <code>cwd</code> via <code>workspaces_live_path</code>, regardless of nested unregistered <code>.git</code> markers or whether the directory still exists on disk.</p>
 
   <table>
     <thead>
       <tr>
         <th>Concept</th>
         <th>Domain model</th>
-        <th>Current code at <code>HEAD</code></th>
+        <th>Built code at <code>dbff8beff</code></th>
         <th>Alignment</th>
       </tr>
     </thead>
@@ -1178,135 +1184,276 @@ button.lf-mark-number {
       <tr>
         <td><strong>Workspace membership</strong></td>
         <td>Closest enclosing live <code>workspaces</code> row along ancestors of normalized <code>cwd</code> (<code>session_workspace_sql</code>).</td>
-        <td><code>ops/session/workspace.rs</code> runs a second resolver (<code>WorkspaceResolver</code>) using <code>task_checkout_paths()</code> (bound-only, second DB read), direct <code>std::fs::canonicalize</code>, <code>git::worktree_root</code>, and obsolete duplicate-root tie-breaking.</td>
-        <td><strong>Mismatch</strong> — diverges on nested unregistered Git repos, unbound Workspaces, missing subdirs of bound Workspaces, and missing <code>.git</code> markers.</td>
+        <td><code>summary_query</code> populates <code>SessionSummary.workspace: Option&lt;SessionSummaryWorkspace&gt;</code> via <code>LEFT JOIN workspaces ws ON ws.id = {workspace}</code>; <code>session_get</code> and <code>workspace::associate</code> read that one snapshot.</td>
+        <td><strong>Aligned</strong> — <code>machine.state</code>, <code>work.show</code>, <code>session.show</code>, <code>lf session ls|show|resume</code>, and <code>lf task status</code> agree across bound, unbound, nested, moved, ended, and missing checkouts.</td>
       </tr>
       <tr>
         <td><strong>Single-Session CLI read</strong></td>
         <td>One projection of a Session record (<code>list</code>, <code>listed</code>, and <code>surface</code> agree on <code>workspace</code> and <code>status_line</code>).</td>
-        <td>Split across <code>ops::session::listed</code> (sync, leaves <code>workspace: None</code> and drops <code> · checkout missing</code>) and <code>ops::session::card</code> (<code>async</code> wrapper added in <code>51ae13681</code> only because <code>workspace::associate</code> ran a second DB query).</td>
-        <td><strong>Mismatch</strong> — <code>lf task status</code> and <code>TaskDetail.current_session</code> silently omit missing-checkout status even though their docstrings promise parity with <code>lf session list</code>.</td>
+        <td><code>ops::session::card</code> is deleted; <code>listed</code> resolves <code>workspace</code> synchronously without <code>runtime::block_on</code> in <code>screens::session_card</code>.</td>
+        <td><strong>Aligned</strong> — <code>lf task status</code> and <code>TaskDetail.current_session</code> now surface <code>running · checkout missing</code> identically to <code>lf session list</code>.</td>
       </tr>
       <tr>
         <td><strong>Served-read observation</strong></td>
-        <td>Every filesystem check during served reads (<code>session.ls</code>) goes through <code>crate::observe</code> so dependencies track changes.</td>
-        <td><code>WorkspaceResolver</code> calls <code>path.canonicalize()</code> and <code>crate::git::worktree_root</code> directly (bypassing <code>observe::Cache</code>), while only the missing-dir check uses <code>observe::is_dir</code>.</td>
-        <td><strong>Mismatch</strong> — fallback worktree roots are invisible to <code>observe::Cache</code>.</td>
-      </tr>
-      <tr>
-        <td><strong>Checkout presence &amp; non-Workspace checkouts</strong></td>
-        <td><code>SessionStatus.workspace_id</code> carries only registered Workspace membership; CLI cards also surface missing-on-disk directories and primary/unregistered Git checkouts.</td>
-        <td><code>SessionWorkspace</code> carries <code>{ machine_id, worktree, task_id, unavailable }</code>; <code>SessionRecord.status_line</code> appends <code> · checkout missing</code> when live and missing.</td>
-        <td><strong>Partial match</strong> — preserves CLI distinctions, but packs Machine identity (<code>machine_id</code> for SSH verification) inside <code>Option&lt;SessionWorkspace&gt;</code>, breaking SSH prepare for standalone non-Git Sessions (deferred).</td>
+        <td>Every filesystem check during served reads (<code>session.ls</code>) goes through <code>crate::observe</code> so subscriptions track changes.</td>
+        <td><code>observed_worktree_root</code> uses <code>observe::try_canonicalize</code>, <code>try_file_type</code>, <code>is_file</code>, and <code>file_bytes</code> through shared <code>address::worktree_root_with</code> (keeping <code>.git/</code> exclusion).</td>
+        <td><strong>Aligned</strong> — zero direct <code>std::fs</code> or <code>git::worktree_root</code> bypasses in <code>ops/session/workspace.rs</code>.</td>
       </tr>
       <tr>
         <td><strong>SQLite snapshot atomicity</strong></td>
-        <td>One snapshot for Session metadata and its enclosing Workspace, zero growing scans.</td>
-        <td><code>summary_query</code> already runs <code>session_workspace_sql("a")</code> for <code>workspace_id</code>, then <code>ops/session/workspace.rs</code> executes a second query (<code>task_checkout_paths</code>) outside the snapshot.</td>
-        <td><strong>Mismatch</strong> — TOCTOU gap plus extra query; joining <code>workspaces</code> by PK inside <code>summary_query</code> closes both.</td>
+        <td>One read snapshot for Session metadata and its enclosing Workspace, zero growing scans.</td>
+        <td><code>summary_query</code> joins <code>workspaces</code> directly on the scalar <code>session_workspace_sql("a")</code> inside <code>WITH page AS MATERIALIZED</code> — no second DB read or extra materialized CTE.</td>
+        <td><strong>Aligned</strong> — verified by <code>session_summaries_seek_the_closest_workspace_once</code> (1 <code>workspaces_live_path</code> seek, 1 PK seek, zero scans).</td>
+      </tr>
+      <tr>
+        <td><strong>Checkout presence &amp; wire DTO</strong></td>
+        <td>CLI cards report missing-on-disk directories and unregistered/primary checkouts; Machine identity belongs on the envelope/session rather than an optional checkout sub-object.</td>
+        <td><code>SessionWorkspace</code> keeps <code>{ machine_id, worktree, task_id, unavailable }</code> unchanged to avoid a protocol bump; <code>ssh.rs</code> reads <code>workspace.machine_id</code> while <code>task_id</code> has zero production Rust/Swift readers and <code>workspace_id</code> is omitted.</td>
+        <td><strong>Area mismatch (deferred)</strong> — in-scope CLI behavior holds, but standalone non-Git Sessions (<code>workspace: None</code>) still fail remote SSH prepare (see <code>f1</code>).</td>
+      </tr>
+      <tr>
+        <td><strong>Raw-session &amp; checkout-owner lookup</strong></td>
+        <td>One ownership rule wherever Sessions list under Tasks.</td>
+        <td><code>turns::raw</code> (appended into <code>lf session ls</code>), <code>starting_task_in</code>, and <code>work_route.rs</code> still call <code>SqliteStore::task_checkout_owner</code> (<code>address::worktree_root</code> + exact root equality + dead <code>ORDER BY c.work_id LIMIT 1</code>).</td>
+        <td><strong>Area mismatch (deferred)</strong> — outside recorded-Session unification; tracked in <code>f2</code>.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section>
-  <h2>Biggest mismatch &amp; recommendation</h2>
-  <p>Two intertwined splits exist today: (1) <code>WorkspaceResolver</code> duplicates Workspace membership outside <code>summary_query</code> with a different rule, and (2) the async second query forced <code>ops::session::card</code> to split off from <code>ops::session::listed</code> — a split the initial plan kept alive by inertia. Projecting <code>SessionSummaryWorkspace { id, path, work_id }</code> atomically in <code>summary_query</code> lets us delete both <code>WorkspaceResolver</code> and <code>ops::session::card</code>, unifying <code>list</code>, <code>listed</code>, and <code>surface</code> onto one synchronous projection.</p>
+  <h2>Biggest mismatch resolved vs. remaining</h2>
+
+  <h3>Resolved in <code>dbff8beff</code>: duplicate resolver &amp; split <code>card</code> / <code>listed</code></h3>
+  <p>Before this branch, <code>WorkspaceResolver</code> re-queried <code>task_checkout_paths()</code> outside <code>summary_query</code> and guessed ownership via <code>git::worktree_root</code>, forcing an async <code>ops::session::card</code> wrapper beside sync <code>listed</code>. Projecting <code>SessionSummaryWorkspace</code> inside <code>summary_query</code> deleted both the second resolver and <code>card()</code>.</p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <p><strong>Current code (<code>HEAD</code>):</strong> <code>WorkspaceResolver</code> runs a separate async <code>task_checkout_paths()</code> query and direct <code>git::worktree_root</code>, forcing <code>listed</code> (no workspace) and <code>card</code> (async wrapper + <code>runtime::block_on</code>) to diverge.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session/workspace.rs</span><span class="lf-codeblock-range">:23-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>/// Where each listed Session&#39;s directory sits: the Git worktree holding it and</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>/// the Task whose checkout that worktree is, by `task_checkout_owner`&#39;s rule</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>/// (root equality, lower id on a shared root). A Session records its own Task separately.</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>#[derive(Debug)]</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>struct WorkspaceResolver {</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    home: MachineId,</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    checkouts: Vec&lt;(TaskId, PathBuf)&gt;,</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    roots: HashMap&lt;PathBuf, Option&lt;PathBuf&gt;&gt;,</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    owners: HashMap&lt;PathBuf, TaskId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td></td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>impl WorkspaceResolver {</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    fn new(home: MachineId, mut checkouts: Vec&lt;(TaskId, PathBuf)&gt;) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        checkouts.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        let mut owners = HashMap::new();</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        for (task, path) in &amp;checkouts {</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>            // A retained checkout can lose its .git file. Its enclosing worktree</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>            // still belongs to the Task recorded at that root.</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>            if let Ok(root) = path.canonicalize() {</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                owners.entry(root).or_insert_with(|| task.clone());</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        Self {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            home,</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            checkouts,</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>            roots: HashMap::new(),</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            owners,</td></tr>
+      <p><strong>Base (<code>6845ddf3a</code>):</strong> separate async <code>WorkspaceResolver</code> + split <code>card()</code> wrapper.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session/workspace.rs</span><span class="lf-codeblock-range">:23-60 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-single">23</td><td>/// Where each listed Session&#39;s directory sits: the Git worktree holding it and</td></tr>
+<tr class="lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-single">24</td><td>/// the Task whose checkout that worktree is, by `task_checkout_owner`&#39;s rule</td></tr>
+<tr class="lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-single">25</td><td>/// (root equality, lower id on a shared root). A Session records its own Task separately.</td></tr>
+<tr class="lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-single">26</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-single">27</td><td>struct WorkspaceResolver {</td></tr>
+<tr class="lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-single">28</td><td>    home: MachineId,</td></tr>
+<tr class="lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-single">29</td><td>    checkouts: Vec&lt;(TaskId, PathBuf)&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-single">30</td><td>    roots: HashMap&lt;PathBuf, Option&lt;PathBuf&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-single">31</td><td>    owners: HashMap&lt;PathBuf, TaskId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-single">32</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-single">33</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-single">34</td><td>impl WorkspaceResolver {</td></tr>
+<tr class="lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-single">35</td><td>    fn new(home: MachineId, mut checkouts: Vec&lt;(TaskId, PathBuf)&gt;) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-old-line="36"><td class="lf-ln lf-ln-single">36</td><td>        checkouts.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));</td></tr>
+<tr class="lf-code-row" data-old-line="37"><td class="lf-ln lf-ln-single">37</td><td>        let mut owners = HashMap::new();</td></tr>
+<tr class="lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-single">38</td><td>        for (task, path) in &amp;checkouts {</td></tr>
+<tr class="lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-single">39</td><td>            // A retained checkout can lose its .git file. Its enclosing worktree</td></tr>
+<tr class="lf-code-row" data-old-line="40"><td class="lf-ln lf-ln-single">40</td><td>            // still belongs to the Task recorded at that root.</td></tr>
+<tr class="lf-code-row" data-old-line="41"><td class="lf-ln lf-ln-single">41</td><td>            if let Ok(root) = path.canonicalize() {</td></tr>
+<tr class="lf-code-row" data-old-line="42"><td class="lf-ln lf-ln-single">42</td><td>                owners.entry(root).or_insert_with(|| task.clone());</td></tr>
+<tr class="lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-single">43</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-single">44</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="45"><td class="lf-ln lf-ln-single">45</td><td>        Self {</td></tr>
+<tr class="lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-single">46</td><td>            home,</td></tr>
+<tr class="lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-single">47</td><td>            checkouts,</td></tr>
+<tr class="lf-code-row" data-old-line="48"><td class="lf-ln lf-ln-single">48</td><td>            roots: HashMap::new(),</td></tr>
+<tr class="lf-code-row" data-old-line="49"><td class="lf-ln lf-ln-single">49</td><td>            owners,</td></tr>
+<tr class="lf-code-row" data-old-line="50"><td class="lf-ln lf-ln-single">50</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-single">51</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="52"><td class="lf-ln lf-ln-single">52</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="53"><td class="lf-ln lf-ln-single">53</td><td>    fn root(&amp;mut self, path: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-single">54</td><td>        // The filesystem reader resolves aliases. Cache missing checkouts too:</td></tr>
+<tr class="lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-single">55</td><td>        // retained Sessions can share the same retired path within this page.</td></tr>
+<tr class="lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-single">56</td><td>        self.roots</td></tr>
+<tr class="lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-single">57</td><td>            .entry(path.to_path_buf())</td></tr>
+<tr class="lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-single">58</td><td>            .or_insert_with(|| crate::git::worktree_root(path).ok())</td></tr>
+<tr class="lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-single">59</td><td>            .clone()</td></tr>
+<tr class="lf-code-row" data-old-line="60"><td class="lf-ln lf-ln-single">60</td><td>    }</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:970-996</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="970"><td class="lf-ln lf-ln-single">970</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="971"><td class="lf-ln lf-ln-single">971</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="972"><td class="lf-ln lf-ln-single">972</td><td></td></tr>
-<tr class="lf-code-row" data-line="973"><td class="lf-ln lf-ln-single">973</td><td>/// One conversation as `list` reads it: the Session with this ID, else the</td></tr>
-<tr class="lf-code-row" data-line="974"><td class="lf-ln lf-ln-single">974</td><td>/// open raw conversation whose provider ID it is. `None` once it is gone.</td></tr>
-<tr class="lf-code-row" data-line="975"><td class="lf-ln lf-ln-single">975</td><td>pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="976"><td class="lf-ln lf-ln-single">976</td><td>    let now = time::OffsetDateTime::now_utc().unix_timestamp();</td></tr>
-<tr class="lf-code-row" data-line="977"><td class="lf-ln lf-ln-single">977</td><td>    let Some(mut summary) = session_projection::session_summary(&amp;store.sqlite, id, now)? else {</td></tr>
-<tr class="lf-code-row" data-line="978"><td class="lf-ln lf-ln-single">978</td><td>        return Ok(turns::raw(&amp;store.sqlite, None)?</td></tr>
-<tr class="lf-code-row" data-line="979"><td class="lf-ln lf-ln-single">979</td><td>            .into_iter()</td></tr>
-<tr class="lf-code-row" data-line="980"><td class="lf-ln lf-ln-single">980</td><td>            .find(|raw| raw.id.as_str() == id));</td></tr>
-<tr class="lf-code-row" data-line="981"><td class="lf-ln lf-ln-single">981</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="982"><td class="lf-ln lf-ln-single">982</td><td>    switch::project_pending_agent(&amp;store.sqlite, &amp;mut summary)?;</td></tr>
-<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>    let mut session = summary_surface(&amp;summary, ending_here(&amp;store.sqlite, &amp;summary, now));</td></tr>
-<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>    turns::read(&amp;store.sqlite, std::slice::from_mut(&amp;mut session))?;</td></tr>
-<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>    Ok(Some(session))</td></tr>
-<tr class="lf-code-row" data-line="986"><td class="lf-ln lf-ln-single">986</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="987"><td class="lf-ln lf-ln-single">987</td><td></td></tr>
-<tr class="lf-code-row" data-line="988"><td class="lf-ln lf-ln-single">988</td><td>/// Resolve checkout ownership once for a single card, as list does for a page.</td></tr>
-<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>pub async fn card(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>    let mut session = listed(store, id)?;</td></tr>
-<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>    if let Some(record) = session.as_mut().filter(|record| !record.raw) {</td></tr>
-<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>        workspace::associate(store, std::slice::from_mut(record)).await?;</td></tr>
-<tr class="lf-code-row" data-line="993"><td class="lf-ln lf-ln-single">993</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="994"><td class="lf-ln lf-ln-single">994</td><td>    Ok(session)</td></tr>
-<tr class="lf-code-row" data-line="995"><td class="lf-ln lf-ln-single">995</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="996"><td class="lf-ln lf-ln-single">996</td><td></td></tr>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:973-996 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="973"><td class="lf-ln lf-ln-single">973</td><td>/// One conversation as `list` reads it: the Session with this ID, else the</td></tr>
+<tr class="lf-code-row" data-old-line="974"><td class="lf-ln lf-ln-single">974</td><td>/// open raw conversation whose provider ID it is. `None` once it is gone.</td></tr>
+<tr class="lf-code-row" data-old-line="975"><td class="lf-ln lf-ln-single">975</td><td>pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="976"><td class="lf-ln lf-ln-single">976</td><td>    let now = time::OffsetDateTime::now_utc().unix_timestamp();</td></tr>
+<tr class="lf-code-row" data-old-line="977"><td class="lf-ln lf-ln-single">977</td><td>    let Some(mut summary) = session_projection::session_summary(&amp;store.sqlite, id, now)? else {</td></tr>
+<tr class="lf-code-row" data-old-line="978"><td class="lf-ln lf-ln-single">978</td><td>        return Ok(turns::raw(&amp;store.sqlite, None)?</td></tr>
+<tr class="lf-code-row" data-old-line="979"><td class="lf-ln lf-ln-single">979</td><td>            .into_iter()</td></tr>
+<tr class="lf-code-row" data-old-line="980"><td class="lf-ln lf-ln-single">980</td><td>            .find(|raw| raw.id.as_str() == id));</td></tr>
+<tr class="lf-code-row" data-old-line="981"><td class="lf-ln lf-ln-single">981</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="982"><td class="lf-ln lf-ln-single">982</td><td>    switch::project_pending_agent(&amp;store.sqlite, &amp;mut summary)?;</td></tr>
+<tr class="lf-code-row" data-old-line="983"><td class="lf-ln lf-ln-single">983</td><td>    let mut session = summary_surface(&amp;summary, ending_here(&amp;store.sqlite, &amp;summary, now));</td></tr>
+<tr class="lf-code-row" data-old-line="984"><td class="lf-ln lf-ln-single">984</td><td>    turns::read(&amp;store.sqlite, std::slice::from_mut(&amp;mut session))?;</td></tr>
+<tr class="lf-code-row" data-old-line="985"><td class="lf-ln lf-ln-single">985</td><td>    Ok(Some(session))</td></tr>
+<tr class="lf-code-row" data-old-line="986"><td class="lf-ln lf-ln-single">986</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="987"><td class="lf-ln lf-ln-single">987</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="988"><td class="lf-ln lf-ln-single">988</td><td>/// Resolve checkout ownership once for a single card, as list does for a page.</td></tr>
+<tr class="lf-code-row" data-old-line="989"><td class="lf-ln lf-ln-single">989</td><td>pub async fn card(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="990"><td class="lf-ln lf-ln-single">990</td><td>    let mut session = listed(store, id)?;</td></tr>
+<tr class="lf-code-row" data-old-line="991"><td class="lf-ln lf-ln-single">991</td><td>    if let Some(record) = session.as_mut().filter(|record| !record.raw) {</td></tr>
+<tr class="lf-code-row" data-old-line="992"><td class="lf-ln lf-ln-single">992</td><td>        workspace::associate(store, std::slice::from_mut(record)).await?;</td></tr>
+<tr class="lf-code-row" data-old-line="993"><td class="lf-ln lf-ln-single">993</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="994"><td class="lf-ln lf-ln-single">994</td><td>    Ok(session)</td></tr>
+<tr class="lf-code-row" data-old-line="995"><td class="lf-ln lf-ln-single">995</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="996"><td class="lf-ln lf-ln-single">996</td><td></td></tr>
 </tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <p><strong>Proposed design (updated in <code>.lf/scratch/plan.md</code>):</strong> <code>summary_query</code> evaluates <code>session_workspace_sql("a")</code> once per page row in a <code>placed AS MATERIALIZED</code> CTE and <code>LEFT JOIN workspaces ws ON ws.id = a.workspace_id</code> by PK into <code>SessionSummary.workspace</code>. <code>ops::session::card</code> disappears; <code>listed</code>, <code>list</code>, and <code>surface</code> all run one synchronous projection with an <code>observe</code>-backed fallback sharing <code>address::worktree_root_with</code>.</p>
-<pre><code>// loopflow-storage/src/session.rs
-pub struct SessionSummaryWorkspace {
-    pub id: WorkspaceId,
-    pub path: PathBuf,
-    pub work_id: Option<TaskId>,
-}
+      <p><strong>Built (<code>dbff8beff</code>):</strong> atomic <code>LEFT JOIN</code> in <code>summary_query</code> + one synchronous <code>workspace::associate</code> called by <code>list</code>, <code>listed</code>, and <code>surface</code>.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:711-729</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="711"><td class="lf-ln lf-ln-single">711</td><td>        a.agent_pid IS NULL AND a.agent_ended_at IS NULL</td></tr>
+<tr class="lf-code-row" data-line="712"><td class="lf-ln lf-ln-single">712</td><td>         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),</td></tr>
+<tr class="lf-code-row" data-line="713"><td class="lf-ln lf-ln-single">713</td><td>        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,</td></tr>
+<tr class="lf-code-row" data-line="714"><td class="lf-ln lf-ln-single">714</td><td>        {attended},a.idle_stopped_at,ws.id,ws.path,ws.work_id</td></tr>
+<tr class="lf-code-row" data-line="715"><td class="lf-ln lf-ln-single">715</td><td>        FROM page a</td></tr>
+<tr class="lf-code-row" data-line="716"><td class="lf-ln lf-ln-single">716</td><td>        LEFT JOIN workspaces ws ON ws.id={workspace}</td></tr>
+<tr class="lf-code-row" data-line="717"><td class="lf-ln lf-ln-single">717</td><td>        LEFT JOIN session_inputs captured ON captured.seq=a.current_capture</td></tr>
+<tr class="lf-code-row" data-line="718"><td class="lf-ln lf-ln-single">718</td><td>        LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id</td></tr>
+<tr class="lf-code-row" data-line="719"><td class="lf-ln lf-ln-single">719</td><td>        LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id</td></tr>
+<tr class="lf-code-row" data-line="720"><td class="lf-ln lf-ln-single">720</td><td>        LEFT JOIN wave_addresses w ON w.id=a.wave_id</td></tr>
+<tr class="lf-code-row" data-line="721"><td class="lf-ln lf-ln-single">721</td><td>        LEFT JOIN tasks t ON t.id=a.task_id</td></tr>
+<tr class="lf-code-row" data-line="722"><td class="lf-ln lf-ln-single">722</td><td>        ORDER BY {order}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="723"><td class="lf-ln lf-ln-single">723</td><td>        workspace = session_workspace_sql(&quot;a&quot;),</td></tr>
+<tr class="lf-code-row" data-line="724"><td class="lf-ln lf-ln-single">724</td><td>        scope = primary_scope_sql(&quot;a&quot;),</td></tr>
+<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>        unviewed = unviewed_sql(&quot;a&quot;),</td></tr>
+<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>        task_state = super::durable::task_state_sql(&quot;t&quot;),</td></tr>
+<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>        here = super::session_recovery::task_checked_out_here_sql(&quot;t.id&quot;),</td></tr>
+<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>        attended = super::session_recovery::attended_task_conversation_sql(&quot;a&quot;, &quot;t&quot;))</td></tr>
+<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td>}</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session/workspace.rs</span><span class="lf-codeblock-range">:34-89</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>fn observed_worktree_root(cwd: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    let dir = observe::try_canonicalize(cwd).ok()??;</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    loopflow_storage::address::worktree_root_with(&amp;dir, |marker| {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        match observe::try_file_type(marker) {</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>            Ok(Some(kind)) if kind.is_dir() =&gt; observe::is_file(&amp;marker.join(&quot;HEAD&quot;)),</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>            Ok(Some(kind)) if kind.is_file() =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>                observe::file_bytes(marker, 7).is_ok_and(|(_, bytes)| bytes == b&quot;gitdir:&quot;)</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>            _ =&gt; false,</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td></td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>/// Membership comes from the summary snapshot. Git only supplies a display</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>/// root for checkouts without a live Workspace.</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>pub(super) fn associate(</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    home: &amp;MachineId,</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    session: &amp;mut SessionRecord,</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    workspace: Option&lt;&amp;SessionSummaryWorkspace&gt;,</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    roots: &amp;mut HashMap&lt;PathBuf, Option&lt;PathBuf&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>) {</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    let cwd = Path::new(&amp;session.cwd);</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    let persistent = matches!(</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        session.primary_scope.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        Some(&quot;repository&quot; | &quot;wave&quot;)</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    let missing = !observe::is_dir(cwd);</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    let worktree = if missing {</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        cwd.to_path_buf()</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    } else if let Some(ws) = workspace {</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        ws.path.clone()</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        match roots</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            .entry(cwd.to_path_buf())</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            .or_insert_with(|| observed_worktree_root(cwd))</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            Some(root) =&gt; root.clone(),</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            None if persistent =&gt; cwd.to_path_buf(),</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            None =&gt; return,</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    session.workspace = Some(SessionWorkspace {</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        machine_id: home.clone(),</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        worktree,</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        task_id: workspace</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            .filter(|_| !persistent)</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            .and_then(|ws| ws.work_id.clone()),</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>        unavailable: missing.then(|| MISSING.into()),</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    });</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    if missing &amp;&amp; super::is_running(session.state) {</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>        session</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            .status_line</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>            .get_or_insert_with(|| &quot;running&quot;.into())</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            .push_str(&quot; · checkout missing&quot;);</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>}</td></tr>
+</tbody></table></div></div>
+    
+  </div>
+</div>
 
-// summary_query (loopflow-storage/src/sqlite/sessions.rs)
-WITH page AS MATERIALIZED ({page}),
-     placed AS MATERIALIZED (
-         SELECT a.*, {workspace} AS workspace_id FROM page a
-     )
-SELECT ..., ws.id, ws.path, ws.work_id
-FROM placed a
-...
-LEFT JOIN workspaces ws ON ws.id = a.workspace_id
 
-// ops/session.rs — card() deleted; listed() resolves workspace synchronously
-pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {
-    ...
-    let home = store.sqlite.saved_local_machine()?.id;
-    workspace::apply(&amp;home, &amp;mut session, summary.workspace.as_ref(), &amp;mut cache);
-    turns::read(&amp;store.sqlite, std::slice::from_mut(&amp;mut session))?;
-    Ok(Some(session))
-}</code></pre>
+  <h3>Biggest remaining area mismatch (separate outcome): <code>SessionWorkspace</code> wire coupling</h3>
+  <p>With recorded-Session resolution unified, the sharpest conceptual mismatch left in this area is on the wire DTO itself: <code>SessionWorkspace</code> bundles SSH Machine verification (<code>machine_id</code>) and an unused <code>task_id</code> inside an optional checkout struct while omitting <code>workspace_id</code>. Because <code>workspace</code> is <code>None</code> for standalone non-Git Sessions, remote <code>lf --machine &lt;remote&gt; session resume --prepare</code> rejects them as belonging to the wrong Machine.</p>
+
+  <div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+      <p><strong>Today at <code>dbff8beff</code>:</strong> <code>ssh.rs</code> verifies Machine identity through <code>record.workspace.machine_id</code>, so <code>workspace: None</code> fails remote prepare.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session/workspace.rs</span><span class="lf-codeblock-range">:14-20</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>pub struct SessionWorkspace {</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    pub machine_id: MachineId,</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    pub worktree: PathBuf,</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    pub task_id: Option&lt;TaskId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    pub unavailable: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>}</td></tr>
+</tbody></table></div></div>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/ssh.rs</span><span class="lf-codeblock-range">:374-414</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>fn viewed_remotely(</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>    mut record: SessionRecord,</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    target: &amp;Machine,</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>    forward_agent: bool,</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>) -&gt; anyhow::Result&lt;SessionRecord&gt; {</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>    anyhow::ensure!(</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>        record</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>            .workspace</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            .is_some_and(|workspace| workspace.machine_id == target.id),</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>        &quot;Session reply does not belong to the addressed Machine&quot;</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    if !record.open_argv.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>        let script = build_preamble(</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>            &amp;record.open_argv,</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>            &amp;[</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>                (EXPECTED_MACHINE_ID_ENV, target.id.as_str()),</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>                (loopflow_execution::transport::STREAM_ENV, &quot;1&quot;),</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>            ],</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>        record.open_argv = ssh_argv(&amp;target.route, forward_agent, &amp;script)?;</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>    Ok(record)</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td></td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>/// A Session `target` prepared, opened here by `lf open --here`, which this</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>/// Machine&#39;s server attaches where it runs.</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>pub(super) fn prepared_remotely(</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    record: SessionRecord,</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>    target: &amp;Machine,</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>) -&gt; anyhow::Result&lt;SessionRecord&gt; {</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>    anyhow::ensure!(</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>        record</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>            .workspace</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>            .is_some_and(|workspace| workspace.machine_id == target.id),</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>        &quot;Session reply does not belong to the addressed Machine&quot;</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>    let mut value = serde_json::to_value(record)?;</td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>    localize_remote_session(&amp;mut value, target, None)?;</td></tr>
+<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>    Ok(serde_json::from_value(value)?)</td></tr>
+</tbody></table></div></div>
+    
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+      <p><strong>Recommended direction (separate Task / next protocol bump):</strong> move <code>machine_id</code> onto the Session reply or transport envelope, carry <code>workspace_id: Option&lt;WorkspaceId&gt;</code> when a CLI JSON caller needs to join <code>SessionRecord</code> to <code>workspaces</code>, and retire unused <code>SessionWorkspace.task_id</code> (or fold CLI JSON onto <code>contract::Session</code>).</p>
     
   </div>
 </div>
@@ -1326,33 +1473,33 @@ pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;S
     <tbody>
       <tr>
         <td><code>WorkspaceResolver</code> &amp; <code>Store::task_checkout_paths</code></td>
-        <td><strong>Delete</strong></td>
-        <td>Duplicate membership rule and async wrapper whose sole caller is <code>ops/session/workspace.rs</code>.</td>
+        <td><strong>Deleted</strong></td>
+        <td>Duplicate membership rule and async wrapper whose sole caller was <code>ops/session/workspace.rs</code>.</td>
       </tr>
       <tr>
         <td><code>"Task checkout is unavailable"</code> branch</td>
-        <td><strong>Delete</strong></td>
+        <td><strong>Deleted</strong></td>
         <td>Artifact of guessing ownership when <code>git::worktree_root</code> failed on an existing directory; replaced by authoritative <code>workspaces</code> membership + <code>!observe::is_dir(cwd)</code>.</td>
       </tr>
       <tr>
         <td><code>ops::session::card</code></td>
-        <td><strong>Delete (collapse into <code>listed</code>)</strong></td>
-        <td>Changed from plan's <em>survives</em>. Existed only to isolate async <code>workspace::associate</code> from sync <code>listed</code>. Collapsing removes <code>runtime::block_on</code> in <code>screens::session_card</code> and fixes missing-checkout parity in <code>lf task status</code> and <code>TaskDetail.current_session</code>.</td>
+        <td><strong>Deleted (collapsed into <code>listed</code>)</strong></td>
+        <td>Existed only to isolate async <code>workspace::associate</code> from sync <code>listed</code>. Deleting it removed <code>runtime::block_on</code> in <code>screens::session_card</code> and fixed missing-checkout parity in <code>lf task status</code> and <code>TaskDetail.current_session</code>.</td>
       </tr>
       <tr>
         <td><code>SessionSummaryWorkspace</code></td>
-        <td><strong>Survives (replaces <code>SessionSummary.workspace_id</code>)</strong></td>
+        <td><strong>Added (replaces <code>SessionSummary.workspace_id</code>)</strong></td>
         <td>Carries <code>{ id, path, work_id }</code> from the single atomic <code>summary_query</code> snapshot; eliminates a second DB read and TOCTOU gap.</td>
       </tr>
       <tr>
         <td><code>address::worktree_root_with</code></td>
-        <td><strong>Add (shared helper)</strong></td>
-        <td>Prevents duplicating the <code>.git/HEAD</code> / <code>gitdir:</code> and <code>!dir.starts_with(root.join(".git"))</code> rules between <code>address::worktree_root</code> and <code>observe</code>.</td>
+        <td><strong>Added (shared helper)</strong></td>
+        <td>Shares <code>.git/HEAD</code>, <code>gitdir:</code>, and <code>!dir.starts_with(root.join(".git"))</code> rules between <code>address::worktree_root</code> and <code>observe</code>.</td>
       </tr>
       <tr>
         <td><code>SessionWorkspace</code></td>
         <td><strong>Survives unchanged (this work)</strong></td>
-        <td>Wire DTO shared by CLI JSON, <code>ssh.rs</code>, and Swift mirrors; keeping its shape avoids a protocol revision bump (60 → 61) for zero new wire consumers. Deeper wire cleanup is tracked separately below.</td>
+        <td>Wire DTO shared by CLI JSON, <code>ssh.rs</code>, and Swift mirrors; keeping its shape avoids a protocol bump for zero new wire consumers. Deeper cleanup is deferred to <code>f1</code>.</td>
       </tr>
       <tr>
         <td><code>SqliteStore::task_checkout_paths</code></td>
@@ -1366,83 +1513,88 @@ pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;S
 <section>
   <h2>Findings &amp; open questions</h2>
 
-  <h3>Applied directly to <code>.lf/scratch/plan.md</code> (this work)</h3>
-
-  <ol>
-    <li>
-      <strong>Collapse <code>ops::session::card</code> into <code>ops::session::listed</code> — <em>this work (negative cost: deletes a split function and <code>block_on</code>)</em>.</strong>
-      <p>Once <code>summary.workspace</code> is on <code>SessionSummary</code>, keeping <code>listed</code> without workspace association forces <code>card</code> to duplicate <code>listed</code> and leaves <code>lf task status</code> (<code>waves.rs:1357</code>, which promises <em>"as <code>lf session list</code> reads it"</em>) and <code>TaskDetail.current_session</code> without <code>workspace</code> or <code> · checkout missing</code>. Collapsing <code>card</code> into <code>listed</code> gives every non-raw Session read one consistent projection.</p>
-    </li>
-    <li>
-      <strong>Materialize <code>session_workspace_sql</code> once per page row in <code>summary_query</code> — <em>this work (trivial: 3 lines SQL + query plan guard)</em>.</strong>
-      <p>The initial plan wrote <code>LEFT JOIN workspaces ws ON ws.id = a.workspace_id</code>, but <code>page</code> (<code>SUMMARY_SELECT</code>) has no <code>workspace_id</code> column. Evaluating <code>session_workspace_sql("a")</code> in a <code>placed AS MATERIALIZED</code> CTE after <code>page AS MATERIALIZED ({page})</code> ensures the recursive ancestor walk runs strictly once per limited page row and feeds a PK seek (<code>sqlite_autoindex_workspaces_1</code>).</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:686-729</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="686"><td class="lf-ln lf-ln-single">686</td><td>    let order = if by_id { &quot;a.id&quot; } else { &quot;a.title,a.id&quot; };</td></tr>
-<tr class="lf-code-row" data-line="687"><td class="lf-ln lf-ln-single">687</td><td>    // A Graph is the Graph process above the step that captured the current input.</td></tr>
-<tr class="lf-code-row" data-line="688"><td class="lf-ln lf-ln-single">688</td><td>    format!(&quot;WITH page AS MATERIALIZED ({page})</td></tr>
-<tr class="lf-code-row" data-line="689"><td class="lf-ln lf-ln-single">689</td><td>        SELECT a.id,captured.receipt_key,a.title,a.title_source,a.completed_at,a.interactive,</td></tr>
-<tr class="lf-code-row" data-line="690"><td class="lf-ln lf-ln-single">690</td><td>        a.task_id,a.wave_id,gs.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,</td></tr>
-<tr class="lf-code-row" data-line="691"><td class="lf-ln lf-ln-single">691</td><td>        gs.node,gs.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,</td></tr>
-<tr class="lf-code-row" data-line="692"><td class="lf-ln lf-ln-single">692</td><td>        COALESCE(gs.started_at,g.started_at),</td></tr>
-<tr class="lf-code-row" data-line="693"><td class="lf-ln lf-ln-single">693</td><td>        (gs.seq=(SELECT MAX(later.seq) FROM run_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),</td></tr>
-<tr class="lf-code-row" data-line="694"><td class="lf-ln lf-ln-single">694</td><td>        w.slug,</td></tr>
-<tr class="lf-code-row" data-line="695"><td class="lf-ln lf-ln-single">695</td><td>        COALESCE(captured.independent=1,0),</td></tr>
-<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>        {scope},</td></tr>
-<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>        {available},</td></tr>
-<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>        COALESCE(({task_state}) IN (&#39;done&#39;,&#39;abandoned&#39;),0),</td></tr>
-<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>        (SELECT act.program_status FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,</td></tr>
-<tr class="lf-code-row" data-line="700"><td class="lf-ln lf-ln-single">700</td><td>        (SELECT act.preview FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id</td></tr>
-<tr class="lf-code-row" data-line="701"><td class="lf-ln lf-ln-single">701</td><td>         AND json_extract(act.preview,&#39;$.provider_thread&#39;)=a.provider_thread</td></tr>
-<tr class="lf-code-row" data-line="702"><td class="lf-ln lf-ln-single">702</td><td>         AND act.attachment_token=a.attachment_token AND a.attached_lf_process_id IS NOT NULL AND a.completed_at IS NULL),</td></tr>
-<tr class="lf-code-row" data-line="703"><td class="lf-ln lf-ln-single">703</td><td>        {unviewed},</td></tr>
-<tr class="lf-code-row" data-line="704"><td class="lf-ln lf-ln-single">704</td><td>        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=a.provider AND pin.provider_session_id=a.provider_thread),</td></tr>
-<tr class="lf-code-row" data-line="705"><td class="lf-ln lf-ln-single">705</td><td>        COALESCE(captured.provider_thread IS NOT NULL,0),</td></tr>
-<tr class="lf-code-row" data-line="706"><td class="lf-ln lf-ln-single">706</td><td>        EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),</td></tr>
-<tr class="lf-code-row" data-line="707"><td class="lf-ln lf-ln-single">707</td><td>        g.pid,g.os_started_at,g.exit_code,g.error,a.agent_ended_at IS NOT NULL,</td></tr>
-<tr class="lf-code-row" data-line="708"><td class="lf-ln lf-ln-single">708</td><td>        a.agent_ended_at,a.agent_exit_code,</td></tr>
-<tr class="lf-code-row" data-line="709"><td class="lf-ln lf-ln-single">709</td><td>        a.starts_since_turn,a.last_started_at,a.start_failure,</td></tr>
-<tr class="lf-code-row" data-line="710"><td class="lf-ln lf-ln-single">710</td><td>        {here},</td></tr>
-<tr class="lf-code-row" data-line="711"><td class="lf-ln lf-ln-single">711</td><td>        a.agent_pid IS NULL AND a.agent_ended_at IS NULL</td></tr>
-<tr class="lf-code-row" data-line="712"><td class="lf-ln lf-ln-single">712</td><td>         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),</td></tr>
-<tr class="lf-code-row" data-line="713"><td class="lf-ln lf-ln-single">713</td><td>        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,</td></tr>
-<tr class="lf-code-row" data-line="714"><td class="lf-ln lf-ln-single">714</td><td>        {attended},a.idle_stopped_at,{workspace}</td></tr>
-<tr class="lf-code-row" data-line="715"><td class="lf-ln lf-ln-single">715</td><td>        FROM page a</td></tr>
-<tr class="lf-code-row" data-line="716"><td class="lf-ln lf-ln-single">716</td><td>        LEFT JOIN session_inputs captured ON captured.seq=a.current_capture</td></tr>
-<tr class="lf-code-row" data-line="717"><td class="lf-ln lf-ln-single">717</td><td>        LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id</td></tr>
-<tr class="lf-code-row" data-line="718"><td class="lf-ln lf-ln-single">718</td><td>        LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id</td></tr>
-<tr class="lf-code-row" data-line="719"><td class="lf-ln lf-ln-single">719</td><td>        LEFT JOIN wave_addresses w ON w.id=a.wave_id</td></tr>
-<tr class="lf-code-row" data-line="720"><td class="lf-ln lf-ln-single">720</td><td>        LEFT JOIN tasks t ON t.id=a.task_id</td></tr>
-<tr class="lf-code-row" data-line="721"><td class="lf-ln lf-ln-single">721</td><td>        ORDER BY {order}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="722"><td class="lf-ln lf-ln-single">722</td><td>        workspace = session_workspace_sql(&quot;a&quot;),</td></tr>
-<tr class="lf-code-row" data-line="723"><td class="lf-ln lf-ln-single">723</td><td>        scope = primary_scope_sql(&quot;a&quot;),</td></tr>
-<tr class="lf-code-row" data-line="724"><td class="lf-ln lf-ln-single">724</td><td>        unviewed = unviewed_sql(&quot;a&quot;),</td></tr>
-<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>        task_state = super::durable::task_state_sql(&quot;t&quot;),</td></tr>
-<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>        here = super::session_recovery::task_checked_out_here_sql(&quot;t.id&quot;),</td></tr>
-<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>        attended = super::session_recovery::attended_task_conversation_sql(&quot;a&quot;, &quot;t&quot;))</td></tr>
-<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td></td></tr>
+  <h3>Committed in <code>dbff8beff</code> (no further action in this Task)</h3>
+  <ul>
+    <li><strong>Direct <code>LEFT JOIN</code> without a second materialized CTE:</strong> simpler than the pre-implementation <code>placed AS MATERIALIZED</code> sketch, while <code>query_plans.rs</code> proves SQLite still executes one ancestor lookup and one PK seek per page row.</li>
+    <li><strong><code>ops::session::card</code> collapsed into <code>listed</code>:</strong> verified in <code>session_cli_tests.rs</code> (<code>lf task status</code> prints <code>Conversation: running · checkout missing</code>) and <code>screens::session_card</code>.</li>
+    <li><strong>Shared <code>address::worktree_root_with</code>:</strong> keeps <code>.git/</code> exclusion and avoids caching <code>EISDIR</code> errors in <code>observe::file_bytes</code>.</li>
+  </ul>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:908-996</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -908,20 +908,20 @@ pub async fn list(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="908" data-line="908"><td class="lf-ln lf-ln-old">908</td><td class="lf-ln lf-ln-new">908</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="909" data-line="909"><td class="lf-ln lf-ln-old">909</td><td class="lf-ln lf-ln-new">909</td><td class="lf-sign"> </td><td>    let now = time::OffsetDateTime::now_utc().unix_timestamp();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="910" data-line="910"><td class="lf-ln lf-ln-old">910</td><td class="lf-ln lf-ln-new">910</td><td class="lf-sign"> </td><td>    let mut sessions = Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="911"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">911</td><td class="lf-sign">+</td><td>    let home = store.sqlite.saved_local_machine()?.id;</td></tr>
+<tr class="lf-add lf-code-row" data-line="912"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">912</td><td class="lf-sign">+</td><td>    let mut roots = Default::default();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="911" data-line="913"><td class="lf-ln lf-ln-old">911</td><td class="lf-ln lf-ln-new">913</td><td class="lf-sign"> </td><td>    for mut summary in store.session_summaries(&amp;selection, now).await? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="912" data-line="914"><td class="lf-ln lf-ln-old">912</td><td class="lf-ln lf-ln-new">914</td><td class="lf-sign"> </td><td>        switch::project_pending_agent(&amp;store.sqlite, &amp;mut summary)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="913" data-line="915"><td class="lf-ln lf-ln-old">913</td><td class="lf-ln lf-ln-new">915</td><td class="lf-sign"> </td><td>        if on.as_ref().is_some_and(|agent| !runs_on(agent, &amp;summary)) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="914" data-line="916"><td class="lf-ln lf-ln-old">914</td><td class="lf-ln lf-ln-new">916</td><td class="lf-sign"> </td><td>            continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="915" data-line="917"><td class="lf-ln lf-ln-old">915</td><td class="lf-ln lf-ln-new">917</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="916"><td class="lf-ln lf-ln-old">916</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        sessions.push(summary_surface(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="917"><td class="lf-ln lf-ln-old">917</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &amp;summary,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="918"><td class="lf-ln lf-ln-old">918</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            ending_here(&amp;store.sqlite, &amp;summary, now),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="919"><td class="lf-ln lf-ln-old">919</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="918"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">918</td><td class="lf-sign">+</td><td>        let mut session = summary_surface(&amp;summary, ending_here(&amp;store.sqlite, &amp;summary, now));</td></tr>
+<tr class="lf-add lf-code-row" data-line="919"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">919</td><td class="lf-sign">+</td><td>        workspace::associate(&amp;home, &amp;mut session, summary.workspace.as_ref(), &amp;mut roots);</td></tr>
+<tr class="lf-add lf-code-row" data-line="920"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">920</td><td class="lf-sign">+</td><td>        sessions.push(session);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="920" data-line="921"><td class="lf-ln lf-ln-old">920</td><td class="lf-ln lf-ln-new">921</td><td class="lf-sign"> </td><td>        if sessions.len() == filter.limit {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="921" data-line="922"><td class="lf-ln lf-ln-old">921</td><td class="lf-ln lf-ln-new">922</td><td class="lf-sign"> </td><td>            break;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="922" data-line="923"><td class="lf-ln lf-ln-old">922</td><td class="lf-ln lf-ln-new">923</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="923" data-line="924"><td class="lf-ln lf-ln-old">923</td><td class="lf-ln lf-ln-new">924</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="924"><td class="lf-ln lf-ln-old">924</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    workspace::associate(store, &amp;mut sessions).await?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="925" data-line="925"><td class="lf-ln lf-ln-old">925</td><td class="lf-ln lf-ln-new">925</td><td class="lf-sign"> </td><td>    turns::read(&amp;store.sqlite, &amp;mut sessions)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="926" data-line="926"><td class="lf-ln lf-ln-old">926</td><td class="lf-ln lf-ln-new">926</td><td class="lf-sign"> </td><td>    if lists_raw(filter) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="927" data-line="927"><td class="lf-ln lf-ln-old">927</td><td class="lf-ln lf-ln-new">927</td><td class="lf-sign"> </td><td>        let subtree = match (&amp;filter.work, &amp;filter.wave) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -981,19 +981,16 @@ pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="981" data-line="981"><td class="lf-ln lf-ln-old">981</td><td class="lf-ln lf-ln-new">981</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="982" data-line="982"><td class="lf-ln lf-ln-old">982</td><td class="lf-ln lf-ln-new">982</td><td class="lf-sign"> </td><td>    switch::project_pending_agent(&amp;store.sqlite, &amp;mut summary)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="983" data-line="983"><td class="lf-ln lf-ln-old">983</td><td class="lf-ln lf-ln-new">983</td><td class="lf-sign"> </td><td>    let mut session = summary_surface(&amp;summary, ending_here(&amp;store.sqlite, &amp;summary, now));</td></tr>
+<tr class="lf-add lf-code-row" data-line="984"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">984</td><td class="lf-sign">+</td><td>    workspace::associate(</td></tr>
+<tr class="lf-add lf-code-row" data-line="985"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">985</td><td class="lf-sign">+</td><td>        &amp;store.sqlite.saved_local_machine()?.id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="986"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">986</td><td class="lf-sign">+</td><td>        &amp;mut session,</td></tr>
+<tr class="lf-add lf-code-row" data-line="987"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">987</td><td class="lf-sign">+</td><td>        summary.workspace.as_ref(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="988"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">988</td><td class="lf-sign">+</td><td>        &amp;mut Default::default(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="989"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">989</td><td class="lf-sign">+</td><td>    );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="984" data-line="990"><td class="lf-ln lf-ln-old">984</td><td class="lf-ln lf-ln-new">990</td><td class="lf-sign"> </td><td>    turns::read(&amp;store.sqlite, std::slice::from_mut(&amp;mut session))?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="985" data-line="991"><td class="lf-ln lf-ln-old">985</td><td class="lf-ln lf-ln-new">991</td><td class="lf-sign"> </td><td>    Ok(Some(session))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="986" data-line="992"><td class="lf-ln lf-ln-old">986</td><td class="lf-ln lf-ln-new">992</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="987" data-line="993"><td class="lf-ln lf-ln-old">987</td><td class="lf-ln lf-ln-new">993</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="988"><td class="lf-ln lf-ln-old">988</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Resolve checkout ownership once for a single card, as list does for a page.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="989"><td class="lf-ln lf-ln-old">989</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub async fn card(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;SessionRecord&gt;&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="990"><td class="lf-ln lf-ln-old">990</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut session = listed(store, id)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="991"><td class="lf-ln lf-ln-old">991</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if let Some(record) = session.as_mut().filter(|record| !record.raw) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="992"><td class="lf-ln lf-ln-old">992</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        workspace::associate(store, std::slice::from_mut(record)).await?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="993"><td class="lf-ln lf-ln-old">993</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="994"><td class="lf-ln lf-ln-old">994</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(session)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="995"><td class="lf-ln lf-ln-old">995</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="996"><td class="lf-ln lf-ln-old">996</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="997" data-line="994"><td class="lf-ln lf-ln-old">997</td><td class="lf-ln lf-ln-new">994</td><td class="lf-sign"> </td><td>/// Whether `session` uses the `--on` harness, and its model when one is named.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="998" data-line="995"><td class="lf-ln lf-ln-old">998</td><td class="lf-ln lf-ln-new">995</td><td class="lf-sign"> </td><td>fn runs_on(on: &amp;crate::config::Agent, session: &amp;crate::session::SessionSummary) -&gt; bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="999" data-line="996"><td class="lf-ln lf-ln-old">999</td><td class="lf-ln lf-ln-new">996</td><td class="lf-sign"> </td><td>    session.provider.as_deref() == Some(on.harness.as_str())</td></tr>
 </tbody></table></div></div>
-    </li>
-    <li>
-      <strong>Share <code>address::worktree_root</code>'s <code>.git/</code> exclusion and avoid opening <code>.git</code> directories as files — <em>this work (trivial: ~15 lines)</em>.</strong>
-      <p>Re-implementing <code>.git/HEAD</code> / <code>gitdir:</code> detection inline in <code>workspace.rs</code> risked dropping the <code>!dir.starts_with(root.join(".git"))</code> guard (so a Session in <code>/repo/.git/refs</code> would falsely match <code>/repo</code>) and calling <code>observe::file_bytes</code> on a <code>.git</code> directory (caching <code>EISDIR</code> failures). Extracting <code>address::worktree_root_with</code> and checking <code>observe::try_file_type</code> first keeps one rule and clean cache entries.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow-storage/src/address.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/address.rs</span><span class="lf-codeblock-range">:37-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td></td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>/// The Git worktree holding `dir`: its nearest ancestor, `dir` included, with</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>/// a Git directory or a `.git` file naming one (a linked worktree or</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>/// submodule). `None` when no ancestor is one, or `dir` is inside `.git`.</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>/// Walks `dir` as spelled; canonicalize first for the resolved root.</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>pub fn worktree_root(dir: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    let root = dir.ancestors().find(|dir| {</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        let marker = dir.join(&quot;.git&quot;);</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        marker.join(&quot;HEAD&quot;).is_file()</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            || std::fs::read(&amp;marker).is_ok_and(|bytes| bytes.starts_with(b&quot;gitdir:&quot;))</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    })?;</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    (!dir.starts_with(root.join(&quot;.git&quot;))).then(|| root.to_path_buf())</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>}</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/address.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/address.rs</span><span class="lf-codeblock-range">:40-56</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -40,11 +40,15 @@ impl fmt::Display for CanonicalRepo {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="40"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>/// submodule). `None` when no ancestor is one, or `dir` is inside `.git`.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="41"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>/// Walks `dir` as spelled; canonicalize first for the resolved root.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="42"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign"> </td><td>pub fn worktree_root(dir: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="43"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let root = dir.ancestors().find(|dir| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="44"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let marker = dir.join(&quot;.git&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>    worktree_root_with(dir, |marker| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="44"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign"> </td><td>        marker.join(&quot;HEAD&quot;).is_file()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            || std::fs::read(&amp;marker).is_ok_and(|bytes| bytes.starts_with(b&quot;gitdir:&quot;))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="47"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    })?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>            || std::fs::read(marker).is_ok_and(|bytes| bytes.starts_with(b&quot;gitdir:&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>/// Served reads supply an observed check for each candidate Git marker.</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>pub fn worktree_root_with(dir: &amp;Path, is_git: impl Fn(&amp;Path) -&gt; bool) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>    let root = dir.ancestors().find(|dir| is_git(&amp;dir.join(&quot;.git&quot;)))?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="52"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>    (!dir.starts_with(root.join(&quot;.git&quot;))).then(|| root.to_path_buf())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="53"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="54"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
-    </li>
-  </ol>
 
   <h3>Deferred to <code>ship-review</code> (separate outcomes &amp; notes)</h3>
 
@@ -1452,8 +1604,8 @@ pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;S
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><strong>Separate outcome · medium cost (protocol 60 → 61, Swift mirrors, <code>server_schema.json</code> + DTO fixtures, upgrade note).</strong></p>
-    <p>Auditing every reader of <code>SessionWorkspace</code> across Rust and Swift shows: <code>worktree</code> and <code>unavailable</code> serve CLI display/status; <code>task_id</code> has zero production readers in Rust or Swift (Desktop/Mobile read <code>SessionStatus.workspace_id</code>, never <code>SessionRecord.workspace</code>); <code>workspace_id</code> is absent from CLI JSON; and <code>machine_id</code> is read only by <code>ssh.rs</code> to verify remote prepare replies. Because <code>machine_id</code> sits inside <code>Option&lt;SessionWorkspace&gt;</code>, any standalone non-Git Session (<code>workspace: None</code>) fails <code>lf --machine &lt;remote&gt; session resume --prepare</code> with <em>"Session reply does not belong to the addressed Machine"</em>.</p>
+    <p><strong>Separate outcome · medium cost (protocol bump, Swift mirrors, <code>server_schema.json</code> + DTO fixtures, upgrade note).</strong></p>
+    <p><code>worktree</code> and <code>unavailable</code> serve CLI display/status; <code>task_id</code> has zero production readers in Rust or Swift (Desktop/Mobile read <code>SessionStatus.workspace_id</code>); <code>workspace_id</code> is absent from CLI JSON; and <code>machine_id</code> is read only by <code>ssh.rs</code>. Because <code>machine_id</code> sits inside <code>Option&lt;SessionWorkspace&gt;</code>, a standalone non-Git Session (<code>workspace: None</code>) fails <code>lf --machine &lt;remote&gt; session resume --prepare</code> with <em>"Session reply does not belong to the addressed Machine"</em>.</p>
     <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/ssh.rs</span><span class="lf-codeblock-range">:371-410</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>}</td></tr>
 <tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td></td></tr>
@@ -1512,7 +1664,7 @@ pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;S
   </div>
   <div class="lf-decision-body">
     <p><strong>Separate outcome · small cost (1–2 files + attribution audit).</strong></p>
-    <p><code>checkout_owner_in</code> (used by <code>starting_task_in</code>, <code>work_route.rs</code>, and <code>turns::raw</code>) still resolves Task ownership via <code>address::worktree_root</code> + exact root equality (<code>workspaces_live_root</code>) + dead <code>ORDER BY c.work_id LIMIT 1</code> tie-breaking. Holding this tension open: nested-repo isolation may be deliberate for new-Work attribution (<code>starting_task_in</code>), whereas <code>turns::raw</code> appears in the same <code>lf session ls</code> output as managed Sessions and uses a different rule.</p>
+    <p><code>checkout_owner_in</code> (used by <code>starting_task_in</code>, <code>work_route.rs</code>, and <code>turns::raw</code>) still resolves Task ownership via <code>address::worktree_root</code> + exact root equality (<code>workspaces_live_root</code>) + dead <code>ORDER BY c.work_id LIMIT 1</code> tie-breaking. Holding this tension open: nested-repo isolation may be deliberate for new-Work attribution (<code>starting_task_in</code>), whereas <code>turns::raw</code> appears in the same <code>lf session ls</code> output as recorded Sessions under a different rule.</p>
     <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_work.rs</span><span class="lf-codeblock-range">:91-127</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>            AND (?3 IS NULL OR c.repo_id=?3) AND rtrim(c.path,&#39;/&#39;)=rtrim({root},&#39;/&#39;) ORDER BY c.work_id LIMIT 1)&quot;</td></tr>
 <tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    )</td></tr>
@@ -1563,13 +1715,13 @@ pub fn listed(store: &amp;SharedStore, id: &amp;str) -&gt; Result&lt;Option&lt;S
 
   <p><strong>Notes (reversible / speculative, no action needed):</strong></p>
   <ul>
-    <li><em>Persistent primary inside a live Workspace:</em> if a <code>repository</code> or <code>wave</code> primary's <code>cwd</code> sits inside a live <code>workspaces</code> row, <code>SessionStatus.workspace_id</code> reports that Workspace while <code>SessionWorkspace.task_id</code> stays <code>None</code> (matching <code>SessionSummary::member_task()</code>). Explicitly tested in Pass 1.</li>
-    <li><em>Missing subdirectory inside an existing live Workspace:</em> setting <code>worktree = cwd</code> (rather than <code>ws.path</code>) avoids claiming an existing Workspace root is missing on disk when only a subdirectory vanished. Reversible one-line swap (recorded in <code>.lf/scratch/questions.md</code> #2).</li>
+    <li><em>Persistent primary inside a live Workspace:</em> if a <code>repository</code> or <code>wave</code> primary's <code>cwd</code> sits inside a live <code>workspaces</code> row, <code>SessionStatus.workspace_id</code> reports that Workspace while <code>SessionWorkspace.task_id</code> stays <code>None</code> (matching <code>SessionSummary::member_task()</code>). Covered in <code>cards_and_machine_follow_the_same_live_workspace</code>.</li>
+    <li><em>Missing subdirectory inside an existing live Workspace:</em> setting <code>worktree = cwd</code> (rather than <code>ws.path</code>) reports the exact directory missing on disk without falsely claiming an existing Workspace root vanished. Reversible one-line swap (<code>.lf/scratch/questions.md</code> #2).</li>
     <li><em>Pre-PR-#2426 symlink <code>cwd</code> Sessions:</em> Sessions admitted before <code>6deb2419a</code> with uncanonicalized symlink paths get <code>summary.workspace = None</code> (matching <code>SessionStatus.workspace_id = None</code>) until restarted or relocated; on disk they still display canonical <code>worktree</code> via <code>observed_worktree_root</code>. Managed <code>~/.lf/workspaces/</code> checkouts are unaffected.</li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f1ee7e"},"steer":{"kind":"work","work_id":"f1ee7eef-a370-86db-b3a6-06636c667700"},"operations":[],"images":[],"base":"6845ddf3aee5caafe250ee62ac59896af72e24eb","head":"6845ddf3a","path":".lf/scratch/concept-review.html","build_id":"97572318b765032e","controls":[{"kind":"choice","id":"f1","label":"SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id","reference":"`.lf/scratch/concept-review.html` § SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Remaining second checkout-owner rule in SqliteStore::task_checkout_owner","reference":"`.lf/scratch/concept-review.html` § Remaining second checkout-owner rule in SqliteStore::task_checkout_owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":59,"min_revision":59}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"f1ee7e"},"steer":{"kind":"work","work_id":"f1ee7eef-a370-86db-b3a6-06636c667700"},"operations":[],"images":[],"base":"6845ddf3aee5caafe250ee62ac59896af72e24eb","head":"dbff8beff","path":".lf/scratch/concept-review.html","build_id":"795980179f3fa93d","controls":[{"kind":"choice","id":"f1","label":"SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id","reference":"`.lf/scratch/concept-review.html` § SessionWorkspace packs SSH machine_id, unused task_id, and omits workspace_id: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Remaining second checkout-owner rule in SqliteStore::task_checkout_owner","reference":"`.lf/scratch/concept-review.html` § Remaining second checkout-owner rule in SqliteStore::task_checkout_owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":60,"min_revision":60}}</script>
 <script>
 (function () {
   "use strict";

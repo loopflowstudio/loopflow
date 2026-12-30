@@ -2,10 +2,23 @@ import Foundation
 
 public struct RegistryQueryError: StructuredError, Sendable {
     public let failure: FailureText
+    public let loss: LinkLoss?
 
-    public init(_ sentence: String, machine: String? = nil) { failure = .sentence(sentence, machine: machine) }
-    public init(machine: String) { failure = .machine(machine) }
-    public init(failure: FailureText) { self.failure = failure }
+    public init(_ sentence: String, machine: String? = nil) {
+        self.init(failure: .sentence(sentence, machine: machine))
+    }
+
+    public init(machine: String) { self.init(failure: .machine(machine)) }
+
+    public init(failure: FailureText) {
+        self.failure = failure
+        loss = nil
+    }
+
+    public init(lost loss: LinkLoss, machine: String? = nil) {
+        failure = .sentence(loss.sentence, machine: machine)
+        self.loss = loss
+    }
 
     public var message: String { failure.line }
 }

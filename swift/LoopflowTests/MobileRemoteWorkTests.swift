@@ -374,7 +374,7 @@ private final class UnixTerminalCarrier: TerminalCarrier {
                     repeat {
                         let count = Darwin.read(fd, &chunk, chunk.count)
                         if count < 0 && errno == EINTR { continue }
-                        guard count > 0 else { throw RegistryQueryError(ServerLink.disconnected) }
+                        guard count > 0 else { throw RegistryQueryError(lost: .disconnected) }
                         if throughNewline && chunk[0] == 10 { return bytes }
                         bytes.append(contentsOf: chunk.prefix(count))
                     } while throughNewline || bytes.isEmpty

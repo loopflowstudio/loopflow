@@ -1203,7 +1203,11 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
 - If a **Session feed** fails, its pane shows the error and **Retry**. Look in
   **Brief** when no Session pane is visible. **Retry** clears the error and
   reopens only that feed. If it fails again, you’ll see the new error. When a
-  feed ends normally, the notice says “feed closed” and has no button.
+  feed ends normally, the notice says “feed closed” and has no button. On a
+  Workspace page, Desktop stops watching Sessions outside that Workspace once
+  read and watches Sessions in that Workspace only while open in a pane, so a
+  dropped feed from another Workspace—or an unopened Session in the
+  switcher—stays off that page’s panes and **Brief**.
 - **Changes**, **Files**, and **Workflow** keep the last content they
   loaded. If a refresh fails, use **Retry** above the content.
 - **Review** keeps a Machine’s pages until it answers again or leaves the

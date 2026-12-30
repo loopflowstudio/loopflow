@@ -26,9 +26,9 @@ extension ViewAddress.Target {
 }
 
 extension WorkTreeProjection {
-    func boundCheckout(_ files: WorkspaceAddress?) -> (files: WorkspaceAddress, owner: WorkId)? {
-        guard let files, let owner = workID(for: files.place) else { return nil }
-        return (files, owner)
+    func boundCheckout(_ files: WorkspaceAddress?) -> WorkspaceAddress? {
+        guard let files, workID(for: files.place) != nil else { return nil }
+        return files
     }
 
     func checkouts(for place: ViewAddress.Place) -> [WorkspaceAddress] {
@@ -36,8 +36,8 @@ extension WorkTreeProjection {
             guard let report = workspace(place), report.value.endedAt == nil else { return [] }
             return [.init(workspace: id, machine: machine)]
         }
-        if let session = session(place), let id = session.value.workspaceId {
-            let checkout = checkouts(for: .workspace(machineId: session.machine, id: id))
+        if let workspace = session(place)?.workspacePlace {
+            let checkout = checkouts(for: workspace)
             if !checkout.isEmpty { return checkout }
         }
         guard let work = workID(for: place) else { return [] }
@@ -61,10 +61,10 @@ struct ChangesScope {
     let machine: String?
     let destination: Destination
 
-    init(_ choices: [WorkspaceAddress], requested: String?) {
+    init(_ choices: [WorkspaceAddress], requested: String?, preferred: String? = nil) {
         let groups = Dictionary(grouping: choices, by: \.machine)
         machines = groups.keys.sorted()
-        let selected = requested ?? (machines.count == 1 ? machines.first : nil)
+        let selected = requested ?? (machines.count == 1 ? machines.first : preferred)
         guard let selected, let matches = groups[selected], let first = matches.first else {
             machine = nil
             destination = .chooseMachine

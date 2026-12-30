@@ -138,10 +138,36 @@ enum BareChat {
     Fork,
 }
 
-fn check_bare_codex(chat: BareChat) {
+// A threadless saved request lets lf resume open a chat without adding context hooks.
+fn save_empty_codex_request(repo: &Path, home: &Path) {
     use loopflow_execution::session_record::{
         SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
     };
+    let _environment = support::EnvGuard::with_lf_home(&[], home);
+    let config = loopflow_execution::agent::AgentConfig::new(
+        loopflow_execution::config::Agent::parse("codex").unwrap(),
+    );
+    let mut capture = SessionRecorder::begin_at_with_request(
+        home,
+        SessionCaptureSpec {
+            harness: "codex".into(),
+            model: None,
+            surface: "tui".into(),
+            cwd: repo.into(),
+            repo: None,
+            worktree: Some(repo.into()),
+            skill: None,
+            subjects: vec![],
+            graph: SessionGraphMembership::Independent,
+            work: None,
+        },
+        loopflow_execution::session_record::AgentProcessRequest::from_prepared(&config).unwrap(),
+    )
+    .unwrap();
+    capture.finish("completed").unwrap();
+}
+
+fn check_bare_codex(chat: BareChat) {
     use serde_json::Value;
 
     let repo = TestRepo::new();
@@ -163,30 +189,7 @@ fn check_bare_codex(chat: BareChat) {
         fs::write(home.join("run-hooks"), "").unwrap();
         run(&["-i", "-a", "codex", ":", "First turn"]);
     } else {
-        // A saved input with no conversation context or provider thread.
-        let _environment = support::EnvGuard::with_lf_home(&[], home);
-        let config = loopflow_execution::agent::AgentConfig::new(
-            loopflow_execution::config::Agent::parse("codex").unwrap(),
-        );
-        let mut capture = SessionRecorder::begin_at_with_request(
-            home,
-            SessionCaptureSpec {
-                harness: "codex".into(),
-                model: None,
-                surface: "tui".into(),
-                cwd: repo.path().into(),
-                repo: None,
-                worktree: Some(repo.path().into()),
-                skill: None,
-                subjects: vec![],
-                graph: SessionGraphMembership::Independent,
-                work: None,
-            },
-            loopflow_execution::session_record::AgentProcessRequest::from_prepared(&config)
-                .unwrap(),
-        )
-        .unwrap();
-        capture.finish("completed").unwrap();
+        save_empty_codex_request(repo.path(), home);
         fs::write(home.join("empty-chat"), "").unwrap();
     }
     let database = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
@@ -237,39 +240,37 @@ fn check_bare_codex(chat: BareChat) {
         .iter()
         .filter_map(Value::as_array)
         .filter(|args| args.iter().any(|arg| arg == "--remote"))
+        .map(|args| args.last().unwrap().as_str().unwrap())
         .collect();
     assert_eq!(clients.len(), 2);
-    assert_eq!(clients[1].last().unwrap(), &thread);
-    if hooks {
-        let events = lines("hook-outputs.jsonl");
-        assert_eq!(
-            events.len(),
-            if switch.is_some() { 3 } else { 2 },
-            "{events:?}"
-        );
-        for event in &events {
-            assert_eq!(event["status"], 0, "{event}");
-            let context = event["output"]["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .unwrap();
-            assert!(context.contains("BARE_CODEX_PLAN"), "{event}");
-            assert!(context.contains(&session), "{event}");
-            assert!(event["delivery"].is_string());
+    assert_eq!(clients[1], thread);
+    if !hooks {
+        assert_eq!(clients[0], thread);
+        assert!(!home.join("native-turns.json").exists());
+        return;
+    }
+
+    let events = lines("hook-outputs.jsonl");
+    let mut expected = vec![("startup", clients[0])];
+    if switch.is_some() {
+        assert_ne!(clients[0], thread);
+        expected.push(("startup", thread.as_str()));
+    }
+    expected.push(("resume", thread.as_str()));
+    assert_eq!(events.len(), expected.len(), "{events:?}");
+    for (event, (source, id)) in events.iter().zip(expected) {
+        assert_eq!(event["input"]["source"], source);
+        assert_eq!(event["input"]["session_id"], id);
+        assert_eq!(event["status"], 0, "{event}");
+        let context = event["output"]["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        assert!(context.contains("BARE_CODEX_PLAN"), "{event}");
+        assert!(context.contains(&session), "{event}");
+        assert!(event["delivery"].is_string());
+        if source == "startup" {
+            assert_eq!(event["delivery"], events[0]["delivery"]);
         }
-        assert_eq!(
-            events[0]["input"]["session_id"],
-            *clients[0].last().unwrap()
-        );
-        if switch.is_some() {
-            assert_ne!(events[0]["input"]["session_id"], thread);
-            assert_eq!(events[0]["delivery"], events[1]["delivery"]);
-        }
-        let first = &events[events.len() - 2]["input"];
-        assert_eq!(first["source"], "startup");
-        assert_eq!(first["session_id"], thread);
-        let resumed = &events.last().unwrap()["input"];
-        assert_eq!(resumed["source"], "resume");
-        assert_eq!(resumed["session_id"], thread);
     }
 }
 

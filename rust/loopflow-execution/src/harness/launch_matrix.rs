@@ -559,13 +559,14 @@ fn every_harness_runs_all_four_launch_kinds() {
                         .map(serde_json::from_str)
                         .collect::<Result<_, _>>()?;
                     anyhow::ensure!(!commands.is_empty(), "{row}: provider did not run");
-                    let flag = |name: &str| {
-                        commands.iter().any(|command| {
+                    let command_with = |name: &str| {
+                        commands.iter().find(|command| {
                             command["args"]
                                 .as_array()
                                 .is_some_and(|args| args.iter().any(|arg| arg == name))
                         })
                     };
+                    let flag = |name: &str| command_with(name).is_some();
                     anyhow::ensure!(
                         flag("--chrome") == (harness == HarnessKind::Claude),
                         "{row}: Chrome flag ownership"
@@ -587,13 +588,8 @@ fn every_harness_runs_all_four_launch_kinds() {
                                 flag("--remote") == (mode == Mode::Interactive),
                                 "{row}: Codex's terminal joins its app-server directly"
                             );
-                            let server = commands.iter().find(|command| {
-                                command["args"].as_array().is_some_and(|args| {
-                                    args.iter().any(|arg| arg == "--listen")
-                                })
-                            });
                             anyhow::ensure!(
-                                server.is_some_and(|command| command["delivery"] == true),
+                                command_with("--listen").is_some_and(|command| command["delivery"] == true),
                                 "{row}: Codex hooks need the app-server's launch delivery"
                             );
                             let config_path = home.join("native-config.json");

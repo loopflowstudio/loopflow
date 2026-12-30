@@ -84,12 +84,13 @@ def _client(endpoint: str, home: Path, thread: str) -> None:
         )
         while True:
             rpc = json.loads(_message(stream))
+            turns = []
             if rpc.get("id") == 2:
                 assert "error" not in rpc, rpc
                 assert rpc["result"]["thread"]["id"] == thread
-            turns = rpc["result"]["thread"]["turns"] if rpc.get("id") == 2 else []
-            if rpc.get("id") == 2 and not turns and (home / "empty-chat").exists():
-                return
+                turns = rpc["result"]["thread"]["turns"]
+                if not turns and (home / "empty-chat").exists():
+                    return
             if turns and all(turn["status"] != "inProgress" for turn in turns):
                 _send(
                     stream,
@@ -123,9 +124,10 @@ def _client(endpoint: str, home: Path, thread: str) -> None:
                         assert terminal.readline().strip() == "decline"
                 _send(stream, {"id": rpc["id"], "result": {"decision": "decline"}}, True)
             if rpc.get("method") == "turn/completed":
-                if (home / "new-thread").exists():
-                    method = (home / "new-thread").read_text()
-                    (home / "new-thread").unlink()
+                switch = home / "new-thread"
+                if switch.exists():
+                    method = switch.read_text()
+                    switch.unlink()
                     params = {"threadId": thread} if method == "thread/fork" else {}
                     thread = _request(stream, method, params)["thread"]["id"]
                     _request(stream, "turn/start", {

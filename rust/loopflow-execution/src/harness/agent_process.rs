@@ -411,35 +411,28 @@ pub(crate) fn close_session_agent_process(store: &SqliteStore, session: &str) ->
     let Some((pid, started)) = agent.pid.zip(agent.os_started_at) else {
         return Ok(false);
     };
+    let identity = process_identity_evidence(pid, started);
     if agent.interactive {
-        return Ok(process_identity_evidence(pid, started) == ProcessIdentityEvidence::Dead);
+        return Ok(identity == ProcessIdentityEvidence::Dead);
     }
-    match process_identity_evidence(pid, started) {
-        ProcessIdentityEvidence::Dead => {
-            return confirmed_group_death(pid)
-                .map(|()| true)
-                .map_err(|error| StoreError::InvalidAuthority(error.to_string()));
-        }
+    match identity {
+        ProcessIdentityEvidence::Dead => confirmed_group_death(pid),
         ProcessIdentityEvidence::Unknown => {
             return Err(StoreError::InvalidAuthority(
                 "AgentProcess OS identity is unavailable".into(),
             ))
         }
-        ProcessIdentityEvidence::Live => {}
+        ProcessIdentityEvidence::Live => match validate_worker_close(store, &agent, pid, started) {
+            Ok(()) => close_agent_process(pid, started),
+            // The watchdog can stop the provider during inspection. A lost
+            // connection alone never authorizes a signal.
+            Err(_) if process_identity_evidence(pid, started) == ProcessIdentityEvidence::Dead => {
+                confirmed_group_death(pid)
+            }
+            Err(error) => return Err(error),
+        },
     }
-    if let Err(error) = validate_worker_close(store, &agent, pid, started) {
-        // The last terminal can release the lifeline during inspection.
-        // A lost connection grants no signal authority, but the watchdog
-        // may already have stopped the provider.
-        if process_identity_evidence(pid, started) != ProcessIdentityEvidence::Dead {
-            return Err(error);
-        }
-        return confirmed_group_death(pid)
-            .map(|()| true)
-            .map_err(|error| StoreError::InvalidAuthority(error.to_string()));
-    }
-    close_agent_process(pid, started)
-        .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
+    .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
     Ok(true)
 }
 

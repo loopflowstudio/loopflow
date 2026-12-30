@@ -108,26 +108,7 @@ async fn inspect_agent_threads(endpoint: &str, owned: &HashSet<AgentSessionId>) 
             let id = id
                 .as_str()
                 .ok_or_else(|| anyhow!("loaded thread has no ID"))?;
-            let mut pending = vec![AgentSessionId::from(id)];
-            let mut seen = HashSet::new();
-            loop {
-                let current = pending.pop().ok_or_else(|| {
-                    anyhow!("AgentProcess still serves another conversation; leaving it running")
-                })?;
-                if owned.contains(&current) {
-                    break;
-                }
-                if !seen.insert(current.clone()) {
-                    continue;
-                }
-                let detail =
-                    rpc_request(&mut upstream, "thread/read", json!({"threadId":current})).await?;
-                for field in ["forkedFromId", "parentThreadId"] {
-                    if let Some(parent) = detail["thread"][field].as_str() {
-                        pending.push(parent.into());
-                    }
-                }
-            }
+            verify_thread_owner(&mut upstream, id.into(), owned).await?;
         }
         let next = loaded.get("nextCursor").cloned().unwrap_or(Value::Null);
         if next.is_null() {
@@ -140,6 +121,33 @@ async fn inspect_agent_threads(endpoint: &str, owned: &HashSet<AgentSessionId>) 
     }
     upstream.close(None).await?;
     Ok(())
+}
+
+// A subagent or fork may never have run a SessionStart hook of its own.
+async fn verify_thread_owner(
+    upstream: &mut Upstream,
+    thread: AgentSessionId,
+    owned: &HashSet<AgentSessionId>,
+) -> Result<()> {
+    let mut pending = vec![thread];
+    let mut seen = HashSet::new();
+    while let Some(id) = pending.pop() {
+        if owned.contains(&id) {
+            return Ok(());
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let detail = rpc_request(upstream, "thread/read", json!({"threadId":id})).await?;
+        for field in ["forkedFromId", "parentThreadId"] {
+            if let Some(parent) = detail["thread"][field].as_str() {
+                pending.push(parent.into());
+            }
+        }
+    }
+    Err(anyhow!(
+        "AgentProcess still serves another conversation; leaving it running"
+    ))
 }
 
 async fn initialized(endpoint: &Path, name: &str) -> Result<Upstream> {
@@ -390,7 +398,6 @@ mod tests {
     #[tokio::test]
     async fn close_accepts_previous_threads_forks_and_subagents_but_preserves_foreign_chats() {
         for (id, relation, allowed) in [
-            ("second", json!({}), true),
             ("fork", json!({"forkedFromId":"first"}), true),
             ("child", json!({"parentThreadId":"second"}), true),
             (
@@ -411,19 +418,17 @@ mod tests {
                 assert_eq!(list["method"], "thread/loaded/list");
                 send(
                     &mut socket,
-                    json!({"id":list["id"],"result":{"data":["first",id]}}),
+                    json!({"id":list["id"],"result":{"data":["first","second",id]}}),
                 )
                 .await;
-                if id != "second" {
-                    let read = receive(&mut socket).await;
-                    assert_eq!(read["method"], "thread/read");
-                    assert_eq!(read["params"]["threadId"], id);
-                    send(
-                        &mut socket,
-                        json!({"id":read["id"],"result":{"thread":relation}}),
-                    )
-                    .await;
-                }
+                let read = receive(&mut socket).await;
+                assert_eq!(read["method"], "thread/read");
+                assert_eq!(read["params"]["threadId"], id);
+                send(
+                    &mut socket,
+                    json!({"id":read["id"],"result":{"thread":relation}}),
+                )
+                .await;
                 let _ = socket.next().await;
             });
             let result = super::inspect_agent_threads(

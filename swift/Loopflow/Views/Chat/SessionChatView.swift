@@ -386,8 +386,8 @@ public struct SessionChatView: View {
     }
 
     private var pageCard: ((String) -> ChatPageCard)? {
-        guard let comments = model.review, let read = actions.readPage, let open = actions.openPage else { return nil }
-        return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }
+        guard let read = actions.readPage, let open = actions.openPage else { return nil }
+        return { ChatPageCard(path: $0, comments: model.review, read: read, open: open) }
     }
 
     private func willToggleDisclosure(_ wasExpanded: Bool) {

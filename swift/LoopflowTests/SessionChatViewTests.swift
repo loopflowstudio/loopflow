@@ -1105,14 +1105,16 @@ struct SessionChatViewTests {
             openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
-        let markdown = try view.inspect().find(MarkdownBlocks.self) {
+        let matches = try view.inspect().findAll(MarkdownBlocks.self).filter {
             try $0.actualView().source == replySource
         }
-        for text in markdown.findAll(ViewType.Text.self) {
+        let replyMarkdown = try #require(matches.first, "The reply renders Markdown")
+        for text in replyMarkdown.findAll(ViewType.Text.self) {
             guard let attributed = try? text.attributedString() else { continue }
-            for url in attributed.runs.compactMap(\.link) { try text.environment(\.openURL)(url) }
+            let action = try text.environment(\.openURL)
+            for url in attributed.runs.compactMap(\.link) { action(url) }
         }
-        try markdown.environment(\.openURL)(#require(URL(string: "loopflow-ref://pr?number=0")))
+        try replyMarkdown.environment(\.openURL)(#require(URL(string: "loopflow-ref://pr?number=0")))
         #expect(tasks == ["LOO-12"])
         #expect(links == [
             .file(.init(path: "README.md", host: nil, line: 8, directories: ["swift"])),
@@ -1124,7 +1126,10 @@ struct SessionChatViewTests {
             .work(URL(string: "loopflow://open/task/LOO-1")!),
         ])
         #expect(opened.isEmpty)
-        try markdown.find(ViewType.Button.self).tap()
+        // An icon-only label's title is not always exposed in SwiftUI's view tree.
+        let copyButtons = replyMarkdown.findAll(ViewType.Button.self)
+        let copy = try #require(copyButtons.first, "The reply's code block offers Copy code")
+        try copy.tap()
         #expect(copied == ["cat README.md"])
     }
 

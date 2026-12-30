@@ -145,6 +145,75 @@ struct WorkDesktopNavigationTests {
         #expect(projection.checkouts(for: .session(machineId: machine, id: unbound.id)) == (ended ? [] : [own]))
     }
 
+    @Test func unboundChatOpensAReportedPageWithoutACommentQueue() async throws {
+        try await withLiveFixture(query: CompanionFixture.query()) { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let session = try #require(state.unboundSessions.first)
+            let checkout = try #require(state.works.first?.workspaces.first)
+            let owner = try #require(checkout.workId)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
+            try await transport.setSessionWorkspace(checkout.id, for: session.id, on: machine)
+            try await awaitWorkChange { window.store.projection.session(address.place)?.value.workspaceId == checkout.id }
+
+            let actions = try await sessionActions(window, on: address.place, for: address)
+            let key = window.deck.transcriptKey(for: address, in: window.store.projection)
+            let model = try #require(window.deck.transcripts.store(for: key)?.model)
+            #expect(model.review == nil)
+            let path = ".lf/scratch/design.html"
+            model.apply(.available(CompanionFixture.pageTranscript(path: path)))
+            let (mounted, host) = CompanionFixture.mount(SessionChatView(model: model, actions: actions))
+            defer { mounted.contentView = nil }
+            try await host.pressAX(path)
+            #expect(window.canvas == .work(owner))
+            #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id, path: path))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound: Bool) async throws {
+        try await withFixture { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let work = try #require(state.works.first)
+            let checkout = try #require(work.workspaces.first)
+            let session = try #require(bound ? work.sessions.first : state.unboundSessions.first)
+            let place = ViewAddress.Place.session(machineId: machine, id: session.id)
+            let path = ".lf/scratch/design.html"
+
+            window.navigate(to: .init(place: place, target: .files))
+            window.openLink(.page(path: path, fragment: "topic:7"),
+                            files: .workspace(place: place, machine: machine, workspace: checkout.id))
+            #expect(window.canvas == (bound ? place : .work(work.workId)))
+            #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id,
+                                                          path: path, fragment: "topic:7"))
+            if !bound {
+                window.step(.back)
+                #expect(window.canvas == place)
+                #expect(window.restoringVisit.target == .files)
+            }
+        }
+    }
+
+    @Test func unboundPageWithoutAnOwnerLeavesSessionFilesOpen() async throws {
+        try await withFixture { window, _ in
+            let projection = window.store.projection
+            let session = try #require(projection.unboundSessions.first)
+            let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
+            let checkout = try #require(projection.unboundWorkspaces.first { $0.machine == session.machine })
+            window.navigate(to: .init(place: place, target: .files))
+            let generation = window.navigationGeneration
+            for workspace in [checkout.value.id, nil] {
+                window.openLink(.page(path: ".lf/scratch/design.html", fragment: nil),
+                                files: .workspace(place: place, machine: session.machine, workspace: workspace))
+                #expect(window.notices.current?.text == "Review pages require a bound Workspace.")
+                #expect(window.canvas == place)
+                #expect(window.restoringVisit.target == .files)
+                #expect(window.navigationGeneration == generation)
+            }
+        }
+    }
+
     @Test func crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() async throws {
         let fixture = try WorkFixtureTransport(workCount: 5)
         let local = await fixture.localMachine()

@@ -14,3 +14,6 @@
 
 ## CI repair (8311dd5)
 - The failing Chat test passed locally on Swift 6.2.3. CI used Swift 6.3.3 and reported an unmatched view search at the test declaration. Scope inspection to the reply's Markdown rows and tap the code row's button by type, since the icon-only label's title can be hidden from the inspector.
+
+## CI repair (62c72af)
+- Keep the real paired-reading fixture. Use the feed's refresh acknowledgment to finish setup before measuring traffic from opening New Work and its picker. The same test covers cached and live destinations, reconnect, and a missing paired Machine.

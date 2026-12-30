@@ -260,6 +260,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
 | `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
+| `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `TaskFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
@@ -850,6 +851,59 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 `session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
+
+### Watching Workspace files
+
+Subscribe to `workspace.files.watch` on the Machine hosting a bound Workspace
+to follow working-tree invalidations (`revision`) and scratch page stamps
+(`scratch_files`):
+
+```json
+{
+  "type": "subscribe",
+  "id": "fw-1",
+  "operation": {
+    "kind": "workspace.files.watch",
+    "workspace_id": "ws_00000000000000000000000000000001",
+    "machine": null
+  },
+  "resume": null
+}
+```
+
+If the checkout's filesystem watch is refused (for example, Linux `inotify`
+watch limits or an unreadable subdirectory) or takes longer than two seconds
+to install, the subscription stays open and emits an in-stream `unavailable`
+reading (`body: null`) instead of an unverified live reading followed by a
+terminal error:
+
+```json
+{
+  "type": "reading",
+  "id": "fw-1",
+  "resume": "checkpoint-1",
+  "frame": {
+    "answers": null,
+    "unavailable": "filesystem watch is still starting",
+    "body": null,
+    "work": null,
+    "read_at": null
+  }
+}
+```
+
+Once watching succeeds, the same subscription emits a live reading with
+`unavailable: null` and `body` carrying `checkout`, `revision`, and
+`scratch_files`.
+
+| Situation | What `workspace.files.watch` does |
+|---|---|
+| Missing or unbound Workspace at open | Fails immediately with `not_found` or `invalid` before confirming the subscription. |
+| Watch installation takes longer than 2 s | Confirms the subscription immediately and keeps unrelated Work reads responsive; emits `unavailable: "filesystem watch is still starting"` at 2 s while keeping the watch registered, then promotes to a live reading (or transitions to the OS error) when installation finishes. |
+| Watch installation refused or runtime watch error | Drops the failed watch, emits one `unavailable` reading with the reason (`body: null`), and retries with exponential backoff from 1 s up to 60 s on both direct and relayed subscriptions without duplicate frames or reconnecting the relay. |
+| Live Workspace checkout missing at open or moved aside | Emits a live reading (`unavailable: null`) with `checkout: null`, `revision: null`, and `scratch_files: []`, and checks `<checkout>/.git` once per second (stat-only). When the checkout appears, returns, or is replaced in place, the server reinstalls the watch, emits `checkout` with a new `revision`, and delivers subsequent edits without a planning write. |
+| Workspace ended | Emits `checkout: null` and stops checking the path. |
+| Non-`unavailable` error (such as a store reader-floor mismatch) | Terminates the subscription with `type: "error"`. |
 
 ### Repositories and usage
 

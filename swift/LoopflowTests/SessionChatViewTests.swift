@@ -1104,12 +1104,17 @@ struct SessionChatViewTests {
             openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
-        let chat = try view.inspect().find(ViewType.VStack.self)
-        let prose = try chat.find(text: "See README.md:8 for LOO-12.")
-        let action = try prose.environment(\.openURL)
-        for url in try prose.attributedString().runs.compactMap(\.link) { action(url) }
-        let markdown = try chat.find(text: "docs notes books invalid parser work").attributedString()
-        for url in markdown.runs.compactMap(\.link) { action(url) }
+        let replyMarkdown = try view.inspect().find(MarkdownBlocks.self) {
+            try $0.actualView().source.hasPrefix("See ")
+        }
+        let action = try replyMarkdown.environment(\.openURL)
+        for index in 0...1 {
+            let paragraph = try replyMarkdown.find(viewWithId: MarkdownBlocks.anchor(index))
+            let text = try paragraph.find(ViewType.Text.self) {
+                try $0.attributedString().runs.contains { $0.link != nil }
+            }
+            for url in try text.attributedString().runs.compactMap(\.link) { action(url) }
+        }
         action(try #require(URL(string: "loopflow-ref://pr?number=0")))
         #expect(tasks == ["LOO-12"])
         #expect(links == [
@@ -1122,7 +1127,9 @@ struct SessionChatViewTests {
             .work(URL(string: "loopflow://open/task/LOO-1")!),
         ])
         #expect(opened.isEmpty)
-        try chat.find(button: "Copy code").tap()
+        // An icon-only label's title is not always exposed in SwiftUI's view tree.
+        let code = try replyMarkdown.find(viewWithId: MarkdownBlocks.anchor(2))
+        try code.find(ViewType.Button.self).tap()
         #expect(copied == ["cat README.md"])
     }
 

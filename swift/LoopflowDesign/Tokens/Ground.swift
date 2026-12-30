@@ -5,7 +5,20 @@ import SwiftUI
 public enum Ground: Hashable, CaseIterable, Sendable {
     case desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement
 
+    static let link: [Ground] = [.desk, .stage, .stageUnfocused]
     static let selectedRow: [Ground] = [.desk, .stage, .stageUnfocused, .surface, .background]
+
+    var name: String {
+        switch self {
+        case .desk: "desk"
+        case .stage: "stage"
+        case .stageUnfocused: "unfocused stage"
+        case .background: "background"
+        case .surface: "surface"
+        case .surfaceMuted: "muted surface"
+        case .surfaceElement: "raised surface"
+        }
+    }
 }
 
 public extension PaletteDefinition {

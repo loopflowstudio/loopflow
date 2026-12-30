@@ -942,7 +942,26 @@ Standalone Flows print the retry command and wait for you. A primary Run gets
 up to three attempts per launch, including the first. Automatic retries stop
 on an interrupt, hold, worker block, retained stash edits, pre-launch failure,
 exhausted provider refusal, or unanswered agent question. Answer a question
-with `lf steer LOO-12 "…"`, then run `lf run LOO-12`.
+with `lf steer LOO-12 "…"`, then run `lf run LOO-12`:
+
+```console
+$ lf run LOO-12
+the run of code stopped at implement: Codex asked a question with nobody there to answer it: Keep the legacy flag?; answer with `lf steer LOO-12 "…"`, then `lf run LOO-12`
+
+$ lf steer LOO-12 "Keep it behind a deprecation warning"
+$ lf run LOO-12
+```
+
+When a headless worker on Codex (`requestUserInput`, async `agentMessage`
+questions, or MCP elicitation), Claude (`AskUserQuestion`), OpenCode
+(`question`), or Pi (extension dialogs) asks a question with nobody present,
+Loopflow fails that turn immediately with `unanswered_question` and stops
+without retrying or falling over to another agent in `agents`. Claude Code
+2.1.346 omits `AskUserQuestion` in headless stream-json mode unless
+`--permission-prompt-tool stdio` is passed, so headless Claude workers normally
+assume an answer in prose instead; if Claude does emit `AskUserQuestion`, the
+turn fails and stops the same way. Antigravity (`agy`) does not yet expose
+`ask_question` details on headless stdout and does not stop on questions.
 
 Retry requires confirmation that the previous step process has exited.
 Check the effects of interrupted custom commands first. Only steps recorded

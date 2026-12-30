@@ -262,6 +262,7 @@ mod tests {
         })
         .collect();
         for (selected, group) in groups.iter().enumerate() {
+            assert!(group.windows(2).all(|pair| pair[0].rank < pair[1].rank));
             let task = &group[2];
             store
                 .edit_task(
@@ -283,7 +284,7 @@ mod tests {
                     if index <= selected {
                         vec![1, 2, 0]
                     } else {
-                        vec![0, 1, 2]
+                        group.iter().map(|task| task.rank).collect()
                     }
                 );
             }

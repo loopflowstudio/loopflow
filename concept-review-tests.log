@@ -1,0 +1,216 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write swift-version--58304C5D6DBC2206.txt
+[2/4] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e09c8d-move-worklistrow-and/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1472:24: warning: no calls to throwing functions occur within 'try' expression
+1470 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1471 |             }
+1472 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1473 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1474 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e09c8d-move-worklistrow-and/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e09c8d-move-worklistrow-and/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e09c8d-move-worklistrow-and/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e09c8d-move-worklistrow-and/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[2/3] Linking LoopflowSwiftPackageTests
+Build complete! (11.37s)
+Test Suite 'Selected tests' started at 2026-12-30 08:07:20.582.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-30 08:07:20.583.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-30 08:07:20.583.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-30 08:07:20.583.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite DesignRatchetTests started.
+◇ Suite "Design discipline" started.
+◇ Suite "Desktop semantic colors" started.
+◇ Test countsMatchReviewedBaselines() started.
+◇ Test "A clear shape leaves the stage fallback relative to the inner palette" started.
+◇ Test "Shared and app views set every font from the ramp" started.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+◇ Test "Reference themes retain selection contrast and link ink" started.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+◇ Test workListRowsUseTheReportedWordAndOmitIdleStatus() started.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+◇ Test "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+◇ Test "No view draws a leading-edge stripe" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+◇ Test "A selected diff line groups identical stages and keeps the well separate" started.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+◇ Test "An opaque selection reports one selected ink failure across all Desktop backgrounds" started.
+◇ Test "A list row inherits the list ground or publishes its own surface" started.
+◇ Test "Status wording, selection and focus survive every appearance" started.
+◇ Test "Selection visibility groups identical stages and tints in surface order" started.
+◇ Test "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test "Link failures name only link grounds and group matching colors" started.
+◇ Test "An opaque row merges distinct grounds while keeping each failing status ink" started.
+◇ Test "Unreadable headings name shared grounds once in surface order" started.
+◇ Test "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test "Terminal and app failures name both colors and show the measured contrast before the minimum" started.
+◇ Test "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test "Neutral buttons step farther from rest on hover and press" started.
+◇ Test "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test "A raised surface that matches body text names every failing ink" started.
+◇ Test "Raising and lowering a row changes its ground without resetting its label" started.
+◇ Test case passing 1 argument name → "Loopflow Light" to "Reference themes retain selection contrast and link ink" started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Reference themes retain selection contrast and link ink" started.
+◇ Test "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Reference themes retain selection contrast and link ink" started.
+◇ Test "Tertiary text names both insets and groups matching blends" started.
+◇ Test "Selection, focus, links and failures have independent roles" started.
+◇ Test "Contrast dark distinguishes pane focus by its outline" started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test "A notice in a separate host paints the presenting window’s palette" started.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Loopflow Dark and Terracotta retain the measured pane lift" started.
+◇ Test "Matching diff fills report each unreadable ink once" started.
+◇ Test case passing 1 argument theme → .light to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .dark to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .lightImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .darkImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .bundled to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument focused → false to "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test case passing 1 argument focused → true to "Composer publishes the well over its inherited ground only when focused" started.
+◇ Test case passing 2 arguments theme → "Loopflow Light", stageNames → "stage, background, surface" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 2 arguments theme → "Loopflow Dark", stageNames → "stage, background" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 2 arguments theme → "Folio", stageNames → "stage, surface" to "Unreadable headings name shared grounds once in surface order" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 2 arguments invalid → -0.2, limit → 0.0 to "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 2 arguments invalid → 1.5, limit → 1.0 to "Invalid opacity reports an error and clamps row and cursor colors" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument dark → false to "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument dark → true to "Only the selected row on a sheet or bordered surface fails contrast" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "171924/CAD2EF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "FFF4DF/34291F" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "330909/FFEEDD" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "404040/808080" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "747474/FFFFFF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "888888/000000" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument dark → false to "A stage shared with a sheet or bordered surface reports each failure once" started.
+◇ Test case passing 1 argument dark → false to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument dark → true to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument dark → true to "A stage shared with a sheet or bordered surface reports each failure once" started.
+✔ Test "Loopflow Dark and Terracotta retain the measured pane lift" with 2 test cases passed after 0.021 seconds.
+✔ Test "Reference themes retain selection contrast and link ink" with 3 test cases passed after 0.021 seconds.
+✔ Test "Selection visibility groups identical stages and tints in surface order" passed after 0.031 seconds.
+✔ Test "A selected diff line groups identical stages and keeps the well separate" passed after 0.031 seconds.
+✔ Test "An opaque selection reports one selected ink failure across all Desktop backgrounds" passed after 0.031 seconds.
+✔ Test "An opaque row merges distinct grounds while keeping each failing status ink" passed after 0.031 seconds.
+✔ Test "Terminal and app failures name both colors and show the measured contrast before the minimum" passed after 0.031 seconds.
+✔ Test "Unreadable headings name shared grounds once in surface order" with 3 test cases passed after 0.031 seconds.
+✔ Test "Link failures name only link grounds and group matching colors" passed after 0.031 seconds.
+✔ Test "Invalid opacity reports an error and clamps row and cursor colors" with 2 test cases passed after 0.031 seconds.
+✔ Test "Neutral buttons step farther from rest on hover and press" with 24 test cases passed after 0.031 seconds.
+✔ Test "Only the selected row on a sheet or bordered surface fails contrast" with 2 test cases passed after 0.031 seconds.
+✔ Test "A raised surface that matches body text names every failing ink" passed after 0.031 seconds.
+✔ Test "Tertiary text names both insets and groups matching blends" passed after 0.031 seconds.
+✔ Test "A stage shared with a sheet or bordered surface reports each failure once" with 2 test cases passed after 0.031 seconds.
+✔ Test "Selection, focus, links and failures have independent roles" with 2 test cases passed after 0.031 seconds.
+✔ Test "Contrast dark distinguishes pane focus by its outline" passed after 0.031 seconds.
+✔ Test "Matching diff fills report each unreadable ink once" passed after 0.031 seconds.
+✔ Test "Text and indicators retain contrast on actual composited surfaces" with 30 test cases passed after 0.043 seconds.
+✔ Test countsMatchReviewedBaselines() passed after 0.053 seconds.
+✔ Suite DesignRatchetTests passed after 0.054 seconds.
+✔ Test "A clear shape leaves the stage fallback relative to the inner palette" passed after 0.057 seconds.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.079 seconds.
+✔ Test workListRowsUseTheReportedWordAndOmitIdleStatus() passed after 0.087 seconds.
+✔ Test "A list row inherits the list ground or publishes its own surface" passed after 0.088 seconds.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.093 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.103 seconds.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.145 seconds.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.189 seconds.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.208 seconds.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.214 seconds.
+✔ Test "Status wording, selection and focus survive every appearance" with 5 test cases passed after 0.259 seconds.
+✔ Test "Composer publishes the well over its inherited ground only when focused" with 2 test cases passed after 0.263 seconds.
+✔ Test "Raising and lowering a row changes its ground without resetting its label" passed after 0.270 seconds.
+✔ Test "A notice in a separate host paints the presenting window’s palette" passed after 0.296 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.297 seconds.
+✔ Test "Shared and app views set every font from the ramp" passed after 1.864 seconds.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 2.234 seconds.
+✔ Test "No view draws a leading-edge stripe" passed after 2.364 seconds.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 3.397 seconds.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 3.459 seconds.
+✔ Suite "Design discipline" passed after 3.459 seconds.
+✔ Test run with 39 tests in 3 suites passed after 3.459 seconds.

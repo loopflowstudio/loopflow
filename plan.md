@@ -92,6 +92,8 @@ No migration-only pieces or compatibility shims.
 
 Completed in `fbdb2a6b4b` — both types moved, 46 Swift and 2 Simulator tests plus boundary and repo checks passed, `nm` found no row or mobile symbols in the rebuilt Desktop executable, and all six renders were inspected with the three offscreen PNGs byte-identical to `.lf/scratch/base-screenshots/`.
 
+Built concept review at `f839b63926` (decision pass 1): concepts align, no review target opened; `WorkPaletteTests|DesignRatchetTests|DesignDisciplineTests` re-ran green (39 tests) after the compress pass regrouped the discipline targets. Full `swift` and `ios` suites are left to CI.
+
 ## Deferred findings
 
 For `ship-review`; none blocks this move.

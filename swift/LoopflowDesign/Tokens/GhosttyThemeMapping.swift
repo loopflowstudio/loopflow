@@ -22,10 +22,9 @@ enum GhosttyThemeMapping {
     }
 
     private static func diffFill(seed: ThemeRGB, stage: ThemeRGB, inks: [ThemeRGB]) -> ThemeRGB {
-        let muted = quiet(seed, retaining: 0.6)
         var fill = stage
         for step in 1...100 {
-            let candidate = stage.mixed(with: muted, amount: Double(step) / 100)
+            let candidate = stage.mixed(with: seed, amount: Double(step) / 100)
             guard inks.allSatisfy({ $0.contrast(candidate) >= 4.52 }) else { break }
             fill = candidate
             if fill.contrast(stage) >= 1.5 { break }
@@ -89,9 +88,12 @@ enum GhosttyThemeMapping {
         let accentInk = seed.readable(on: grounds, dark: lightInk)
             .readable(on: reservedRows, dark: lightInk, ratio: 3)
         let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: accentInk)
+        let failureSeed = quiet(indexed[1], retaining: 0.6)
+        let successSeed = quiet(indexed[2], retaining: 0.6)
+        let warningSeed = quiet(indexed[3], retaining: 0.6)
         // Reserve contrast for highlights before deriving text.
-        let diffAdded = diffFill(seed: indexed[2], stage: stage, inks: [textEnd])
-        let diffRemoved = diffFill(seed: indexed[1], stage: stage, inks: [textEnd])
+        let diffAdded = diffFill(seed: successSeed, stage: stage, inks: [textEnd])
+        let diffRemoved = diffFill(seed: failureSeed, stage: stage, inks: [textEnd])
         let textGrounds = grounds + [diffAdded, diffRemoved]
         let foreground = quiet(ink, retaining: 0.15)
         let text = foreground.readable(on: textGrounds + reservedRows + lines, dark: lightInk)
@@ -106,8 +108,7 @@ enum GhosttyThemeMapping {
         let accentHover = accent.mixed(with: ThemeRGB(0), amount: 0.12)
         let accentPressed = accent.mixed(with: ThemeRGB(0), amount: 0.24)
         func statusInk(_ seed: ThemeRGB) -> ThemeRGB {
-            quiet(seed, retaining: 0.6)
-                .readable(on: grounds, dark: lightInk)
+            seed.readable(on: grounds, dark: lightInk)
                 .readable(on: selectedRows, dark: lightInk, ratio: 3)
         }
         var palette = PaletteDefinition(
@@ -119,7 +120,7 @@ enum GhosttyThemeMapping {
             accentText: accentText, emphasisInk: text,
             textSelectionFill: stage, textSelectionInk: text,
             shadow: indexed[0], selectionFill: selectionFill,
-            warningInk: statusInk(indexed[3]), failureInk: statusInk(indexed[1]), successInk: statusInk(indexed[2]),
+            warningInk: statusInk(warningSeed), failureInk: statusInk(failureSeed), successInk: statusInk(successSeed),
             diffAdded: diffAdded, diffRemoved: diffRemoved
         )
 
@@ -129,10 +130,10 @@ enum GhosttyThemeMapping {
         if roles[\.linkInk] == nil { palette.linkInk = palette.text }
         let inks = [palette.text, palette.textSecondary]
         if roles[\.diffAdded] == nil {
-            palette.diffAdded = diffFill(seed: indexed[2], stage: palette.stage, inks: inks)
+            palette.diffAdded = diffFill(seed: successSeed, stage: palette.stage, inks: inks)
         }
         if roles[\.diffRemoved] == nil {
-            palette.diffRemoved = diffFill(seed: indexed[1], stage: palette.stage, inks: inks)
+            palette.diffRemoved = diffFill(seed: failureSeed, stage: palette.stage, inks: inks)
         }
         if roles[\.textSelectionFill] == nil {
             palette.textSelectionFill = textSelectionFill(for: palette, ink: roles[\.textSelectionInk])

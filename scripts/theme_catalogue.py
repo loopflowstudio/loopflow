@@ -22,9 +22,12 @@ WEBSITE = ROOT / "website/static/theme.css"
 PAGE_THEME = ROOT / "rust/loopflow-definitions/src/builtins/page/theme.css"
 HANDWRITTEN = ("Loopflow Light", "Loopflow Dark")
 
-STATUS_HUE = {"warning": "yellow", "failure": "red", "success": "green"}
-STATUS_INKS = [f"{status}-ink" for status in STATUS_HUE]
-CSS_STATUSES = ("working", *STATUS_HUE)
+STATUS_COLORS = {
+    "warning": ("yellow", None),
+    "failure": ("red", "diff-removed"),
+    "success": ("green", "diff-added"),
+}
+CSS_STATUSES = ("working", *STATUS_COLORS)
 CSS_STATUS_ROLES = [f"{status}-{part}" for status in CSS_STATUSES for part in ("ink", "fill")]
 WEB_STATUS_ROLES = {
     "Loopflow Light": {
@@ -44,7 +47,7 @@ ROLES = [
     "link-ink", "emphasis-ink",
     "accent", "accent-hover", "accent-pressed", "accent-text", "accent-ink",
     "text-selection-fill", "text-selection-ink", "selection-fill",
-    *STATUS_INKS, "diff-added", "diff-removed",
+    *(f"{status}-ink" for status in STATUS_COLORS), "diff-added", "diff-removed",
 ]
 # The prototype's names for the roles it paints.
 PROTOTYPE_ROLES = {
@@ -337,13 +340,13 @@ def generate(spec, dark):
                 break
         return highlight
 
-    for status, hue_name in STATUS_HUE.items():
+    for status, (hue_name, diff_role) in STATUS_COLORS.items():
         c = spec["status_c"] * (2.4 if spec.get("loud") == status else 1)
         hue = hues[hue_name]
         roles[f"{status}-ink"] = readable(ok(0.80 if dark else 0.50, c, hue), grounds, dark, ratio)
-        if status in ("success", "failure"):
+        if diff_role:
             seed = ok(0.50 if dark else 0.72, max(c * 1.6, 0.12), hue)
-            roles["diff-added" if status == "success" else "diff-removed"] = diff_fill(seed)
+            roles[diff_role] = diff_fill(seed)
 
     plain = [desk, stage, unfocused, surface, *insets]
     words = [roles["diff-added"], roles["diff-removed"]]
@@ -483,8 +486,7 @@ def _css_channels(color: str) -> str:
     return ", ".join(map(str, _rgb_bytes(color)))
 
 
-def _page_selection(theme: dict) -> str:
-    roles = _web_roles(theme)
+def _page_selection(name: str, roles: dict[str, str]) -> str:
     ink = roles["text-selection-ink"]
     paint, alpha = _selection_paint(roles["surface"], roles["text-selection-fill"])
     # Three decimal places can shift a channel by one byte on a saturated fill.
@@ -495,7 +497,7 @@ def _page_selection(theme: dict) -> str:
     ):
         selected = mix(roles[ground], paint, alpha)
         if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
-            raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
+            raise ValueError(f"{name} selection has insufficient contrast on {ground}")
     return f"rgba({_css_channels(paint)}, {alpha})"
 
 
@@ -506,7 +508,7 @@ def _page_root(theme: dict) -> str:
     shadow = _css_channels(roles["shadow"])
     tokens = {
         "bg": roles["background"],
-        "text-selection-fill": _page_selection(theme),
+        "text-selection-fill": _page_selection(theme["name"], roles),
         **{role: roles[role] for role in PAGE_ROLES},
         "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
         "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",

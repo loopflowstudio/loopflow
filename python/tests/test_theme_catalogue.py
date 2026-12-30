@@ -70,11 +70,15 @@ def _over(rgba: str, background: str) -> str:
     return theme_catalogue.mix(background, color, float(alpha))
 
 
+def _page_tokens(css: str) -> dict[str, str]:
+    return dict(re.findall(r"--lf-([\w-]+): ([^;]+);", css))
+
+
 def test_review_page_contrast() -> None:
     stylesheet = theme_catalogue.PAGE_THEME.read_text()
     light, dark = stylesheet.split("@media (prefers-color-scheme: dark)")
     for mode, css in zip(theme_catalogue.HANDWRITTEN, (light, dark)):
-        tokens = dict(re.findall(r"--lf-([\w-]+): ([^;]+);", css))
+        tokens = _page_tokens(css)
 
         def check(ink: str, ground: str, overlay: str | None = None) -> None:
             background = tokens[ground]
@@ -115,7 +119,8 @@ def test_review_page_contrast() -> None:
 def test_page_selection_reproduces_colored_fills_exactly(fill: str) -> None:
     light = theme_catalogue.read_theme(theme_catalogue.CATALOGUE / "Loopflow Light")
     light["roles"]["text-selection-fill"] = fill
-    assert _over(theme_catalogue._page_selection(light), light["roles"]["surface"]) == fill
+    tokens = _page_tokens(theme_catalogue._page_root(light))
+    assert _over(tokens["text-selection-fill"], tokens["surface"]) == fill
 
 
 @pytest.mark.parametrize("fill", ["#fafafa", "#333231", "#ffffff"])

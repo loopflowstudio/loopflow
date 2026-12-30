@@ -3,8 +3,10 @@ first:
   - path: swift/LoopflowDesign/Themes/README.md
     why: Documents the shared contrast error format
   - path: swift/LoopflowDesign/Tokens/ThemeDefinition.swift
-    why: App palette check and shared formatting
+    why: Shared ratio formatting and terminal palette check
   - path: swift/LoopflowDesign/Tokens/BrandColors.swift
-    why: Terminal palette check
+    why: App palette check and button ground labels
   - path: swift/LoopflowDesign/Tokens/ThemeFile.swift
-    why: Repair diagnostic uses same ratio text
+    why: Repair diagnostic uses same floored ratio text
+  - path: swift/LoopflowMac/Views/ThemeEditor.swift
+    why: Tightens editor spacing so mixed errors fit 960x620

@@ -1,0 +1,176 @@
+<h1>Ship review: unify contrast error formatting across terminal and app palettes</h1>
+
+<p>Task <code>e67937</code> · PR #2444 · <code>27de313db7</code> (9 files, +127 −75 against
+<code>origin/main</code>). Every contrast failure from <code>TerminalPalette.readabilityErrors</code>
+and <code>PaletteDefinition.readabilityErrors</code> now uses one sentence with the floored
+measured ratio alongside the minimum, and Ghostty import repairs share the same ratio formatter.</p>
+
+<h2>What changes for the person</h2>
+
+<p>In Desktop Settings → Appearance → Customize, Desktop's theme chooser warning callout, and
+Mobile's <code>MachineThemeNoticeView</code>, terminal and app readability errors now read in one
+aligned template so a person editing a theme sees both which fields failed and how far off the
+contrast is.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Two sentences, missing measured ratios on app checks, and nearest-hundredth rounding on terminal/repairs:</p>
+    <pre>Cursor text: #DC8A78 on #DC8A78 is 1.00:1; requires 4.5:1.
+App warning ink on raised surface requires 4.5:1 contrast (#966300 on #E9E9E6).
+App selected row focus ring on surface requires 3.0:1 contrast (#ACB2BA on #5E5E69).
+Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.</pre>
+  </div>
+  <div slot="after">
+    <p>One sentence for all contrast errors and one floored ratio formatter shared with repairs:</p>
+    <pre>Terminal cursor text on cursor has 1.00:1 contrast; requires 4.5:1 (#DC8A78 on #DC8A78).
+App warning ink on raised surface has 4.22:1 contrast; requires 4.5:1 (#966300 on #E9E9E6).
+App selected row focus ring on surface has 2.99:1 contrast; requires 3:1 (#ACB2BA on #5E5E69).
+Repaired: cursor-text #EFF1F5 was 2.33:1 on #DC8A78; now #333547.</pre>
+  </div>
+</lf-component>
+
+<p><strong>Try it:</strong> open Desktop Settings → Appearance → Customize, set <strong>Terminal →
+Cursor text</strong> equal to <strong>Cursor</strong> and <strong>Diffs → Removed</strong> equal to
+<strong>Body</strong> (<strong>Apply</strong> disables and the mixed failure callout renders both
+lines together). Or run the exact-message test narrowly:</p>
+
+<pre><code>scripts/test_desktop.sh --filter 'WorkPaletteTests/contrastMessages|ThemeTests'</code></pre>
+
+<h3>Rendered UI verification (Dark, Light, and Terracotta)</h3>
+
+<p>Inspected current offscreen QA captures in <strong>Loopflow Dark</strong>, <strong>Loopflow
+Light</strong>, and non-default bundled <strong>Terracotta</strong>:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> the <code>.desk</code> sidebar and framed <code>.stage</code>
+    <code>Pane</code> align cleanly at <code>960×620</code>; the mixed 7-error callout (wrapping to
+    9 mono lines) sits above <strong>Cancel</strong> and disabled <strong>Apply</strong> without
+    clipping in all three themes.</li>
+  <li><strong>Control styling from <code>LoopflowDesign/</code>:</strong> reuses existing
+    <code>InlineCallout(tone: .failure)</code>, <code>Typography.lede</code>,
+    <code>Typography.mono</code>, and <code>LoopflowButtonStyle(.accent)</code>; zero new
+    primitives, tokens, or chrome.</li>
+  <li><strong>Hierarchy:</strong> <code>"Theme cannot be applied"</code> in failure ink stays
+    dominant while selectable <code>Spline Sans Mono</code> error lines recede beneath, with the
+    <code>Terminal …</code> line directly above the <code>App …</code> lines in the same
+    sentence shape.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> Theme Editor captures show only theme
+    names, field labels, contrast ratios, and hex values. (The pre-existing
+    <code>desktop-theme-problems-window-*.png</code> regression fixture still prints temp directory
+    paths from its test harness; untouched by this branch.)</li>
+</ul>
+
+<figure data-region="theme-editor-errors-dark">
+  <img src="screenshots/desktop-settings-theme-editor-errors-window-loopflow-dark.png" alt="Theme Editor mixed contrast errors in Loopflow Dark">
+  <figcaption>Loopflow Dark — mixed terminal and app failures inside 960×620 with Cancel and disabled Apply visible.</figcaption>
+</figure>
+
+<figure data-region="theme-editor-errors-light">
+  <img src="screenshots/desktop-settings-theme-editor-errors-window-loopflow-light.png" alt="Theme Editor mixed contrast errors in Loopflow Light">
+  <figcaption>Loopflow Light — same callout, clean line wrapping and contrast on light surfaces.</figcaption>
+</figure>
+
+<figure data-region="theme-editor-errors-terracotta">
+  <img src="screenshots/desktop-settings-theme-editor-errors-window-terracotta.png" alt="Theme Editor mixed contrast errors in Terracotta">
+  <figcaption>Terracotta (non-default bundled theme) — failure ink, border, and disabled Apply stay legible.</figcaption>
+</figure>
+
+<figure data-region="theme-editor-plain-light">
+  <img src="screenshots/desktop-settings-theme-editor-window-loopflow-light.png" alt="Plain Theme Editor at 12 pt spacing in Loopflow Light">
+  <figcaption>Plain Theme Editor in Loopflow Light at <code>Spacing.md</code> (12 pt) — reference for Finding 1 below.</figcaption>
+</figure>
+
+<h2>How it works</h2>
+
+<p><code>ThemeRGB.ratioText(_:)</code> and <code>ThemeRGB.contrastError(_:on:requires:)</code> in
+<code>LoopflowDesign/Tokens/</code> are now the single owners for ratio rounding and contrast error
+copy. All consumers (<code>AppearanceStore.draftErrors</code>, <code>ThemeEditor</code>,
+<code>ThemeChoice.Problem.unreadable</code>, <code>MachineThemeNoticeView</code>) already take
+<code>[String]</code>, so no wire DTO, storage schema, or public API signature changes.</p>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift" lines="32-44">
+  <lf-note line="35">Floors to two decimals so a failing check never prints its own threshold (for example, 2.9964 prints 2.99:1 rather than 3.00:1).</lf-note>
+  <lf-note line="40">%g:1 prints whole thresholds as 3:1 while keeping 4.5:1, 1.25:1, and 1.2:1 exact.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/ThemeDefinition.swift" lines="84-95">
+  <lf-note line="89">Replaces Default text / Selection text / Cursor text with the six ThemeEditor Terminal field labels so each line names both fields that fix it.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="243-284">
+  <lf-note line="246">Every PaletteDefinition failure routes through ThemeRGB.contrastError with the "App " prefix.</lf-note>
+  <lf-note line="279">Button checks now name their editor grounds (Button, Button hover, Button pressed) to match the shared subject shape.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/ThemeFile.swift" lines="154-169">
+  <lf-note line="166">Reuses ThemeRGB.ratioText(measured) so repair diagnostics cannot print "was 4.50:1", and computes contrast(fill) once.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Views/ThemeEditor.swift" lines="9-14">
+  <lf-note line="11">Tightened from Spacing.lg (16 pt) to Spacing.md (12 pt) so the mixed failure callout fits 960×620 without clipping Cancel/Apply or shifting controls when errors appear.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Flooring vs. nearest-hundredth rounding:</strong> flooring prevents self-contradictory
+    messages like <code>3.00:1; requires 3:1</code> or <code>was 4.50:1</code>. It shifts a few
+    existing diagnostic examples by 0.01 (Catppuccin Latte cursor repair <code>2.34:1</code> →
+    <code>2.33:1</code>), updated in <code>ThemeTests</code> and <code>Themes/README.md</code>.</li>
+  <li><strong>Subject-first template vs. old terminal colon form:</strong> placing measured and
+    required numbers right after the subject and keeping <code>(#HEX on #HEX)</code> last reads
+    better when multi-surface app errors wrap across lines.</li>
+  <li><strong>12 pt editor spacing in every state:</strong> keeps the layout stationary when
+    validation toggles and unclipped at <code>960×620</code>, at the cost of 4 pt tighter spacing
+    when the editor has no errors (see Finding 1).</li>
+  <li><strong>Security &amp; core contracts:</strong> pure local SwiftUI display strings and 4 pt
+    stack spacing; no credentials, telemetry, network, storage, or wire DTO surfaces are touched, so
+    neither <code>lf security-review</code> nor <code>lf tech-review</code> is warranted.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Corrected swapped descriptions for <code>ThemeDefinition.swift</code> and
+    <code>BrandColors.swift</code> in <code>.lf/scratch/tour.yaml</code> and added
+    <code>ThemeEditor.swift</code> to the reading order. No branch code fixes were needed.</li>
+</ul>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Revert ThemeEditor spacing to 16 pt when no errors show" recommendation="Drop">
+    <p><code>ThemeEditor</code>'s outer <code>VStack</code> dropped from <code>Spacing.lg</code>
+      (16 pt) to <code>Spacing.md</code> (12 pt) in every state so the 7-line mixed error callout
+      fits <code>960×620</code> without clipping <strong>Cancel</strong> and <strong>Apply</strong>.
+      Compare the plain editor capture above. Recommend <strong>Drop</strong> (keep 12 pt in all
+      states so controls do not jump when errors appear); pick <strong>Fix here</strong> to restore
+      16 pt in the plain editor and handle overflow separately in this PR.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Align remaining app error subjects with ThemeEditor field labels" recommendation="File Task">
+    <p>Terminal and button errors now name their <code>ThemeEditor</code> fields verbatim, while
+      remaining app subjects still use role names that need translating (for example,
+      <code>App text</code> → <strong>Body</strong>, <code>error ink</code> → <strong>Error</strong>,
+      <code>action text</code> / <code>focus ring</code> → <strong>Action text and focus</strong>,
+      <code>added word</code> → <strong>Added</strong>). Changing ~15 label strings plus tests and
+      <code>Themes/README.md</code> rewrites wording settled in #2438/#2441, so it belongs in its
+      own Task if wanted.</p>
+    <p><button type="button" data-lf='{"kind":"work.create","title":"Align app contrast error subjects with ThemeEditor field labels"}'>File Task now</button></p>
+  </lf-component>
+
+  <h3>Dropped</h3>
+  <ul>
+    <li><strong>Repair lines use file keys (<code>cursor-text</code>) while errors use editor labels
+      (<code>cursor text on cursor</code>):</strong> Drop — deliberate split between imported file
+      diagnostics and live editor guidance.</li>
+    <li><strong>Threshold literal <code>4.5</code> spelled in four places in <code>Tokens/</code>:</strong>
+      Drop — all four agree today; extract a shared constant only if one threshold changes.</li>
+    <li><strong>Mobile notice wrapping verified by <code>MachineThemeTests</code> rather than a
+      phone-width screenshot:</strong> Drop — <code>MachineThemeNoticeView</code> displays
+      <code>problem.detail</code> verbatim; add a Mobile snapshot if that view changes later.</li>
+    <li><strong><code>ThemeDefinition.builtins</code> joins errors with <code>"; "</code> after
+      trailing periods:</strong> Drop — developer-only precondition path and all 24 bundled themes
+      pass.</li>
+  </ul>
+</section>

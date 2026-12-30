@@ -127,22 +127,6 @@ struct DTOFixtureTests {
         #expect(Set(SteerReached.allCases.map(\.rawValue)) == Set(reached))
     }
 
-    private func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
-        let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
-        #expect(encoded.isEqual(object))
-        return value
-    }
-
-    private func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
-        for key in keys {
-            var missing = object
-            missing.removeValue(forKey: key)
-            let data = try JSONSerialization.data(withJSONObject: missing)
-            #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
-        }
-    }
-
     // Return one mutation at a time, including keys in nested items and
     // tagged cases. An explicit null is still a required field.
     private func mutations(_ value: Any, at path: String) -> [(String, Any)] {
@@ -579,6 +563,22 @@ struct DTOFixtureTests {
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         #expect(objects.allSatisfy { $0["row"] == nil })
         try requireKeys(TaskCreated.self, in: objects[1], ["session", "launch_error"])
+    }
+}
+
+func roundTrip<T: Codable>(_ type: T.Type, _ object: Any) throws -> T {
+    let value = try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: object))
+    let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSObject)
+    #expect(encoded.isEqual(object))
+    return value
+}
+
+func requireKeys<T: Decodable>(_ type: T.Type, in object: [String: Any], _ keys: [String]) throws {
+    for key in keys {
+        var missing = object
+        missing.removeValue(forKey: key)
+        let data = try JSONSerialization.data(withJSONObject: missing)
+        #expect(throws: DecodingError.self, "\(key)") { try JSONDecoder().decode(type, from: data) }
     }
 }
 

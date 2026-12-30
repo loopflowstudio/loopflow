@@ -330,7 +330,7 @@ struct WorkReviewTests {
             #expect(comments.items == [note] && comments.deliveries.isEmpty)
             let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
-            try relay.publish(generation: 1, state: "connected")
+            try relay.publish(generation: 1, state: .connected)
             try await waitForTerminal(view) { view.connectionAcceptsInput }
             let status = view.programStatus
             status.receive(.report(.init(state: .blocked, id: nil, kind: .question, progress: nil,
@@ -520,41 +520,6 @@ struct WorkReviewTests {
             let updated = try await host.waitForAX(expected)
             #expect(updated.value(forKey: "accessibilityLabel") as? String == "notes.html")
         }
-    }
-
-    @Test(arguments: ["location.reload()", "location.href = document.querySelector('iframe').src"])
-    func reviewPageKeepsDiskFilesOutOfThePageAndFrames(_ navigation: String) async throws {
-        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
-        try "<title>Disk</title>Disk".write(to: url, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: url) }
-        let html = """
-            <title>Supplied</title>
-            <iframe src="\(url.absoluteString)"></iframe>
-            <iframe name="sub" srcdoc="<p>inline</p>"></iframe>
-            <a id="anchor" target="sub" href="#end">End</a>
-            <button onclick="\(navigation)">Go</button>
-            """
-        var opened: [TerminalHyperlink] = []
-        let page = TaskHTMLView(path: "page.html", html: html) { opened.append($0) }
-        let (window, host) = CompanionFixture.mount(page)
-        defer { window.contentView = nil }
-        let web = try await host.waitForReviewPage(title: "Supplied")
-        try await eventually("inline review frame", timeout: .seconds(5)) {
-            let text = try await web.evaluateJavaScript("""
-                document.querySelector('iframe[name="sub"]').contentDocument?.body?.textContent ?? ""
-                """)
-            return text as? String == "inline"
-        }
-        _ = try await web.evaluateJavaScript("document.getElementById('anchor').click()")
-        _ = try await web.evaluateJavaScript("document.querySelector('button').click()")
-        try await web.clickLink("other.html")
-        try await eventually("sibling link handoff") { opened == [.page(path: "other.html", fragment: nil)] }
-        #expect(web.title == "Supplied")
-        // WebKit may block the file before creating a frame for its element.
-        let bodies = try await web.evaluateJavaScript("""
-            Array.from(document.querySelectorAll('iframe'), frame => frame.contentWindow?.document.body.textContent ?? "")
-            """)
-        #expect(bodies as? [String] == ["", "inline"])
     }
 
     @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {

@@ -54,8 +54,8 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
     if attach_with_terminal(id, session, terminal, &mut input)? != Some(CloseReason::Replaced) {
         return Ok(());
     }
-    // A Session can move while this view is attached. Desktop reopens by
-    // Session through its own connection UI.
+    // A Session can move while this view is attached. Desktop uses the close
+    // reason on LF_SERVER_STATUS to offer Reattach by Session.
     let Some(session) = session.filter(|_| std::env::var_os("LF_SERVER_STATUS").is_none()) else {
         return Ok(());
     };
@@ -247,12 +247,7 @@ pub(super) fn attach_with_terminal(
 ) -> Result<Option<CloseReason>> {
     let mut route = None;
     let socket = if let Some(mut status) = connection::Status::from_env() {
-        let connector = Connector::Local(
-            id.clone(),
-            session
-                .context("A server-bridged terminal relay names its Session (`--session`)")?
-                .clone(),
-        );
+        let connector = Connector::Local(id.clone());
         let Some((socket, recovering)) = status.connect(&connector, true, input)? else {
             return Ok(None);
         };
@@ -321,10 +316,7 @@ pub fn relay_socket(
         None,
         COMMAND_ATTACH_TIMEOUT,
         &mut RelayInput::new(initial_focus(false)),
-        match target {
-            TicketView::Session(returns) => Some(returns),
-            TicketView::Shell => None,
-        },
+        Some(target),
     )
     .map(drop)
 }
@@ -450,8 +442,12 @@ fn view(
     mut terminal: Option<ViewerTerminal>,
     attach_timeout: Duration,
     input: &mut RelayInput,
-    returns: Option<&ReturnCommand>,
+    target: Option<TicketView<'_>>,
 ) -> Result<Option<CloseReason>> {
+    let returns = match target {
+        Some(TicketView::Session(returns)) => Some(returns),
+        _ => None,
+    };
     let placement = local.map(|_| viewer_placement());
     let mut pending_placement = placement.as_deref();
     let can_reconnect = local.is_some() || route.is_some();
@@ -573,17 +569,18 @@ fn view(
                 let pieces = match tag {
                     Tag::Close => {
                         let close: Close = serde_json::from_slice(&payload)?;
-                        let message = match close.reason {
-                            CloseReason::Finished => None,
-                            CloseReason::Replaced => {
+                        let message = match (target, close.reason) {
+                            (Some(TicketView::Shell), _) | (_, CloseReason::Finished) => None,
+                            (_, CloseReason::Replaced) => {
                                 Some("Session terminal replaced; reattach by Session.")
                             }
-                            CloseReason::Retired => {
+                            (_, CloseReason::Retired) => {
                                 Some("Session terminal retired; resume when needed.")
                             }
                         };
                         if let Some(route) = &mut route {
                             route.status.ended(
+                                Some(close.reason),
                                 message
                                     .or_else(|| route.connector.shell().then_some("Shell ended")),
                             );

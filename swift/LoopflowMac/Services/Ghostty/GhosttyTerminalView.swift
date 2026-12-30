@@ -558,10 +558,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private var connectionAction: (title: String, perform: () -> Void)? {
-        switch connectionReading.state {
-        case .unavailable where serverConnection.canRetry: ("Retry connection", serverConnection.retry)
-        case .unavailable: recovery.map { ("Reattach", $0.reattach) }
-        case .ended where childExited: recovery?.newShell.map { ("New shell", $0) }
+        switch (connectionReading.state, connectionReading.close) {
+        case (.unavailable, _) where serverConnection.canRetry: ("Retry connection", serverConnection.retry)
+        case (.ended, _) where isShellPane: childExited ? recovery?.newShell.map { ("New shell", $0) } : nil
+        case (.unavailable, _), (.ended, .replaced), (.ended, .retired): recovery.map { ("Reattach", $0.reattach) }
         default: nil
         }
     }

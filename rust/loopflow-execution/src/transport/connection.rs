@@ -9,9 +9,10 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use loopflow_model::id::{LfSessionId, TerminalId};
-use loopflow_storage::sqlite::provider_transitions::{ProviderTransition, TransitionKind};
+use loopflow_model::id::TerminalId;
 use serde::{Deserialize, Serialize};
+
+use super::wire::CloseReason;
 
 const MAX_ATTEMPTS: u32 = 8;
 
@@ -20,21 +21,16 @@ type Attach = Arc<dyn Fn() -> Result<Option<UnixStream>> + Send + Sync>;
 
 #[derive(Clone)]
 pub(super) enum Connector {
-    Local(TerminalId, LfSessionId),
+    Local(TerminalId),
     Remote(Attach),
     Shell(Attach),
 }
 
 impl Connector {
-    fn attach(&self) -> Result<Option<(UnixStream, Option<ProviderTransition>)>> {
+    fn attach(&self) -> Result<Option<UnixStream>> {
         match self {
-            Self::Local(terminal, session) => {
-                let socket = super::registry::connect(terminal)?;
-                Ok(Some((socket, current_transition(session))))
-            }
-            Self::Remote(attach) | Self::Shell(attach) => {
-                Ok(attach()?.map(|socket| (socket, None)))
-            }
+            Self::Local(terminal) => super::registry::connect(terminal).map(Some),
+            Self::Remote(attach) | Self::Shell(attach) => attach(),
         }
     }
 
@@ -43,22 +39,10 @@ impl Connector {
     }
 }
 
-// Presentation cannot prevent the terminal from reconnecting.
-fn current_transition(session: &LfSessionId) -> Option<ProviderTransition> {
-    let store = crate::store::read_existing_registry().ok()??;
-    let current = store.sqlite.session_attachment(session.as_str()).ok()??;
-    store
-        .sqlite
-        .provider_transition(session.as_str())
-        .ok()?
-        .filter(|transition| transition.to_agent_process == current.agent_process_id)
-}
-
 #[derive(Debug)]
 pub struct Status {
     path: PathBuf,
     attempts: u32,
-    generation: u64,
     connected_once: bool,
     reading: Reading,
     stream: Option<UnixStream>,
@@ -67,13 +51,25 @@ pub struct Status {
     gap: crate::store::RecordingGap,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    Connecting,
+    Connected,
+    Reconnecting,
+    Unavailable,
+    Ended,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 struct Reading {
     generation: u64,
-    state: &'static str,
+    state: State,
     native_ready: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
     message: Option<String>,
-    transition: Option<ProviderTransition>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    close: Option<CloseReason>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,14 +83,13 @@ impl Status {
         std::env::var_os("LF_SERVER_STATUS").map(|path| Self {
             path: path.into(),
             attempts: 0,
-            generation: 0,
             connected_once: false,
             reading: Reading {
                 generation: 0,
-                state: "connecting",
+                state: State::Connecting,
                 native_ready: false,
                 message: None,
-                transition: None,
+                close: None,
             },
             stream: None,
             received: Vec::new(),
@@ -103,9 +98,9 @@ impl Status {
         })
     }
 
-    fn publish(&mut self, state: &'static str, message: Option<&str>) {
-        self.reading.generation = self.generation;
+    fn publish(&mut self, state: State, close: Option<CloseReason>, message: Option<&str>) {
         self.reading.state = state;
+        self.reading.close = close;
         self.reading.message = message.map(str::to_owned);
         if self.stream.is_none() {
             self.refresh(); // A new connection receives the latest reading below.
@@ -220,30 +215,30 @@ impl Status {
         while let Some(end) = self.received.iter().position(|byte| *byte == b'\n') {
             let line: Vec<_> = self.received.drain(..=end).collect();
             match serde_json::from_slice::<Action>(&line) {
-                Ok(Action::Retry) if self.reading.state == "unavailable" => self.retry = true,
+                Ok(Action::Retry) if self.reading.state == State::Unavailable => self.retry = true,
                 _ => {}
             }
         }
     }
 
     pub fn preparing(&mut self, message: &str) {
-        self.publish("connecting", Some(message));
+        self.publish(State::Connecting, None, Some(message));
     }
 
     pub fn connected(&mut self, shell: bool) {
         self.reading.native_ready = shell;
         self.connected_once = true;
         self.attempts = 0;
-        self.publish("connected", None);
+        self.publish(State::Connected, None, None);
     }
 
     pub fn native_ready(&mut self) {
         self.reading.native_ready = true;
-        self.publish(self.reading.state, None);
+        self.publish(self.reading.state, None, None);
     }
 
-    pub fn ended(&mut self, message: Option<&str>) {
-        self.publish("ended", message);
+    pub fn ended(&mut self, close: Option<CloseReason>, message: Option<&str>) {
+        self.publish(State::Ended, close, message);
     }
 
     pub fn closed(&self) -> bool {
@@ -260,14 +255,14 @@ impl Status {
         initial: bool,
         input: &mut super::RelayInput,
     ) -> Result<Option<(UnixStream, bool)>> {
-        self.generation += 1;
+        self.reading.generation += 1;
         self.reading.native_ready = false;
         let waiting = if self.connected_once {
-            "reconnecting"
+            State::Reconnecting
         } else {
-            "connecting"
+            State::Connecting
         };
-        self.publish(waiting, None);
+        self.publish(waiting, None, None);
         super::relay::discard_reconnect_input(input)?;
         let mut recovered = !initial;
         // Readiness belongs to this first call, never to a Retry cycle. A failed
@@ -287,7 +282,7 @@ impl Status {
         };
         // Each cycle is bounded; a native Retry action starts another cycle.
         loop {
-            self.publish(waiting, setup_error.as_deref());
+            self.publish(waiting, None, setup_error.as_deref());
             super::relay::discard_reconnect_input(input)?;
             let mut reason = "The held terminal did not acknowledge its connection".to_owned();
             while self.attempts < MAX_ATTEMPTS {
@@ -321,27 +316,17 @@ impl Status {
                         }
                     }
                 };
-                let (socket, mut transition) = match result {
-                    Ok(Some(attached)) => attached,
+                match result {
+                    Ok(Some(socket)) => return Ok(Some((socket, recovered))),
                     Ok(None) => {
-                        self.ended(connector.shell().then_some("Shell ended"));
+                        self.ended(None, connector.shell().then_some("Shell ended"));
                         return Ok(None);
                     }
                     Err(error) => {
                         recovered = true;
                         reason = error.to_string();
-                        continue;
-                    }
-                };
-                if let (Some(old), Some(next)) = (&self.reading.transition, &mut transition) {
-                    if old.to_agent_process == next.to_agent_process
-                        && old.to_provider_session == next.to_provider_session
-                    {
-                        next.kind = TransitionKind::Retained;
                     }
                 }
-                self.reading.transition = transition;
-                return Ok(Some((socket, recovered)));
             }
             let setup = setup_error
                 .as_ref()
@@ -352,7 +337,7 @@ impl Status {
             } else {
                 format!("Session unavailable. Last screen is stale. {setup}{reason}. Check the selected Loopflow installation and Background Items, then Retry. Retry only reconnects. No provider was restarted.")
             };
-            self.publish("unavailable", Some(&message));
+            self.publish(State::Unavailable, None, Some(&message));
             loop {
                 if !self.wait(input, Duration::from_millis(100))? {
                     return Ok(None);
@@ -418,5 +403,28 @@ impl Status {
         let n = io::stdin().read(&mut bytes)?;
         input.discard(&bytes[..n]);
         Ok(n != 0 && !bytes[..n].contains(&0x1d))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_status_requires_nullable_fields() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/server_connection_reading_ended_replaced.json"
+        ))
+        .unwrap();
+        let reading: Reading = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(reading.state, State::Ended);
+        assert_eq!(reading.close, Some(CloseReason::Replaced));
+        assert_eq!(serde_json::to_value(reading).unwrap(), fixture);
+
+        for key in ["message", "close"] {
+            let mut missing = fixture.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(serde_json::from_value::<Reading>(missing).is_err());
+        }
     }
 }

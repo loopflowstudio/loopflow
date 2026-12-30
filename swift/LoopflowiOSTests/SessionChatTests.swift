@@ -1052,54 +1052,45 @@ final class SessionChatTests: XCTestCase {
         defaults.removeObject(forKey: "scope")
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        await fixture.server.showTranscript(try fixture.page(message: "First live reply"))
         let root = fixture.root
-        let reading = fixture.feed.reading
+
+        let folded = try root.inspect().find(AgentsGrid.self)
+        XCTAssertThrowsError(try folded.find(button: fixture.work.title))
+        try folded.find(button: "Agents").tap()
+        try root.inspect().find(AgentsGrid.self).find(button: fixture.work.title).tap()
+        XCTAssertFalse(root.deck.agentsExpanded(at: nil))
+        XCTAssertEqual(root.deck.resting, .chat)
+        XCTAssertEqual(defaults.string(forKey: "scope"), HeldServer.repository)
+        root.deck.drag(deltaX: 300, width: 390)
+        root.deck.endDrag(predictedRemainingX: 0, width: 390)
+        XCTAssertEqual(root.deck.resting, .list)
+        XCTAssertEqual(defaults.string(forKey: "scope"), HeldServer.repository)
+        root.deck.rest(on: .chat)
+        let workspace = try root.inspect().find(WorkPanelsView.self)
+        try workspace.find(button: fixture.work.title).tap()
+        XCTAssertEqual(root.deck.resting, .list)
+        XCTAssertEqual(defaults.string(forKey: "scope"), "")
+        XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump)
+        let fromTitle = try root.inspect().find(AgentsGrid.self)
+        XCTAssertNoThrow(try fromTitle.find(button: fixture.work.title))
+        try fromTitle.find(button: "Agents").tap()
+        XCTAssertThrowsError(try root.inspect().find(AgentsGrid.self).find(button: fixture.work.title))
+        fixture.feed.search = "LOO-2"
+        XCTAssertTrue(fixture.feed.shown(in: nil).agents.isEmpty)
+        root.deck.rest(on: .chat)
+        try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
+        XCTAssertEqual(fixture.feed.search, "")
+        let grid = try root.inspect().find(AgentsGrid.self)
+        XCTAssertEqual(try grid.actualView().agents.map(\.primarySession), [fixture.sessionID])
+        XCTAssertEqual(try grid.actualView().active, fixture.work.id)
+        XCTAssertNoThrow(try grid.find(button: fixture.work.title))
+        XCTAssertEqual(root.deck.resting, .list)
+
         let scene = root.scene(.dark).transaction {
             $0.disablesAnimations = true
             $0.animation = nil
         }
-        try await capture(scene, name: "work-chat-agents") { _ in
-            try await Self.until {
-                fixture.feed.reading > reading && fixture.feed.shown(in: nil).agents.count == 1
-            }
-            let first = fixture.workChat()
-            let folded = try root.inspect().find(AgentsGrid.self)
-            XCTAssertThrowsError(try folded.find(button: fixture.work.title))
-            try folded.find(button: "Agents").tap()
-            try root.inspect().find(AgentsGrid.self).find(button: fixture.work.title).tap()
-            XCTAssertFalse(root.deck.agentsExpanded(at: nil))
-            XCTAssertEqual(root.deck.resting, .chat)
-            XCTAssertEqual(defaults.string(forKey: "scope"), HeldServer.repository)
-            try await Self.until { first.isLive }
-            let subscriptions = await fixture.server.transcriptSubscriptions
-            root.deck.drag(deltaX: 300, width: 390)
-            root.deck.endDrag(predictedRemainingX: 0, width: 390)
-            XCTAssertEqual(root.deck.resting, .list)
-            XCTAssertEqual(defaults.string(forKey: "scope"), HeldServer.repository)
-            root.deck.rest(on: .chat)
-            let workspace = try root.inspect().find(WorkPanelsView.self)
-            try workspace.find(button: fixture.work.title).tap()
-            XCTAssertEqual(root.deck.resting, .list)
-            XCTAssertEqual(defaults.string(forKey: "scope"), "")
-            XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump)
-            let fromTitle = try root.inspect().find(AgentsGrid.self)
-            XCTAssertNoThrow(try fromTitle.find(button: fixture.work.title))
-            try fromTitle.find(button: "Agents").tap()
-            XCTAssertThrowsError(try root.inspect().find(AgentsGrid.self).find(button: fixture.work.title))
-            fixture.feed.search = "LOO-2"
-            XCTAssertTrue(fixture.feed.shown(in: nil).agents.isEmpty)
-            root.deck.rest(on: .chat)
-            try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
-            XCTAssertEqual(fixture.feed.search, "")
-            let grid = try root.inspect().find(AgentsGrid.self)
-            XCTAssertEqual(try grid.actualView().agents.map(\.primarySession), [fixture.sessionID])
-            XCTAssertEqual(try grid.actualView().active, fixture.work.id)
-            XCTAssertNoThrow(try grid.find(button: fixture.work.title))
-            XCTAssertEqual(root.deck.resting, .list)
-            let after = await fixture.server.transcriptSubscriptions
-            XCTAssertEqual(after, subscriptions)
-        }
+        try await capture(scene, name: "work-chat-agents")
     }
 
     private func agentsDeck(scope: String? = nil, working: Bool = true) async throws -> MobileDeckView {

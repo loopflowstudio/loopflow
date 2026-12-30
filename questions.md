@@ -12,3 +12,5 @@
 - **Field on `RegistryQueryError`, not a dedicated error type.** Concept review weighed making
   `LinkLoss` the thrown error; kept the field because the brief names it and it leaves every
   `is RegistryQueryError` check (notably `machineConnectionMessage`) true.
+- **Transfer timeout test.** Reuse the existing stalled Unix peer. Its socket can return EOF on
+  shutdown, so the test maps EOF to a disconnect and checks that the deadline still wins.

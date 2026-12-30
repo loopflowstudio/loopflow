@@ -1,0 +1,15 @@
+at: 9a79bda14e5bc84446a2291239f47caa100b8dc7
+first:
+  - path: docs/view-ontology.md
+    why: names the Work vocabulary
+  - path: swift/LoopflowMobile/MobileWorkList.swift
+    why: core renamed types
+  - path: swift/LoopflowiOS/WorkListView.swift
+    why: list view
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+    why: detail panels
+hide:
+  - path: swift/LoopflowiOSTests/
+    why: rename fallout
+  - path: swift/LoopflowTests/
+    why: rename fallout

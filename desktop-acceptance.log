@@ -1,0 +1,200 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.44s
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Linking LoopflowMac
+[3/5] Applying LoopflowMac
+[5/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1416:24: warning: no calls to throwing functions occur within 'try' expression
+1414 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1415 |             }
+1416 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1417 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1418 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/7] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowTests/WorkDesktopNavigationTests.swift:968:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 965 |         let png = try dropPNG()
+ 966 |         let provider = NSItemProvider()
+ 967 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+ 968 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 969 |             return nil
+ 970 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (10.26s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-29 19:52:27.188.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-29 19:52:27.188.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-29 19:52:27.189.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-29 19:52:27.189.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.046 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.630 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.552 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.054 seconds.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.555 seconds.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.126 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.087 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.117 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.162 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.132 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.025 seconds.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.043 seconds.
+✔ Suite "Design discipline" passed after 4.535 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.049 seconds.
+✔ Suite DesignRatchetTests passed after 0.049 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test restoredChangesReturnWhenTheWorkspaceBindingArrives() started.
+✔ Test restoredChangesReturnWhenTheWorkspaceBindingArrives() passed after 0.025 seconds.
+◇ Test changesChoosesMachinesAndRefusesSiblingRepositories() started.
+✔ Test changesChoosesMachinesAndRefusesSiblingRepositories() passed after 0.001 seconds.
+◇ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() started.
+✔ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() passed after 0.361 seconds.
+◇ Test sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → false to sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → true to sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound:) started.
+✔ Test sessionFilesAndPaletteFollowWorkspaceBinding(sessionBound:) with 2 test cases passed after 0.799 seconds.
+◇ Test unboundSessionUsesItsWorkspaceForShellAndFileCompletion() started.
+✔ Test unboundSessionUsesItsWorkspaceForShellAndFileCompletion() passed after 0.042 seconds.
+◇ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() started.
+✔ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() passed after 0.001 seconds.
+◇ Test latePageCannotOverwriteANewerTree() started.
+✔ Test latePageCannotOverwriteANewerTree() passed after 0.001 seconds.
+◇ Test modeShortcutsAndPinnedTurnsStayInOneVisit() started.
+✔ Test modeShortcutsAndPinnedTurnsStayInOneVisit() passed after 0.030 seconds.
+◇ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() started.
+✔ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() passed after 0.057 seconds.
+◇ Test folderRetriesTheFailedPageAndRetainsVisibleRows() started.
+✔ Test folderRetriesTheFailedPageAndRetainsVisibleRows() passed after 0.446 seconds.
+◇ Test changesOnlyFlagsTruncatedText(_:_:) started.
+◇ Test case passing 2 arguments truncated → false, binary → false to changesOnlyFlagsTruncatedText(_:_:) started.
+◇ Test case passing 2 arguments truncated → true, binary → false to changesOnlyFlagsTruncatedText(_:_:) started.
+◇ Test case passing 2 arguments truncated → true, binary → true to changesOnlyFlagsTruncatedText(_:_:) started.
+✔ Test changesOnlyFlagsTruncatedText(_:_:) with 3 test cases passed after 0.359 seconds.
+◇ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() started.
+✔ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() passed after 0.548 seconds.
+◇ Test failedReloadKeepsTheSelectedDiffAndWholeFile() started.
+✔ Test failedReloadKeepsTheSelectedDiffAndWholeFile() passed after 0.790 seconds.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 0.356 seconds.
+◇ Test pageRecoversWithoutARetry(startsAway:) started.
+◇ Test case passing 1 argument startsAway → false to pageRecoversWithoutARetry(startsAway:) started.
+◇ Test case passing 1 argument startsAway → true to pageRecoversWithoutARetry(startsAway:) started.
+✔ Test pageRecoversWithoutARetry(startsAway:) with 2 test cases passed after 0.438 seconds.
+◇ Test wideReviewKeepsTheAutomaticallyShownPageWhenItsMachineGoesAway() started.
+✔ Test wideReviewKeepsTheAutomaticallyShownPageWhenItsMachineGoesAway() passed after 0.457 seconds.
+◇ Test reviewKeepsThePageWhenItsMachineGoesAway() started.
+✔ Test reviewKeepsThePageWhenItsMachineGoesAway() passed after 0.720 seconds.
+◇ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() started.
+✔ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() passed after 0.438 seconds.
+◇ Test sourceNumbersBlankLinesButNotTheFinalTerminator() started.
+✔ Test sourceNumbersBlankLinesButNotTheFinalTerminator() passed after 0.902 seconds.
+◇ Test sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() started.
+✔ Test sourceHighlightsTheCitedLineAndScrollsPastAShortFirstLine() passed after 0.041 seconds.
+◇ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() started.
+✔ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() passed after 0.107 seconds.
+◇ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() started.
+✔ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() passed after 0.184 seconds.
+◇ Test sentNotesFollowTheirLinesInChangesUntilDismissed() started.
+✔ Test sentNotesFollowTheirLinesInChangesUntilDismissed() passed after 0.002 seconds.
+◇ Test repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() started.
+✔ Test repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() passed after 0.001 seconds.
+◇ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() started.
+✔ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() passed after 0.114 seconds.
+◇ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() started.
+✔ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() passed after 0.068 seconds.
+◇ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() started.
+✔ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() passed after 0.001 seconds.
+◇ Test compiledPageLinksStayRelative() started.
+✔ Test compiledPageLinksStayRelative() passed after 0.001 seconds.
+✔ Suite WorkCompanionTests passed after 7.300 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded() started.
+✔ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded() passed after 0.033 seconds.
+◇ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() started.
+✔ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() passed after 0.083 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.116 seconds.
+◇ Suite WorkDesktopTests started.
+◇ Test onlyLiveUnboundLocalSessionsCanBind() started.
+✔ Test onlyLiveUnboundLocalSessionsCanBind() passed after 0.384 seconds.
+◇ Test workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test case passing 1 argument location → .sameWorkspace to workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test case passing 1 argument location → .siblingWorkspace to workspacePageWatchesOnlyMountedSessions(location:) started.
+◇ Test case passing 1 argument location → .noWorkspace to workspacePageWatchesOnlyMountedSessions(location:) started.
+✔ Test workspacePageWatchesOnlyMountedSessions(location:) with 3 test cases passed after 4.124 seconds.
+◇ Test revisitingAWorkspaceKeepsTheSelectedConversationWithoutOpeningThePrimary() started.
+✔ Test revisitingAWorkspaceKeepsTheSelectedConversationWithoutOpeningThePrimary() passed after 0.299 seconds.
+✔ Suite WorkDesktopTests passed after 4.808 seconds.
+◇ Suite WorkPaletteShellTests started.
+◇ Test unboundWorkspaceOffersNoFileOpenResults() started.
+✔ Test unboundWorkspaceOffersNoFileOpenResults() passed after 0.076 seconds.
+◇ Test fileSearchUsesTheCurrentCheckoutAndIgnoresStaleHits() started.
+✔ Test fileSearchUsesTheCurrentCheckoutAndIgnoresStaleHits() passed after 0.517 seconds.
+✔ Suite WorkPaletteShellTests passed after 0.594 seconds.
+◇ Suite WorkShellDockTests started.
+◇ Test shellChoosesAndSwitchesWorkspaceWithoutChangingCompanion() started.
+✔ Test shellChoosesAndSwitchesWorkspaceWithoutChangingCompanion() passed after 0.084 seconds.
+✔ Suite WorkShellDockTests passed after 0.084 seconds.
+✔ Test run with 49 tests in 7 suites passed after 17.491 seconds.

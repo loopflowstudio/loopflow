@@ -138,25 +138,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-1. **Pass 1 (single end-to-end implementation pass):**
-   - Update `WorkTreeProjection.checkouts(for:)` in `swift/LoopflowMac/Work/WorkCompanionStore.swift`.
-   - Update `WorkDetailView.filesMode` in `swift/LoopflowMac/Work/WorkDetailView.swift` to derive `bound` from `projection.workID(for: files.place) != nil`.
-   - Update `WorkPaletteController.open(.search)` in `swift/LoopflowMac/Work/WorkPalette.swift` to gate `checkout` on `projection.workID(for: $0.place) != nil`.
-   - Update `WorkSessionPane.chatActions` (replace `checkoutFiles(_:)` with `sessionFiles`, derive `pageFiles` for `readPage`/`openPage` with `.work(owner)` fallback, gate `forkTurn` on `!remote && key.task != nil`) and update `forkTurn(afterOID:)` to use `presentation.key` in `swift/LoopflowMac/Work/WorkSessionDeckView.swift`.
-   - Add focused tests (using existing `WorkFixtureTransport` + `RegistryQuery(serve:change:)` — no test-only production parameters):
-     - `swift/LoopflowTests/WorkCompanionTests.swift`:
-       1. Unbound Session with live unbound `workspaceId` → `checkouts(for: .session(M, id)) == [that Workspace]`, Files mode renders `bound: false` directory tree, and Shell dock (`toggleShell()`) opens in that Workspace.
-       2. Same unbound Session after its Workspace has `endedAt != nil` → `[]`.
-       3. Unbound Session with live **bound** `workspaceId` → Files mode opens files (`bound: true`) and `⌘K` file search queries that checkout.
-       4. Bound Session with live **unbound** `workspaceId` → Files mode stays browse-only (`bound: false`, does not start `observeFiles`), `⌘K` offers no file hits, and `readPage`/`openPage` stay `nil`.
-       5. Bound Session with live `workspaceId` among two live checkouts of Work X → narrowed to `[that Workspace]`.
-       6. Bound Session with `workspaceId == nil` (or ended `workspaceId`) → falls back to Work X's live checkouts.
-     - `swift/LoopflowTests/WorkDesktopTests.swift` (or `WorkCompanionTests.swift`):
-       7. Unbound Session on an unbound Session page or unbound Workspace page runs `@file` completion (`workspaceFilesFind`) against its `workspaceId`.
-       8. Cross-bound Session on a bound Workspace page emits `ServedWrite.sessionTurnFork(session:afterOID:task:machine:)` with `key.task` and `key.machineId` (not the Workspace's `work`), including a local Session bound to a remotely-owned Work; unbound Session on a bound Workspace page does not offer `Fork`.
-       9. Cross-bound Session on its `.session` page (with `workspaceId` owned by another Work) opens a page card target under `.work(owner)` rather than dead-ending in `WorkReviewView`.
-   - Run targeted Desktop tests (`WorkCompanionTests`, `WorkDesktopTests`, `WorkShellDockTests`, `WorkPaletteShellTests`, `DesignDisciplineTests`, `DesignRatchetTests`).
-   - Run `uv run python scripts/loopflow-dev.py screenshots` (and confirm an unbound Session with a live Workspace renders Files cleanly across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`, inspecting the PNGs directly).
+1. **Pass 1 complete** — `623340e62f` routes Desktop checkouts, file access, page cards and Fork. All 49 focused tests passed (`.lf/scratch/desktop-acceptance.log`). The Fork test uses `RegistryQuery(operate:)` because `write` sends `.command`. Inspected `desktop-work-unbound-session-wide-*.png` in all three themes, with Sources, disabled README.md and the binding notice visible.
 
 ## Deferred findings
 

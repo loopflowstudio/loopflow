@@ -1,0 +1,753 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow-terminal)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 48.04s
+Fetching https://github.com/sparkle-project/Sparkle from cache
+Fetching https://github.com/nalexn/ViewInspector.git from cache
+warning: 'viewinspector': no connectivity, using previously cached repository state
+Fetched https://github.com/nalexn/ViewInspector.git from cache (0.04s)
+Fetched https://github.com/sparkle-project/Sparkle from cache (0.15s)
+Computing version for https://github.com/sparkle-project/Sparkle
+Computed https://github.com/sparkle-project/Sparkle at 2.10.1 (0.69s)
+Computing version for https://github.com/nalexn/ViewInspector.git
+Computed https://github.com/nalexn/ViewInspector.git at 0.10.5 (0.43s)
+Creating working copy for https://github.com/nalexn/ViewInspector.git
+Working copy of https://github.com/nalexn/ViewInspector.git resolved at 0.10.5
+Creating working copy for https://github.com/sparkle-project/Sparkle
+Working copy of https://github.com/sparkle-project/Sparkle resolved at 2.10.1
+Fetching binary artifact https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache
+Fetching binary artifact https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip from cache
+Fetched https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache (0.78s)
+Fetched https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip from cache (1.15s)
+Building for debugging...
+[0/22] /Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/.build/arm64-apple-macosx/debug/LoopflowSwiftPackageTests.derived/runner.swift
+[1/22] Write sources
+[1/22] Write LoopflowMac-entitlement.plist
+[1/22] Write sources
+[1/22] Copying design_ratchet_baseline.json
+[1/22] Copying libghostty.a
+[1/22] Write sources
+[11/22] Copying ThirdPartyNotices
+[11/22] Copying Fonts
+[13/22] Copying Themes
+[14/22] Copying GhosttyResources
+[15/22] Copying Sparkle.framework
+[16/22] Write swift-version--58304C5D6DBC2206.txt
+[18/207] Compiling ViewInspector PopupPresenter.swift
+[19/207] Compiling ViewInspector ActionSheet.swift
+[20/207] Compiling ViewInspector Alert.swift
+[21/207] Compiling ViewInspector AngularGradient.swift
+[22/210] Compiling ViewInspector Slider.swift
+[23/210] Compiling ViewInspector Spacer.swift
+[24/210] Compiling ViewInspector AccessibilityTraitsModifiers.swift
+[25/210] Compiling ViewInspector AnimationModifiers.swift
+[26/210] Compiling ViewInspector AnyView.swift
+[27/210] Compiling ViewInspector AsyncImage.swift
+[28/210] Compiling ViewInspector Button.swift
+[29/210] Compiling ViewInspector Canvas.swift
+[30/210] Compiling ViewInspector GroupSectionsOfContent.swift
+[31/210] Compiling ViewInspector HSplitView.swift
+[32/210] Compiling ViewInspector HStack.swift
+[33/210] Compiling ViewInspector HelpView.swift
+[34/210] Compiling ViewInspector GestureModifiers.swift
+[35/210] Compiling ViewInspector InteractionModifiers.swift
+[36/210] Compiling ViewInspector NavigationBarModifiers.swift
+[37/210] Compiling ViewInspector GroupElementsOfContent.swift
+[38/210] Compiling ViewInspector ConfigurationModifiers.swift
+[39/210] Compiling ViewInspector CustomStyleModifiers.swift
+[40/210] Compiling ViewInspector EnvironmentModifiers.swift
+[41/210] Compiling ViewInspector EventsModifiers.swift
+[42/210] Compiling ViewInspector AccessibilityModifiers.swift
+[43/210] Compiling ViewInspector PositioningModifiers.swift
+[44/210] Compiling ViewInspector PreviewModifiers.swift
+[45/210] Compiling ViewInspector SizingModifiers.swift
+[46/210] Compiling ViewInspector TextInputModifiers.swift
+[47/210] Compiling ViewInspector TransformingModifiers.swift
+[48/210] Compiling ViewInspector TransitiveModifiers.swift
+[49/210] Compiling ViewInspector VisualEffectModifiers.swift
+[50/210] Compiling ViewInspector Shape.swift
+[51/210] Compiling ViewInspector ShareLink.swift
+[52/210] Compiling ViewInspector Sheet.swift
+[53/210] Compiling ViewInspector SignInWithAppleButton.swift
+[54/210] Compiling ViewInspector Chart.swift
+[55/210] Compiling ViewInspector ClassifiedView.swift
+[56/210] Compiling ViewInspector Section.swift
+[57/210] Compiling ViewInspector SecureField.swift
+[58/210] Compiling ViewInspector BaseTypes.swift
+[59/210] Compiling ViewInspector ContentExtraction.swift
+[60/210] Compiling ViewInspector EnvironmentInjection.swift
+[61/210] Compiling ViewInspector InspectableView+RandomAccessCollection.swift
+[62/210] Emitting module LoopflowDesign
+[63/210] Compiling ViewInspector InspectableView.swift
+[64/210] Compiling ViewInspector InspectionEmissary.swift
+[65/210] Compiling ViewInspector Inspector.swift
+[66/210] Compiling ViewInspector LazyGroup.swift
+[67/210] Compiling ViewInspector IDView.swift
+[68/210] Compiling ViewInspector Image.swift
+[69/210] Compiling ViewInspector Label.swift
+[70/210] Compiling ViewInspector ForEach.swift
+[71/210] Compiling ViewInspector Grid.swift
+[72/210] Compiling ViewInspector Group.swift
+[73/210] Compiling ViewInspector GroupBox.swift
+[74/210] Compiling ViewInspector LabeledContent.swift
+[75/210] Compiling ViewInspector Form.swift
+[76/210] Compiling ViewInspector GeometryReader.swift
+[77/210] Compiling ViewInspector Gesture.swift
+[78/210] Compiling ViewInspector GlassEffectContainer.swift
+[79/210] Compiling LoopflowDesign ThemeNotice.swift
+[80/210] Compiling LoopflowDesign WorkTone.swift
+[81/210] Compiling LoopflowDesign resource_bundle_accessor.swift
+[82/329] Compiling Loopflow UsageContract.swift
+[83/329] Compiling Loopflow WorkContract.swift
+[84/329] Compiling Loopflow WorkProof.swift
+[85/329] Compiling Loopflow WorkReviewContract.swift
+[86/329] Compiling Loopflow WorkspaceContract.swift
+[87/329] Compiling Loopflow RepositoriesContract.swift
+[88/329] Compiling Loopflow RunContract.swift
+[89/329] Compiling Loopflow SessionContinuityContract.swift
+[90/337] Compiling Loopflow SharedFindPasteboardMac.swift
+[91/337] Compiling Loopflow TranscriptScroll.swift
+[92/337] Compiling Loopflow CopyText.swift
+[93/337] Compiling Loopflow DesktopInspection.swift
+[94/337] Compiling Loopflow DiffPatch.swift
+[95/337] Compiling Loopflow Graph.swift
+[96/337] Compiling Loopflow MachineReport.swift
+[97/337] Compiling Loopflow PathNormalization.swift
+[98/337] Compiling Loopflow ProgramStatus.swift
+[99/337] Compiling Loopflow RepositoryPlan.swift
+[100/337] Compiling Loopflow ReviewComments.swift
+[101/337] Compiling ViewInspector Toolbar.swift
+[102/337] Compiling ViewInspector TouchBar.swift
+[103/337] Compiling ViewInspector TreeView.swift
+[104/337] Compiling ViewInspector TupleView.swift
+[105/337] Compiling ViewInspector UnaryViewAdaptor.swift
+[106/337] Compiling Loopflow MarkdownBlocks.swift
+[107/337] Compiling Loopflow MarkdownReference.swift
+[108/337] Compiling Loopflow MissingCheckoutCallout.swift
+[109/337] Compiling Loopflow PageReader.swift
+[110/337] Compiling Loopflow ReviewPage.swift
+[111/337] Compiling Loopflow ReviewPageBridge.swift
+[112/337] Compiling Loopflow SessionRecord.swift
+[113/337] Compiling Loopflow TaskWork.swift
+[114/337] Compiling Loopflow TaskWorkspace.swift
+[115/337] Compiling Loopflow TerminalHyperlink.swift
+[116/337] Compiling Loopflow TokenCount.swift
+[117/337] Compiling Loopflow TurnFork.swift
+[118/337] Compiling Loopflow ChatComposerMarkdown.swift
+[119/337] Compiling Loopflow ChatComposerView.swift
+[120/337] Compiling Loopflow ChatDraft.swift
+[121/337] Compiling Loopflow ChatDraftFile.swift
+[122/337] Compiling Loopflow ContractCoding.swift
+[123/337] Compiling Loopflow ContractIdentities.swift
+[124/337] Compiling Loopflow ContractTime.swift
+[125/337] Compiling Loopflow FileAccess.swift
+[126/337] Compiling Loopflow HarnessModelsContract.swift
+[127/337] Compiling Loopflow MachineState.swift
+[128/337] Compiling Loopflow AppBootstrap.swift
+[129/337] Compiling Loopflow CompanionMode.swift
+[130/337] Emitting module ViewInspector
+[131/337] Compiling Loopflow ChatFindState.swift
+[132/337] Compiling Loopflow ChatImagePayload.swift
+[133/337] Compiling Loopflow ChatLiveTailRow.swift
+[134/337] Compiling Loopflow ChatPageCard.swift
+[135/337] Compiling Loopflow SessionChatView.swift
+[136/337] Compiling Loopflow SessionContinuityController.swift
+[137/337] Compiling Loopflow SessionLiveTailController.swift
+[138/337] Compiling Loopflow SessionTranscriptWindow.swift
+[139/337] Compiling Loopflow ChatReadingInteraction.swift
+[140/337] Compiling Loopflow ChatSelectionCiteMac.swift
+[141/337] Compiling Loopflow ChatTimelineProjection.swift
+[142/337] Compiling Loopflow ChatTimelineRowViews.swift
+[143/337] Compiling Loopflow ChatTimestampFormatter.swift
+[144/337] Compiling Loopflow ChatToolPresentation.swift
+[145/337] Compiling Loopflow ChatTranscript.swift
+[146/337] Compiling Loopflow AppearanceMode.swift
+[147/337] Compiling Loopflow ConfigurationEdit.swift
+[148/337] Compiling Loopflow UninheritedPipe.swift
+[149/337] Compiling Loopflow WorkTransport.swift
+[150/337] Compiling Loopflow ChatCatchUpDigest.swift
+[151/337] Compiling Loopflow ChatComposerInputIOS.swift
+[152/337] Compiling Loopflow ChatComposerInputMac.swift
+[153/337] Compiling Loopflow CopyTextMac.swift
+[154/337] Compiling Loopflow CopyTextiOS.swift
+[155/337] Compiling Loopflow LandedDetail.swift
+[156/337] Compiling Loopflow SessionContract.swift
+[157/337] Compiling Loopflow SessionImageContract.swift
+[158/337] Compiling Loopflow SessionLiveTailContract.swift
+[159/337] Compiling Loopflow SessionTranscriptContract.swift
+[160/337] Compiling Loopflow SessionTurnDiff.swift
+[161/337] Compiling Loopflow ViewAddress.swift
+[162/337] Compiling Loopflow WorkLink.swift
+[163/337] Compiling Loopflow WorkMemory.swift
+[172/344] Compiling Loopflow WorkScopes.swift
+[173/344] Compiling Loopflow WorkStatus.swift
+[174/344] Compiling Loopflow WorkStatusFilter.swift
+[175/344] Compiling Loopflow WorkspaceIdentity.swift
+[176/344] Compiling Loopflow CheckpointReply.swift
+[177/344] Compiling Loopflow CreationLookup.swift
+[178/344] Compiling Loopflow FailureText.swift
+[179/344] Compiling Loopflow Interaction.swift
+[180/344] Compiling Loopflow JSONValue.swift
+[181/344] Compiling Loopflow LaunchRefusals.swift
+[182/344] Compiling Loopflow MachineAddress.swift
+[183/344] Compiling Loopflow Notice.swift
+[184/344] Compiling Loopflow NoticePresentation.swift
+[185/344] Compiling Loopflow ServerMessageOrder.swift
+[186/344] Compiling Loopflow ServerProtocol.swift
+[187/344] Compiling Loopflow SubscriptionFrame.swift
+[188/344] Compiling Loopflow PerfClock.swift
+[189/344] Compiling Loopflow RawJSON.swift
+[190/344] Compiling Loopflow Reading.swift
+[191/344] Compiling Loopflow RegistryQuery.swift
+[192/344] Compiling Loopflow ScreenFrames.swift
+[193/344] Compiling Loopflow ServerLink.swift
+[194/344] Compiling Loopflow SystemContract.swift
+[195/344] Compiling Loopflow TaskCommentAuthor.swift
+[196/344] Compiling Loopflow TrackerContract.swift
+[197/344] Compiling Loopflow DiffSurface+Review.swift
+[198/344] Compiling Loopflow FailureText+Views.swift
+[199/344] Compiling Loopflow TaskRow.swift
+[200/344] Compiling Loopflow TaskWorkflowControls.swift
+[201/344] Compiling Loopflow UsageButterfly+Usage.swift
+[202/344] Compiling Loopflow WorkExecution+StatusMark.swift
+[203/344] Compiling Loopflow OwnerProtocol.swift
+[204/344] Compiling Loopflow PendingChanges.swift
+[229/344] Compiling Loopflow ChatTranscriptTailCache.swift
+[230/344] Compiling Loopflow ChatTurnDiffCard.swift
+[231/344] Compiling Loopflow ChatTurnHover.swift
+[232/344] Compiling Loopflow ChatTurnHoverRegionMac.swift
+[233/344] Compiling Loopflow HardwareKeyboardEnvironment.swift
+[234/344] Compiling Loopflow HarnessCatalogStore.swift
+[235/344] Compiling Loopflow HarnessModelSwitcherView.swift
+[236/344] Compiling Loopflow SessionChatModel.swift
+[237/344] Compiling Loopflow ChatReadingControls.swift
+[238/344] Compiling Loopflow ReviewPageRules.swift
+[239/344] Compiling Loopflow WorkflowHistory.swift
+[240/344] Compiling ViewInspector VideoPlayer.swift
+[241/344] Compiling ViewInspector ViewThatFits.swift
+[242/344] Compiling ViewInspector ZStack.swift
+[243/344] Compiling ViewInspector ViewHosting.swift
+[244/344] Compiling ViewInspector ViewSearch.swift
+[245/344] Compiling ViewInspector ViewSearchIndex.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerProtocol.swift:375:14: warning: case is already handled by previous patterns; consider removing it
+373 |             try box.encode(machine, forKey: .machine)
+374 |             try box.encode(shellID, forKey: .shellID)
+375 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+376 |             var box = encoder.container(keyedBy: Keys.self)
+377 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+297 |                 pending[id] = continuation
+298 |                 Task {
+299 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+300 |                 }
+301 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+384 |             let ended: any Error
+385 |             do {
+386 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+387 |                 ended = RegistryQueryError(Self.disconnected)
+388 |             } catch { ended = error }
+389 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+390 |         }
+391 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+416 |                         return message
+417 |                     }
+418 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+419 |                 } catch { settle(id, throwing: error) }
+420 |             }
+[301/344] Emitting module Loopflow
+[317/344] Compiling Loopflow ProofOfWorkStrip.swift
+[318/344] Compiling Loopflow QueuedNotesLine.swift
+[319/344] Compiling Loopflow ReadingView.swift
+[320/344] Compiling Loopflow ReviewContents.swift
+[321/344] Compiling Loopflow ReviewList.swift
+[340/455] Compiling LoopflowMobile MobileTaskList.swift
+[341/456] Compiling LoopflowMobile TaskCheckout.swift
+[342/456] Compiling LoopflowMobile SessionTranscriptCache.swift
+[343/456] Compiling LoopflowMobile TaskFilesTree.swift
+[344/456] Compiling LoopflowMobile SessionLinks.swift
+[345/456] Compiling LoopflowMobile TerminalLink.swift
+[346/456] Compiling LoopflowMobile SessionTranscriptStream.swift
+[347/456] Compiling LoopflowMobile RemoteMobileClient.swift
+[348/456] Compiling LoopflowMac GhosttyThemeConfiguration.swift
+[349/456] Compiling LoopflowMac NativeTextPalette.swift
+[350/456] Compiling LoopflowMobile MobileTaskCreation.swift
+[351/456] Compiling LoopflowMobile RemoteTaskObservation.swift
+[352/456] Compiling LoopflowMac RepositoryGraph.swift
+[353/456] Compiling LoopflowMac RepositorySettings.swift
+[354/456] Compiling LoopflowMac ChatShellRunner.swift
+[355/456] Compiling LoopflowMac AppearanceStore.swift
+[356/456] Emitting module LoopflowMobile
+[357/456] Compiling LoopflowMac RepositoriesWindowView.swift
+[358/456] Compiling LoopflowMac RepositoryCheckout.swift
+[359/456] Compiling LoopflowMac AppTestMode.swift
+[360/456] Compiling LoopflowMac AppUpdater.swift
+[361/456] Compiling LoopflowMobile TerminalReplies.swift
+[362/456] Compiling LoopflowMac SnapshotService.swift
+[363/456] Compiling LoopflowMac WaveOrigin.swift
+[364/456] Compiling LoopflowMac SessionChatCompletions.swift
+[365/456] Compiling LoopflowMac SessionChatStateStore.swift
+[366/456] Compiling LoopflowMac SessionTranscriptStore.swift
+[367/456] Compiling LoopflowMac KeyboardShortcutsView.swift
+[368/461] Compiling LoopflowMac InteractionFrame.swift
+[369/461] Compiling LoopflowMac InteractionInput.swift
+[370/461] Compiling LoopflowMac LaunchJournal.swift
+[371/461] Compiling LoopflowMac Perf.swift
+[372/461] Compiling LoopflowMac ProcessEnvironment.swift
+[373/461] Compiling LoopflowMac RegistryQueryLocal.swift
+[374/461] Compiling LoopflowMac AttentionNotificationService.swift
+[375/461] Compiling LoopflowMac DesktopPreferencesStore.swift
+[376/461] Compiling LoopflowMac DesktopSnapshotCache.swift
+[377/461] Compiling LoopflowMac LiveWorkTransport.swift
+[378/461] Compiling LoopflowMac RevisionFencedWrites.swift
+[379/461] Compiling LoopflowMac WorkActions.swift
+[380/461] Compiling LoopflowMac WorkReview.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Work/WorkSessionDeckView.swift:726:16: error: type of expression is ambiguous without a type annotation
+724 |             }
+725 |         }
+726 |         return SessionChatActions(
+    |                `- error: type of expression is ambiguous without a type annotation
+727 |             steer: { body, requestID, delivery in
+728 |                 try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+[381/461] Compiling LoopflowMac WorkReviewView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Work/WorkSessionDeckView.swift:726:16: error: type of expression is ambiguous without a type annotation
+724 |             }
+725 |         }
+726 |         return SessionChatActions(
+    |                `- error: type of expression is ambiguous without a type annotation
+727 |             steer: { body, requestID, delivery in
+728 |                 try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+[382/461] Compiling LoopflowMac WorkRoutingMatrixView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Work/WorkSessionDeckView.swift:726:16: error: type of expression is ambiguous without a type annotation
+724 |             }
+725 |         }
+726 |         return SessionChatActions(
+    |                `- error: type of expression is ambiguous without a type annotation
+727 |             steer: { body, requestID, delivery in
+728 |                 try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+[383/461] Compiling LoopflowMac WorkSessionComposerView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Work/WorkSessionDeckView.swift:726:16: error: type of expression is ambiguous without a type annotation
+724 |             }
+725 |         }
+726 |         return SessionChatActions(
+    |                `- error: type of expression is ambiguous without a type annotation
+727 |             steer: { body, requestID, delivery in
+728 |                 try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+[384/461] Compiling LoopflowMac WorkSessionDeckView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Work/WorkSessionDeckView.swift:726:16: error: type of expression is ambiguous without a type annotation
+724 |             }
+725 |         }
+726 |         return SessionChatActions(
+    |                `- error: type of expression is ambiguous without a type annotation
+727 |             steer: { body, requestID, delivery in
+728 |                 try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+[385/461] Compiling LoopflowMac WorkShellDock.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Work/WorkSessionDeckView.swift:726:16: error: type of expression is ambiguous without a type annotation
+724 |             }
+725 |         }
+726 |         return SessionChatActions(
+    |                `- error: type of expression is ambiguous without a type annotation
+727 |             steer: { body, requestID, delivery in
+728 |                 try await transcript.steer(body: body, requestID: requestID, delivery: delivery)
+[396/461] Compiling LoopflowMac RepositorySetup.swift
+[397/461] Compiling LoopflowMac RepositoryWaiting.swift
+[398/461] Emitting module LoopflowMac
+[399/461] Compiling LoopflowMac ConfigurationScope.swift
+[400/461] Compiling LoopflowMac DesktopLog.swift
+[401/461] Compiling LoopflowMac DesktopPaths.swift
+[402/461] Compiling LoopflowMac DesktopVitals.swift
+[403/461] Compiling LoopflowMac ExitSignals.swift
+[404/461] Compiling LoopflowMac GhosttyKeyEvent.swift
+[405/461] Compiling LoopflowMac WorkDrop.swift
+[406/461] Compiling LoopflowMac WorkFilesView.swift
+[407/461] Compiling LoopflowMac WorkOutlinerTable.swift
+[408/461] Compiling LoopflowMac WorkOutlinerView.swift
+[409/461] Compiling LoopflowMac WorkPalette.swift
+[410/461] Compiling LoopflowMac WorkPanes.swift
+[411/461] Compiling LoopflowMac ResponseVisibility.swift
+[412/461] Compiling LoopflowMac ScopedSettingsModel.swift
+[413/461] Compiling LoopflowMac ServerClient.swift
+[414/461] Compiling LoopflowMac ServerConnection.swift
+[415/461] Compiling LoopflowMac SettingsProjects.swift
+[416/461] Compiling LoopflowMac SettingsUndo.swift
+[417/461] Compiling LoopflowMac SettingsTargetPicker.swift
+[418/461] Compiling LoopflowMac SettingsWindow.swift
+[419/461] Compiling LoopflowMac TaskHTMLView.swift
+[420/461] Compiling LoopflowMac ThemeChooser.swift
+[421/461] Compiling LoopflowMac ThemeEditor.swift
+[422/461] Compiling LoopflowMac WorkMemoryView.swift
+[423/461] Compiling LoopflowMac WorkAgentsDrawer.swift
+[424/461] Compiling LoopflowMac WorkCanvasHost.swift
+[425/461] Compiling LoopflowMac WorkChangesView.swift
+[426/461] Compiling LoopflowMac WorkCheckpointDock.swift
+[427/461] Compiling LoopflowMac WorkCompanionStore.swift
+[428/461] Compiling LoopflowMac WorkDetailView.swift
+[429/461] Compiling LoopflowMac ThemeLibrary.swift
+[430/461] Compiling LoopflowMac DesktopShortcutStore.swift
+[431/461] Compiling LoopflowMac LoopflowApp.swift
+[432/461] Compiling LoopflowMac MacLocalWaveAgentLauncher.swift
+[433/461] Compiling LoopflowMac OpenSourceLicenses.swift
+[434/461] Compiling LoopflowMac RepositoriesStore.swift
+[435/461] Compiling LoopflowMac MachineConnections.swift
+[436/461] Compiling LoopflowMac MachineFileAccess.swift
+[437/461] Compiling LoopflowMac MobileSettings.swift
+[438/461] Compiling LoopflowMac ScopedSettingRow.swift
+[439/461] Compiling LoopflowMac ScopedSettings.swift
+[440/461] Compiling LoopflowMac SettingsSearch.swift
+[441/461] Compiling LoopflowMac GhosttyManager.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[442/461] Compiling LoopflowMac GhosttyTerminalView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[443/461] Compiling LoopflowMac ProgramStatusCallback.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[444/461] Compiling LoopflowMac ProgramStatusObservation.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[445/461] Compiling LoopflowMac TerminalHyperlink.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[446/461] Compiling LoopflowMac TerminalSearchBar.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/77b9b2-route-desktop-session/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:264:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+262 |             // and refuses every surface. Its timer renderer works without that link.
+263 |             var displayLink: CVDisplayLink?
+264 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+265 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+266 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[447/461] Compiling LoopflowMac WorkWindow.swift
+[448/461] Compiling LoopflowMac WorkWindowView.swift
+[449/461] Compiling LoopflowMac WorkWorkflowView.swift
+[450/461] Compiling LoopflowMac WorkspaceActionsView.swift
+[451/461] Compiling LoopflowMac resource_bundle_accessor.swift
+[452/461] Compiling LoopflowMac WorkSidebarView.swift
+[453/461] Compiling LoopflowMac WorkStore.swift
+[454/461] Compiling LoopflowMac WorkTopBarView.swift
+[455/461] Compiling LoopflowMac WorkTreeProjection.swift
+[456/461] Compiling LoopflowMac WorkVisitLog.swift

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ChatPageCard: View {
     let path: String
-    let comments: ReviewComments
+    let comments: ReviewComments?
     let read: (String, UInt64) async throws -> TaskFileSnapshot
     let open: (String) -> Void
 
@@ -13,7 +13,7 @@ struct ChatPageCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let page = reading {
+            if let page = reading, let comments {
                 HStack {
                     Text(verbatim: URL(fileURLWithPath: path).lastPathComponent).font(Typography.textStrong)
                     Spacer()
@@ -58,6 +58,7 @@ struct ChatPageCard: View {
         .padding(.horizontal, density.textInset)
         .padding(.vertical, Spacing.xs)
         .task(id: path) {
+            guard let comments else { return }
             let page = try? await read(path, ReviewPage.maxBytes)
             guard !Task.isCancelled else { return }
             let stamp = page.flatMap(ReviewPage.read)

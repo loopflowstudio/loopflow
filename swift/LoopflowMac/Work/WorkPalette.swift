@@ -183,7 +183,7 @@ final class WorkPaletteController {
         }
         let files = workWindow.canShowCompanion(.files)
             ? workWindow.companion(for: place).resolve(projection.checkouts(for: place)) : nil
-        checkout = projection.boundCheckout(files)?.files
+        checkout = projection.boundCheckout(files)
         let commands = WorkAction.commands.filter { $0.enabled(workWindow) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         catalog.items.reserveCapacity(recent.count + commands.count + projection.catalog.count + sessions.count)

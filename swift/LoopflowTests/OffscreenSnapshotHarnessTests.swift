@@ -113,6 +113,7 @@ struct OffscreenSnapshotHarnessTests {
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case settings = "LoopflowMac.SettingsWindow"
         case themeEditor = "LoopflowMac.SettingsWindow · Theme editor"
+        case themeEditorErrors = "LoopflowMac.SettingsWindow · Theme editor errors"
         case themeProblems = "LoopflowMac.SettingsWindow · Theme problems"
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
@@ -273,6 +274,7 @@ struct OffscreenSnapshotHarnessTests {
         static let detailed = [
             mobileChat, work, settings,
             Surface(group: "desktop", name: "settings-theme-editor", scene: .themeEditor, viewports: settings.viewports),
+            Surface(group: "desktop", name: "settings-theme-editor-errors", scene: .themeEditorErrors, viewports: settings.viewports),
             desktop(.themeBanner, "theme-banner", .narrow),
             Surface(group: "desktop", name: "theme-problems", scene: .themeProblems, viewports: [("window", 960, 1840)]),
             Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
@@ -520,7 +522,7 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
-                    } else if [.settings, .themeEditor, .themeProblems, .themeBanner].contains(surface.scene) {
+                    } else if [.settings, .themeEditor, .themeEditorErrors, .themeProblems, .themeBanner].contains(surface.scene) {
                         bitmap = try await appearanceSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
@@ -661,6 +663,16 @@ struct OffscreenSnapshotHarnessTests {
         }
         let settings = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                       appearance: appearance, checkout: nil)
+        if scene == .themeEditorErrors {
+            appearance.editTheme { palette, _ in palette.diffRemoved = palette.text }
+            let errors = appearance.draftErrors
+            try #require(errors.count >= 2)
+            return try await renderMounted(settings, press: nil, visible: "Theme cannot be applied", size: size,
+                                           theme: theme, density: density, capture: { host in
+                try await host.expectMachineError(errors.joined(separator: "\n"))
+                return try OffscreenSnapshot.bitmap(of: host)
+            })
+        }
         if scene == .themeEditor {
             appearance.customize()
             // Accessibility exposes the picker labels before the disclosure finishes opening.

@@ -83,6 +83,8 @@ Plus grep verification that `RepositoryId::from_raw`, `ProjectId::from_raw`, `Wo
 
 ## Passes
 
+Built concept review (pass 1): advance. Every plan commitment holds at `8b8223635`; no review targets raised.
+
 1–3. Built together in `8b8223635`. Strict decoding, infallible Work conversions, typed selector queries, recovery of malformed legacy scopes, and wire examples passed focused tests. The built `lf server describe --json` matched the fixture byte for byte. Full suites remain with CI.
 
 ## Deferred findings
@@ -92,3 +94,4 @@ For `ship-review`; none block this Task.
 - **Two spellings of one UUID are two IDs (note).** `parse` lowercases but keeps the caller's punctuation, so `repo_30115cfb…` and `repo_30115cfb-3a8e-…` both validate and compare unequal, in `RepositoryId`, `ProjectId` and `WorkId` alike. The live store holds only the simple form for `repo_`/`proj_`. Because the rule is identical on both sides, `From<RepositoryId> for WorkId` stays exact. Canonicalizing punctuation is a separate outcome with a store rewrite.
 - **The 12 `lenient` IDs (separate outcome).** Each needs the same live-store scan done here before losing its token; `MachineId::from_raw("peer")` in tests shows at least one has non-UUID spellings in use.
 - **`plan_outgoing.repository_id` / `plan_received.repository_id` are channel ids (separate outcome, staged migration).** A rename to `channel_id` would stop the next reader from typing them as `RepositoryId`.
+- **`repository_id` on a Work row means two things (note, built review).** On `tasks` it is the repository a row belongs to; on `WorkRow` / `WorkSettings` it is set only when the row is the repository root (`is_repository()` is `repository_id.is_some()`), which `work_route.rs` now reads directly. `usage_rollups` likewise looks a channel string up in a `RepositoryId`-keyed map, the reason for `Borrow<str> for RepositoryId`. Settle both names with the channel-column rename, not here.

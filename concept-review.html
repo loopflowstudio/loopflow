@@ -1156,16 +1156,17 @@ button.lf-mark-number {
 <p>
   Area: Work identity in <code>loopflow-model</code> and every place it is decoded
   (SQLite rows, stored JSON, <code>lf --json</code>, plan pages between Machines), for
-  one laptop and one always-on Machine sharing a plan. This is a plan review: the
-  branch has no code yet, so every "after" below is proposed, and every "before" is
-  <code>HEAD</code>.
+  one laptop and one always-on Machine sharing a plan. This is a built review of
+  <code>8b8223635</code> against <code>main</code>: 71 files, +489 −389.
 </p>
 
 <p>
-  <strong>Verdict:</strong> the direction holds. An ID type that can hold any string
-  is not an ID type, and the live store says the strings were already valid. Four
-  fixes went straight into <code>.lf/scratch/plan.md</code>; nothing needs a decision
-  that cannot be undone.
+  <strong>Verdict: advance.</strong> The code now says what the domain says. A
+  <code>RepositoryId</code> or <code>ProjectId</code> can only be made by minting or by
+  a parse that checks it, in Rust, JSON and SQLite alike, and getting a
+  <code>WorkId</code> from one no longer re-proves the subset at run time. Nothing found
+  blocks the outcome or contradicts the plan. Three items wait for
+  <code>ship-review</code>.
 </p>
 
 <h2>Domain vs code concepts</h2>
@@ -1177,179 +1178,323 @@ button.lf-mark-number {
   <tbody>
     <tr>
       <td>A repository plan, a Wave's Project and a Wave are each a Work node, so their IDs are Work IDs.</td>
-      <td><code>WorkId::parse</code> accepts bare UUIDs and <code>repo_</code>/<code>proj_</code>/<code>task_</code> UUIDs, but getting there from a typed ID is <code>WorkId::parse(x.as_str()).expect(…)</code>, 77 times.</td>
-      <td>Mismatch. The subset relation is true and the code re-proves it at run time on each use. Plan fixes with <code>From</code>.</td>
+      <td><code>From&lt;T&gt;</code> and <code>From&lt;&amp;T&gt; for WorkId</code> for <code>WaveId</code>, <code>RepositoryId</code>, <code>ProjectId</code> and <code>WorkRef</code>, written once in <code>id.rs</code>. No <code>WorkId::parse(x.as_str())</code> on a typed ID remains in <code>rust/</code>; the ten survivors parse JSON test output.</td>
+      <td>Match.</td>
     </tr>
     <tr>
-      <td>A <code>RepositoryId</code> is <code>repo_&lt;uuid&gt;</code>, never derived from a remote.</td>
-      <td><code>from_raw</code> and <code>Deserialize</code> wrap any string; tests build <code>RepositoryId::from_raw("github.com/acme/app")</code>.</td>
-      <td>Mismatch. The comment above the type states the rule and the type does not hold it. Plan fixes.</td>
+      <td>A <code>RepositoryId</code> is <code>repo_&lt;uuid&gt;</code>; a <code>ProjectId</code> is <code>proj_&lt;uuid&gt;</code>.</td>
+      <td><code>from_raw</code> is gone from both. <code>Deserialize</code> and <code>FromSql</code> go through <code>parse</code>. The two tests that built an ID from <code>"github.com/acme/app"</code> now mint one.</td>
+      <td>Match.</td>
+    </tr>
+    <tr>
+      <td>"Prefixed UUID ID" is one concept, with some members not yet tightened.</td>
+      <td>One <code>prefixed_uuid_id!</code>, strict by default; 12 calls carry <code>lenient</code>. The strict serde and SQLite impls are one <code>@strict_traits</code> arm that <code>uuid_id!</code> also uses, so <code>WorkId</code>, <code>WaveId</code> and the two prefixed types share one body.</td>
+      <td>Match, and one duplicate fewer than <code>main</code>.</td>
     </tr>
     <tr>
       <td>A Wave ID is a UUID.</td>
-      <td><code>uuid_id!(WaveId)</code> is strict; <code>ProjectId::for_wave</code> and <code>made_as</code> still carry branches for a Wave or Project ID that is no UUID.</td>
-      <td>Type matches; two dead branches disagree with it. Plan deletes both (<code>made_as</code> added by this review).</td>
+      <td>The UUIDv5 fallback in <code>ProjectId::for_wave</code> and the always-true guard in <code>made_as</code> are deleted.</td>
+      <td>Match.</td>
     </tr>
     <tr>
-      <td>A Work address is typed by a person: an ID, a tracker identifier, a prefix or a name.</td>
-      <td><code>WorkSelector::id()</code> returns the canonical ID if one parsed, else the raw input, and that string is both bound to <code>WHERE id=?1</code> and quoted in errors.</td>
-      <td>Mismatch: one accessor, two meanings. Plan splits them: <code>exact_id</code> for SQL, the typed text for messages.</td>
+      <td>A Work address is what a person typed: an ID, a tracker identifier, a prefix or a name.</td>
+      <td><code>WorkSelector::id()</code> is deleted. SQL binds <code>exact_id</code> (<code>NULL</code> when the text is no ID); errors quote <code>input</code>.</td>
+      <td>Match. One accessor with two meanings became two fields with one each.</td>
     </tr>
     <tr>
       <td>A sync channel is the personal root or one repository.</td>
-      <td><code>SyncScope</code> models it correctly, but stores it in columns named <code>plan_outgoing.repository_id</code> and <code>plan_received.repository_id</code>.</td>
-      <td>Name mismatch only. It becomes a trap the moment <code>RepositoryId</code> gains <code>FromSql</code>. Recorded as a boundary in the plan.</td>
+      <td>Still stored in <code>plan_outgoing.repository_id</code> / <code>plan_received.repository_id</code>, and still bound as an untyped channel id. <code>usage_rollups</code> looks a channel string up in a map keyed by <code>RepositoryId</code>, which is why <code>RepositoryId</code> gained <code>Borrow&lt;str&gt;</code>.</td>
+      <td>Name mismatch only, unchanged by this work. Deferred.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Does real data survive strict decoding?</h2>
+<h2>Review targets</h2>
 
 <p>
-  Checked read-only against <code>~/.lf/loopflow.db</code> (231 MB, 140 tables) and
-  the backup store beside it, since a fresh test store proves nothing about old rows.
+  <code>plan.md</code> carries no <code>## Review targets</code>; the plan review's four
+  fixes were folded into the plan before code existed. Each is checked here against
+  <code>HEAD</code>.
 </p>
 
 <table>
-  <thead><tr><th>Where</th><th>Rows</th><th>Rejected by strict parse</th></tr></thead>
+  <thead><tr><th>Plan commitment</th><th>Evidence</th><th></th></tr></thead>
   <tbody>
-    <tr><td><code>tasks.repository_id</code>, <code>tasks.project_id</code></td><td>2852</td><td>0 (one <code>NULL</code>: the personal root)</td></tr>
-    <tr><td><code>repository_plans.id</code></td><td>16</td><td>0</td></tr>
-    <tr><td><code>projects.id</code></td><td>31</td><td>0</td></tr>
-    <tr><td><code>workspaces.repo_id</code>, <code>work_links.repo_id</code></td><td>358, 2129</td><td>0</td></tr>
-    <tr><td><code>task_creation_intents</code>, <code>steers</code>, <code>tracker_actions</code></td><td>850, 5663, 12416</td><td>0</td></tr>
-    <tr><td>Stored JSON (<code>creation_receipts.result</code>: <code>repo_id</code>, <code>project_id</code>)</td><td>294, 248</td><td>0</td></tr>
-    <tr><td><code>plan_received.repository_id</code></td><td>9</td><td><strong>1</strong>: the personal root's bare UUID</td></tr>
-    <tr><td><code>tracker_items.project_id</code>, <code>pm_items.project_id</code></td><td>1371</td><td><strong>1288</strong>: Linear project UUIDs</td></tr>
+    <tr>
+      <td>One macro with a <code>lenient</code> token</td>
+      <td><code>grep strict_prefixed rust/</code>: none. <code>grep -c lenient</code>: 12 call sites plus the arm.</td>
+      <td>Met</td>
+    </tr>
+    <tr>
+      <td><code>from_raw</code> deleted on both types</td>
+      <td><code>grep -E '(RepositoryId|ProjectId)::from_raw' rust/</code>: only <code>LinearProjectId</code>, a different type. All 25 call sites on <code>main</code> read a store column, a test literal, or <code>migrate.rs</code>; none took CLI or wire text.</td>
+      <td>Met</td>
+    </tr>
+    <tr>
+      <td><code>WorkSelector::id()</code> deleted, exact lookups typed</td>
+      <td><code>select_exact</code> takes <code>&amp;WorkId</code> and is skipped without one. New test <code>opaque_task_keys_are_not_exact_work_addresses</code> inserts a task whose key is <code>opaque-key</code> and gets nothing back from <code>work_at</code> or <code>resolve_task_id</code>.</td>
+      <td>Met</td>
+    </tr>
+    <tr>
+      <td>Legacy scope rows are recovered, not fatal</td>
+      <td><code>migrate.rs</code> returns <code>recover()</code> for both a bad repository id and a bad Wave id; a test checks both land in <code>settings-recovery.yaml</code> and the global setting still exports.</td>
+      <td>Met (the Wave case was a note; it was taken)</td>
+    </tr>
+    <tr>
+      <td>Columns that must stay strings stay strings</td>
+      <td>No <code>plan_outgoing</code>/<code>plan_received</code> read decodes <code>RepositoryId</code>. <code>work_placement_scope</code> reads <code>Option&lt;RepositoryId&gt;</code>; new test <code>personal_root_has_no_repository_placement</code>.</td>
+      <td>Met</td>
+    </tr>
+    <tr>
+      <td>No wire shape change</td>
+      <td><code>server_schema.json</code> differs by one example value (<code>repo.path</code>). No Swift diff, no migration.</td>
+      <td>Met</td>
+    </tr>
   </tbody>
 </table>
 
 <p>
-  The last two rows are not bad data. They are columns whose name is not their type:
-  a channel <code>WorkId</code> and a tracker's project id. No code at
-  <code>HEAD</code> decodes either as a typed ID, and the plan now says to keep it
-  that way. Every column the plan does type is clean.
+  Run in this pass: <code>cargo test -p loopflow-model --lib id::</code>, 6 passed,
+  including <code>work_scope_ids_validate_json_and_sql_before_conversion</code>, and
+  <code>cargo test -p loopflow-storage --lib ancestry</code>, 8 passed. The
+  remaining storage, CLI and schema suites named in the plan's acceptance check stay with
+  <code>gate</code> and CI.
 </p>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch, now closed</h2>
 
 <p>
-  The plan's one new noun was a second macro, <code>strict_prefixed_uuid_id!</code>,
-  sitting beside <code>prefixed_uuid_id!</code> with the same body minus
-  <code>from_raw</code>. That keeps "prefixed UUID ID" split into two concepts and
-  leaves nothing in the source saying which is the destination. Recommended, and
-  applied to the plan: one macro, strict unless the caller says otherwise.
+  On <code>main</code> the type that names a repository could hold a remote URL, and
+  every reader compensated: parse, map the error, or trust it. Below is the type and one
+  reader, before and after.
 </p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>HEAD: every prefixed ID admits any string through <code>from_raw</code> and serde.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:209-214</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td></td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>            /// Released serde accepted historical strings; normalize without narrowing that contract.</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>            #[allow(dead_code)] // Only some domains adapt unparsed store or wire values.</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            pub fn from_raw(value: impl Into&lt;String&gt;) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                Self($crate::id::canonical_prefixed(&amp;value.into(), $prefix))</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>            }</td></tr>
+    <p><code>main</code>: any string becomes an ID; each reader chooses how much to check.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:209-214 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>            /// Released serde accepted historical strings; normalize without narrowing that contract.</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>            #[allow(dead_code)] // Only some domains adapt unparsed store or wire values.</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>            pub fn from_raw(value: impl Into&lt;String&gt;) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>                Self($crate::id::canonical_prefixed(&amp;value.into(), $prefix))</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>            }</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:235-241</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td></td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        impl&lt;&#39;de&gt; serde::Deserialize&lt;&#39;de&gt; for $name {</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>            fn deserialize&lt;D: serde::Deserializer&lt;&#39;de&gt;&gt;(deserializer: D) -&gt; Result&lt;Self, D::Error&gt; {</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>                let value = &lt;String as serde::Deserialize&gt;::deserialize(deserializer)?;</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                Ok(Self::from_raw(value))</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>        }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs</span><span class="lf-codeblock-range">:17-23</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>// Identity of one selected repository plan, never derived from a code remote.</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>prefixed_uuid_id!(</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    RepositoryId,</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    &quot;repo_&quot;,</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    DurableDataError,</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    DurableDataError::InvalidId</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>);</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/scope_defaults.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/scope_defaults.rs</span><span class="lf-codeblock-range">:200-215 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>pub(crate) fn task_scope_in(conn: &amp;Connection, task: &amp;WorkId) -&gt; StoreResult&lt;TaskScope&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>    let (repository, project): (String, Option&lt;String&gt;) = conn</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>        .query_row(</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>            &quot;SELECT repository_id,project_id FROM tasks WHERE id=?1&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>            [task.as_str()],</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>            |row| Ok((row.get(0)?, row.get(1)?)),</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>        )</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>        .optional()?</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>        .ok_or(StoreError::NotFound)?;</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>    new_task_scope_in(</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>        conn,</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>        &amp;RepositoryId::from_raw(repository),</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>        project.as_deref().map(ProjectId::from_raw).as_ref(),</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>        Some(task.as_str()),</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>    )</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Proposed: the two in-scope types change by doing nothing; the 12 others mark themselves.</p>
-    <pre><code>// durable.rs: unchanged call, now strict
-prefixed_uuid_id!(
-    RepositoryId,
-    "repo_",
-    DurableDataError,
-    DurableDataError::InvalidId
-);
-
-// the 12 out-of-scope types keep from_raw
-prefixed_uuid_id!(
-    MachineId,
-    "home_",
-    DurableDataError,
-    DurableDataError::InvalidId,
-    lenient
-);
-
-// id.rs: no re-parse, no expect
-impl From&lt;&amp;RepositoryId&gt; for WorkId {
-    fn from(id: &amp;RepositoryId) -&gt; Self {
-        Self(id.as_str().to_owned())
-    }
-}</code></pre>
-    <p><code>grep lenient</code> is then the list of IDs still loose, and tightening one later deletes one word.</p>
+    <p><code>HEAD</code>: the row decodes as the type or the read fails.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:248-285</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>    ($name:ident, $prefix:literal, $error:ty, $invalid:path) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>        $crate::prefixed_uuid_id!(@base $name, $prefix, $error, $invalid, PartialOrd, Ord);</td></tr>
+<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>        $crate::prefixed_uuid_id!(@strict_traits $name);</td></tr>
+<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>    (@strict_traits $name:ident) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>        impl From&lt;$name&gt; for String {</td></tr>
+<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>            fn from(id: $name) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>                id.0</td></tr>
+<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td></td></tr>
+<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>        impl&lt;&#39;de&gt; serde::Deserialize&lt;&#39;de&gt; for $name {</td></tr>
+<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>            fn deserialize&lt;D&gt;(deserializer: D) -&gt; Result&lt;Self, D::Error&gt;</td></tr>
+<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>            where</td></tr>
+<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>                D: serde::Deserializer&lt;&#39;de&gt;,</td></tr>
+<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>                let value = &lt;String as serde::Deserialize&gt;::deserialize(deserializer)?;</td></tr>
+<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>                value.parse().map_err(serde::de::Error::custom)</td></tr>
+<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td></td></tr>
+<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>        impl rusqlite::ToSql for $name {</td></tr>
+<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>            fn to_sql(&amp;self) -&gt; rusqlite::Result&lt;rusqlite::types::ToSqlOutput&lt;&#39;_&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>                Ok(rusqlite::types::ToSqlOutput::from(self.0.as_str()))</td></tr>
+<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td></td></tr>
+<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>        impl rusqlite::types::FromSql for $name {</td></tr>
+<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>            fn column_result(</td></tr>
+<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>                value: rusqlite::types::ValueRef&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>            ) -&gt; rusqlite::types::FromSqlResult&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>                value</td></tr>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>                    .as_str()?</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>                    .parse()</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>                    .map_err(|error| rusqlite::types::FromSqlError::Other(Box::new(error)))</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>    };</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/scope_defaults.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/scope_defaults.rs</span><span class="lf-codeblock-range">:192-202</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>pub(crate) fn task_scope_in(conn: &amp;Connection, task: &amp;WorkId) -&gt; StoreResult&lt;TaskScope&gt; {</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>    let (repository, project): (RepositoryId, Option&lt;ProjectId&gt;) = conn</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        .query_row(</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>            &quot;SELECT repository_id,project_id FROM tasks WHERE id=?1&quot;,</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            [task.as_str()],</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            |row| Ok((row.get(0)?, row.get(1)?)),</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        .optional()?</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>        .ok_or(StoreError::NotFound)?;</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>    new_task_scope_in(conn, &amp;repository, project.as_ref(), Some(task.as_str()))</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>The conversion this removes, at one of its 77 sites:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/plan.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/plan.rs</span><span class="lf-codeblock-range">:21-25</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    pub fn repository(repository_id: RepositoryId) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        Self::Repository {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            work_id: WorkId::parse(repository_id.as_str()).expect(&quot;repository plans have Work IDs&quot;),</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    }</td></tr>
+<p>The conversion, written once:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:413-450</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -394,11 +406,49 @@ impl WorkId {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="401" data-line="413"><td class="lf-ln lf-ln-old">401</td><td class="lf-ln lf-ln-new">413</td><td class="lf-sign"> </td><td>uuid_id!(WaveId);</td></tr>
+<tr class="lf-add lf-code-row" data-line="414"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">414</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="415"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">415</td><td class="lf-sign">+</td><td>macro_rules! work_id_from {</td></tr>
+<tr class="lf-add lf-code-row" data-line="416"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">416</td><td class="lf-sign">+</td><td>    ($ty:ty) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="417"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">417</td><td class="lf-sign">+</td><td>        impl From&lt;$ty&gt; for WorkId {</td></tr>
+<tr class="lf-add lf-code-row" data-line="418"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">418</td><td class="lf-sign">+</td><td>            fn from(id: $ty) -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="419"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">419</td><td class="lf-sign">+</td><td>                Self(id.into())</td></tr>
+<tr class="lf-add lf-code-row" data-line="420"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">420</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="421"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">421</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="422"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">422</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="423"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">423</td><td class="lf-sign">+</td><td>        impl From&lt;&amp;$ty&gt; for WorkId {</td></tr>
+<tr class="lf-add lf-code-row" data-line="424"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">424</td><td class="lf-sign">+</td><td>            fn from(id: &amp;$ty) -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="425"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">425</td><td class="lf-sign">+</td><td>                Self(id.as_str().to_owned())</td></tr>
+<tr class="lf-add lf-code-row" data-line="426"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">426</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="427"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="429"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="431"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign">+</td><td>work_id_from!(WaveId);</td></tr>
+<tr class="lf-add lf-code-row" data-line="432"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign">+</td><td>work_id_from!(RepositoryId);</td></tr>
+<tr class="lf-add lf-code-row" data-line="433"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign">+</td><td>work_id_from!(ProjectId);</td></tr>
+<tr class="lf-add lf-code-row" data-line="434"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">434</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="435"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign">+</td><td>impl From&lt;WorkRef&gt; for WorkId {</td></tr>
+<tr class="lf-add lf-code-row" data-line="436"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign">+</td><td>    fn from(work: WorkRef) -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="437"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">437</td><td class="lf-sign">+</td><td>        match work {</td></tr>
+<tr class="lf-add lf-code-row" data-line="438"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">438</td><td class="lf-sign">+</td><td>            WorkRef::Repository(id) =&gt; id.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="439"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">439</td><td class="lf-sign">+</td><td>            WorkRef::Wave(id) =&gt; id.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="440"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign">+</td><td>            WorkRef::Project(id) =&gt; id.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="441"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign">+</td><td>            WorkRef::Task(id) =&gt; id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>impl From&lt;&amp;WorkRef&gt; for WorkId {</td></tr>
+<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>    fn from(work: &amp;WorkRef) -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>        Self(work.id().to_owned())</td></tr>
+<tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign">+</td><td>}</td></tr>
 </tbody></table></div></div>
 
-<p>And the selector accessor that serves two meanings:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:91-94</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>    /// Also admit an opaque historical ID in a released lookup.</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    pub fn id(&amp;self) -&gt; &amp;str {</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        self.exact_id.as_ref().map_or(self.input, WorkId::as_str)</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>    }</td></tr>
+<p>The selector, with the SQL binding that no longer sees raw input:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:64-123</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -62,7 +64,7 @@ pub fn canonical_task_identifier(value: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="64"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>/// A Work address spelled in each identity domain it may name.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="65"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, PartialEq, Eq)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="66"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>pub struct WorkSelector&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    input: &amp;&#39;a str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>    pub input: &amp;&#39;a str,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="68"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>    pub exact_id: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="69"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>    pub external_id: String,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="70"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>    pub external_identifier: String,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -88,11 +90,6 @@ impl&lt;&#39;a&gt; WorkSelector&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="88" data-line="90"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="89" data-line="91"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="90" data-line="92"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Also admit an opaque historical ID in a released lookup.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    pub fn id(&amp;self) -&gt; &amp;str {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.exact_id.as_ref().map_or(self.input, WorkId::as_str)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="93"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>    /// A flat name or a path made from relative name segments.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="94"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>    pub fn name_address(&amp;self) -&gt; Option&lt;&amp;&#39;a str&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="95"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>        work_path_segments(self.input).map(|_| self.input)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -118,7 +115,11 @@ impl&lt;&#39;a&gt; WorkSelector&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="115"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="116"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="117"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td>    pub fn matches(&amp;self, value: &amp;str) -&gt; bool {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        value == self.id() || value == self.external_id || value == self.external_identifier</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>        self.exact_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>            .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>            .is_some_and(|id| value == id.as_str())</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>            || value == self.external_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>            || value == self.external_identifier</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="123"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="124"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/ancestry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/ancestry.rs</span><span class="lf-codeblock-range">:178-187</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>pub(crate) fn select_exact(</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>    conn: &amp;Connection,</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>    repository: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    id: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>) -&gt; StoreResult&lt;Option&lt;WorkId&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>    Ok(conn</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>        .prepare_cached(&quot;SELECT id FROM tasks WHERE id=?1 AND repository_id IS ?2&quot;)?</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        .query_row(params![id, repository], |row| row.get(0))</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        .optional()?)</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/ancestry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/ancestry.rs</span><span class="lf-codeblock-range">:82-100</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -82,15 +82,17 @@ pub(crate) fn select_personal(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="82"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="83"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>    selector: &amp;WorkSelector&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="84" data-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>) -&gt; StoreResult&lt;Option&lt;WorkId&gt;&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if let Some(id) = select_exact(conn, None, selector.id())? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Ok(Some(id));</td></tr>
+<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td>    if let Some(exact) = &amp;selector.exact_id {</td></tr>
+<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>        if let Some(id) = select_exact(conn, None, exact)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>            return Ok(Some(id));</td></tr>
+<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="87" data-line="89"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="88" data-line="90"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign"> </td><td>    if let Some(id) = select_personal_name(conn, selector)? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="89" data-line="91"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td>        return Ok(Some(id));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="90" data-line="92"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="91" data-line="93"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>    select_match(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="92" data-line="94"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>        conn,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        selector.id(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>        selector.input,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="94" data-line="96"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td>        prefix_matches(conn, None, None, selector)?,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="95" data-line="97"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>    )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="98"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 
+<p>None meet the bar for another pass. All are in <code>## Deferred findings</code>.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. One macro with a lenient token, not a second strict macro</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Rename the channel columns</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em> Noun inventory now reads
-  <code>strict_prefixed_uuid_id!</code>: collapsed into <code>prefixed_uuid_id!</code>.
-  Cost: one word at 12 call sites (11 in <code>loopflow-model</code>, one in
-  <code>loopflow-storage/src/rental.rs</code>). Reversible.</p>
+  <p><em>Separate outcome; staged migration across both Machines, about a day.</em>
+  <code>plan_outgoing.repository_id</code> and <code>plan_received.repository_id</code>
+  hold a sync channel, which for the personal root is a bare UUID. Now that
+  <code>row.get::&lt;_, RepositoryId&gt;</code> compiles, the name invites a refactor that
+  fails on the personal channel. The same confusion is why
+  <code>usage_rollups</code> needs <code>Borrow&lt;str&gt; for RepositoryId</code>: it looks a
+  channel up among repositories.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/usage_rollups.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/usage_rollups.rs</span><span class="lf-codeblock-range">:696-702</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>        while let Some(row) = rows.next()? {</td></tr>
+<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>            let at: i64 = row.get(0)?;</td></tr>
+<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>            let id: String = row.get(1)?;</td></tr>
+<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>            let state = read_state(row, 2)?;</td></tr>
+<tr class="lf-code-row" data-line="700"><td class="lf-ln lf-ln-single">700</td><td>            let series = repositories</td></tr>
+<tr class="lf-code-row" data-line="701"><td class="lf-ln lf-ln-single">701</td><td>                .get_mut(id.as_str())</td></tr>
+<tr class="lf-code-row" data-line="702"><td class="lf-ln lf-ln-single">702</td><td>                .unwrap_or(&amp;mut unattributed);</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. One macro with a lenient token, not a second strict macro">
+  <div data-choice="f1" data-label="1. Rename the channel columns">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1359,34 +1504,15 @@ impl From&lt;&amp;RepositoryId&gt; for WorkId {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. A legacy repository setting must be recovered, not abort the export</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Tighten the 12 lenient IDs</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em> The plan had
-  <code>RepositoryId::parse(id)?</code> in <code>config/migrate.rs</code>. That function
-  sends every unplaceable <code>scope_settings</code> row to
-  <code>settings-recovery.yaml</code>; with <code>?</code>, one old-shaped repository id
-  fails the whole settings migration and strands the rest. The plan now takes
-  <code>recover()</code> on a failed parse. No store on this Machine still has a
-  <code>scope_settings</code> table, so this follows the function's contract, not a seen case.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/config/migrate.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config/migrate.rs</span><span class="lf-codeblock-range">:104-116</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        &quot;global&quot; | &quot;default&quot; =&gt; return Ok(vec![(home(conn)?.join(&quot;config.yaml&quot;), vec![])]),</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        &quot;repository&quot; =&gt; loopflow_model::durable::DefaultScope::Repository(</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>            loopflow_model::durable::RepositoryId::from_raw(id),</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        ),</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        &quot;wave&quot; =&gt; loopflow_model::durable::DefaultScope::Wave(</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            loopflow_model::id::WaveId::parse(id).map_err(anyhow::Error::msg)?,</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        ),</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        _ =&gt; anyhow::bail!(&quot;unknown preference scope {kind}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    match location(conn, Some(&amp;scope)) {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        Ok((path, prefix)) if path.parent().is_some_and(Path::is_dir) =&gt; Ok(vec![(path, prefix)]),</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        _ =&gt; recover(),</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    }</td></tr>
-</tbody></table></div></div>
+  <p><em>Separate outcome.</em> Each needs the live-store scan this Task did for its two
+  before losing its token. <code>MachineId::from_raw("peer")</code> in tests shows at
+  least one has non-UUID spellings in use.</p>
 </div>
-  <div data-choice="f2" data-label="2. A legacy repository setting must be recovered, not abort the export">
+  <div data-choice="f2" data-label="2. Tighten the 12 lenient IDs">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1396,73 +1522,37 @@ impl From&lt;&amp;RepositoryId&gt; for WorkId {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Name the columns that must stay strings</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. repository_id on a Work row means two things</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan under Boundaries.</em> Once
-  <code>row.get::&lt;_, RepositoryId&gt;</code> compiles, <code>plan_received.repository_id</code>
-  is one helpful refactor away from failing on the personal channel. The plan also notes that the
-  personal root's own <code>tasks.repository_id</code> is <code>NULL</code>, so reads that can reach it
-  decode <code>Option&lt;RepositoryId&gt;</code>.</p>
+  <p><em>Note, new this pass.</em> On <code>tasks</code>, <code>repository_id</code> is the
+  repository a row belongs to. On <code>WorkRow</code> and <code>WorkSettings</code> it is
+  set only when the row <em>is</em> the repository root, and
+  <code>is_repository()</code> is <code>repository_id.is_some()</code>.
+  <code>work_route.rs</code> now reads the field directly, which is correct and shorter,
+  and also leans on the second meaning. Not worth a rename on its own; worth knowing
+  when the channel columns are renamed.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:505-517</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -505,13 +505,13 @@ pub(crate) fn resolve_navigation(cli: &amp;mut Cli, directory: &amp;Path) -&gt; Result&lt;()&gt;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="505" data-line="505"><td class="lf-ln lf-ln-old">505</td><td class="lf-ln lf-ln-new">505</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="506" data-line="506"><td class="lf-ln lf-ln-old">506</td><td class="lf-ln lf-ln-new">506</td><td class="lf-sign"> </td><td>        anyhow::bail!(&quot;unknown Work {address:?}&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="507" data-line="507"><td class="lf-ln lf-ln-old">507</td><td class="lf-ln lf-ln-new">507</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="508"><td class="lf-ln lf-ln-old">508</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if work.is_repository() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="508"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign">+</td><td>    if let Some(repository) = work.repository_id {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="509" data-line="509"><td class="lf-ln lf-ln-old">509</td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign"> </td><td>        cli.work = None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="510" data-line="510"><td class="lf-ln lf-ln-old">510</td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign"> </td><td>        anyhow::ensure!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="511" data-line="511"><td class="lf-ln lf-ln-old">511</td><td class="lf-ln lf-ln-new">511</td><td class="lf-sign"> </td><td>            !execution,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="512" data-line="512"><td class="lf-ln lf-ln-old">512</td><td class="lf-ln lf-ln-new">512</td><td class="lf-sign"> </td><td>            &quot;the repository root has no Work checkout; select a child to run&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="513" data-line="513"><td class="lf-ln lf-ln-old">513</td><td class="lf-ln lf-ln-new">513</td><td class="lf-sign"> </td><td>        );</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="514"><td class="lf-ln lf-ln-old">514</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        cli.repository = Some(RepositoryId::from_raw(work.id.to_string()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="514"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">514</td><td class="lf-sign">+</td><td>        cli.repository = Some(repository);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="515" data-line="515"><td class="lf-ln lf-ln-old">515</td><td class="lf-ln lf-ln-new">515</td><td class="lf-sign"> </td><td>        return Ok(());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="516" data-line="516"><td class="lf-ln lf-ln-old">516</td><td class="lf-ln lf-ln-new">516</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="517" data-line="517"><td class="lf-ln lf-ln-old">517</td><td class="lf-ln lf-ln-new">517</td><td class="lf-sign"> </td><td>    let id = work.id.to_string();</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="3. Name the columns that must stay strings">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. No WorkSelector::input(), no new WorkId constructor</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em> <code>input</code> becomes a <code>pub</code> field like its
-  four siblings instead of gaining an accessor, and the <code>From</code> impls live in
-  <code>id.rs</code> where <code>WorkId</code>'s field is reachable, so the plan's
-  <code>pub(crate)</code> validated constructor is not added. Error text changes slightly: an
-  ambiguous address is quoted as typed, where today a full ID is echoed lowercased.</p>
-</div>
-  <div data-choice="f4" data-label="4. No WorkSelector::input(), no new WorkId constructor">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Rename the channel columns</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> <code>plan_outgoing.repository_id</code> and
-  <code>plan_received.repository_id</code> → <code>channel_id</code>. Staged migration
-  (expand, wait, contract) across both Machines; about a day. Not needed for this Task once
-  finding 3 is written down.</p>
-</div>
-  <div data-choice="f5" data-label="5. Rename the channel columns">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Tighten the 12 lenient IDs</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> Each needs the same live-store scan before losing its token.
-  <code>MachineId::from_raw("peer")</code> in tests suggests at least one has non-UUID spellings in use.</p>
-</div>
-  <div data-choice="f6" data-label="6. Tighten the 12 lenient IDs">
+  <div data-choice="f3" data-label="3. repository_id on a Work row means two things">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1473,31 +1563,32 @@ impl From&lt;&amp;RepositoryId&gt; for WorkId {
 <h3>Notes</h3>
 <ul>
   <li>
-    <strong>Two spellings of one UUID are two IDs.</strong> <code>parse</code> lowercases but keeps
-    punctuation, so a hyphenated <code>repo_</code> ID validates and compares unequal to its simple
-    form. The live store holds only the simple form. The rule is identical in
-    <code>WorkId::parse</code>, which is what makes the new <code>From</code> exact. Not acted on.
+    <strong>Two spellings of one UUID are two IDs.</strong> <code>parse</code> lowercases
+    and keeps punctuation in all three types, so a hyphenated <code>repo_</code> ID
+    validates and compares unequal to its simple form. The live store holds only the
+    simple form. The rule being identical on both sides is what makes <code>From</code>
+    exact. Not acted on.
   </li>
   <li>
-    <strong><code>WaveId::parse(id)?</code> in the same <code>migrate.rs</code> match</strong> already
-    aborts on a non-UUID legacy Wave scope. Same one-line fix if the diff is open there.
+    <strong>A malformed stored ID now fails the read that meets it</strong>
+    (<code>FromSqlConversionFailure</code>), where <code>main</code> carried the string
+    along. The scan on 2026-12-30 found zero such rows in the live store and its backup,
+    across every column this branch types.
   </li>
   <li>
-    <strong>Strict serde reaches peers.</strong> A plan page from an older <code>lf</code> carrying a
-    non-conforming <code>repo_</code>/<code>proj_</code> ID would now fail to decode instead of being
-    stored. No such value exists in either store here, and an older peer mints the same shapes.
+    <strong>Strict serde reaches peers.</strong> A frame from an older <code>lf</code>
+    with a non-conforming ID is rejected as <code>invalid</code>. An older peer mints the
+    same shapes, and <code>docs/server.md</code> says so.
   </li>
 </ul>
 
 <h2>Open questions</h2>
 <p>
-  None that block. No schema, wire shape or protocol revision changes, and every choice
-  above is a source edit that can be reversed. Assumptions are in
-  <code>.lf/scratch/questions.md</code>; items for later sit under
-  <code>## Deferred findings</code> in the plan.
+  None. No schema, wire shape or protocol revision changed. Assumptions are in
+  <code>.lf/scratch/questions.md</code>.
 </p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"002a40"},"steer":{"kind":"work","work_id":"002a40aa-536e-8ca4-9acb-d0b46c667700"},"operations":[],"images":[],"base":"476804ab34ef00fd13ff375a90d75308e81764a9","head":"476804ab3","path":".lf/scratch/concept-review.html","build_id":"49d7c812fe976687","controls":[{"kind":"choice","id":"f1","label":"1. One macro with a lenient token, not a second strict macro","reference":"`.lf/scratch/concept-review.html` § 1. One macro with a lenient token, not a second strict macro: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A legacy repository setting must be recovered, not abort the export","reference":"`.lf/scratch/concept-review.html` § 2. A legacy repository setting must be recovered, not abort the export: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Name the columns that must stay strings","reference":"`.lf/scratch/concept-review.html` § 3. Name the columns that must stay strings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. No WorkSelector::input(), no new WorkId constructor","reference":"`.lf/scratch/concept-review.html` § 4. No WorkSelector::input(), no new WorkId constructor: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Rename the channel columns","reference":"`.lf/scratch/concept-review.html` § 5. Rename the channel columns: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Tighten the 12 lenient IDs","reference":"`.lf/scratch/concept-review.html` § 6. Tighten the 12 lenient IDs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"002a40"},"steer":{"kind":"work","work_id":"002a40aa-536e-8ca4-9acb-d0b46c667700"},"operations":[],"images":[],"base":"main","head":"8b8223635","path":".lf/scratch/concept-review.html","build_id":"e51da54e66e88caf","controls":[{"kind":"choice","id":"f1","label":"1. Rename the channel columns","reference":"`.lf/scratch/concept-review.html` § 1. Rename the channel columns: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Tighten the 12 lenient IDs","reference":"`.lf/scratch/concept-review.html` § 2. Tighten the 12 lenient IDs: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. repository_id on a Work row means two things","reference":"`.lf/scratch/concept-review.html` § 3. repository_id on a Work row means two things: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
 <script>
 (function () {
   "use strict";

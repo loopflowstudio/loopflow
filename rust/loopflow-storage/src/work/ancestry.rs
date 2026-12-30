@@ -387,8 +387,8 @@ pub(crate) fn work_path(id: &str) -> String {
 
 pub(crate) fn nearest_area(start: &str) -> String {
     format!(
-        "({} SELECT w.id FROM lineage l CROSS JOIN tasks w ON w.id=l.id
-          WHERE w.short_name IS NOT NULL ORDER BY l.depth LIMIT 1)",
+        "({} SELECT w.id FROM lineage ancestor CROSS JOIN tasks w ON w.id=ancestor.id
+          WHERE w.short_name IS NOT NULL ORDER BY ancestor.depth LIMIT 1)",
         lineage(start),
     )
 }

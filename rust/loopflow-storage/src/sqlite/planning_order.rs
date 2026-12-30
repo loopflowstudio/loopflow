@@ -7,6 +7,7 @@ use super::tracker_actions::{self, ActionKind, ActionOwner};
 use super::work_detail::work_kind_sql;
 use super::work_records::PROJECT_DESTINATION;
 use crate::work::ancestry::{nearest_area, nearest_project_link, placement_subtree};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
@@ -16,7 +17,7 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::id::WorkId;
 
 pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResult<()> {
-    let (work, provider) = scope_for_work(conn, task.id.as_str(), "t.parent_task_id")?;
+    let (work, provider) = scope_for_work(conn, &task.id)?;
     let mut order = members_in(conn, work.as_str(), provider.as_deref())?;
     let from = order
         .iter()
@@ -34,24 +35,16 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
     Ok(())
 }
 
-pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
-    let (work, provider) = scope_for_work(conn, parent, "t.id")?;
-    let placement = placement_subtree("?1", "?2");
+/// Ranks are sort keys. Every board is a subset of its repository, so one
+/// index seek appends to any board, even when its keys have gaps.
+pub(super) fn next_rank(conn: &Connection, repository: &RepositoryId) -> StoreResult<u32> {
     Ok(conn
-        .prepare_cached(&format!(
-            "{placement} SELECT COALESCE(max(t.planning_rank)+1,0)
-         FROM placement member CROSS JOIN tasks t ON t.id=member.id
-         WHERE {}",
-            order_member()
-        ))?
-        .query_row(params![work, provider], |row| row.get(0))?)
+        .prepare_cached("SELECT COALESCE(MAX(planning_rank)+1,0) FROM tasks WHERE sync_channel=?1")?
+        .query_row([repository.as_str()], |row| row.get(0))?)
 }
 
-fn scope_for_work(
-    conn: &Connection,
-    id: &str,
-    start: &str,
-) -> StoreResult<(WorkId, Option<String>)> {
+fn scope_for_work(conn: &Connection, id: &WorkId) -> StoreResult<(WorkId, Option<String>)> {
+    let start = "t.parent_task_id";
     let link = nearest_project_link(start, "NULL");
     let area = nearest_area(start);
     Ok(conn
@@ -260,6 +253,54 @@ fn apply_order(conn: &Connection, order: &[String], origin: WriteOrigin) -> Stor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn append_preserves_order_across_named_issues_and_restores() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/repo");
+        let append = || {
+            store
+                .create_task(&crate::work::task::NewTask {
+                    id: WorkId::new(),
+                    repository_id: repo.clone(),
+                    project_id: None,
+                    parent_task_id: None,
+                    title: "Append".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap()
+        };
+        let named = append();
+        store.conn.lock().unwrap().execute(
+            "UPDATE tasks SET short_name='named',external_issue_id='ticket',planning_rank=42 WHERE id=?1",
+            [&named.id],
+        ).unwrap();
+        let hidden = append();
+        assert!(hidden.rank > 42);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET planning_deleted_at=1 WHERE id=?1",
+                [&hidden.id],
+            )
+            .unwrap();
+        let last = append();
+        assert!(last.rank > hidden.rank);
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE tasks SET planning_deleted_at=NULL WHERE id=?1",
+            [&hidden.id],
+        )
+        .unwrap();
+        assert_eq!(
+            members_in(&conn, repo.as_str(), None).unwrap(),
+            [named.id.as_str(), hidden.id.as_str(), last.id.as_str()]
+        );
+    }
 
     #[test]
     fn personal_root_is_never_an_order_member() {

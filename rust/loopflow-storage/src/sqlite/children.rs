@@ -177,10 +177,7 @@ pub(super) fn create_task_in(
             .map(|id| WorkId::parse(id.as_str()))
             .transpose()?,
     };
-    let parent = parent_task_id
-        .as_ref()
-        .map_or(input.repository_id.as_str(), WorkId::as_str);
-    let rank = super::planning_order::next_rank(conn, parent)?;
+    let rank = super::planning_order::next_rank(conn, &input.repository_id)?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
         id: input.id.clone(),

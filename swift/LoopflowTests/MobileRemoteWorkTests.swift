@@ -145,7 +145,7 @@ struct MobileRemoteWorkTests {
             #expect(lookup.creationId == submission.id.uuidString.lowercased())
             #expect(lookup.disposition == .complete)
             #expect(lookup.taskId == answer.receipt.task.id)
-            let work = try await client.work(id: WorkId(try #require(lookup.taskId)))
+            let work = try await client.work(id: try #require(lookup.taskId))
             #expect(work.title == "Fix the retry test")
             let works = try await client.query.works()
             #expect(works.filter { $0.title == "Fix the retry test" }.map(\.parentId) == [repository.id])

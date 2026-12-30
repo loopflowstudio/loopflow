@@ -14,7 +14,7 @@ public struct CreationLookup: Codable, Sendable {
     public let kind: String
     public let milestone: String
     public let result: JSONValue?
-    public let taskId: String?
+    public let taskId: WorkId?
     public let sessionId: String?
     enum CodingKeys: String, CodingKey {
         case kind, milestone, result, disposition, explanation, run, launch
@@ -35,7 +35,7 @@ public struct CreationLookup: Codable, Sendable {
         kind = try fields.decode(String.self, forKey: .kind)
         milestone = try fields.decode(String.self, forKey: .milestone)
         result = try fields.decode(JSONValue?.self, forKey: .result)
-        taskId = try fields.decode(String?.self, forKey: .taskId)
+        taskId = try fields.decode(WorkId?.self, forKey: .taskId)
         sessionId = try fields.decode(String?.self, forKey: .sessionId)
     }
 

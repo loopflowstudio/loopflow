@@ -35,7 +35,7 @@ struct ChatTurnDiffTests {
 
     @Test func forkOutcomeOpensTheAnsweredURL() throws {
         var links: [TerminalHyperlink] = []
-        let forked = TurnFork(work: "task_2", identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
+        let forked = TurnFork(work: WorkId("task_2"), identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
             loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { links.append($0) })
         let view = SessionChatView(model: SessionChatModel(), actions: actions,

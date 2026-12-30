@@ -43,10 +43,10 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var invalidated = false
     @ObservationIgnored private lazy var continuity = SessionContinuityController(
-        model: model, query: client.query, session: sessionID, task: work?.rawValue, device: "iPhone"
+        model: model, query: client.query, session: sessionID, task: work, device: "iPhone"
     )
     @ObservationIgnored private lazy var liveTail = SessionLiveTailController(
-        model: model, query: client.query, session: sessionID, task: work?.rawValue
+        model: model, query: client.query, session: sessionID, task: work
     )
     fileprivate var liveTailVisible = true {
         didSet {
@@ -90,7 +90,7 @@ public final class SessionTranscriptStream {
             delivery = SteerDeliverySubscriptions(model: model, query: client.query)
         }
         sessionMissing = false
-        let watch = client.observe(.sessionTranscript(id: sessionID, task: work?.rawValue, before: nil, machine: route.machine))
+        let watch = client.observe(.sessionTranscript(id: sessionID, task: work, before: nil, machine: route.machine))
         self.watch = watch
         let (updates, continuation) = AsyncThrowingStream<TailUpdate, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let decoder = Task.detached {
@@ -246,7 +246,7 @@ public final class SessionTranscriptStream {
             return
         }
         await readPage {
-            try await client.query.sessionTranscript(id: sessionID, task: work?.rawValue, before: cursor, machine: route.machine)
+            try await client.query.sessionTranscript(id: sessionID, task: work, before: cursor, machine: route.machine)
         } apply: { page in
             guard window.older == cursor else { return }
             guard page.sessionId == sessionID, window.prepend(page, before: cursor) else {
@@ -259,7 +259,7 @@ public final class SessionTranscriptStream {
     public func loadMore(_ key: ChatItemKey) async {
         guard model.reading.current != nil, let request = window.nextChunk(for: key) else { return }
         await readPage {
-            try await client.query.sessionTranscriptChunk(id: sessionID, task: work?.rawValue, more: request.token, machine: route.machine)
+            try await client.query.sessionTranscriptChunk(id: sessionID, task: work, more: request.token, machine: route.machine)
         } apply: { chunk in
             switch window.append(chunk, for: request) {
             case .applied:
@@ -300,11 +300,11 @@ public final class SessionTranscriptStream {
     func persistDraft() { draftFile?.flush() }
 
     public func loadTurnDiffs() async throws -> [SessionTurnDiff] {
-        try await client.query.sessionTurnDiffs(session: sessionID, task: work?.rawValue, machine: route.machine)
+        try await client.query.sessionTurnDiffs(session: sessionID, task: work, machine: route.machine)
     }
 
     public func forkTurn(afterOID: String) async throws -> TurnFork {
-        try await client.query.forkTurn(session: sessionID, task: work?.rawValue, machine: route.machine, afterOID: afterOID)
+        try await client.query.forkTurn(session: sessionID, task: work, machine: route.machine, afterOID: afterOID)
     }
 
     public func loadHarnessCatalog(machine: String, refresh: Bool) async throws -> HarnessCatalog {
@@ -313,13 +313,13 @@ public final class SessionTranscriptStream {
 
     public func switchAgent(_ agent: String, confirmRestart: Bool) async throws -> SessionSwitchResult {
         guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
-        return try await client.query.switchSession(id: sessionID, task: work?.rawValue, machine: route.machine, agent: agent,
+        return try await client.query.switchSession(id: sessionID, task: work, machine: route.machine, agent: agent,
                                                     confirmRestart: confirmRestart)
     }
 
     public func saveImage(_ image: ChatImagePayload) async throws -> ChatAttachment {
         guard isLive else { throw RegistryQueryError("Wait for a live transcript.") }
-        return try await image.upload(session: sessionID, task: work?.rawValue, machine: route.machine, using: client.query)
+        return try await image.upload(session: sessionID, task: work, machine: route.machine, using: client.query)
     }
 
     /// A held submission keeps this action until the first live transcript.
@@ -327,7 +327,7 @@ public final class SessionTranscriptStream {
         { [weak self] body, requestID, delivery in
             guard let self else { throw SessionChatModel.SteerRejected("The Session closed.") }
             guard isLive else { throw SessionChatModel.SteerRejected("Wait for a live transcript.") }
-            guard let pending = try draftFile?.prepareSteer(body: body, requestID: requestID, task: work?.rawValue, delivery: delivery) else {
+            guard let pending = try draftFile?.prepareSteer(body: body, requestID: requestID, task: work, delivery: delivery) else {
                 throw SessionChatModel.SteerRejected("The Session closed.")
             }
             guard pending.machineID == client.machineID else {

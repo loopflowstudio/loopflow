@@ -21,7 +21,7 @@ public final class TerminalReplies {
 
     private struct Record: Codable {
         let machineID: String
-        let task: String
+        let task: WorkId
         var drafts: [TerminalAddress: String] = [:]
         var attempts: [Attempt] = []
     }
@@ -102,8 +102,8 @@ public final class TerminalReplies {
         guard let cache else { return }
         if record != nil { save(); return }
         do {
-            let saved = try cache.load(Record.self, file: .terminal(work)) ?? Record(machineID: cache.machineID, task: work.rawValue)
-            guard saved.task == work.rawValue, saved.machineID == cache.machineID,
+            let saved = try cache.load(Record.self, file: .terminal(work)) ?? Record(machineID: cache.machineID, task: work)
+            guard saved.task == work, saved.machineID == cache.machineID,
                   Set(saved.attempts.map(\.id)).count == saved.attempts.count else {
                 throw RegistryQueryError("Invalid terminal reply record.")
             }

@@ -164,7 +164,7 @@ actor LiveWorkTransport: WorkTransport {
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         let change = ServedWrite.steerSend(target: target, body: body, delivery: delivery,
-                                           work: task?.rawValue, machine: machine)
+                                           work: task, machine: machine)
         return try await write(change, requestID: requestID).decode()
     }
 
@@ -191,7 +191,7 @@ actor LiveWorkTransport: WorkTransport {
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
         try await requireLocal(machine, action: "Binding the Session")
-        _ = try await write(.sessionBind(id: id, task: work.rawValue, preview: false, work: nil, machine: machine),
+        _ = try await write(.sessionBind(id: id, target: work, preview: false, work: nil, machine: machine),
                             requestID: UUID().uuidString)
     }
 

@@ -139,7 +139,7 @@ public enum ChatImagePayload: Sendable {
     }
 
     @concurrent
-    public func upload(session: String, task: String?, machine: String?, using query: RegistryQuery) async throws -> ChatAttachment {
+    public func upload(session: String, task: WorkId?, machine: String?, using query: RegistryQuery) async throws -> ChatAttachment {
         let prepared = try await prepare(maxEncodedBytes: Self.remoteByteLimit)
         try Task.checkCancellation()
         let saved = try await query.saveSessionImage(id: session, task: task, machine: machine,

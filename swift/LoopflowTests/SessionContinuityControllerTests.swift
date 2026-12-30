@@ -395,7 +395,7 @@ struct SessionContinuityControllerTests {
 @MainActor
 final class ContinuityMachine {
     let session = "session_00000000000000000000000000000001"
-    let route = "LOO-12"
+    let route = WorkId("LOO-12")
     private var streams: [AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.Continuation] = []
     private var holder: ContinuitySeat?
     private var draft = ""

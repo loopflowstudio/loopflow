@@ -424,7 +424,7 @@ public actor ServerLink {
             settle(id, throwing: answered(code, message, data, revisions))
         case .error(nil, let code, let message, let data, _):
             throw ServerError(code: code, message: message, data: data)
-        case .welcome, .status, .bridged, .admitted:
+        case .welcome, .status, .readiness, .bridged, .admitted:
             throw RegistryQueryError("Server repeated its greeting; update the client")
         }
     }

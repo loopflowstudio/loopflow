@@ -158,14 +158,18 @@ lf doctor          # installation and store health
 
 ## "Loopflow server is not running"
 
-```bash
-lf install server
-lf server status
-```
+Task and Wave launches and Desktop shells require the local server. Plain
+`lf`, `lf <skill>` and standalone Flows via `lf flow run` work without it.
+Run [`lf server status`](server.md#server-readiness-and-stalled-work) to check
+`listening`, `ready`, `work.state` and `error`.
 
-Task/Wave launches and Desktop shells require the local server (plain `lf`,
-`lf <skill>`, and standalone Flows via `lf flow run` do not). For a remote Machine, run
-`lf --machine <machine> install server`.
+| Launch failure | Error code | What to do |
+|---|---|---|
+| `server_not_running` | `unavailable` | Run `lf install server` locally or `lf --machine <machine> install server` remotely. |
+| `work_stalled` | `unavailable` | Run `lf install server` to confirm the stall and replace the server while keeping held terminals running. |
+| `work_unavailable` | `unavailable` | Fix the cause in `work.error`. Run `lf install` for a reader-floor mismatch. |
+| `server_busy` | `busy` | All control slots are full. Wait briefly and retry. |
+| `server_incompatible` | `incompatible` | Run `lf install` locally or `lf machine update <name>` remotely. |
 
 If `lf install` reports that Loopflow was updated but its server is
 unavailable, the new build is already selected. Check `lf server status`,
@@ -284,6 +288,11 @@ run `lf resume`.
 
 ## Setup failed or unconfirmed Task creation
 
+- **Conversation failed to start after `lf work create --run`:** the Task is
+  already saved. The command prints the saved Task receipt alongside the launch
+  failure (`launch_error` in `--json` and served `work.create`) and exits
+  non-zero. Fix the reported server issue and reopen the saved Task with
+  `lf resume --work <ID>` instead of running `lf work create` again.
 - **Setup failed in a new Task's conversation** (`Setup stopped: checkout failed`):
   fix the reported Git/worktree error and run `lf resume <ID>` to retry
   setup.

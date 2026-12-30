@@ -344,7 +344,7 @@ writes! {
             },
             crate::lf::navigation::command_merges,
         )?;
-        super::task_create::answer(creation_id, created.receipt, created.session)?
+        super::task_create::answer(creation_id, created)?
     },
 
     /// `lf memory add`: save a note on this Work for its descendants.

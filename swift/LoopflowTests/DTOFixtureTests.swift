@@ -579,10 +579,12 @@ struct DTOFixtureTests {
         let answers = try JSONDecoder().decode([TaskCreated].self, from: data)
         let admitted = try #require(answers.first)
         #expect(try #require(admitted.session).id == admitted.receipt.sessionId)
+        #expect(admitted.launchError == "Server has 64 connections; retry shortly")
+        #expect(answers[1].launchError == nil)
         #expect(answers[1].session == nil)
         let objects = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
         #expect(objects.allSatisfy { $0["row"] == nil })
-        try requireKeys(TaskCreated.self, in: objects[1], ["session"])
+        try requireKeys(TaskCreated.self, in: objects[1], ["session", "launch_error"])
     }
 }
 

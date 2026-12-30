@@ -69,7 +69,7 @@ private extension ServerMessage {
         case .response(let id, _, _, _), .reading(let id, _, _), .bulk(let id, _, _), .ended(let id): id
         case .progress(let id, _): id
         case .error(let id, _, _, _, _): id
-        case .welcome, .status, .admitted, .bridged: nil
+        case .welcome, .status, .readiness, .admitted, .bridged: nil
         }
     }
 }

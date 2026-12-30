@@ -24,6 +24,7 @@
     "graph": "code",
     "session_id": "0123456789abcdef0123456789abcdef",
     "milestone": "admitted",
+    "launch_error": "Server has 64 connections; retry shortly",
     "session": {
       "id": "0123456789abcdef0123456789abcdef",
       "work": "task_0123456789ab40008000000000000001",
@@ -102,6 +103,7 @@
     "graph": "code",
     "session_id": null,
     "milestone": "started",
+    "launch_error": null,
     "session": null,
     "parent": null,
     "worktree": null,

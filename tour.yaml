@@ -1,0 +1,13 @@
+at: ffde64ab896aeca6f856695381fb060c675faa30
+first:
+  - path: rust/loopflow-model/src/id.rs
+    why: strict ID types and infallible WorkId conversions
+  - path: docs/server.md
+    why: wire contract for repo_<uuid> strings
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: exact-ID lookup scoped by repository and parent
+  - path: rust/loopflow-execution/src/config/migrate.rs
+    why: malformed legacy scope IDs go to recovery
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: one example string changed

@@ -1,7 +1,7 @@
 # List bound-Session unbound-Workspace pages in `work.review`
 
 Task 56ab82. Follow-up to f992fe (PR #2460) ship-review f1, choice 1a.
-Single coherent PR (~150 lines with tests), no migration, no wire DTO change.
+Single coherent PR, no migration, no wire DTO change.
 
 ## Outcome & demo
 
@@ -34,7 +34,7 @@ Expected: one row with `work_id = <TASK>` and `workspace_id = <probe's Workspace
 |---|---|---|
 | `WorkReview` / `ReviewPageRow` (Rust & Swift wire DTO) | **survives** (unchanged) | Brief proposed widening the DTO, but `work_id` already names the owning Work and `workspace_id` already accepts any live Workspace (`workspace.file.read` resolves unbound Workspaces). No new field or fixture shape change. |
 | `ReviewWorkspace` (`loopflow-storage`) | **survives** (+ `pub bound: bool`) | Distinguishes bound Workspaces (`true`) from Session-hosted unbound Workspaces (`false`) so `ops::work::review` keeps `live` (which suppresses `landed[].pages`) restricted to bound Workspaces. |
-| Listed-Session predicate (`machine_sessions` active + dormant SQL) | **collapsed** into `sessions.rs` helpers | Extracted into `pub(super) fn listed_active_sessions_from(scope)` and `listed_dormant_sessions_from(scope)` plus `pub(super) fn session_workspace_sql`, spliced verbatim by `machine_sessions` and `work_review`. Eliminates any second definition of "listed Session". |
+| Listed-Session predicate | **collapsed** into `sessions::listed_sessions_sql` | Machine state and Review choose different columns from the same active and dormant Sessions, sharing the Work and closest live Workspace lookup. |
 | `WORKSPACES` (`work_review.rs` const) | **collapsed** into `fn workspaces_sql() -> String` | Composes `SUBTREE`, a `MATERIALIZED` `hosted` CTE, and the bound + hosted `UNION ALL` arms. |
 | `WorkTreeProjection.pageOwner` / `WorkReviewView.linkedOwner` (Desktop) | **survives** (unchanged) | `linkedOwner` still resolves direct-linked pages outside the bounded scratch walk. |
 | `MobileWorkList.reviewOwner` (Mobile) | **survives** (unchanged) | Listed pages resolve via `listed?.work`; direct-linked fallback stays bound-Workspace-only on Mobile. |
@@ -45,7 +45,7 @@ Migration-only pieces: **none** (zero schema changes, zero new indexes).
 
 - **Canonical source of truth:** SQLite `workspaces` (`ended_at IS NULL`) + `agent_sessions` (listed Sessions via `machine_session_candidates` and `agent_sessions_dormant`, matched by `COALESCE(task_id, wave_id)`) + `observe::scratch_pages` (`.lf/scratch/**/*.html` walk).
 - **Owner & deduplication rules:**
-  1. **Bound Workspace (`w.work_id IS NOT NULL`):** owned by `w.work_id` regardless of what Sessions run inside it. `WHERE w.work_id IS NULL AND w.ended_at IS NULL` sits inside `pick` before ranking so cross-bound Sessions never compete.
+  1. **Bound Workspace (`w.work_id IS NOT NULL`):** owned by `w.work_id` regardless of what Sessions run inside it. `WHERE w.work_id IS NULL AND w.ended_at IS NULL` sits inside `ranked` before ranking so cross-bound Sessions never compete.
   2. **Unbound Workspace (`w.work_id IS NULL`):** owned by the Work of a listed Session in `subtree` whose closest live Workspace (`session_workspace_sql("s")`) it is. `COALESCE(s.task_id, s.wave_id)` is the same Work `machine_sessions` reports, so it covers Tasks and Waves (verified on the live store: Waves live in `tasks` and their Sessions store the Work ID in `wave_id`). It is NULL for Repository-scoped Sessions (`primary_scope='repository'`, only `repo` set; 19 open on the live store), which `machine.state` reports under `unbound_sessions` and Desktop indexes with `work: nil` — they own no page in Chat (`pageOwner(files, asking: nil) == nil`) and host nothing here. Do not add a `repo` → Repository Work join.
   3. **Multiple listed Sessions in one unbound Workspace:** `row_number() OVER (PARTITION BY w.id ORDER BY h.at DESC, h.id DESC)` with `h.at = COALESCE(s.bound_at, s.created_at)` emits at most one row per Workspace per `work.review` call. This deduplicates multiple Sessions for the same Work and deterministically breaks ties when an ancestor review spans two Works sharing an unbound Workspace (avoiding client-side collisions on `(machine, workspace, path)`). Reviewing a single child Work `T1` scopes `hosted` to `T1`'s subtree, so `T1`'s Review list stays consistent with `T1`'s Chat card (`pageOwner(W, asking: T1) == T1`).
 - **Affected surfaces & sibling differences:**
@@ -70,34 +70,6 @@ Probed read-only on the live 1.1 GB store (`/Users/jack/.lf/loopflow.db`, 2026-1
 - **Query plan probe 1 (`machine_session_candidates` seek):** `FROM subtree st CROSS JOIN agent_sessions s ... ON COALESCE(s.task_id, s.wave_id) = st.id` degraded to `SCAN s USING INDEX machine_session_candidates` inside the `st` loop when `st.id` had TEXT affinity. Using `WHERE COALESCE(s.task_id, s.wave_id) IN (SELECT id FROM subtree)` with `?1` plans as `SEARCH s USING INDEX machine_session_candidates (<expr>=?)` via `LIST SUBQUERY` + bloom filter, and walks `agent_sessions_dormant` once via `LIST SUBQUERY` + bloom filter.
 - **Query plan probe 2 (`AS MATERIALIZED`):** Without `AS MATERIALIZED` on `hosted`, SQLite flattened the CTE and executed `session_workspace_sql("s")` 3 times per row (join, `PARTITION BY`, select). With `hosted(...) AS MATERIALIZED` and pulling `w.path, w.branch` into `pick`, `session_workspace_sql("s")` runs once per matched Session and `workspaces` is joined once.
 
-Exact query shape in `work_review.rs`:
-
-```sql
-{SUBTREE},
-hosted(work, ws, at, id) AS MATERIALIZED (
-    SELECT COALESCE(s.task_id, s.wave_id), {ws}, COALESCE(s.bound_at, s.created_at), s.id
-    {active_from}
-    UNION ALL
-    SELECT COALESCE(s.task_id, s.wave_id), {ws}, COALESCE(s.bound_at, s.created_at), s.id
-    {dormant_from}
-)
-SELECT t.id, COALESCE(t.issue_title, t.id), w.id, w.path, w.branch, 1
-FROM subtree s CROSS JOIN workspaces w ON w.work_id=s.id CROSS JOIN tasks t ON t.id=s.id
-WHERE w.ended_at IS NULL
-UNION ALL
-SELECT t.id, COALESCE(t.issue_title, t.id), pick.ws, pick.path, pick.branch, 0
-FROM (
-    SELECT h.work, w.id AS ws, w.path, w.branch,
-           row_number() OVER (PARTITION BY w.id ORDER BY h.at DESC, h.id DESC) AS n
-    FROM hosted h CROSS JOIN workspaces w ON w.id=h.ws
-    WHERE w.work_id IS NULL AND w.ended_at IS NULL
-) pick
-CROSS JOIN tasks t ON t.id=pick.work
-WHERE pick.n=1
-```
-
-where `scope = "AND COALESCE(s.task_id,s.wave_id) IN (SELECT id FROM subtree)"` is passed to `sessions::listed_active_sessions_from(scope)` and `sessions::listed_dormant_sessions_from(scope)`.
-
 ## Boundaries & security
 
 - **Latency & scale:** Runs inside the existing read-only savepoint with zero growing-table scans (guarded by `query_plans::` both unanalyzed and with `MEASURED` stats). `observe::scratch_pages` stays bounded by `ENTRY_LIMIT = 2_000` and 4 KiB title sniff. Never contacts GitHub or another Machine.
@@ -115,38 +87,8 @@ where `scope = "AND COALESCE(s.task_id,s.wave_id) IN (SELECT id FROM subtree)"` 
 
 ## Passes
 
-### Pass 1: Shared listed-Session SQL, `work_review` hosted arm, query-plan & storage tests (riskiest)
-
-Proves the SQL query plan passes `growing_scans` (unanalyzed + `MEASURED`) and matches `machine_sessions` exactly.
-
-1. `rust/loopflow-storage/src/sqlite/sessions.rs`: make `session_workspace_sql` `pub(super)` and extract `pub(super) fn listed_active_sessions_from(scope: &str)` and `pub(super) fn listed_dormant_sessions_from(scope: &str)`; splice them in `machine_sessions`.
-2. `rust/loopflow-storage/src/sqlite/work_review.rs`: add `pub bound: bool` to `ReviewWorkspace`; replace `WORKSPACES` with `workspaces_sql()` using `hosted AS MATERIALIZED`, `listed_*_sessions_from`, and `pick`.
-3. `rust/loopflow-storage/src/query_plans.rs`: add a `work_review` query-plan test verifying zero `growing_scans`, `SEARCH s USING INDEX machine_session_candidates`, and `workspaces_live_path (path=?)` seeks for both active and dormant arms (while existing `machine_sessions_plan_over_candidates_and_seek_by_work` stays green).
-4. Storage unit tests in `rust/loopflow-storage/src/sqlite/work_review.rs`:
-   - Bound active and dormant Sessions (Task and Wave) in an unbound Workspace return `ReviewWorkspace { bound: false, work_id: T }` for `T` and `T`'s parent; absent once Session completes, agent exits (headless), or Workspace ends; absent for a sibling Work.
-   - Repository-scoped Session (`primary_scope='repository'`, `task_id` and `wave_id` NULL) in an unbound Workspace yields no row, including when reviewing its Repository root.
-   - Cross-bound Session (bound to `T`, cwd inside Workspace bound to `U`) yields only `U`'s bound row (`bound: true`).
-   - Two Works `T1` and `T2` with listed Sessions in one unbound Workspace: reviewing their parent yields one row owned by the most recently bound Session (`COALESCE(bound_at, created_at) DESC, id DESC`); reviewing `T1` alone still yields `T1`. Two Sessions of the same Work in one unbound Workspace yield one row.
-   - Parity guard: unbound review hosts for `T` equal the unbound Workspaces returned by `machine_sessions(Some(&T))`.
-
-Verify:
-```bash
-cargo test -p loopflow-storage --lib work_review
-cargo test -p loopflow-storage --lib query_plans::
-```
-
-### Pass 2: `ops::work::review` `live` filter, served-read & Desktop tests, docs
-
-1. `rust/loopflow-execution/src/ops/work.rs::review`: build `live` from `workspaces.iter().filter(|w| w.bound)` so retained `landed[].pages` survive when a landed Work has only an unbound Session host.
-2. `rust/loopflow/tests/served_reads.rs`: extend `work_review` coverage with a bound Session in a live unbound Workspace compiling a scratch page — verify `work.review` and `lf work review <TASK> --json` include the `ReviewPageRow` with `work_id = <TASK>` and `workspace_id = <unbound_ws>`, and verify a landed Work with retained pages plus an unbound host returns both `landed[].pages` and the live row in `pages`.
-3. `swift/LoopflowTests/WorkReviewTests.swift`: verify a `pages` row whose `workspaceId` is an unbound Workspace opens the reader under `row.workId` with its comment queue instead of showing `"This page is no longer available"`.
-4. Docs (already written in `write-docs`; verify against final behavior): `docs/work.md`, `docs/surfaces.md`, `docs/server.md`, `docs/lf-reference.md`.
-
-Verify:
-```bash
-cargo test -p loopflow --test served_reads work_review
-scripts/test_desktop.sh --filter 'WorkReviewTests'
-```
+- Pass 1 · `2f4734104e` shared Session selection and ranked unbound Workspace owners. Focused storage and query-plan tests passed with both fresh and measured statistics.
+- Pass 2 · `2f4734104e` preserved retained pages alongside hosted pages. Both `served_reads work_review` tests and all three Desktop queue cases passed. Docs from `2709e2b201` match the result.
 
 ## Deferred findings
 

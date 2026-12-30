@@ -1,0 +1,5 @@
+# Assumptions & passed-over choices
+
+- **Keep `#[serde(transparent)]` on `RepositoryId` and `ProjectId`:** Matches `prefixed_uuid_id!` and the other 12 prefixed ID types so `tests/fixtures/dto/server_schema.json` remains byte-for-byte unchanged, protocol revision stays at 63, and the change remains pure Rust with no Swift diff. Passed over: dropping `#[serde(transparent)]` to emit `$defs.RepositoryId` in `server_schema.json`, which would churn schema fixtures and Swift `ServerProtocolTests` without changing wire payloads.
+- **Leave the other 12 `prefixed_uuid_id!` types untouched:** `MachineId`, `RunId`, `WorkspaceId`, etc. still rely on `from_raw` in tests/legacy paths (e.g., `MachineId::from_raw("peer")`) and are outside this Task's scope (`RepositoryId`, `ProjectId`, `WaveId`).
+- **Pre-migration `rewrite_adoption_project_ids` test check:** Query `projects` as raw `String` before calling `upgrade_from_migration`, since `held_wave_project_in` now decodes `ProjectId` strictly via `FromSql` and legacy `project_adoption_*` rows only exist prior to that migration.

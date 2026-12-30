@@ -278,7 +278,9 @@ fn files_watch_recovers_directly_and_through_one_peer_connection() {
     wait_for_peer(&mini, &peer);
 
     use std::os::unix::fs::PermissionsExt;
-    let inotify = cfg!(target_os = "linux") && unsafe { libc::geteuid() } != 0;
+    // SAFETY: `geteuid` takes no pointers or preconditions and always succeeds.
+    let euid = unsafe { libc::geteuid() };
+    let inotify = cfg!(target_os = "linux") && euid != 0;
     let denied = repo.path().join("denied");
     let git = repo.path().join(".git");
     let saved = root.join("saved-git");

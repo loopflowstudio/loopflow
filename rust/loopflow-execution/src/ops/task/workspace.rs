@@ -192,7 +192,7 @@ impl TaskFilesWatch {
             self.clear();
             return Ok(());
         };
-        if matches!(&self.checkout, Checkout::Refused {path, ..} if path == &record.path) {
+        if matches!(&self.checkout, Checkout::Refused { path, .. } if path == &record.path) {
             return Ok(());
         }
         let identity = CheckoutIdentity::read(&record.path);
@@ -413,7 +413,7 @@ mod tests {
                 panic!("expected installed watch")
             };
             assert_eq!(reading.checkout.as_deref(), Some(checkout));
-            let body = serde_json::to_value(&reading).unwrap();
+            let body = serde_json::to_value(reading).unwrap();
             let identity = ReadingClock::Default.identity(None, Some(&body)).unwrap();
             (reading.clone(), identity)
         };

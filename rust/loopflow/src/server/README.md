@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 61 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 62 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -69,7 +69,10 @@ Two catalog fields stay internal.
 ## Work read, attendance, and Run admission
 
 Operations use typed IDs (`work_id`, `workspace_id`, `run_id`, `session_id`,
-`steer_id`). The server resolves the checkout directory. Both `work.changes`
+`steer_id`), with `WorkId` as the sole Work identity across `server_schema.json`
+(including `tracker.sync` claim targets and `rental.place`, which reject
+non-ID strings with `invalid` at decode). The server resolves the checkout
+directory. Both `work.changes`
 and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
 accept explicit nulls and reject missing keys for `files[].old_path` and
 `files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.

@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 61 requires an exact match
-(`x-revision: 61`, `x-min-revision: 61`). Older clients receive `incompatible`.
+servers together. Protocol revision 62 requires an exact match
+(`x-revision: 62`, `x-min-revision: 62`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -250,9 +250,20 @@ $ lf work diff LOO-12 src/retry.rs --json
 }
 ```
 
-For `creation.get` and `harness.catalog`, include both `work_id` and `machine`.
-Each takes its typed ID (`WorkId` or `MachineId`) or `null`. A tracker
-identifier such as `LOO-1` in `work_id` returns `invalid`.
+Every wire Work ID field takes a typed `WorkId` (a UUID with an optional
+`repo_`, `proj_`, or `task_` prefix) or `null` where nullable — including
+`creation.get` and `harness.catalog` (which require both `work_id` and
+`machine`), `tracker.sync` with `target.kind: "claim"`, and `rental.place`.
+Passing a tracker identifier such as `LOO-1` or another non-ID string fails
+decoding with `invalid` before touching storage:
+
+```json
+{"type":"request","id":"ts-1","idempotency_key":null,"operation":{"kind":"tracker.sync","directory":"/src/loopflow","target":{"kind":"claim","work_id":"LOO-1"}}}
+```
+
+```json
+{"type":"error","id":null,"code":"invalid","message":"invalid id: …","data":null,"revisions":null}
+```
 
 | Operation | What it returns or changes |
 |---|---|

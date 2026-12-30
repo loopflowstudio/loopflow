@@ -841,23 +841,14 @@ Checkpoint · ship-review                         Steer instead
   reporting Machine. See [Loopflow Mobile](#loopflow-mobile) to check a reply
   after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
-  `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
-  includes `controls`, Chat shows its choices inline as flat selectable rows
-  beside **Open full page** (opening the compiled page inline in
-  **Companion → Review** on Desktop and Mobile). Picking an
-  option adds the same pending note to your next message and syncs selection
-  state with the full page. On Desktop, a bound Session shows inline choices
-  and **Open full page** even in an unbound Workspace—for example, after
-  running `lf page build .lf/scratch/design.page.html` in a plain checkout
-  whose Session is bound to a Task, picking an option queues the note to that
-  Task and **Open full page** opens `.lf/scratch/design.html` in
-  **Companion → Review** (the unbound Workspace still stays out of the Task’s
-  Review list). The card follows the Session wherever you open its Chat,
-  including from the unbound Workspace row. An unbound Session in a bound
-  Workspace shows a clickable page path without inline choices, and a wholly
-  unbound Session shows no card. Opening a page outside the current Review
-  scope (or from an unbound Workspace) switches to the owning Work—the
-  Workspace’s Work when bound, otherwise the Session’s Work.
+  `lf page show` (formerly `lf page open`), Chat shows the choices from the
+  compiled page’s `#lf-page` controls. Picking one queues a note for your
+  next message. **Open full page** opens **Companion → Review** on Desktop
+  and Mobile. Choices stay in sync when Chat and Review share the same Work.
+  On Desktop, a bound Session keeps its choices even when you open Chat from
+  the unbound Workspace row. The page opens under the Session’s Work without
+  appearing in its Review list. An unbound Session shows just a clickable
+  path in a bound Workspace. If neither is bound, Chat shows no card.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
   checkout files changed between turn-boundary snapshots, Chat inserts a
   collapsed card labelled **Checkout changes observed between snapshots · N
@@ -1129,7 +1120,7 @@ Desktop’s bottom Notice bar.
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
 | A relative page link in live Review, such as `tech-topics.html#topic:7` | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
-| A compiled Review page (`.lf/scratch/*.html`) in Chat, TUI, or Shell | Opens **Companion → Review** in place when the current scope includes the owning Work (the Workspace’s Work when bound, otherwise the Session’s or pane’s Work), or switches to that Work. Without a Work, posts `Review pages need a Work.` |
+| A compiled Review page (`.lf/scratch/*.html`) in Chat, TUI, or Shell | Opens **Companion → Review** for the Workspace’s Work, falling back to the Session’s or pane’s Work. Switches to that Work only if it’s outside the current Review. Without a Work, posts `Review pages need a Work.` |
 | A relative path, absolute path, or `file://…` URL inside the active Workspace (including `.page.html` sources) | Opens **Companion → Files** at the cited line on local or remote Machines. Live Review pages open files in the owning Work, even from a repository or parent Work. |
 | A file or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |

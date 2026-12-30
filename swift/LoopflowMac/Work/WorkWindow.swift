@@ -365,13 +365,15 @@ final class WorkWindow {
         case (.page, .landed), (.file, .landed):
             notices.post(Notice(ReviewLanding.filesUnavailable))
         case let (.page(path, fragment), .workspace(_, machine, workspace, asking)):
+            let projection = store.projection
             let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
-            guard let place = pagePlace(address, asking: asking) else {
+            guard let owner = projection.pageOwner(address, asking: asking) else {
                 notices.post(Notice("Review pages need a Work."))
                 return
             }
-            navigate(to: .init(place: place, target: .page(machineId: machine, workspace: workspace,
-                                                            path: path, fragment: fragment)))
+            let inScope = companionWork.map { projection.includes(owner, under: $0) } ?? false
+            let page = ViewAddress.Target.page(machineId: machine, workspace: workspace, path: path, fragment: fragment)
+            navigate(to: .init(place: inScope ? canvas : .work(owner), target: page))
         case let (.file(file), .workspace(place, machine, workspace, _)):
             do {
                 let checkout = store.activeCheckout(machine: machine, workspace: workspace)
@@ -382,13 +384,6 @@ final class WorkWindow {
         case (.refused(let reason), _):
             notices.post(Notice(reason))
         }
-    }
-
-    private func pagePlace(_ files: WorkspaceAddress?, asking: WorkId?) -> ViewAddress.Place? {
-        let projection = store.projection
-        guard let owner = projection.pageOwner(files, asking: asking) else { return nil }
-        if let companionWork, projection.includes(owner, under: companionWork) { return canvas }
-        return .work(owner)
     }
 
     func openDeepLink(_ url: URL, using query: RegistryQuery) {

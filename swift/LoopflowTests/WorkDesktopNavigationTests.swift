@@ -160,13 +160,10 @@ struct WorkDesktopNavigationTests {
 
             let path = CompanionFixture.designPage
             let target = ViewAddress.Target.page(machineId: machine, workspace: checkout.id, path: path)
-            let actions = try await sessionActions(window, on: address.place, for: address)
-            try #require(actions.readPage != nil && actions.openPage != nil)
-            let key = window.deck.transcriptKey(for: address, in: window.store.projection)
-            let model = try #require(window.deck.transcripts.store(for: key)?.model)
-            model.apply(.available(CompanionFixture.pageTranscript(path: path)))
-            let (chat, host) = CompanionFixture.mount(SessionChatView(model: model, actions: actions))
-            defer { chat.contentView = nil }
+            let chat = try await sessionChat(window, for: address)
+            chat.model.apply(.available(CompanionFixture.pageTranscript))
+            let (mounted, host) = CompanionFixture.mount(chat)
+            defer { mounted.contentView = nil }
             try await host.pressAX("Two viewers")
             #expect(window.deck.transcripts.reviewQueues[task].queued(onPage: path) == 1)
             try await host.pressAX("Open full page")
@@ -182,7 +179,7 @@ struct WorkDesktopNavigationTests {
                 """, arguments: [:], in: nil, contentWorld: .page)
             #expect(answer as? String == "viewers")
 
-            let fromWorkspace = try await sessionActions(window, on: workspace, for: address)
+            let fromWorkspace = try await sessionChat(window, for: address, on: workspace).actions
             #expect(fromWorkspace.readPage != nil)
             let open = try #require(fromWorkspace.openPage)
             open(path)
@@ -207,13 +204,11 @@ struct WorkDesktopNavigationTests {
             try await transport.setSessionWorkspace(checkout.id, for: session.id, on: machine)
             try await awaitWorkChange { window.store.projection.session(address.place)?.value.workspaceId == checkout.id }
 
-            let actions = try await sessionActions(window, on: address.place, for: address)
-            let key = window.deck.transcriptKey(for: address, in: window.store.projection)
-            let model = try #require(window.deck.transcripts.store(for: key)?.model)
-            #expect(model.review == nil)
-            let path = ".lf/scratch/design.html"
-            model.apply(.available(CompanionFixture.pageTranscript(path: path)))
-            let (mounted, host) = CompanionFixture.mount(SessionChatView(model: model, actions: actions))
+            let chat = try await sessionChat(window, for: address)
+            #expect(chat.model.review == nil)
+            let path = CompanionFixture.designPage
+            chat.model.apply(.available(CompanionFixture.pageTranscript))
+            let (mounted, host) = CompanionFixture.mount(chat)
             defer { mounted.contentView = nil }
             try await host.pressAX(path)
             #expect(window.canvas == .work(owner))
@@ -230,7 +225,7 @@ struct WorkDesktopNavigationTests {
             let checkout = try #require(work.workspaces.first)
             let session = try #require(bound ? work.sessions.first : state.unboundSessions.first)
             let place = ViewAddress.Place.session(machineId: machine, id: session.id)
-            let path = ".lf/scratch/design.html"
+            let path = CompanionFixture.designPage
 
             window.navigate(to: .init(place: place, target: .files))
             window.openLink(.page(path: path, fragment: "topic:7"),
@@ -256,7 +251,7 @@ struct WorkDesktopNavigationTests {
             window.navigate(to: .init(place: place, target: .files))
             let generation = window.navigationGeneration
             for workspace in [checkout.value.id, nil] {
-                window.openLink(.page(path: ".lf/scratch/design.html", fragment: nil),
+                window.openLink(.page(path: CompanionFixture.designPage, fragment: nil),
                                 files: .workspace(place: place, machine: session.machine, workspace: workspace, asking: nil))
                 #expect(window.notices.current?.text == "Review pages need a Work.")
                 #expect(window.canvas == place)
@@ -287,7 +282,7 @@ struct WorkDesktopNavigationTests {
         works[index] = try decode(row)
         snapshot.work = WorkList(works: works, revisions: list.revisions)
 
-        let path = ".lf/scratch/design.html"
+        let path = CompanionFixture.designPage
         let query = RegistryQuery(serve: { read in
             #expect(read == .workspaceFileRead(checkout.id, machine: local, path: path, at: nil, maxBytes: 1024))
             return try CompanionFixture.textFile(path, content: "demo", recovery: nil)
@@ -303,11 +298,11 @@ struct WorkDesktopNavigationTests {
         let window = store.fixtureWindow(query: query)
         let address = WorkTreeProjection.SessionAddress(machine: local, id: session.id)
         let workspace = ViewAddress.Place.workspace(machineId: local, id: checkout.id)
-        let chat = try await sessionActions(window, on: workspace, for: address)
+        let chat = try await sessionChat(window, for: address, on: workspace).actions
         let fork = try #require(chat.forkTurn)
         #expect(try await fork("abc").identifier == "LOO-13")
 
-        let actions = try await sessionActions(window, on: address.place, for: address)
+        let actions = try await sessionChat(window, for: address).actions
         let read = try #require(actions.readPage)
         #expect(try await read(path, 1024).content == "demo")
         let open = try #require(actions.openPage)

@@ -178,7 +178,7 @@ struct WorkReviewView: View {
     private func linkedOwner(_ files: WorkspaceAddress, path: String) -> WorkId? {
         let projection = store.projection
         guard ReviewPageItem.isCompiledPath(path),
-              let workspace = projection.workspace(files.place), workspace.value.endedAt == nil,
+              store.activeCheckout(machine: files.machine, workspace: files.workspace) != nil,
               let owner = projection.pageOwner(files, asking: work),
               projection.includes(owner, under: work) else { return nil }
         return owner

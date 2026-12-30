@@ -739,11 +739,7 @@ private struct WorkSessionPane: View {
                 }
             },
             openPage: pageFiles.map { files in
-                { path in
-                    window.openLink(.page(path: path, fragment: nil),
-                                    files: .workspace(place: selection, machine: files.machine,
-                                                      workspace: files.workspace, asking: key.task))
-                }
+                { path in openLink(.page(path: path, fragment: nil), in: files.workspace) }
             },
             openChanges: work.map { _ in
                 { before, after in
@@ -807,8 +803,12 @@ private struct WorkSessionPane: View {
     }
 
     private func openLink(_ link: TerminalHyperlink) {
+        openLink(link, in: presentation.status.value.workspaceId)
+    }
+
+    private func openLink(_ link: TerminalHyperlink, in workspace: WorkspaceId?) {
         window.openLink(link, files: .workspace(place: selection, machine: address.machine,
-                                                workspace: presentation.status.value.workspaceId, asking: presentation.key.task))
+                                                workspace: workspace, asking: presentation.key.task))
     }
 
     private func openTask(_ id: String) {

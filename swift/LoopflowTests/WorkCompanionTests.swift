@@ -10,15 +10,16 @@ import WebKit
 @testable import LoopflowMac
 
 @MainActor
-func sessionActions(_ window: WorkWindow, on place: ViewAddress.Place,
-                    for address: WorkTreeProjection.SessionAddress) async throws -> SessionChatActions {
+func sessionChat(_ window: WorkWindow, for address: WorkTreeProjection.SessionAddress,
+                 on place: ViewAddress.Place? = nil) async throws -> SessionChatView {
+    let place = place ?? address.place
     window.navigate(to: .init(place: place))
     let projection = window.store.projection
     let panes = try #require(window.deck.panes(for: place, sessions: projection.chatSessions(for: place)))
     panes.show(address)
     let key = window.deck.transcriptKey(for: address, in: projection)
     await window.deck.transcripts.open(key, query: window.deck.query)
-    return try WorkPage(window: window, selection: place).inspect().find(SessionChatView.self).actualView().actions
+    return try WorkPage(window: window, selection: place).inspect().find(SessionChatView.self).actualView()
 }
 
 @MainActor
@@ -187,7 +188,7 @@ struct WorkCompanionTests {
             window.switcher.commit(in: window)
             try await host.waitForAX(Fixture.signature)
             #expect(await transport.fileWatches == [workspace.id])
-            let chat = try await sessionActions(window, on: address.place, for: address)
+            let chat = try await sessionChat(window, for: address).actions
             #expect((chat.openPage != nil) == (sessionBound || workspaceBound))
             #expect((chat.readPage != nil) == (sessionBound || workspaceBound))
             if !sessionBound { #expect(chat.forkTurn == nil) }
@@ -208,11 +209,10 @@ struct WorkCompanionTests {
                 return ReadOutput(#"{"paths":["README.md"],"truncated":false}"#)
             })
             let page = window.store.fixtureWindow(for: WorkWindowID(), query: query)
-            let chat = try await sessionActions(page, on: address.place, for: address)
+            let chat = try await sessionChat(page, for: address).actions
             let trigger = try #require(ChatCompletionTrigger(in: "@READ", caret: 5))
             let matches = await chat.completions?(trigger)
             #expect(matches?.candidates.first?.token == "@README.md")
-            #expect(chat.readPage == nil && chat.openPage == nil)
             page.toggleShell()
             #expect(page.shellDock?.checkout == WorkspaceAddress(workspace: workspace.id, machine: machine))
         }
@@ -909,12 +909,12 @@ private actor CheckoutReadLog {
 enum CompanionFixture {
     static let designPage = ".lf/scratch/design.html"
 
-    static func pageTranscript(path: String) -> ChatTranscript {
+    static var pageTranscript: ChatTranscript {
         let request = ChatItem(key: .init(sourceGen: "agent", recordLocator: "0", partOrdinal: 0),
                                content: .request(from: .person, body: ChatText("Show me the design.")))
         let command = ChatItem(key: .init(sourceGen: "agent", recordLocator: "1", partOrdinal: 0),
             content: .tool(name: "exec", effect: .runs, status: .completed,
-                           subject: .init(kind: .command, text: "lf page show \(path)"),
+                           subject: .init(kind: .command, text: "lf page show \(designPage)"),
                            input: nil, output: nil, duration: nil))
         let turn = ChatTurn(key: request.key, conversation: .init(harness: "codex", agentSessionID: "agent"),
                             state: .ended, items: [request, command])

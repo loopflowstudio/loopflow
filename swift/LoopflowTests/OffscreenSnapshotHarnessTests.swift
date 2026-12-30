@@ -439,7 +439,7 @@ struct OffscreenSnapshotHarnessTests {
                 let session = try #require(window.store.projection.unboundSessions.first)
                 let checkout = try #require(window.store.projection.unboundWorkspaces.first { $0.machine == session.machine })
                 if surface.scene == .unboundSessionBrief {
-                    let owner = try #require(window.store.projection.workID(for: window.canvas))
+                    let owner = try #require(window.companionWork)
                     try await transport.reportWorkspace(checkout.value, on: session.machine, for: owner)
                 }
                 let place = ViewAddress.Place.session(machineId: session.machine, id: session.value.id)
@@ -571,14 +571,13 @@ struct OffscreenSnapshotHarnessTests {
                         workWindow.switcher.cancel()
                     } else if [.unboundSessionBrief, .boundSessionPage].contains(surface.scene) {
                         let window = try #require(fixture.page)
-                        let path = CompanionFixture.designPage
-                        await fixture.seedTranscripts(in: window, transcript: CompanionFixture.pageTranscript(path: path))
+                        await fixture.seedTranscripts(in: window, transcript: CompanionFixture.pageTranscript)
                         if surface.scene == .boundSessionPage {
                             bitmap = try await renderMounted(WorkWindowView(window: window), press: "Open full page",
                                 visible: "Two viewers", size: size, theme: theme, density: density, capture: capturePage)
                         } else {
-                            bitmap = try await renderMounted(WorkWindowView(window: window), press: nil, visible: path,
-                                size: size, theme: theme, density: density, alsoVisible: "Workspace")
+                            bitmap = try await renderMounted(WorkWindowView(window: window), press: nil,
+                                visible: CompanionFixture.designPage, size: size, theme: theme, density: density, alsoVisible: "Workspace")
                         }
                     } else if [.overview, .unboundSession, .unboundSessionFile].contains(surface.scene) {
                         let window = try #require(fixture.page)

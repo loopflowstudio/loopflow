@@ -1,5 +1,7 @@
 #if os(macOS)
 @testable import LoopflowDesign
+import enum LoopflowMobile.WorkListRowStatus
+import struct LoopflowMobile.WorkListRow
 import SwiftUI
 import Testing
 import ViewInspector

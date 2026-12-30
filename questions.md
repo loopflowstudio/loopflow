@@ -1,33 +1,48 @@
-# Open questions (3acb5d)
+# Open questions & assumptions (3acb5d)
 
-Each lists the assumption the plan takes. All are reversible.
+Headless kickoff settled each choice below; all are reversible.
 
 ## 1. Detect replacement, or keep Reattach for every unobserved end?
 
-Brief: "detect replacement instead of publishing ended(None, None)".
+**Brief proposal:** detect replacement instead of publishing `ended(None, None)`.
 
-Plan assumes: no detection. `close: null` means the viewer saw no close frame, and Desktop offers Reattach for it.
+**Decision:** no detection. `close: null` means the viewer observed no close frame, and Desktop offers **Reattach** for it.
 
-Why: both available detectors ask whether the Session has another *running* terminal (`current_terminal_id` in the `session.attach` refusal, `service.rs:1812`; `store.session_terminal`). `lf session restart --prepare` replaces a terminal without starting the next one, so a viewer that missed that close would be told "not replaced" and lose the button again. Retired Sessions have the same gap.
+**Why:** both available detectors (`current_terminal_id` in `service.rs:1812`, `store.session_terminal`) only answer whether the Session has another *running* terminal. `lf session restart --prepare` replaces a terminal without starting the next one (`server_close_replaced_reattaches_by_session_then_finished_stops` asserts attach fails until an explicit resume), and retired Sessions have no running terminal either. Detection would hide **Reattach** in both cases and re-introduce a Session ID + store read into `connection.rs` (just removed in #2442) without changing the button.
 
-Cost of the plan: a Session that finished while the pane was disconnected shows Reattach; clicking continues its saved provider thread.
-
-If detection is still wanted for sharper copy ("replaced" instead of "ended while disconnected"), it is additive: the attach closure returns the close it can prove, remote reads `current_terminal_id`, local reads the store with the Session back on `Connector::Local`. Roughly 40 more lines across `connection.rs`, `relay.rs`, `conversation.rs`, `server.rs`. The button would not change.
+**Cost:** a Session that finished while disconnected now shows **Reattach**; clicking continues its saved provider thread. Additive later (~40 lines) if sharper "replaced" copy is ever wanted.
 
 ## 2. `unavailable` or `ended` for a failed open (`transport.rs:306`)?
 
-Brief: "report unavailable instead of desktop.ended(None, Some(error))".
+**Brief proposal:** report `unavailable` instead of `desktop.ended(None, Some(error))`.
 
-Plan assumes: keep `ended` with `close: null`. With question 1's rule it already shows the error and Reattach.
+**Decision:** keep `desktop.ended(None, Some(&format!("{error:#}")))`.
 
-Why not `unavailable`: Desktop treats `unavailable` as "a live relay is waiting for Retry". The relay exits right after a failed open, so today's `ServerConnection` would briefly show **Retry connection** on a dead socket, then replace the error with "Connection status unavailable" or "Terminal disconnected." depending on exit order (`statusUnavailable`, `relayExited`, and the `!exited || next.state == .ended` guard in `readStatus`). Keeping the error needs three Swift lifecycle changes and still leaves the Retry flash unless the wire gains a `retry` key.
+**Why:** in `ServerConnection.swift`, `state == .ended` is the sole final-reading sentinel. Publishing `unavailable` on a dying launcher process loses the error in both exit orderings:
+- Socket read before Ghostty exit: sets `canRetry = true` (briefly flashing **Retry connection** on a dead socket), then EOF runs `statusUnavailable()` which overwrites the error with `"Connection status unavailable. Input paused."`, then `relayExited()` overwrites it with `"Terminal disconnected."`.
+- Ghostty exit before socket read: `relayExited()` sets `exited = true`, then `readStatus` drops the `unavailable` line because `!exited || next.state == .ended` is false.
 
-Tension held open: `ended` for a terminal that never attached is a loose name. On this socket it works as "the relay's final word".
+With question 1's rule, `ended(None, Some(error))` preserves the exact open error in both orderings and immediately shows **Reattach** with zero `ServerConnection.swift` or wire changes.
 
-## 3. Bar copy
+## 3. Bar copy for unobserved ends (`connected_once`)
 
-Plan assumes: `Session terminal ended while disconnected; reattach to continue.` for both reconnect and first-attach dead ends. On first attach "while disconnected" is loose; a second string keyed on `connected_once` is possible if it reads wrong in the screenshot.
+**Decision:** branch on existing `Status::connected_once` in `connection.rs`:
+- Reconnect (`connected_once == true`): `"Session terminal ended while disconnected; reattach to continue."`
+- First attach (`connected_once == false`): `"Session terminal ended; reattach to continue."`
 
-## 4. Staging the unobserved local end in a test
+Keeps copy truthful on first-attach dead ends without adding state.
 
-Unverified: that killing the provider while the server is stopped lets the holder record the end so the restarted server answers `Ended` rather than `Waiting`. If the holder needs a server to settle, the test should instead restart the server first and pause the relay (`SIGSTOP`) across stop → kill → start. Implement should probe this before writing the assertion.
+## 4. Resolved probe: staging the unobserved local end in `transport_tests.rs`
+
+**Probed in `registry.rs:adopt()` and `transport_tests.rs:held_ends()`:**
+- `held_ends` polls SQLite `held_terminals.ended_at IS NOT NULL`, which is written by the server's `Registry::adopt()` on restart — **not** by the holder while the server is stopped.
+- Calling `held_ends` while the server is stopped would hang until timeout.
+- Correct sequence: `service.stop()` → `status.wait_for("reconnecting", 1)` → kill provider PID and wait for PID exit (`kill(pid, 0)` → `ESRCH`) → `service.restart(); service.ready();` → `Registry::adopt()` settles the holder's recorded exit before serving `held.sock` (`Answered::Ended`) → `status.wait_for("ended", 1)` with `close == null` and `UNOBSERVED_END` → relay exits → `fixture.held_ends(&terminal)`.
+
+## 5. Resolved probe: reaching `transport.rs:306` in `server_status_open_failure_reports_its_error`
+
+An unknown session ID fails in `ops::session::connect` (`session_not_found`) before reaching `open_held_session`. To exercise `transport.rs:306`, prepare a real Session (`service.prepare_held_session(None)`) with no `claude` binary in `PATH`, then run `lf session resume <session>` with `LF_SERVER_STATUS` set so `open_session` fails on `ServerOperation::SessionOpen`.
+
+## 6. Open (concept review): should an observed finish also offer Reattach?
+
+Assumed **no** (plan as written, matching #2442). Reversible. The alternative — every ended Session pane offers Reattach, as Mobile's **Start it again** does — is under `## Deferred findings` in `plan.md` and question 1 on `.lf/scratch/concept-review.page.html`.

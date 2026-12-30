@@ -1,0 +1,88 @@
+<h1>Concept review — Session pane recovery after an unobserved terminal end (3acb5d)</h1>
+
+<p><strong>Area:</strong> how a Desktop Session TUI pane decides between <em>Retry connection</em>, <em>Reattach</em> and no button, from the <code>LF_SERVER_STATUS</code> reading its relay publishes. <strong>Setup:</strong> one laptop running Loopflow Desktop against its own Machine server and one always-on Machine, across sleep, server restarts and <code>lf restart -a</code>. <strong>Stage:</strong> plan review at <code>HEAD</code> = base; no code exists yet.</p>
+
+<p><strong>Verdict:</strong> the plan's model holds. Two small corrections are applied to <code>plan.md</code>; nothing blocks <code>implement</code>. One product rule is carried to <code>ship-review</code> as a challenge.</p>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>In code</th><th>Match</th></tr></thead>
+<tbody>
+<tr><td>A <strong>Session</strong> outlives its terminals; a pane is a viewer on one terminal at a time.</td><td><code>Connector::Local(TerminalId)</code> / <code>Remote</code> closure pinned to <code>owner</code> terminal; <strong>Reattach</strong> opens a new viewer by Session.</td><td>Matches. Reconnect never changes terminals; only a click does.</td></tr>
+<tr><td>A terminal's end has a <strong>reason</strong> only if the viewer saw the holder's <code>Tag::Close</code>.</td><td><code>Reading.close: Option&lt;CloseReason&gt;</code>, required-nullable on the wire.</td><td>Matches on the wire. Desktop's button rule collapses <code>null</code> into <code>finished</code> — the mismatch this Task fixes.</td></tr>
+<tr><td>"The server answered: this terminal is gone" is final; "no server / still recovering" is transient.</td><td>CLI: <code>reconnect_held</code> stops on any <code>engine::Error</code>. Desktop: <code>Connector::Local</code> treats the same answer as retryable.</td><td><strong>Split.</strong> One fact, two classifiers — see the biggest mismatch.</td></tr>
+<tr><td><strong>Reattach</strong> = "open a fresh viewer on this Session", valid whenever the Session can open a terminal.</td><td><code>recovery: canOpenTerminal ? .init(reattach:) : nil</code>, then gated again by <code>(state, close)</code>.</td><td>Matches after the plan: one exclusion, <code>(.ended, .finished)</code>.</td></tr>
+<tr><td>A reading is <strong>final</strong> for this relay.</td><td><code>State::Ended</code> — also used for an open that never produced a terminal (<code>transport.rs:306</code>).</td><td>Name is narrower than its use: <code>ended</code> means "last reading from this relay". Note only; a rename is a wire migration for no behavior.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code> section (first review, before code). None are added: no finding meets the bar.</p>
+<p>Plan claims checked against <code>HEAD</code>, all confirmed:</p>
+<ul>
+<li><code>registry::connect</code> returns <code>engine::Error(NotFound)</code> only for <code>Answered::Ended</code>; <code>Waiting</code> and <code>OtherRevision</code> are separate types, and an absent server is a plain context error.</li>
+<li>After the edit, Rust emits no Session reading of <code>(ended, close: null, message: null)</code>: the only remaining <code>ended(None, …)</code> sites carry a message (<code>transport.rs:306</code> open error, <code>:1296</code> and the <code>Ok(None)</code> arm). Swift's <code>"Session ended."</code> fallback is then reached only by observed <code>finished</code>.</li>
+<li>The remote reconnect closure already answers <code>Ok(None)</code> for a missing <code>terminal_id</code> (<code>open/conversation.rs</code>), and Desktop never auto-follows a replacement (<code>LF_SERVER_STATUS</code> skips <code>follow()</code>).</li>
+<li>Keeping <code>ended(None, Some(error))</code> at <code>transport.rs:306</code> is right: <code>ServerConnection.readStatus</code> drops any non-<code>ended</code> reading once the relay exited.</li>
+</ul>
+</section>
+
+<section data-region="mismatch">
+<h2>Biggest mismatch &amp; recommendation</h2>
+<p>The CLI viewer and the Desktop viewer classify the same server answer differently. The CLI already has the rule the plan wants; the plan re-derived it with a narrower predicate (<code>downcast_ref … code == NotFound</code>). Use the sibling's predicate so "the server answered" has one definition.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>CLI viewer</strong> — final on any engine error:</p>
+<lf-file path="rust/loopflow-execution/src/transport/relay.rs" lines="890-901"></lf-file>
+<p><strong>Desktop viewer</strong> — retries the same answer 8 times (~13 s), then offers <em>Retry connection</em> on a dead terminal:</p>
+<lf-file path="rust/loopflow-execution/src/transport/connection.rs" lines="29-36"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed</strong> (not yet written):</p>
+<pre><code>Self::Local(terminal) =&gt; match super::registry::connect(terminal) {
+    // A server answered: the terminal has ended. Retrying cannot help.
+    Err(error) if error.is::&lt;crate::engine::Error&gt;() =&gt; Ok(None),
+    result =&gt; result.map(Some),
+},</code></pre>
+<p><code>registry::Waiting</code>'s own comment states the convention: "Not an engine error: the relay keeps trying." <code>OtherRevision</code> stays an error here — Desktop's <em>Session unavailable … check the selected Loopflow installation</em> copy is the right answer to build skew.</p>
+</div>
+</lf-component>
+
+<p>The Swift half of the plan is the same collapse on the other side of the wire — an allowlist of reasons becomes one exclusion:</p>
+<lf-file path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift" lines="560-567">
+<lf-note line="564">Becomes <code>case (.ended, .finished): nil</code> followed by <code>case (.unavailable, _), (.ended, _)</code>. <code>close: nil</code> then keeps Reattach.</lf-note>
+</lf-file>
+</section>
+
+<section data-region="findings">
+<h2>Findings &amp; open questions</h2>
+
+<lf-component name="decision" id="f1" title="Classify the server's answer with the CLI's predicate" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code> edit 1: <code>error.is::&lt;engine::Error&gt;()</code> instead of matching <code>ErrorCode::NotFound</code>. Same behavior today, one definition of "final answer" shared with <code>reconnect_held</code>. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Drop the stubbed remote test" recommendation="Fix here">
+<p><em>This work.</em> <code>server_status_unobserved_remote_end_reports_reattach_message</code> passes <code>|| Ok(None)</code> as the reconnect closure, so it exercises only the <code>Ok(None)</code> arm that the local test already reaches through real code. It would not fail if the real remote mapping broke. Removed from Pass 1; the remote path's production code does not change in this Task.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Why is an observed finish the one state without Reattach?" recommendation="Drop">
+<p><em>Challenge to a kept constraint; carried to ship-review.</em> After this Task a Session that finished while the laptop slept shows <strong>Reattach</strong>; the same finish watched live shows none. The button then tracks what the viewer saw, not what the Session can do. Loopflow Mobile already offers <strong>Start it again</strong> on every ended Session (<code>swift/LoopflowiOS/TerminalView.swift:96</code>). Deleting the <code>(.ended, .finished)</code> exclusion would leave one rule — an ended Session pane offers Reattach — and Desktop would stop reading <code>close</code> for the button at all. #2442 kept "finished: still no button" deliberately, so the plan keeps it. Cost to change later: one Swift line, one test argument, one docs row.</p>
+<div data-choice="q1" data-label="Observed finish">
+<p>1. Should a Session pane that watched its Session finish also offer Reattach?</p>
+<button data-value="a">1a. Keep it buttonless (plan as written)</button>
+<button data-value="b">1b. Offer Reattach on every ended Session pane, as Mobile does</button>
+</div>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Desktop drops the recorded exit code the CLI reports" recommendation="Drop">
+<p><em>Note, separate outcome (~15 lines).</em> The local <code>NotFound</code> answer carries <code>exit_code</code> and <code>provider</code>; the CLI prints the provider's exit line for a non-zero code (<code>finish_local_view</code>). Mapping to <code>Ok(None)</code> replaces today's <em>"the agent in terminal … exited with 1"</em> with the generic unobserved-end copy. No real case found where a person needed the code on the bar; the final screen usually shows the crash.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Two copies for one arm (connected_once)" recommendation="Drop">
+<p><em>Note.</em> The first-attach copy (<code>"Session terminal ended; reattach to continue."</code>) needs the terminal to die between <code>session.open</code> answering and the first attach. No observed case. Kept as planned because it costs one branch on existing state and keeps "while disconnected" truthful.</p>
+</lf-component>
+</section>

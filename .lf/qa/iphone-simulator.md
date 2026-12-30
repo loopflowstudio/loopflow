@@ -14,7 +14,7 @@ uv run python scripts/test_ios.py --screenshots \
 ```
 
 Check determinism with two fresh output directories (the exporter leaves older
-PNGs in place). Expect `0 of 3 differ` for Light, Dark and Terracotta:
+PNGs in place). Expect `0 of 6 differ` (collapsed + open patch, Light/Dark/Terracotta):
 
 ```sh
 ( set -e; runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
@@ -36,12 +36,14 @@ uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --wr
 ```
 
 In `interact`, use `Self.until` to wait for fetches, sheet transitions, and
-scrolls. `HeldServer` returns no checkout snapshots by default; use
-`showTurnDiffs(joining: turnKey)` to attach the fixture interval to a turn
-(bare `showTurnDiffs()` leaves it on `gen_1 / line:18`, showing only the skipped
-row). The harness suppresses keyboards and blinking cursors, then waits for
-600 ms of identical pixels (failing after 4 s while still exporting the last
-frame).
+scrolls. `HeldServer` returns no checkout snapshots by default;
+`showTurnDiffs(joining: turnKey)` attaches the fixture interval to a turn and
+returns the intervals (bare `showTurnDiffs()` leaves it on `gen_1 / line:18`,
+showing only the skipped row). Expanding a card via `model.toggleExpanded(_:)`
+sends a null-path `work.diff` request; `HeldServer` records it in `patchReads`
+and serves a 3-file `+18 −2` patch. The harness suppresses keyboards and
+blinking cursors, then waits for 600 ms of identical pixels (failing after 4 s
+while still exporting the last frame).
 
 For recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 For touch checks, match `SimulatorCapture.swift` (390 × 844 pt) and verify `axe describe-ui`

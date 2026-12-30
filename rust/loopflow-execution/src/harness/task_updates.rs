@@ -14,8 +14,8 @@ use crate::durable::{GraphStepProcess, TaskState};
 use crate::store::StoreResult;
 use crate::task_graph::TaskGraphPosition;
 use loopflow_model::comment::TaskCommentAuthor;
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::LfProcessId;
+
+use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::PrPhase;
 
@@ -26,10 +26,10 @@ const UPDATE_BYTES: usize = 4_000;
 /// new, by database and Task. Rebuilding Task history costs tens of
 /// milliseconds; until a Task change moves the revision the answer is the
 /// same. Per process: the server keeps it, a hook starts without it.
-type QuietKey = (String, TaskId);
+type QuietKey = (String, WorkId);
 static QUIET_AT: Mutex<Option<HashMap<QuietKey, i64>>> = Mutex::new(None);
 
-fn quiet_key(store: &SqliteStore, task: &TaskId) -> Option<QuietKey> {
+fn quiet_key(store: &SqliteStore, task: &WorkId) -> Option<QuietKey> {
     Some((store.path()?.to_string_lossy().into_owned(), task.clone()))
 }
 
@@ -212,7 +212,7 @@ pub fn write_dormant(store: &SqliteStore) -> StoreResult<()> {
 
 fn write_child(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     closed: Option<String>,
     revision: i64,
 ) -> StoreResult<()> {
@@ -233,7 +233,7 @@ fn write_child(
 /// other facts is no reading: the next one is a baseline.
 fn reading(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<(Option<String>, Option<TaskObservation>)> {
     let stored = store.task_update_reading(task)?;
     let old = stored
@@ -248,7 +248,7 @@ fn reading(
 /// A Task with a parent also gets one notice for
 /// the conversations that conduct it when its standing moved; a child starts
 /// from nothing, so its first reading is news to them.
-fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
+fn write_task(store: &SqliteStore, task: &WorkId) -> StoreResult<()> {
     let Some(row) = store.task(task)? else {
         return Ok(());
     };
@@ -393,8 +393,7 @@ fn position_text(position: Option<&TaskGraphPosition>) -> String {
 mod tests {
     use super::write;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::durable::TaskId;
-    use loopflow_model::id::LfProcessId;
+    use loopflow_model::id::{LfProcessId, WorkId};
     use loopflow_storage::graph_process::Execution;
     use loopflow_storage::sqlite::SqliteStore;
 
@@ -637,7 +636,7 @@ mod tests {
         assert!(quiet(&store));
     }
 
-    fn task_session() -> (tempfile::TempDir, SqliteStore, TaskId) {
+    fn task_session() -> (tempfile::TempDir, SqliteStore, WorkId) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         let task = task(&store, "Updates", "/task-updates", None);
@@ -646,8 +645,8 @@ mod tests {
     }
 
     /// A Task with its checkout at `worktree`.
-    fn task(store: &SqliteStore, title: &str, worktree: &str, parent: Option<&TaskId>) -> TaskId {
-        let task = TaskId::new();
+    fn task(store: &SqliteStore, title: &str, worktree: &str, parent: Option<&WorkId>) -> WorkId {
+        let task = WorkId::new();
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: parent.cloned(),
@@ -668,7 +667,7 @@ mod tests {
     }
 
     /// An interactive conversation that belongs to `task`.
-    fn conversation(store: &SqliteStore, id: &str, task: &TaskId) {
+    fn conversation(store: &SqliteStore, id: &str, task: &WorkId) {
         let session = store.test_session(id, &crate::session_record::new_artifact_key());
         store
             .conn
@@ -696,7 +695,7 @@ mod tests {
         (text(notices), text(rest))
     }
 
-    fn sql(store: &SqliteStore, sql: &str, task: &TaskId) {
+    fn sql(store: &SqliteStore, sql: &str, task: &WorkId) {
         store
             .conn
             .lock()
@@ -983,7 +982,7 @@ mod tests {
         step
     }
 
-    fn comment(store: &SqliteStore, task: &TaskId, body: &str, author: TaskCommentAuthor) {
+    fn comment(store: &SqliteStore, task: &WorkId, body: &str, author: TaskCommentAuthor) {
         store
             .append_task_comment(
                 task,

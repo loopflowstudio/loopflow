@@ -411,7 +411,7 @@ mod tests {
         .unwrap();
         let task = other
             .create_task(&loopflow_storage::work::task::NewTask {
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: loopflow_storage::test_fixture::repository(&other, "/repo"),
                 project_id: None,
                 title: "Attend".into(),
@@ -420,7 +420,6 @@ mod tests {
                 due_date: None,
             })
             .unwrap();
-        let work = WorkId::parse(task.id.as_str()).unwrap();
         let planning = fixture["revisions"]["planning"].as_i64().unwrap();
         other
             .conn
@@ -435,7 +434,7 @@ mod tests {
         let answer = write(None, false, |_| {
             advance_other_domains(&other);
             let answer =
-                loopflow_execution::ops::work::set_attended(&other, &work, true, None).unwrap();
+                loopflow_execution::ops::work::set_attended(&other, &task.id, true, None).unwrap();
             Ok(WriteResult::WorkAttend(Box::new(answer)))
         });
         let after = other.revisions().unwrap();
@@ -447,7 +446,7 @@ mod tests {
         assert!(machine
             .works
             .iter()
-            .any(|row| row.work_id == work && row.attended));
+            .any(|row| row.work_id == task.id && row.attended));
         assert_eq!(machine.read_at, answered);
         assert_eq!(
             other.planning_tree(None, None, false).unwrap().revisions,
@@ -512,7 +511,6 @@ mod tests {
             &repo.head_sha(),
         );
         let task = &registered.task.id;
-        let work = WorkId::parse(task.as_str()).unwrap();
         let graph = loopflow_execution::task_graph::CapturedGraph::compile_inline(
             "- checkpoint: review\n",
             repo.path(),
@@ -527,14 +525,14 @@ mod tests {
         let before = other.planning_revision().unwrap();
         let interrupt = write(None, false, |_| {
             Ok(WriteResult::RunPause(Box::new(
-                run::pause(&work, &run, true).unwrap(),
+                run::pause(task, &run, true).unwrap(),
             )))
         });
         assert_eq!(interrupt.revisions, Some(Revisions::planning(before)));
         let pause = write(None, false, |_| {
             advance_other_domains(&other);
             Ok(WriteResult::RunPause(Box::new(
-                run::pause(&work, &run, false).unwrap(),
+                run::pause(task, &run, false).unwrap(),
             )))
         });
         assert!(other.is_task_held(task).unwrap());
@@ -555,7 +553,7 @@ mod tests {
                     advance_other_domains(&other);
                     task::task_place(
                         repo.path(),
-                        work.as_str(),
+                        task.as_str(),
                         task::TaskProcessOptions {
                             from_last_fetch: true,
                             ..Default::default()

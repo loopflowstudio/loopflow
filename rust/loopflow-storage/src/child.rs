@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::work::project::ProjectId;
-use crate::work::task::TaskId;
+use loopflow_model::id::WorkId;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChildDataError {
@@ -37,7 +37,7 @@ pub struct ChildExecutionContext {
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum ChildRef {
     Project(ProjectId),
-    Task(TaskId),
+    Task(WorkId),
 }
 
 impl ChildRef {

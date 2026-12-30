@@ -12,9 +12,11 @@ use anyhow::{anyhow, bail, Context, Result};
 pub mod packet;
 
 use crate::durable::TaskExecutionSource;
+use crate::machine::task::TaskLookup;
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_moves::ArrivalReceipt;
 use loopflow_storage::work::task::Task;
 use packet::Move;
@@ -40,7 +42,12 @@ pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
         relay(&store, &session, &target).await.map(|()| None)
     })?;
     if let Some((task, session)) = task {
-        move_task(task.as_str(), target, Some(session.as_str()), run)?;
+        move_task(
+            TaskLookup::Exact(&task),
+            target,
+            Some(session.as_str()),
+            run,
+        )?;
     }
     Ok(())
 }
@@ -81,13 +88,13 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
 
 /// How a moved Task's Graph continues: `run.continue`, sent to the Machine
 /// that now runs it.
-pub type ContinueRun = fn(&str, Option<&str>) -> Result<crate::engine::task::TaskRun>;
+pub type ContinueRun = fn(&WorkId, Option<&str>) -> Result<crate::engine::task::TaskRun>;
 
 /// `lf task move X --machine M`. A Graph the move stopped continues where the
 /// Task arrives, through `run`. `conversation` is the Session it carries;
 /// `None` carries the Task's own conversation.
 pub fn move_task(
-    issue: &str,
+    lookup: TaskLookup<'_>,
     target: &str,
     conversation: Option<&str>,
     run: ContinueRun,
@@ -98,7 +105,7 @@ pub fn move_task(
                 .await?
                 .ok_or_else(|| anyhow!("no Loopflow registry on this machine; run `lf doctor`"))?,
         );
-        relay_task(&store, issue, target, conversation).await
+        relay_task(&store, lookup, target, conversation).await
     })?;
     if let Some(stopped) = stopped {
         stopped.resume(run);
@@ -111,7 +118,7 @@ struct StoppedRun {
     identifier: String,
     /// The step it was running, which runs again on arrival.
     from: Option<String>,
-    task: loopflow_model::durable::TaskId,
+    task: WorkId,
     /// Where it arrived, as the stage lines name it.
     place: String,
 }
@@ -121,8 +128,7 @@ impl StoppedRun {
     /// run that does not start is reported, never an error.
     fn resume(&self, run: ContinueRun) {
         let name = &self.identifier;
-        let started =
-            run(self.task.as_str(), self.from.as_deref()).map_err(|error| format!("{error:#}"));
+        let started = run(&self.task, self.from.as_deref()).map_err(|error| format!("{error:#}"));
         match started {
             Ok(crate::engine::task::TaskRun::Running { run_id, merges, .. }) => {
                 eprintln!("Running on {} as Run {run_id}", self.place);
@@ -158,14 +164,11 @@ impl StoppedRun {
 /// same command carries it on.
 async fn relay_task(
     store: &SharedStore,
-    issue: &str,
+    lookup: TaskLookup<'_>,
     target: &str,
     conversation: Option<&str>,
 ) -> Result<(TaskOwnership, Option<StoppedRun>)> {
-    let task = store
-        .get_task_by_issue(issue)
-        .await?
-        .ok_or_else(|| anyhow!("no Task {issue} on this Machine"))?;
+    let task = lookup.require(store).await?;
     let local = crate::store::machines::local_machine(&store.sqlite)?.id;
     let target = match crate::ops::task_ownership::resolve_machine(&store.sqlite, target) {
         Ok(target) => target,
@@ -332,7 +335,7 @@ async fn relay_task(
 /// once it arrived, or when `to` claimed it itself.
 fn sender(
     store: &loopflow_storage::sqlite::SqliteStore,
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
     to: &MachineId,
 ) -> Result<Option<MachineId>> {
     if let Some(check) = store.task_move_check(task)? {
@@ -358,7 +361,7 @@ fn sender(
 /// reach, one that cannot tell, or one whose last arrival was another move
 /// answers no.
 pub fn arrived_on(
-    task: &loopflow_model::durable::TaskId,
+    task: &WorkId,
     moving: &loopflow_storage::sqlite::work_moves::MoveInFlight,
 ) -> Result<bool> {
     let to = &moving.to_machine_id;
@@ -425,7 +428,7 @@ async fn send_task(
     conversation: Option<&str>,
 ) -> Result<Move> {
     if *source == crate::store::machines::local_machine(&store.sqlite)?.id {
-        return packet::send_task(store, task.id.as_str(), to, conversation).await;
+        return packet::send_task(store, TaskLookup::Exact(&task.id), to, conversation).await;
     }
     let bytes = send_from(source, repository, task, to, conversation, None).await?;
     Move::decode(&bytes).context("read the moved Task")

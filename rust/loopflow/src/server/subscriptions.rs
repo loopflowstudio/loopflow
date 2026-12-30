@@ -1683,7 +1683,8 @@ mod tests {
     fn a_session_list_subscription_reads_the_machine_that_runs_the_work() {
         use crate::server::peers::tests::peer_script;
         use loopflow_execution::store::machines::add_machine;
-        use loopflow_model::durable::{MachineId, TaskId};
+        use loopflow_model::durable::MachineId;
+        use loopflow_model::id::WorkId;
         use loopflow_storage::work::task::NewTask;
 
         with_store(|store| {
@@ -1696,7 +1697,7 @@ mod tests {
                 let project =
                     loopflow_execution::test_support::seed_wave_project(&store, repo, "inbox")
                         .unwrap();
-                let task = TaskId::new();
+                let task = WorkId::new();
                 store
                     .create_task(&NewTask {
                         parent_task_id: None,
@@ -1724,7 +1725,7 @@ while IFS= read -r ignored; do :; done"#,
                 );
                 let registry = Arc::new(Subscriptions::default());
                 let read = Read::SessionInventory {
-                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    work_id: Some(task.clone()),
                     machine: Some(peer.clone()),
                     headless: false,
                     finished: false,

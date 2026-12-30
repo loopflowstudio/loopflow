@@ -7,9 +7,9 @@ use time::OffsetDateTime;
 use crate::graph_process::{Execution, ExecutionStart};
 use crate::pr_landing::{PrLanding, PrLandingId};
 use crate::records::CiIncidentReportRow;
-use crate::work::task::{CiIncident, TaskId, TaskPrId};
+use crate::work::task::{CiIncident, TaskPrId};
 use crate::{StoreError, StoreResult};
-use loopflow_model::id::{LfProcessId, LfSessionId};
+use loopflow_model::id::{LfProcessId, LfSessionId, WorkId};
 
 fn timestamp(value: OffsetDateTime) -> i64 {
     value.unix_timestamp_nanos() as i64
@@ -34,7 +34,7 @@ fn map_incident_report_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CiIncide
         incident: CiIncident {
             identity: row.get(0)?,
             landing_id: row.get::<_, Option<String>>(1)?.map(PrLandingId::from_raw),
-            task_id: row.get::<_, Option<String>>(2)?.map(TaskId::from_raw),
+            task_id: row.get(2)?,
             pr_id: row.get::<_, Option<String>>(3)?.map(TaskPrId::from_raw),
             repo: row.get(4)?,
             pr_number: row.get::<_, i64>(5)? as u32,
@@ -127,7 +127,7 @@ impl super::SqliteStore {
             params![
                 incident.identity,
                 incident.landing_id.as_ref().map(PrLandingId::as_str),
-                incident.task_id.as_ref().map(TaskId::as_str),
+                incident.task_id.as_ref().map(WorkId::as_str),
                 incident.pr_id.as_ref().map(TaskPrId::as_str),
                 incident.repo,
                 i64::from(incident.pr_number),

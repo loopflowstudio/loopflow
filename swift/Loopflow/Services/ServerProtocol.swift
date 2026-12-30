@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 61 requires Work IDs on routed reads, creation receipts, links and turn forks.
-    public static let revision = 61
-    public static let minRevision = 61
+    /// Revision 62 requires Work IDs on tracker claims and rental placement.
+    public static let revision = 62
+    public static let minRevision = 62
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -452,11 +452,15 @@ public enum ServerMessage: Sendable {
     public init(line: Data) throws {
         let fields = try RawJSON(line).fields()
         func field(_ key: String) throws -> RawJSON {
-            guard let value = fields[key] else { throw RegistryQueryError("Server message is missing `\(key)`; update the client") }
+            guard let value = fields[key] else {
+                throw RegistryQueryError("Update the client. The server omitted this field", machine: key)
+            }
             return value
         }
         func text(_ key: String) throws -> String {
-            guard let text = try field(key).string else { throw RegistryQueryError("Server message `\(key)` is not a string") }
+            guard let text = try field(key).string else {
+                throw RegistryQueryError("Update the client. This server field must be a string", machine: key)
+            }
             return text
         }
         switch try text("type") {

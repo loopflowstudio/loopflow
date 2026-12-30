@@ -1534,7 +1534,7 @@ fn scope_rex_expands_one_level_and_matches_workspace() {
         assert!(!result.status.success(), "{bad}");
     }
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let nested = loopflow_model::durable::TaskId::new();
+    let nested = loopflow_model::id::WorkId::new();
     db.execute("INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_title,created_at,planning_rank)
          SELECT ?1,repository_id,id,'nested','Nested',1,0 FROM tasks WHERE short_name='task-pr-tests'",
          [nested.as_str()]).unwrap();

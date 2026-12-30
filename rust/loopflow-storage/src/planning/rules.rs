@@ -243,7 +243,7 @@ mod tests {
     use crate::sqlite::tracker_actions::{
         ActionKind, ActionOwner, ActionPhase, Resolution, TrackerAction,
     };
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::{Disposition, WorkValue};
     use serde_json::json;
 
@@ -251,7 +251,7 @@ mod tests {
         TrackerAction {
             seq: 1,
             id: "action".into(),
-            owner: ActionOwner::Task(TaskId::new()),
+            owner: ActionOwner::Task(WorkId::new()),
             subject: None,
             kind,
             value,

@@ -9,7 +9,8 @@ use crate::machine_records::{
 };
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId};
+use loopflow_model::id::WorkId;
 
 use super::SqliteStore;
 
@@ -282,7 +283,7 @@ impl SqliteStore {
             .map(|selector| super::children::resolve_task_id_in(&snapshot, selector, None, None))
             .transpose()?
             .flatten();
-        let task = task_id.as_ref().map(TaskId::as_str).or(task);
+        let task = task_id.as_ref().map(WorkId::as_str).or(task);
         let task_filter = if task.is_some() {
             "AND task_id=?7"
         } else {
@@ -380,7 +381,7 @@ impl SqliteStore {
     /// repository is matched through its Task.
     pub fn saved_copied_sessions(
         &self,
-        task: Option<&TaskId>,
+        task: Option<&WorkId>,
         repository: Option<&RepositoryId>,
         work: Option<&super::sessions::WorkHistoryScope>,
     ) -> StoreResult<Vec<CopiedSession>> {
@@ -410,7 +411,7 @@ impl SqliteStore {
         )?;
         let rows = statement.query_map(
             params![
-                task.map(TaskId::as_str),
+                task.map(WorkId::as_str),
                 repository.map(RepositoryId::as_str),
                 members,
                 repo

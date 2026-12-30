@@ -9,8 +9,9 @@ use time::OffsetDateTime;
 use crate::pr_landing::{
     LandingPlacement, LandingSupervisor, PrLanding, PrLandingId, PrLandingState,
 };
-use crate::work::task::TaskId;
+
 use crate::{StoreError, StoreResult};
+use loopflow_model::id::WorkId;
 
 fn timestamp(value: OffsetDateTime) -> i64 {
     value.unix_timestamp()
@@ -69,7 +70,7 @@ fn map_landing(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrLanding> {
         pr_number: row.get::<_, i64>(2)? as u32,
         worktree: PathBuf::from(row.get::<_, String>(3)?),
         branch: row.get(4)?,
-        task_id: row.get::<_, Option<String>>(5)?.map(TaskId::from_raw),
+        task_id: row.get(5)?,
         requested_head_sha: row.get(6)?,
         observed_head_sha: row.get(7)?,
         merge_commit: row.get(8)?,
@@ -317,7 +318,7 @@ impl super::SqliteStore {
                 i64::from(landing.pr_number),
                 landing.worktree.display().to_string(),
                 landing.branch,
-                landing.task_id.as_ref().map(TaskId::as_str),
+                landing.task_id.as_ref().map(WorkId::as_str),
                 landing.requested_head_sha,
                 landing.observed_head_sha,
                 landing.state.as_str(),
@@ -462,7 +463,8 @@ mod tests {
         LandingPlacement, LandingSupervisor, NewPrLanding, PrLanding, PrLandingState,
     };
     use crate::sqlite::SqliteStore;
-    use crate::work::task::TaskId;
+
+    use loopflow_model::id::WorkId;
 
     fn landing(now: OffsetDateTime) -> PrLanding {
         PrLanding::new(
@@ -858,7 +860,7 @@ mod tests {
             .unwrap();
         let now = OffsetDateTime::now_utc();
         let mut initial = landing(now);
-        initial.task_id = Some(TaskId::new());
+        initial.task_id = Some(WorkId::new());
         let created = store.start_or_join_pr_landing(&initial, None).unwrap();
 
         let mut revised = initial;

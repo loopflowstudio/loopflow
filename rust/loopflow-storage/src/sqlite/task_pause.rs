@@ -1,6 +1,6 @@
 //! A pause belongs to the Task on the Machine running it. The Graph stop and
 //! the identities needed to finish a cut-short stop commit together.
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +31,7 @@ pub struct TaskPause {
     pub by: Starter,
 }
 
-pub(super) fn require_settled_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn require_settled_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     let pending: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND stopping_sessions IS NOT NULL)",
         [task.as_str()], |row| row.get(0))?;
@@ -44,7 +44,7 @@ pub(super) fn require_settled_in(conn: &Connection, task: &TaskId) -> StoreResul
     Ok(())
 }
 
-pub(super) fn clear_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+pub(super) fn clear_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     require_settled_in(conn, task)?;
     work_local::clear_pause_in(conn, task)
 }
@@ -53,7 +53,7 @@ pub fn paused_sentence(issue: &str) -> String {
     format!("Task is paused. `lf run {issue}` continues it.")
 }
 
-pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+pub(super) fn is_paused_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL)",
         [task.as_str()],
@@ -61,7 +61,7 @@ pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool
     )?)
 }
 
-pub(super) fn require_unpaused_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn require_unpaused_in(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     if is_paused_in(conn, task)? {
         let issue = children::short_task_id(conn, task)?.unwrap_or_else(|| task.to_string());
         return Err(StoreError::InvalidData(paused_sentence(&issue)));
@@ -71,7 +71,7 @@ pub(super) fn require_unpaused_in(conn: &Connection, task: &TaskId) -> StoreResu
 
 fn stopping_sessions_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<Vec<StoppingSession>>> {
     let sessions: Option<String> = conn.query_row(
         "SELECT stopping_sessions FROM work_local WHERE work_id=?1 AND stopping_sessions IS NOT NULL",
@@ -81,7 +81,7 @@ fn stopping_sessions_in(
         .transpose()?)
 }
 
-fn settle_carrier(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+fn settle_carrier(conn: &Connection, task: &WorkId) -> StoreResult<()> {
     conn.execute(
         "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=NULL
                   WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
@@ -92,7 +92,7 @@ fn settle_carrier(conn: &Connection, task: &TaskId) -> StoreResult<()> {
 
 pub(super) fn place_moved_pause_in(
     tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     pause: Option<&TaskPause>,
 ) -> StoreResult<()> {
     clear_in(tx, task)?;
@@ -103,20 +103,20 @@ pub(super) fn place_moved_pause_in(
 }
 
 impl SqliteStore {
-    pub fn require_task_unpaused(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn require_task_unpaused(&self, task: &WorkId) -> StoreResult<()> {
         require_unpaused_in(&self.conn.lock().expect("store mutex poisoned"), task)
     }
 
-    pub fn is_task_held(&self, task: &TaskId) -> StoreResult<bool> {
+    pub fn is_task_held(&self, task: &WorkId) -> StoreResult<bool> {
         is_paused_in(&self.conn.lock().expect("store mutex poisoned"), task)
     }
 
-    pub fn stopping_sessions(&self, task: &TaskId) -> StoreResult<Option<Vec<StoppingSession>>> {
+    pub fn stopping_sessions(&self, task: &WorkId) -> StoreResult<Option<Vec<StoppingSession>>> {
         stopping_sessions_in(&self.conn.lock().expect("store mutex poisoned"), task)
     }
 
     /// The portable part of a pause. Process identities belong to the source Machine.
-    pub fn task_pause(&self, task: &TaskId) -> StoreResult<Option<TaskPause>> {
+    pub fn task_pause(&self, task: &WorkId) -> StoreResult<Option<TaskPause>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let row = conn
             .query_row(
@@ -137,7 +137,7 @@ impl SqliteStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_pause(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         pause: Option<&TaskPause>,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -149,7 +149,7 @@ impl SqliteStore {
 
     pub fn begin_task_pause(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         by: &Starter,
         sessions: Vec<StoppingSession>,
     ) -> StoreResult<Vec<StoppingSession>> {
@@ -183,7 +183,7 @@ impl SqliteStore {
         Ok(sessions)
     }
 
-    pub fn settle_task_pause(&self, task: &TaskId, draining: bool) -> StoreResult<()> {
+    pub fn settle_task_pause(&self, task: &WorkId, draining: bool) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !draining {

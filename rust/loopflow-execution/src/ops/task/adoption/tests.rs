@@ -15,9 +15,9 @@ use crate::ops::session::tests::SessionHome;
 use crate::session::{LfSession, SessionWork, WorkSource};
 use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 use crate::store::SharedStore;
-use loopflow_model::id::LfSessionId;
+use loopflow_model::id::{LfSessionId, WorkId};
 use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
-use loopflow_storage::work::task::{Task, TaskId};
+use loopflow_storage::work::task::Task;
 
 struct Table {
     repo: loopflow_test_support::TestRepo,
@@ -153,7 +153,7 @@ impl Table {
             .unwrap()
     }
 
-    fn task(&self, id: &TaskId) -> Task {
+    fn task(&self, id: &WorkId) -> Task {
         self.store.sqlite.task(id).unwrap().unwrap()
     }
 
@@ -531,7 +531,7 @@ fn binding_selects_the_task_conversation() {
         ))
         .unwrap();
     assert_eq!(preview.session_id, session.id);
-    assert_eq!(preview.task_id, filed.id.as_str());
+    assert_eq!(preview.task_id, filed.id);
     assert_eq!(table.session(&session).task_id, None);
     let artifact = session.artifact_key.clone().unwrap();
     assert!(refusal(table.bind(&artifact, &filed)).contains("was not found"));

@@ -5,8 +5,8 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::sqlite::SqliteStore;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfProcessId, TerminalId};
+
+use loopflow_model::id::{LfProcessId, TerminalId, WorkId};
 
 #[derive(Debug, Clone)]
 pub struct DesktopShell {
@@ -41,7 +41,7 @@ impl SqliteStore {
     pub fn create_desktop_shell(
         &self,
         id: &str,
-        task: Option<&TaskId>,
+        task: Option<&WorkId>,
         checkout: &str,
         launcher: Option<&LfProcessId>,
     ) -> StoreResult<bool> {
@@ -49,7 +49,7 @@ impl SqliteStore {
         Ok(conn.execute(
             "INSERT INTO desktop_shells(id,task_id,checkout,launcher_lf_process_id,created_at)
              VALUES(?1,?2,?3,?4,unixepoch()) ON CONFLICT(id) DO NOTHING",
-            params![id, task.map(TaskId::as_str), checkout, launcher],
+            params![id, task.map(WorkId::as_str), checkout, launcher],
         )? == 1)
     }
 
@@ -86,7 +86,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn settle_unstarted_task_shells(&self, task: &TaskId) -> StoreResult<()> {
+    pub fn settle_unstarted_task_shells(&self, task: &WorkId) -> StoreResult<()> {
         self.conn.lock().expect("store mutex poisoned").execute(
             "UPDATE desktop_shells SET jobs_settled=1
              WHERE task_id=?1 AND owner IS NULL AND terminal_id IS NULL",
@@ -107,7 +107,7 @@ impl SqliteStore {
     }
 }
 
-pub fn jobs_settled(store: &SqliteStore, task: &TaskId) -> StoreResult<bool> {
+pub fn jobs_settled(store: &SqliteStore, task: &WorkId) -> StoreResult<bool> {
     Ok(store.conn.lock().expect("store mutex poisoned").query_row(
         "SELECT NOT EXISTS(SELECT 1 FROM desktop_shells WHERE task_id=?1 AND jobs_settled=0)",
         [task.as_str()],
@@ -119,7 +119,7 @@ pub fn jobs_settled(store: &SqliteStore, task: &TaskId) -> StoreResult<bool> {
 /// created it.
 pub fn hosts(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Vec<(TerminalId, Option<LfProcessId>)>> {
     let conn = store.conn.lock().expect("store mutex poisoned");
     let mut query = conn.prepare_cached(
@@ -135,8 +135,8 @@ pub fn hosts(
 #[cfg(test)]
 mod tests {
 
-    use loopflow_model::durable::{RepositoryId, TaskId};
-    use loopflow_model::id::TerminalId;
+    use loopflow_model::durable::RepositoryId;
+    use loopflow_model::id::{TerminalId, WorkId};
 
     #[test]
     fn desktop_shell_creation_is_once_even_after_lost_acknowledgement_or_exit() {
@@ -159,7 +159,7 @@ mod tests {
                 [repo.as_str()],
             )
             .unwrap();
-        let task = TaskId::new();
+        let task = WorkId::new();
         store.conn.lock().unwrap().execute_batch(&format!(
             "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES('{task}','{repo}','SHELL-1',1);
              INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES('{task}','/repo.task','task',(SELECT repository_id FROM tasks WHERE id='{task}'));",

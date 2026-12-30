@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 61 requires Work IDs on routed reads, creation receipts, links and turn forks.
-pub const REVISION: u32 = 61;
-pub const MIN_REVISION: u32 = 61;
+/// Revision 62 requires Work IDs on tracker claims and rental placement.
+pub const REVISION: u32 = 62;
+pub const MIN_REVISION: u32 = 62;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -251,12 +251,8 @@ impl JsonSchema for Secrets {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TrackerSyncTarget {
-    Work {
-        selector: String,
-    },
-    Claim {
-        work_id: loopflow_model::durable::TaskId,
-    },
+    Work { selector: String },
+    Claim { work_id: loopflow_model::id::WorkId },
 }
 
 /// Operations the server owns rather than a shared read or write.
@@ -548,7 +544,7 @@ pub enum ServerOperation {
     RentalPlace {
         hub: loopflow_model::durable::MachineId,
         repository: loopflow_model::durable::RepositoryId,
-        work_id: loopflow_model::durable::TaskId,
+        work_id: loopflow_model::id::WorkId,
         name: String,
         launch: RentalLaunch,
     },

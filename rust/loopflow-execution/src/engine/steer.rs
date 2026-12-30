@@ -456,7 +456,8 @@ impl Delivery<'_> {
 #[cfg(test)]
 mod tests {
     use super::SteerDeliveryContext;
-    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_model::durable::{Author, WorkRef};
+    use loopflow_model::id::WorkId;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::test_fixture;
 
@@ -509,7 +510,7 @@ mod tests {
     }
 
     fn summary(store: &SqliteStore) -> (Vec<String>, String) {
-        let task = WorkRef::Task(TaskId::from_raw("task_00000000000040008000000000000001"));
+        let task = WorkRef::Task(WorkId::parse("task_00000000000040008000000000000001").unwrap());
         let steer = store
             .save_steer(&task, &Author::Named("Author".into()), "Keep the API small")
             .unwrap();
@@ -694,7 +695,7 @@ mod tests {
 
         let (_home, store) = task();
         let id = "task_00000000000040008000000000000001";
-        let work = WorkRef::Task(TaskId::from_raw(id));
+        let work = WorkRef::Task(WorkId::parse(id).unwrap());
         let target = SteerTarget::Work {
             work_id: WorkId::parse(id).unwrap(),
         };
@@ -984,7 +985,7 @@ mod tests {
     fn a_task_steer_from_its_only_reader_keeps_the_graph_forecast() {
         use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
         let (_home, store) = task();
-        let task = TaskId::from_raw("task_00000000000040008000000000000001");
+        let task = WorkId::parse("task_00000000000040008000000000000001").unwrap();
         let comment = TaskComment {
             id: uuid::Uuid::new_v4().to_string(),
             author: TaskCommentAuthor::Session {

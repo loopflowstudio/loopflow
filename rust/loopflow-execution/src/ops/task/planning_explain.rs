@@ -228,7 +228,7 @@ async fn read_saved_task(
     resolution: &ContextExplanation,
 ) -> anyhow::Result<loopflow_storage::work::task::Task> {
     let id = match &resolution.task {
-        ContextFact::Bound { value, .. } => loopflow_model::durable::TaskId::parse(value)?,
+        ContextFact::Bound { value, .. } => loopflow_model::id::WorkId::parse(value)?,
         ContextFact::Unavailable { reason } => {
             anyhow::bail!("{reason}; nothing was fetched from the tracker")
         }

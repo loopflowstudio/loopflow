@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::graph_process::GraphExecution;
 use crate::StoreResult;
-use loopflow_model::durable::TaskId;
+use loopflow_model::id::WorkId;
 
 use super::SqliteStore;
 
@@ -75,7 +75,7 @@ fn loop_passes(graphs: &[GraphExecution]) -> BTreeMap<String, u32> {
 }
 
 /// Write the summary of a Task that just ended, replacing an earlier ending's.
-pub(super) fn write_in(conn: &Connection, task: &TaskId, ended: TaskEnd) -> StoreResult<()> {
+pub(super) fn write_in(conn: &Connection, task: &WorkId, ended: TaskEnd) -> StoreResult<()> {
     let graphs = super::task_work::graphs_of_task(conn, task)?;
     let ended_at = crate::rows::now_unix();
     let started_at = match graphs.first() {
@@ -127,7 +127,7 @@ pub(super) fn write_in(conn: &Connection, task: &TaskId, ended: TaskEnd) -> Stor
 
 impl SqliteStore {
     /// The summary written when `task` last ended; `None` while it never has.
-    pub fn task_summary(&self, task: &TaskId) -> StoreResult<Option<TaskSummary>> {
+    pub fn task_summary(&self, task: &WorkId) -> StoreResult<Option<TaskSummary>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let row = conn
             .query_row(

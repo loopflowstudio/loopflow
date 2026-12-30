@@ -1,8 +1,8 @@
 mod canonical_tests {
     use loopflow_execution::linear::LinearIssueId;
-    use loopflow_model::durable::{MachineId, ProjectId, TaskId};
+    use loopflow_model::durable::{MachineId, ProjectId};
     use loopflow_model::id::{
-        AgentProcessId, AgentSessionId, AttachmentToken, LfSessionId, WaveId, WorkSelector,
+        AgentProcessId, AgentSessionId, AttachmentToken, LfSessionId, WaveId, WorkId, WorkSelector,
     };
     use loopflow_storage::pr_landing::PrLandingId;
     use loopflow_storage::work::task::TaskPrId;
@@ -48,13 +48,15 @@ mod canonical_tests {
                 assert_eq!(serde_json::from_value::<$ty>(value.into()).unwrap(), id);
             }};
         }
-        prefixed!(TaskId, "TASK_");
+        prefixed!(WorkId, "TASK_");
         prefixed!(ProjectId, "PROJ_");
         prefixed!(MachineId, "HOME_");
         prefixed!(TaskPrId, "PR_");
         prefixed!(PrLandingId, "LANDING_");
         assert_eq!(
-            TaskId::from_raw("TASK_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").as_str(),
+            WorkId::parse("TASK_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+                .unwrap()
+                .as_str(),
             "task_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
         assert_eq!(

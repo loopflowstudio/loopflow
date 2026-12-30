@@ -302,9 +302,9 @@ impl Resolved {
         }
     }
 
-    fn link(&self, route: OpenRoute) -> Result<WorkLink> {
+    fn link(&self, route: OpenRoute) -> WorkLink {
         let (conversation, conversation_reason) = self.relation();
-        Ok(WorkLink {
+        WorkLink {
             label: self.label.clone(),
             url: self.url.to_string(),
             markdown: loopflow_execution::work::link::markdown(&self.label, &self.url),
@@ -318,11 +318,7 @@ impl Resolved {
                 repository_path: self.repository_path.display().to_string(),
                 repository_id: self.repository_id.clone(),
                 task: self.task.as_ref().map(|task| task.identifier.clone()),
-                task_id: self
-                    .task
-                    .as_ref()
-                    .map(|task| WorkId::parse(task.id.as_str()))
-                    .transpose()?,
+                task_id: self.task.as_ref().map(|task| task.id.clone()),
                 wave: self.wave_name().map(str::to_owned),
                 session: self.session.clone(),
                 execution_machine: self.execution_machine.clone(),
@@ -332,7 +328,7 @@ impl Resolved {
             conversation,
             conversation_reason,
             route,
-        })
+        }
     }
 
     /// Compare the calling conversation with this Work's selected destination.
@@ -455,7 +451,7 @@ fn work_context(
         _ => super::context::explain_in(directory, wave, task, None)?,
     };
     if let ContextFact::Bound { value, .. } = &resolution.task {
-        let task = loopflow_model::durable::TaskId::parse(value)?;
+        let task = WorkId::parse(value)?;
         if let Some(store) = loopflow_execution::store::read_existing_registry()? {
             // The shared reader retains failures in the explanation; opening
             // refuses unavailable execution without losing the other Work facts.
@@ -536,7 +532,7 @@ fn describe_target(
     let repository_path = PathBuf::from(repo);
     let task = match &context.task {
         ContextFact::Bound { value, .. } => {
-            let id = loopflow_model::durable::TaskId::parse(value)?;
+            let id = WorkId::parse(value)?;
             let store = store.context("Task records are unavailable on this Machine")?;
             Some(
                 store
@@ -1361,14 +1357,14 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
     } else {
         conversation::here_route()
     };
-    Ok(vec![target.link(presentation)?])
+    Ok(vec![target.link(presentation)])
 }
 
 pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     if args.opens_workspace() {
         return workspace::run(cli, args, true);
     }
-    let link = target(cli, &args.selection)?.link(conversation::presentation(args)?)?;
+    let link = target(cli, &args.selection)?.link(conversation::presentation(args)?);
     if cli.json {
         println!(
             "{}",
@@ -1507,7 +1503,7 @@ fn print_links(
     let links: Vec<_> = targets
         .iter()
         .map(|target| target.link(presentation.clone()))
-        .collect::<Result<_>>()?;
+        .collect();
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {

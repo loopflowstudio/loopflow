@@ -1,5 +1,6 @@
 #if os(macOS)
 import LoopflowDesign
+import LoopflowMobile
 import AppKit
 import CoreImage
 import GhosttyKit
@@ -106,7 +107,7 @@ struct OffscreenSnapshotHarnessTests {
         case restoredDraft = "Loopflow.SessionChatView · Restored draft"
         case sentDraft = "Loopflow.SessionChatView · Draft sent on another device"
         case picker = "Loopflow.HarnessModelPicker"
-        case workListRows = "Loopflow.WorkListRow + Loopflow.StateView"
+        case workListRows = "LoopflowMobile.WorkListRow + LoopflowDesign.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
         case pageCard = "Loopflow.SessionChatView · Review page"
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
@@ -684,7 +685,7 @@ struct OffscreenSnapshotHarnessTests {
         if scene == .themeFailures {
             await appearance.reload()
             await appearance.selectTheme("Nope", notices: NoticeCenter(), manager: nil)
-            let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
+            let guidance = "Loopflow's server isn't running. Open Loopflow, or run lf install server."
             return try await renderMounted(settings, press: nil, visible: guidance, size: size,
                                            theme: theme, density: density, alsoVisible: "No theme named “Nope”.", capture: { host in
                 try await host.expectMachineError("Connection refused")

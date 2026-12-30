@@ -198,11 +198,7 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
     };
     let header = record.header;
     let (state, sentence) = reading(&header)?;
-    let work_id = header
-        .work
-        .as_ref()
-        .map(|work| WorkId::parse(work.as_str()))
-        .transpose()?;
+    let work_id = header.work;
     let captured = header
         .is_primary
         .then(|| serde_json::from_str::<CapturedGraph>(&header.graph))
@@ -502,7 +498,7 @@ mod tests {
             Some(Stop::ExternalWait(ExternalWait {
                 run_step_id: step,
                 run_id: run,
-                work_id: Some(WorkId::parse(work.as_str()).unwrap()),
+                work_id: Some(work.clone()),
             }))
         );
     }

@@ -1,4 +1,5 @@
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkId;
 
 #[test]
 fn machine_defaults_route_unowned_tasks_until_one_is_claimed() {
@@ -20,7 +21,7 @@ fn machine_defaults_route_unowned_tasks_until_one_is_claimed() {
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
                 repository_id: repository.clone(),
-                id: TaskId::new(),
+                id: WorkId::new(),
                 project_id: Some(project.id.clone()),
                 title: title.into(),
                 description: String::new(),
@@ -115,7 +116,7 @@ fn a_waves_capacity_takes_its_new_tasks_until_a_nearer_machine_does() {
         .create_task(&loopflow_storage::work::task::NewTask {
             parent_task_id: None,
             repository_id: repository.clone(),
-            id: TaskId::new(),
+            id: WorkId::new(),
             project_id: Some(project.id.clone()),
             title: "Rented".into(),
             description: String::new(),

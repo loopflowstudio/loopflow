@@ -23,12 +23,12 @@ use crate::steer::{SteerDeliveryMode, SteerMessage, SteerOwner};
 use crate::work::project::{Project, ProjectId};
 use crate::work::task::NewTask;
 use crate::work::task::{
-    LinearWritebackState, PrPhase, Task, TaskEvent, TaskEventKind, TaskId, TaskPr, TaskPrId,
+    LinearWritebackState, PrPhase, Task, TaskEvent, TaskEventKind, TaskPr, TaskPrId,
     TaskTrackerCursor, TrackerEventOutcome,
 };
 use crate::{PlanningState, StoreError, StoreResult};
 use loopflow_model::durable::{Author, RepositoryId};
-use loopflow_model::id::{WaveId, WorkSelector};
+use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 
 use super::workspaces::{
     active_task_pr_on, archive_abandoned_prs, claim_workspace_pr, insert_task_pr,
@@ -120,13 +120,13 @@ const BRANCH_TASK_IDS: &str = "SELECT work_id AS task_id FROM workspaces
     WHERE branch=?1 AND ended_at IS NULL AND work_id IS NOT NULL
     UNION SELECT task_id FROM pull_requests WHERE branch=?1 AND task_id IS NOT NULL";
 
-fn task_creation_in(conn: &Connection, task: &TaskId) -> StoreResult<Option<NewTask>> {
+fn task_creation_in(conn: &Connection, task: &WorkId) -> StoreResult<Option<NewTask>> {
     conn.query_row(
         "SELECT project_id,title,description,due_date,repository_id,parent_task_id FROM task_creation_intents WHERE task_id=?1",
         [task.as_str()],
         |row| {
             Ok(NewTask {
-                parent_task_id: row.get::<_, Option<String>>(5)?.map(TaskId::from_raw),
+                parent_task_id: row.get(5)?,
                 due_date: row.get(3)?,
                 id: task.clone(),
                 project_id: row.get::<_, Option<String>>(0)?.map(ProjectId::from_raw),
@@ -169,13 +169,17 @@ pub(super) fn create_task_in(
         }
         (None, None) => (None, None),
     };
-    let parent = input
-        .parent_task_id
+    let parent_task_id = match &input.parent_task_id {
+        Some(id) if id.as_str() == input.repository_id.as_str() => None,
+        Some(id) => Some(id.clone()),
+        None => wave_id
+            .as_ref()
+            .map(|id| WorkId::parse(id.as_str()))
+            .transpose()?,
+    };
+    let parent = parent_task_id
         .as_ref()
-        .map(TaskId::as_str)
-        .or_else(|| wave_id.as_ref().map(WaveId::as_str))
-        .unwrap_or(input.repository_id.as_str());
-    let parent_task_id = (parent != input.repository_id.as_str()).then(|| TaskId::from_raw(parent));
+        .map_or(input.repository_id.as_str(), WorkId::as_str);
     let rank = super::planning_order::next_rank(conn, parent)?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
@@ -219,7 +223,7 @@ pub(super) fn create_task_in(
             input.description,
             input.due_date,
             input.repository_id.as_str(),
-            input.parent_task_id.as_ref().map(TaskId::as_str)
+            input.parent_task_id.as_ref().map(WorkId::as_str)
         ],
     )?;
     task_on(conn, &input.id)?.ok_or(StoreError::NotFound)
@@ -230,7 +234,7 @@ pub(super) fn create_task_in(
 /// when the Task is fetched. An already-recorded branch writes nothing.
 fn record_task_branch_in(
     tx: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     branch: &str,
     planning_connected: bool,
 ) -> StoreResult<()> {
@@ -254,7 +258,7 @@ fn record_task_branch_in(
     Ok(())
 }
 
-pub(super) fn task_checkout_ready_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+pub(super) fn task_checkout_ready_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
     Ok(conn
         .query_row(
             "SELECT kind IN ('checkout_ready','pr_started') FROM
@@ -270,7 +274,7 @@ pub(super) fn task_checkout_ready_in(conn: &Connection, task: &TaskId) -> StoreR
 
 pub(super) fn place_task_in(
     conn: &Connection,
-    task_id: &TaskId,
+    task_id: &WorkId,
     worktree: &Path,
     workspace_slug: &str,
     pr: &TaskPr,
@@ -323,7 +327,7 @@ pub(super) fn place_task_in(
 /// primary conversation. Returns the Graph's name and the conversation.
 fn admit_in(
     conn: &Connection,
-    task_id: &TaskId,
+    task_id: &WorkId,
     admission: &super::creation::TaskAdmission,
 ) -> StoreResult<(String, crate::session::LfSession)> {
     if let Some(graph) = &admission.graph {
@@ -367,7 +371,7 @@ impl SqliteStore {
 
     pub fn place_task_prepared(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         worktree: &std::path::Path,
         workspace_slug: &str,
         pr: &TaskPr,
@@ -389,7 +393,7 @@ impl SqliteStore {
     #[allow(clippy::too_many_arguments)] // These effects share the promotion transaction.
     pub fn promote_task_prepared(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         creation: Option<(&NewTask, Option<&WaveId>)>,
         placement: Option<&(PathBuf, TaskPr)>,
         session: Option<&crate::session::LfSession>,
@@ -482,8 +486,7 @@ impl SqliteStore {
             if let Some(link) = &receipt.filing.follows {
                 super::work_records::save_work(
                     &tx,
-                    &loopflow_model::id::WorkId::parse(task_id.as_str())
-                        .map_err(|e| StoreError::InvalidData(e.to_string()))?,
+                    task_id,
                     &[loopflow_model::plan::PlanField::Follows(link.clone())],
                     None,
                 )?;
@@ -510,20 +513,20 @@ impl SqliteStore {
         Ok(task)
     }
 
-    pub fn task_checkout(&self, task: &TaskId) -> StoreResult<Option<TaskCheckout>> {
+    pub fn task_checkout(&self, task: &WorkId) -> StoreResult<Option<TaskCheckout>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         task_checkout_in(&conn, task)
     }
 
-    pub fn task_checkout_paths(&self) -> StoreResult<Vec<(TaskId, PathBuf)>> {
+    pub fn task_checkout_paths(&self) -> StoreResult<Vec<(WorkId, PathBuf)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare_cached(
             "SELECT work_id, path FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
-                TaskId::from_raw(row.get::<_, String>(0)?),
+                row.get::<_, WorkId>(0)?,
                 PathBuf::from(row.get::<_, String>(1)?),
             ))
         })?;
@@ -532,7 +535,7 @@ impl SqliteStore {
 
     pub fn request_task_completion(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         note: Option<&str>,
     ) -> StoreResult<Option<i64>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -543,7 +546,7 @@ impl SqliteStore {
     }
 
     /// Open Tasks under `parent`, each with its own, in filing order.
-    pub fn open_descendants(&self, parent: &TaskId) -> StoreResult<Vec<OpenDescendant>> {
+    pub fn open_descendants(&self, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let descendants = open_descendants_in(&tx, parent)?;
@@ -552,7 +555,7 @@ impl SqliteStore {
     }
 
     /// Where `--children rehome` moves `parent`'s open children.
-    pub fn rehome_destination(&self, parent: &TaskId) -> StoreResult<Option<Task>> {
+    pub fn rehome_destination(&self, parent: &WorkId) -> StoreResult<Option<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let destination = rehome_destination_in(&tx, parent)?;
@@ -560,12 +563,12 @@ impl SqliteStore {
         Ok(destination)
     }
 
-    pub fn open_task_child_count(&self, task: &TaskId) -> StoreResult<u32> {
+    pub fn open_task_child_count(&self, task: &WorkId) -> StoreResult<u32> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         open_task_child_count(&conn, task)
     }
 
-    pub fn task_completion_pending(&self, task: &TaskId) -> StoreResult<Option<(i64, String)>> {
+    pub fn task_completion_pending(&self, task: &WorkId) -> StoreResult<Option<(i64, String)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
             "SELECT completion_request,COALESCE(completion_error,'Completion requested') FROM work_local WHERE work_id=?1 AND completion_request IS NOT NULL",
@@ -574,7 +577,7 @@ impl SqliteStore {
 
     /// Whether the Task completed at or after `since` (Unix seconds), even if
     /// it was reopened afterwards.
-    pub fn task_completed_since(&self, task: &TaskId, since: i64) -> StoreResult<bool> {
+    pub fn task_completed_since(&self, task: &WorkId, since: i64) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM task_events WHERE task_id=?1
@@ -586,7 +589,7 @@ impl SqliteStore {
 
     pub fn fail_task_completion(
         &self,
-        task: &TaskId,
+        task: &WorkId,
         request: i64,
         error: &str,
     ) -> StoreResult<()> {
@@ -681,7 +684,7 @@ impl SqliteStore {
     /// with their subtrees, abandon marks merged descendants done and abandons the rest.
     pub fn settle_open_children(
         &self,
-        parent: &TaskId,
+        parent: &WorkId,
         children: ChildPolicy,
     ) -> StoreResult<ParentCompletion> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -697,7 +700,7 @@ impl SqliteStore {
         Ok(settled)
     }
 
-    pub fn reopen_task(&self, id: &TaskId, note: Option<&str>) -> StoreResult<Task> {
+    pub fn reopen_task(&self, id: &WorkId, note: Option<&str>) -> StoreResult<Task> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let task = task_on(&tx, id)?.ok_or(StoreError::NotFound)?;
@@ -745,7 +748,7 @@ impl SqliteStore {
         Ok(task)
     }
 
-    pub fn task_tracker_state(&self, id: &TaskId) -> StoreResult<crate::TrackerState> {
+    pub fn task_tracker_state(&self, id: &WorkId) -> StoreResult<crate::TrackerState> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         let task = task_on(&tx, id)?.ok_or(StoreError::NotFound)?;
@@ -754,13 +757,13 @@ impl SqliteStore {
         Ok(result)
     }
 
-    pub fn task(&self, task_id: &TaskId) -> StoreResult<Option<Task>> {
+    pub fn task(&self, task_id: &WorkId) -> StoreResult<Option<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         task_on(&conn, task_id)
     }
 
-    pub fn task_issue_url(&self, id: &TaskId) -> StoreResult<Option<String>> {
+    pub fn task_issue_url(&self, id: &WorkId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
             "SELECT planning_url FROM tasks WHERE id=?1",
@@ -769,7 +772,7 @@ impl SqliteStore {
         )?)
     }
 
-    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<TaskBranch> {
+    pub fn task_issue_branch(&self, id: &WorkId) -> StoreResult<TaskBranch> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         // A fresh --name checkout may have no PR row. Only reuse the
         // published head if the latest Workspace still used that branch.
@@ -805,16 +808,26 @@ impl SqliteStore {
     pub fn task_identity_candidates(
         &self,
         issue: &str,
-    ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
+    ) -> StoreResult<Vec<(WorkId, String, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         task_candidates_in(&conn, &WorkSelector::parse(issue))
+    }
+
+    /// Repository roots have rows in tasks but do not follow Task ownership.
+    pub fn is_routable_task(&self, work: &WorkId) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut statement = conn.prepare_cached(
+            "SELECT 1 FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
+             WHERE t.id=?1 AND t.id<>t.repository_id",
+        )?;
+        Ok(statement.exists([work])?)
     }
 
     /// Whether this repository holds the exact Task named by a peer.
     pub fn repository_has_task(
         &self,
         repository: &RepositoryId,
-        task: &TaskId,
+        task: &WorkId,
     ) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
@@ -829,7 +842,7 @@ impl SqliteStore {
         &self,
         issue: &str,
         scope: Option<&TaskRepositoryScope>,
-    ) -> StoreResult<Option<TaskId>> {
+    ) -> StoreResult<Option<WorkId>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         resolve_task_id_in(
@@ -857,14 +870,11 @@ impl SqliteStore {
         let snapshot = conn.savepoint()?;
         let ids = snapshot
             .prepare(BRANCH_TASK_IDS)?
-            .query_map([branch], |row| row.get::<_, String>(0))?
+            .query_map([branch], |row| row.get::<_, WorkId>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         match ids.as_slice() {
             [] => Ok(None),
-            [id] => task_on(
-                &snapshot,
-                &TaskId::parse(id).map_err(|error| StoreError::InvalidData(error.to_string()))?,
-            ),
+            [id] => task_on(&snapshot, id),
             _ => Err(StoreError::InvalidData(format!(
                 "branch {branch:?} belongs to multiple Tasks; use an issue ID"
             ))),
@@ -906,7 +916,7 @@ impl SqliteStore {
     }
 
     /// The Tasks filed from `parent`, in filing order, open or closed.
-    pub fn task_children(&self, parent: &TaskId) -> StoreResult<Vec<Task>> {
+    pub fn task_children(&self, parent: &WorkId) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         children_where(&conn, parent, "t.planning_deleted_at IS NULL")
@@ -924,7 +934,7 @@ impl SqliteStore {
         )?)
     }
 
-    pub fn task_tracker_cursor(&self, task_id: &TaskId) -> StoreResult<Option<TaskTrackerCursor>> {
+    pub fn task_tracker_cursor(&self, task_id: &WorkId) -> StoreResult<Option<TaskTrackerCursor>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
             "SELECT task_id, last_revision, last_title, last_description,
@@ -942,7 +952,7 @@ impl SqliteStore {
     /// Issue revisions guard definition changes independently of comments.
     pub fn apply_tracker_event_prepared(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         event: &crate::planning::TrackerEvent,
         observed_at: OffsetDateTime,
         tracker: Option<crate::planning_sync::TrackerKind>,
@@ -1066,7 +1076,7 @@ impl SqliteStore {
     /// Record that the latest event failed, without moving the cursor. A
     /// Task with no baseline yet has no row to mark, which is fine — status
     /// then simply shows no event.
-    pub fn mark_task_linear_degraded(&self, task_id: &TaskId, reason: &str) -> StoreResult<()> {
+    pub fn mark_task_linear_degraded(&self, task_id: &WorkId, reason: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE task_linear_observations SET degraded_reason=?2, updated_at=?3
@@ -1078,7 +1088,7 @@ impl SqliteStore {
 
     pub fn append_task_event(
         &self,
-        task_id: &TaskId,
+        task_id: &WorkId,
         kind: &TaskEventKind,
     ) -> StoreResult<TaskEvent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -1089,17 +1099,17 @@ impl SqliteStore {
     }
 
     /// Whether the latest checkout finished placement, including older PR-backed checkouts.
-    pub fn task_checkout_ready(&self, task: &TaskId) -> StoreResult<bool> {
+    pub fn task_checkout_ready(&self, task: &WorkId) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         task_checkout_ready_in(&conn, task)
     }
 
-    pub fn task_events_after(&self, task_id: &TaskId, cursor: i64) -> StoreResult<Vec<TaskEvent>> {
+    pub fn task_events_after(&self, task_id: &WorkId, cursor: i64) -> StoreResult<Vec<TaskEvent>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         task_events_after_in(&conn, task_id, cursor)
     }
 
-    pub fn task_event(&self, task_id: &TaskId, event_id: i64) -> StoreResult<Option<TaskEvent>> {
+    pub fn task_event(&self, task_id: &WorkId, event_id: i64) -> StoreResult<Option<TaskEvent>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
             "SELECT id, task_id, kind_json, created_at
@@ -1115,7 +1125,7 @@ impl SqliteStore {
     /// signal the body observation reads: a live body that has written nothing to
     /// its event log past the stall deadline is stalled, not working. `None` means
     /// no events yet (the status change is the only progress the caller can use).
-    pub fn latest_task_event_at(&self, task_id: &TaskId) -> StoreResult<Option<OffsetDateTime>> {
+    pub fn latest_task_event_at(&self, task_id: &WorkId) -> StoreResult<Option<OffsetDateTime>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let seconds: Option<i64> = conn.query_row(
             "SELECT MAX(created_at) FROM task_events WHERE task_id = ?1",
@@ -1128,7 +1138,7 @@ impl SqliteStore {
     /// The newest `limit` events, newest first. Recovery reads a bounded window
     /// rather than the whole log: a long-lived Task accumulates thousands of
     /// events, and the attempt count only ever looks at the recent tail.
-    pub fn recent_task_events(&self, task_id: &TaskId, limit: u32) -> StoreResult<Vec<TaskEvent>> {
+    pub fn recent_task_events(&self, task_id: &WorkId, limit: u32) -> StoreResult<Vec<TaskEvent>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare_cached(
             "SELECT id, task_id, kind_json, created_at
@@ -1142,7 +1152,7 @@ impl SqliteStore {
         Ok(events)
     }
 
-    pub fn latest_task_event(&self, task_id: &TaskId) -> StoreResult<Option<TaskEvent>> {
+    pub fn latest_task_event(&self, task_id: &WorkId) -> StoreResult<Option<TaskEvent>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
             "SELECT id, task_id, kind_json, created_at
@@ -1370,9 +1380,9 @@ pub(super) fn tracker_states_in(
     conn: &Connection,
     tasks: &[&Task],
     allow_pending_membership: bool,
-) -> StoreResult<HashMap<TaskId, crate::TrackerState>> {
+) -> StoreResult<HashMap<WorkId, crate::TrackerState>> {
     let ids = ids_json(tasks.iter().map(|task| task.id.as_str()));
-    let linear: std::collections::HashSet<&TaskId> = tasks
+    let linear: std::collections::HashSet<&WorkId> = tasks
         .iter()
         .filter(|task| task.tracker_id.is_some())
         .map(|task| &task.id)
@@ -1416,7 +1426,7 @@ pub(super) fn tracker_states_in(
     ))?;
     let rows = statement.query_map(params![ids, allow_pending_membership], |row| {
         Ok((
-            TaskId::from_raw(row.get::<_, String>(0)?),
+            row.get::<_, WorkId>(0)?,
             row.get::<_, Option<i64>>(1)?,
             row.get::<_, bool>(2)?,
             row.get::<_, bool>(3)?,
@@ -1447,12 +1457,7 @@ pub(super) fn tracker_states_in(
 
 /// IDs as the JSON array batch reads expand with `json_each(?1)`.
 pub(super) fn ids_json<'a>(ids: impl IntoIterator<Item = &'a str>) -> String {
-    serde_json::Value::Array(
-        ids.into_iter()
-            .map(|id| serde_json::Value::String(id.to_owned()))
-            .collect(),
-    )
-    .to_string()
+    serde_json::to_string(&ids.into_iter().collect::<Vec<_>>()).expect("string IDs serialize")
 }
 
 /// The receipt applies regardless of planning ownership.
@@ -1542,7 +1547,7 @@ fn validate_task_project(conn: &Connection, task: &Task) -> StoreResult<()> {
 
 pub(super) fn task_checkout_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<TaskCheckout>> {
     let path: Option<String> = conn
         .query_row(
@@ -1564,7 +1569,7 @@ pub(super) fn task_checkout_in(
 pub(super) const TASK_VISIBLE: &str =
     "t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND t.short_name IS NULL";
 /// Present locally known Linear identity, otherwise the shortest unique local hex prefix.
-pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Option<String>> {
+pub(super) fn short_task_id(conn: &Connection, id: &WorkId) -> StoreResult<Option<String>> {
     let mut query = conn.prepare_cached("SELECT issue_identifier FROM tasks WHERE id=?1")?;
     let identifier: Option<Option<String>> = query
         .query_row([id.as_str()], |row| row.get(0))
@@ -1576,7 +1581,7 @@ pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Optio
 
 pub(super) fn shorten_task_label(
     conn: &Connection,
-    id: &TaskId,
+    id: &WorkId,
     identifier: Option<String>,
 ) -> StoreResult<String> {
     if let Some(key) = identifier {
@@ -1654,7 +1659,7 @@ impl TaskIdentifiers {
     }
 
     /// What `short_task_id` answers for `id`, without another statement.
-    pub(super) fn short(&self, id: &TaskId) -> Option<String> {
+    pub(super) fn short(&self, id: &WorkId) -> Option<String> {
         if let Some(key) = self.issue_identifiers.get(id.as_str())? {
             return Some(key.clone());
         }
@@ -1670,8 +1675,8 @@ impl TaskIdentifiers {
 
 pub(super) fn cached_short_task_id(
     conn: &Connection,
-    labels: &mut HashMap<TaskId, Option<String>>,
-    id: &TaskId,
+    labels: &mut HashMap<WorkId, Option<String>>,
+    id: &WorkId,
 ) -> StoreResult<Option<String>> {
     if let Some(label) = labels.get(id) {
         return Ok(label.clone());
@@ -1710,7 +1715,7 @@ static TASK_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 /// cannot deliver it twice, and a local comment echo adds no direction.
 fn ingest_linear_comment(
     conn: &rusqlite::Transaction<'_>,
-    task: &TaskId,
+    task: &WorkId,
     comment: &crate::planning::TrackerComment,
     author: &loopflow_model::comment::TaskCommentAuthor,
     observed_at: i64,
@@ -1779,14 +1784,14 @@ fn ingest_linear_comment(
 // caller's read snapshot. A concurrent mapping change cannot mix generations.
 #[derive(Debug)]
 pub struct TaskRepositoryScope {
-    pub saved: Vec<(TaskId, String, Option<String>)>,
+    pub saved: Vec<(WorkId, String, Option<String>)>,
     pub matching: Vec<String>,
 }
 
 fn task_candidates_in(
     conn: &Connection,
     selector: &WorkSelector<'_>,
-) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
+) -> StoreResult<Vec<(WorkId, String, Option<String>)>> {
     let mut statement = conn.prepare_cached(
         "WITH matched(id) AS (
              SELECT id FROM tasks WHERE id=?1
@@ -1822,7 +1827,7 @@ fn task_candidates_in(
             ],
             |row| {
                 Ok((
-                    TaskId::from_raw(row.get::<_, String>(0)?),
+                    row.get::<_, WorkId>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
                 ))
@@ -1836,8 +1841,8 @@ pub(super) fn resolve_task_id_in(
     conn: &Connection,
     issue: &str,
     repositories: Option<&[String]>,
-    expected: Option<&[(TaskId, String, Option<String>)]>,
-) -> StoreResult<Option<TaskId>> {
+    expected: Option<&[(WorkId, String, Option<String>)]>,
+) -> StoreResult<Option<WorkId>> {
     let selector = WorkSelector::parse(issue);
     let mut tasks = task_candidates_in(conn, &selector)?;
     if expected.is_some_and(|expected| tasks != expected) {
@@ -1851,10 +1856,7 @@ pub(super) fn resolve_task_id_in(
         });
     }
     if let Some(exact) = &selector.exact_id {
-        if let Some((id, _, _)) = tasks
-            .iter()
-            .find(|(id, _, _)| id.as_str() == exact.as_str())
-        {
+        if let Some((id, _, _)) = tasks.iter().find(|(id, _, _)| id == exact) {
             return Ok(Some(id.clone()));
         }
     }
@@ -1863,8 +1865,8 @@ pub(super) fn resolve_task_id_in(
 
 fn unique_task_id(
     issue: &str,
-    mut tasks: Vec<(TaskId, String, Option<String>)>,
-) -> StoreResult<Option<TaskId>> {
+    mut tasks: Vec<(WorkId, String, Option<String>)>,
+) -> StoreResult<Option<WorkId>> {
     if tasks.len() > 1 {
         let candidates = tasks
             .iter()
@@ -1881,7 +1883,7 @@ fn unique_task_id(
     Ok(None)
 }
 
-pub(super) fn task_on(conn: &Connection, task_id: &TaskId) -> StoreResult<Option<Task>> {
+pub(super) fn task_on(conn: &Connection, task_id: &WorkId) -> StoreResult<Option<Task>> {
     let mut query = conn.prepare_cached(&format!(
         "{cols} WHERE t.id=?1 AND t.repository_id IS NOT NULL",
         cols = *TASK_COLUMNS
@@ -1900,7 +1902,7 @@ pub(super) fn invalid_column(
 }
 
 fn map_task_row(conn: &Connection, row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
-    let id = TaskId::from_raw(row.get::<_, String>(0)?);
+    let id = row.get::<_, WorkId>(0)?;
     let identifier = short_task_id(conn, &id)
         .map_err(|error| invalid_column(0, error))?
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
@@ -1912,7 +1914,7 @@ fn map_listed_task_row(
     identifiers: &TaskIdentifiers,
     row: &rusqlite::Row<'_>,
 ) -> rusqlite::Result<Task> {
-    let id = TaskId::from_raw(row.get::<_, String>(0)?);
+    let id = row.get::<_, WorkId>(0)?;
     let identifier = identifiers
         .short(&id)
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
@@ -1921,7 +1923,7 @@ fn map_listed_task_row(
 
 fn map_task_columns(
     row: &rusqlite::Row<'_>,
-    id: TaskId,
+    id: WorkId,
     identifier: String,
 ) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -1942,7 +1944,7 @@ fn map_task_columns(
             .map_err(|error| invalid_column(10, error))?,
         wave_id: row.get(4)?,
         project_id: row.get::<_, Option<String>>(11)?.map(ProjectId::from_raw),
-        parent_task_id: row.get::<_, Option<String>>(22)?.map(TaskId::from_raw),
+        parent_task_id: row.get(22)?,
         repository_id: loopflow_model::durable::RepositoryId::parse(&row.get::<_, String>(21)?)
             .map_err(|error| invalid_column(21, error))?,
         worktree: row.get::<_, Option<String>>(5)?.map(PathBuf::from),
@@ -1969,7 +1971,7 @@ fn map_task_tracker_cursor_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task
     let updated_at = OffsetDateTime::from_unix_timestamp(row.get::<_, i64>(6)?)
         .map_err(|error| invalid_column(6, error))?;
     Ok(TaskTrackerCursor {
-        task_id: TaskId::from_raw(row.get::<_, String>(0)?),
+        task_id: row.get(0)?,
         last_revision: row.get(1)?,
         last_title: row.get(2)?,
         last_description: row.get(3)?,
@@ -1985,7 +1987,7 @@ pub(super) fn map_task_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Ta
         serde_json::from_str(&kind_json).map_err(|error| invalid_column(2, error))?;
     Ok(TaskEvent {
         id: row.get(0)?,
-        task_id: TaskId::from_raw(row.get::<_, String>(1)?),
+        task_id: row.get(1)?,
         kind,
         created_at: crate::rows::unix_to_datetime(row.get(3)?),
     })
@@ -1993,7 +1995,7 @@ pub(super) fn map_task_event_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Ta
 
 pub(super) fn task_events_after_in(
     conn: &Connection,
-    task_id: &TaskId,
+    task_id: &WorkId,
     cursor: i64,
 ) -> StoreResult<Vec<TaskEvent>> {
     let mut statement = conn.prepare_cached(
@@ -2083,7 +2085,7 @@ fn map_project_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
 
 pub(super) fn insert_task_event_in(
     conn: &Connection,
-    task_id: &TaskId,
+    task_id: &WorkId,
     kind: &TaskEventKind,
 ) -> StoreResult<TaskEvent> {
     let created_at = now_unix();
@@ -2111,7 +2113,7 @@ pub(super) fn open_task_children_where() -> String {
     )
 }
 
-pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
+pub(super) fn open_task_child_count(conn: &Connection, task: &WorkId) -> StoreResult<u32> {
     Ok(conn.query_row(
         &format!(
             "SELECT COUNT(*) FROM tasks t WHERE t.parent_task_id=?1 AND {}",
@@ -2122,7 +2124,7 @@ pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreRe
     )?)
 }
 
-fn completion_request(conn: &Connection, task: &TaskId) -> StoreResult<(Option<i64>, bool)> {
+fn completion_request(conn: &Connection, task: &WorkId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
         "SELECT r.completion_request,t.planning_state IS 'completed' FROM tasks t
          LEFT JOIN work_local r ON r.work_id=t.id WHERE t.id=?1",
@@ -2133,7 +2135,7 @@ fn completion_request(conn: &Connection, task: &TaskId) -> StoreResult<(Option<i
 
 pub(super) fn request_completion_in(
     conn: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     note: Option<&str>,
 ) -> StoreResult<Option<i64>> {
     let (pending, completed) = completion_request(conn, task)?;
@@ -2152,7 +2154,7 @@ pub(super) fn request_completion_in(
     Ok(Some(request))
 }
 
-fn record_task_completion(conn: &Connection, task: &TaskId, note: Option<&str>) -> StoreResult<()> {
+fn record_task_completion(conn: &Connection, task: &WorkId, note: Option<&str>) -> StoreResult<()> {
     super::task_pause::clear_in(conn, task)?;
     super::work_local::clear_completion_in(conn, task)?;
     super::task_state::decide_in(conn, task, "completed")?;
@@ -2170,7 +2172,7 @@ fn record_task_completion(conn: &Connection, task: &TaskId, note: Option<&str>) 
 }
 
 /// The Tasks filed from `parent` that `filter` admits, in filing order.
-fn children_where(conn: &Connection, parent: &TaskId, filter: &str) -> StoreResult<Vec<Task>> {
+fn children_where(conn: &Connection, parent: &WorkId, filter: &str) -> StoreResult<Vec<Task>> {
     let mut statement = conn.prepare(&format!(
         "{cols} WHERE t.parent_task_id=?1 AND {filter} ORDER BY t.created_at,t.rowid",
         cols = *TASK_COLUMNS
@@ -2184,7 +2186,7 @@ fn children_where(conn: &Connection, parent: &TaskId, filter: &str) -> StoreResu
 
 /// Completing a Task means one thing by any path: a child closed here, done
 /// or abandoned, settles its own children by the same rule.
-fn complete_children(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<ChildCompletion>> {
+fn complete_children(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<ChildCompletion>> {
     let children = children_where(conn, parent, &open_task_children_where())?;
     let mut completions = Vec::with_capacity(children.len());
     for task in children {
@@ -2212,21 +2214,19 @@ fn complete_children(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<Chil
 
 /// Rehoming moves only direct children; each brings its own subtree along.
 /// Closed children keep their link as history.
-fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentCompletion> {
+fn rehome_children(conn: &Connection, parent: &WorkId) -> StoreResult<ParentCompletion> {
     let open = children_where(conn, parent, &open_task_children_where())?;
     if open.is_empty() {
         return Ok(ParentCompletion::default());
     }
     let destination = rehome_destination_in(conn, parent)?;
-    let parent_id = destination
-        .as_ref()
-        .map(|task| task.id.as_str())
-        .unwrap_or_else(|| open[0].repository_id.as_str());
-    let parent_id = loopflow_model::id::WorkId::parse(parent_id)
-        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let parent_id = match destination.as_ref() {
+        Some(task) => task.id.clone(),
+        None => WorkId::parse(open[0].repository_id.as_str())?,
+    };
     let mut children = Vec::with_capacity(open.len());
     for child in open {
-        place_work_child(conn, child.id.clone(), &parent_id)?;
+        place_work_child(conn, &child.id, &parent_id)?;
         children.push(ChildCompletion {
             pr: None,
             step: None,
@@ -2241,20 +2241,14 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
     })
 }
 
-fn place_work_child(
-    conn: &Connection,
-    child: TaskId,
-    destination: &loopflow_model::id::WorkId,
-) -> StoreResult<()> {
-    let id = loopflow_model::id::WorkId::parse(child.as_str())
-        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+fn place_work_child(conn: &Connection, child: &WorkId, destination: &WorkId) -> StoreResult<()> {
     let tracker = super::tracker_actions::owner_tracker(
         conn,
-        &super::tracker_actions::ActionOwner::Task(child),
+        &super::tracker_actions::ActionOwner::Task(child.clone()),
     )?;
     super::work_records::save_work(
         conn,
-        &id,
+        child,
         &[loopflow_model::plan::PlanField::Parent(Some(
             destination.clone(),
         ))],
@@ -2263,7 +2257,7 @@ fn place_work_child(
 }
 
 /// Follow visible parents past closed Tasks, stopping where the tree ends.
-fn rehome_destination_in(conn: &Connection, parent: &TaskId) -> StoreResult<Option<Task>> {
+fn rehome_destination_in(conn: &Connection, parent: &WorkId) -> StoreResult<Option<Task>> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id, {} FROM tasks child JOIN tasks t ON t.id=child.parent_task_id
          WHERE child.id=?1 AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL",
@@ -2273,11 +2267,11 @@ fn rehome_destination_in(conn: &Connection, parent: &TaskId) -> StoreResult<Opti
     // Parent links never form a cycle: `parent_refusal` refuses one.
     while let Some((ancestor, open)) = statement
         .query_row([current.as_str()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+            Ok((row.get::<_, WorkId>(0)?, row.get::<_, bool>(1)?))
         })
         .optional()?
     {
-        current = TaskId::from_raw(ancestor);
+        current = ancestor;
         if open {
             return task_on(conn, &current);
         }
@@ -2285,7 +2279,7 @@ fn rehome_destination_in(conn: &Connection, parent: &TaskId) -> StoreResult<Opti
     Ok(None)
 }
 
-fn open_descendants_in(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<OpenDescendant>> {
+fn open_descendants_in(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<OpenDescendant>> {
     children_where(conn, parent, &open_task_children_where())?
         .into_iter()
         .map(|task| {
@@ -2301,7 +2295,7 @@ fn open_descendants_in(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<Op
 }
 
 /// The step a Task's Graph stands at between runs.
-fn parked_step(conn: &Connection, task: &TaskId) -> StoreResult<Option<String>> {
+fn parked_step(conn: &Connection, task: &WorkId) -> StoreResult<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT step FROM primary_runs WHERE task_id=?1 AND run_start IS NULL",
@@ -2392,8 +2386,31 @@ mod local_planning_tests {
 
     use rusqlite::params;
 
-    use loopflow_model::durable::{ProjectId, TaskId};
-    use loopflow_model::id::WaveId;
+    use loopflow_model::durable::ProjectId;
+    use loopflow_model::id::{WaveId, WorkId};
+
+    #[test]
+    fn task_list_rejects_a_malformed_saved_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repository = crate::test_fixture::repository(&store, "/invalid-id");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tasks(id,repository_id,issue_title,created_at,updated_at)
+             VALUES ('LOO-1',?1,'Invalid',1,1)",
+                [repository.as_str()],
+            )
+            .unwrap();
+        assert!(matches!(
+            store.list_tasks(None),
+            Err(crate::StoreError::Sqlite(
+                rusqlite::Error::FromSqlConversionFailure(..)
+            ))
+        ));
+    }
 
     #[test]
     fn task_list_keeps_labels_by_saved_id_not_normalized_uuid() {
@@ -2440,7 +2457,7 @@ mod local_planning_tests {
             let repository_id = crate::test_fixture::repository(&store, repo);
             store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id,
                     project_id: None,
                     parent_task_id: None,
@@ -2505,7 +2522,7 @@ mod local_planning_tests {
                 &tx,
                 &NewTask {
                     due_date: None,
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: repository.clone(),
                     project_id: None,
                     parent_task_id: None,
@@ -2617,10 +2634,10 @@ mod local_planning_tests {
             )
             .unwrap();
         }
-        let tasks: Vec<TaskId> = [&oldest, &kept, &newest]
+        let tasks: Vec<WorkId> = [&oldest, &kept, &newest]
             .into_iter()
             .map(|project| {
-                let task = TaskId::new();
+                let task = WorkId::new();
                 conn.execute(
                     "INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at) VALUES(?1,?2,?3,?1,1)",
                     params![task.as_str(), repository.as_str(), project.as_str()],
@@ -2757,7 +2774,7 @@ mod local_planning_tests {
         .unwrap();
         let mut first = None;
         for n in 0..2_000 {
-            let task = TaskId::new();
+            let task = WorkId::new();
             first.get_or_insert_with(|| task.to_string());
             let branch = format!("retired-{n}");
             conn.execute(

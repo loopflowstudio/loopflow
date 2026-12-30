@@ -8,8 +8,9 @@ use loopflow::id::WaveId;
 use loopflow::linear::{LinearIssueId, LinearProjectId};
 use loopflow::store::{StorageConfig, Store};
 use loopflow::work::project::{Project, ProjectId};
-use loopflow::work::task::{LinearWritebackState, Task, TaskId, TaskPr, TaskPrId};
+use loopflow::work::task::{LinearWritebackState, Task, TaskPr, TaskPrId};
 use loopflow::work::wave::Wave;
+use loopflow_model::id::WorkId;
 use loopflow_test_support::TestRepo;
 use tempfile::TempDir;
 use time::OffsetDateTime;
@@ -642,7 +643,7 @@ fn register_task_fixture(
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::from_issue(tracker_id.as_str()),
+        id: WorkId::from_issue(tracker_id.as_str()),
 
         revision: 0,
         tracker_id: Some(tracker_id),
@@ -741,7 +742,7 @@ pub fn register_sibling_task(
     let now = OffsetDateTime::now_utc();
     let mut task = registered.task.clone();
     let tracker_id = LinearIssueId::new(uuid::Uuid::new_v4().to_string()).expect("issue id");
-    task.id = TaskId::from_issue(tracker_id.as_str());
+    task.id = WorkId::from_issue(tracker_id.as_str());
     task.tracker_id = Some(tracker_id);
     task.identifier = identifier.to_string();
     task.title = format!("Sibling {identifier}");
@@ -973,7 +974,7 @@ pub fn prepare_native_conversation(
         store
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
-                id: loopflow_model::durable::TaskId::new(),
+                id: WorkId::new(),
                 repository_id: crate::repository::location::ensure_repository(
                     &store,
                     &crate::repository::discover(cwd).unwrap().to_string(),

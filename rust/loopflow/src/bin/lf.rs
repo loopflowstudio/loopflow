@@ -3074,7 +3074,8 @@ mod tests {
 
     use clap::Parser;
     use loopflow::lf::{Cli, Commands, TaskCommand};
-    use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
+    use loopflow_execution::work::task::{GithubPr, PrPublication, TaskPr, TaskPrId};
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn task_run_open_keeps_presentation_options_without_execution_selectors() {
@@ -3201,7 +3202,7 @@ mod tests {
         let now = time::OffsetDateTime::now_utc();
         TaskPr {
             id: TaskPrId::new(),
-            task_id: TaskId::new(),
+            task_id: WorkId::new(),
             sequence: 1,
             slug: "linear-pr-linkage".to_string(),
             branch: "jack/linear-pr-linkage".to_string(),

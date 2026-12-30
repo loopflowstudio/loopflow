@@ -5,7 +5,8 @@ use super::{
     Holdings, OnDemand, Ownership, Pool, PoolMachine, PoolRefusal, Provider, Refusal,
     RemoteHoldings, Rental, RentalId, RentalState, Resolution, Usd, GRACE_SECONDS,
 };
-use loopflow_model::durable::{Machine, MachineId, TaskId};
+use loopflow_model::durable::{Machine, MachineId};
+use loopflow_model::id::WorkId;
 
 fn now() -> OffsetDateTime {
     OffsetDateTime::parse(
@@ -220,7 +221,7 @@ fn owned(label: &str, expires_at: Option<OffsetDateTime>, tasks: &[&str]) -> Poo
             expires_at,
             slots: 1,
         },
-        tasks: tasks.iter().map(|t| TaskId::from_raw(*t)).collect(),
+        tasks: tasks.iter().map(|t| WorkId::parse(t).unwrap()).collect(),
     }
 }
 
@@ -278,7 +279,7 @@ fn a_pool_refuses_when_off_empty_or_busy_and_names_why() {
     assert!(free_machine(&lab(false), &busy, now()).is_ok());
     busy[1]
         .tasks
-        .push(TaskId::from_raw("task_00000000000000000000000000000002"));
+        .push(WorkId::parse("task_00000000000000000000000000000002").unwrap());
     assert!(free_machine(&lab(false), &busy, now())
         .unwrap_err()
         .to_string()
@@ -442,7 +443,7 @@ fn a_rental_by_hand_lasts_until_its_soft_deadline_or_an_explicit_end() {
 
 #[test]
 fn keep_locally_short_circuits_only_before_soft_deadline_and_explicit_end() {
-    let task = TaskId::new();
+    let task = WorkId::new();
     let by_hand = rented(true);
     assert!(keep_locally(&by_hand, false, &[], None, false, now()).is_some());
     assert!(keep_locally(&by_hand, false, &[], None, true, now()).is_none());

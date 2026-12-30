@@ -506,7 +506,6 @@ fn promotion_owner(
 mod tests {
     use super::{MemoryLookup, MemoryRepository};
     use crate::work::task::NewTask;
-    use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
 
     #[test]
@@ -514,9 +513,8 @@ mod tests {
         use rusqlite::params;
 
         let (_dir, store, task) = crate::test_fixture::store_with_task();
-        let owner = WorkId::parse(task.as_str()).unwrap();
         let repo = "/repo";
-        store.add_memory(&owner, "Review this", "cli").unwrap();
+        store.add_memory(&task, "Review this", "cli").unwrap();
         store.conn.lock().unwrap().execute_batch(
             "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
@@ -528,7 +526,7 @@ mod tests {
              ANALYZE main;",
         ).unwrap();
         let walk = store
-            .work_context_walk(Some(repo), &[owner.as_str()], None)
+            .work_context_walk(Some(repo), &[task.as_str()], None)
             .unwrap();
         let id = store.repository_id(repo).unwrap().unwrap();
         let repository = MemoryRepository {
@@ -536,7 +534,7 @@ mod tests {
             id: &id,
         };
         let (_, listed) = store
-            .list_repository_memory(repository, &owner, false, false)
+            .list_repository_memory(repository, &task, false, false)
             .unwrap();
         assert_eq!(listed, walk.memories);
         let notes = walk.memories;
@@ -549,7 +547,7 @@ mod tests {
             .query_map(
                 params![
                     repo,
-                    serde_json::json!([owner.as_str()]).to_string(),
+                    serde_json::json!([task.as_str()]).to_string(),
                     None::<&str>,
                     false,
                     None::<&str>
@@ -611,7 +609,7 @@ mod tests {
 
     #[test]
     fn retained_repository_work_keeps_its_memory_lineage_without_joining_the_selected_plan() {
-        use loopflow_model::durable::{RepositoryId, TaskId};
+        use loopflow_model::durable::RepositoryId;
         use loopflow_model::plan::PlanField;
 
         let dir = tempfile::tempdir().unwrap();
@@ -744,7 +742,6 @@ mod tests {
         assert_eq!(note.owner.as_str(), second.as_str());
         assert_eq!(note.body, "Current");
 
-        let child = TaskId::from_raw(child.as_str());
         let settings = store.work_settings_for(&[&child]).unwrap();
         let repositories: Vec<_> = settings[&child]
             .iter()
@@ -763,9 +760,7 @@ mod tests {
         let path = "/repo";
         let id = store.repository_id(path).unwrap().unwrap();
         let repository = MemoryRepository { path, id: &id };
-        let note = store
-            .add_memory(&WorkId::parse(task.as_str()).unwrap(), "Original", "cli")
-            .unwrap();
+        let note = store.add_memory(&task, "Original", "cli").unwrap();
         for owner in [WorkId::new(), WorkId::personal_root()] {
             store
                 .conn
@@ -851,11 +846,10 @@ mod tests {
     fn a_task_note_can_be_promoted_to_its_wave_and_inherited_from_there() {
         let (_dir, store, task, _) = crate::test_fixture::task();
         let wave = WorkId::parse(task.wave_id.as_ref().unwrap().as_str()).unwrap();
-        let id = task.id.clone();
         store
             .create_task(&NewTask {
-                id: id.clone(),
-                repository_id: task.repository_id.clone(),
+                id: task.id.clone(),
+                repository_id: task.repository_id,
                 project_id: task.project_id,
                 parent_task_id: None,
                 due_date: None,
@@ -863,9 +857,8 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let task = WorkId::parse(id.as_str()).unwrap();
         let id = store
-            .add_memory(&task, "Use the same wording.", "cli")
+            .add_memory(&task.id, "Use the same wording.", "cli")
             .unwrap();
         store.promote_memory(&id, None).unwrap();
 
@@ -873,11 +866,11 @@ mod tests {
         assert_eq!(shown.owner, wave);
         assert_eq!(shown.owner_name, "probe");
         let walk = store
-            .work_context_walk(Some("/repo"), &[task.as_str()], None)
+            .work_context_walk(Some("/repo"), &[task.id.as_str()], None)
             .unwrap();
         assert_eq!(walk.memories, [shown]);
         assert!(store
-            .list_memory("/repo", &task, true, false)
+            .list_memory("/repo", &task.id, true, false)
             .unwrap()
             .1
             .is_empty());
@@ -893,7 +886,7 @@ mod tests {
         let create = |title: &str, project, parent_task_id| {
             store
                 .create_task(&NewTask {
-                    id: TaskId::new(),
+                    id: WorkId::new(),
                     repository_id: crate::test_fixture::repository(&store, repo),
                     project_id: Some(project),
                     parent_task_id,
@@ -906,9 +899,8 @@ mod tests {
         };
         let parent = create("Parent", parent_project.id.clone(), None);
         let child = create("Child", child_project.id.clone(), Some(parent.clone()));
-        let child = WorkId::parse(child.as_str()).unwrap();
         for (owner, body) in [
-            (WorkId::parse(parent.as_str()).unwrap(), "Parent task"),
+            (parent, "Parent task"),
             (
                 WorkId::parse(parent_project.wave_id.as_str()).unwrap(),
                 "Parent wave",
@@ -959,7 +951,7 @@ mod tests {
     fn a_reading_names_each_owner_and_puts_the_selected_works_notes_first() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let task = TaskId::new();
+        let task = WorkId::new();
         let repo = crate::test_fixture::repository(&store, "/repo");
         let repository = WorkId::parse(repo.as_str()).unwrap();
         store
@@ -973,11 +965,10 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let owner = WorkId::parse(task.as_str()).unwrap();
         store.add_memory(&repository, "Inherited.", "cli").unwrap();
-        let own = store.add_memory(&owner, "Local.", "cli").unwrap();
-        let (selected, entries) = store.list_memory("/repo", &owner, false, false).unwrap();
-        assert_eq!(selected, owner);
+        let own = store.add_memory(&task, "Local.", "cli").unwrap();
+        let (selected, entries) = store.list_memory("/repo", &task, false, false).unwrap();
+        assert_eq!(selected, task);
         assert_eq!(entries[0].id, own);
         // A local Task reads by the short identifier commands accept.
         assert_eq!(entries[0].owner_name, task.as_str()[..6]);

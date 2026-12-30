@@ -1,6 +1,7 @@
 use crate::support::{self, prepare_conversation, record_native, CALLER};
 use loopflow_execution::process::attachment;
-use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
+use loopflow_execution::work::task::{GithubPr, PrPublication, TaskPr, TaskPrId};
+use loopflow_model::id::WorkId;
 
 use std::process::{Command, Output};
 
@@ -823,7 +824,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         store
             .insert_task_pr(&TaskPr {
                 id: TaskPrId::new(),
-                task_id: TaskId::parse(task).unwrap(),
+                task_id: WorkId::parse(task).unwrap(),
                 sequence: 1,
                 slug: branch.clone(),
                 branch,
@@ -1139,7 +1140,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     );
     assert_eq!(
         freed["parent"]["parent_id"],
-        loopflow_model::id::WorkId::personal_root().as_str()
+        WorkId::personal_root().as_str()
     );
     assert_eq!(freed["parent"]["id"], freed["task"]["parent_id"]);
 }

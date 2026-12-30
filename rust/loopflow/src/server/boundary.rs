@@ -599,7 +599,7 @@ mod tests {
                 )
                 .unwrap(),
                 due_date: None,
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 project_id: None,
                 title: "Keep \"$native\" <text>".into(),
                 description: String::new(),

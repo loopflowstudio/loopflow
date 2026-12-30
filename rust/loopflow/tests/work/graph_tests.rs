@@ -389,7 +389,7 @@ fn observe_planning(task: &support::RegisteredTask, checkout: &Path) {
 fn publish_stack_fixture_pr(
     runtime: &tokio::runtime::Runtime,
     store: &loopflow_execution::store::Store,
-    task: &loopflow_execution::work::task::TaskId,
+    task: &loopflow_model::id::WorkId,
 ) -> loopflow_execution::work::task::TaskPr {
     let mut pr = runtime
         .block_on(store.active_task_pr(task))
@@ -1448,7 +1448,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
         support::register_sibling_task(&task, "INF-124", "task-sibling", &sibling_worktree);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     // The checkout's claim is the only ownership entry; launches add none.
-    let starts = |id: &loopflow_execution::work::task::TaskId| {
+    let starts = |id: &loopflow_model::id::WorkId| {
         rusqlite::Connection::open(home.path().join("loopflow.db"))
             .unwrap()
             .query_row(
@@ -2207,13 +2207,7 @@ fn install_review_primary(home: &Path, checkout: &Path, task: &support::Register
     loopflow_execution::store::sessions::bind_session(store, &session, captured, &task.task.id)
         .unwrap();
     store.choose_task_primary(&task.task.id, &session).unwrap();
-    store
-        .set_work_attended(
-            &loopflow_model::id::WorkId::parse(task.task.id.as_str()).unwrap(),
-            true,
-            None,
-        )
-        .unwrap();
+    store.set_work_attended(&task.task.id, true, None).unwrap();
     store
         .conn
         .lock()

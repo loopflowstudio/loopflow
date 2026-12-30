@@ -224,7 +224,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             .store
             .sqlite
             .create_task(&NewTask {
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: loopflow_execution::repository::location::ensure_repository(
                     &fixture.store.sqlite,
                     repo.to_str().unwrap(),
@@ -241,7 +241,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             .unwrap()
     };
     // Only the Machine server can reach the fixture tracker during sync.
-    let sync = |task: &loopflow_model::durable::TaskId| {
+    let sync = |task: &loopflow_model::id::WorkId| {
         command(home)
             .current_dir(&repo)
             .env("HTTPS_PROXY", "http://127.0.0.1:1")

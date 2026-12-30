@@ -6,7 +6,7 @@ use loopflow_model::contract::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
     CheckpointReplyResult, UnixSeconds,
 };
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::MachineId;
 use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
@@ -17,7 +17,7 @@ use super::task_work::{self, TaskGraphClaim, END};
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 
-pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> StoreResult<()> {
+pub(super) fn park_in(tx: &Transaction<'_>, task: &WorkId, payload: &str) -> StoreResult<()> {
     tx.execute(
         "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
          SELECT p.run_id,p.updated_at,'checkpoint',
@@ -91,7 +91,7 @@ fn checkpoint_step_in(
     Ok(CheckpointLookup::Unique { step, work })
 }
 
-pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+pub(super) fn close_stop_in(tx: &Connection, task: &WorkId) -> StoreResult<()> {
     tx.execute(
         "UPDATE run_steps SET ended_at=?2
          WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1)
@@ -103,7 +103,7 @@ pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
 
 /// Honor the frozen completion policy in the arrival transaction.
 /// Older captures only distinguished ephemeral Flows.
-pub(super) fn complete_work_at_end(tx: &Transaction<'_>, task: &TaskId) -> StoreResult<()> {
+pub(super) fn complete_work_at_end(tx: &Transaction<'_>, task: &WorkId) -> StoreResult<()> {
     let completes = tx
         .prepare_cached(
             "SELECT 1 FROM primary_runs WHERE task_id=?1 AND step='end'
@@ -119,7 +119,7 @@ pub(super) fn complete_work_at_end(tx: &Transaction<'_>, task: &TaskId) -> Store
 
 pub(super) fn admit_in(
     tx: &Connection,
-    task: &TaskId,
+    task: &WorkId,
     graph: &str,
     step: &str,
     replace: bool,
@@ -143,7 +143,7 @@ pub(super) fn admit_in(
 }
 
 impl SqliteStore {
-    pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointParty> {
+    pub fn checkpoint_addressee(&self, work: &WorkId) -> StoreResult<CheckpointParty> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         addressee_in(&conn, work)
     }
@@ -337,13 +337,11 @@ pub(super) fn waiting_checkpoints_in(
     let mut rows = query.query(rusqlite::params_from_iter(run_ids))?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
-        let work: String = row.get(2)?;
-        let work_id =
-            WorkId::parse(&work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let work_id: WorkId = row.get(2)?;
         let checkpoint = RecordedCheckpoint {
             page_path: row.get(5)?,
             generation: row.get(1)?,
-            addressee: addressee_in(conn, &TaskId::from_raw(work))?,
+            addressee: addressee_in(conn, &work_id)?,
             answer: None,
         };
         waiting.push(checkpoint.into_checkpoint(
@@ -367,7 +365,7 @@ pub struct RunRecord {
 #[derive(Debug)]
 pub struct RunHeader {
     pub run_id: RunId,
-    pub work: Option<TaskId>,
+    pub work: Option<WorkId>,
     pub workspace_id: Option<WorkspaceId>,
     pub is_primary: bool,
     pub graph: String,
@@ -578,7 +576,7 @@ fn read_header(
         )?
         .query_row([run_id.as_str()], |row| {
             Ok((
-                row.get::<_, Option<String>>(0)?.map(TaskId::from_raw),
+                row.get::<_, Option<WorkId>>(0)?,
                 row.get::<_, Option<String>>(1)?.map(WorkspaceId::from_raw),
                 row.get::<_, String>(2)?,
                 row.get::<_, bool>(3)?,
@@ -677,7 +675,7 @@ pub(super) fn read_primary_position(
 
 fn primary_position_in(
     conn: &Connection,
-    work: &TaskId,
+    work: &WorkId,
     steps: &OpenSteps,
 ) -> StoreResult<Option<PrimaryPosition>> {
     let mut query = conn.prepare_cached(&format!(
@@ -786,7 +784,7 @@ pub(super) fn checkpoint_session_sql(work: &str) -> String {
     )
 }
 
-fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty> {
+fn addressee_in(conn: &Connection, work: &WorkId) -> StoreResult<CheckpointParty> {
     let session: Option<String> = conn
         .prepare_cached(&format!("SELECT {}", checkpoint_session_sql("?1")))?
         .query_row([work.as_str()], |row| row.get(0))?;
@@ -801,7 +799,7 @@ fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty
 #[derive(Debug)]
 pub enum CheckpointReading {
     Waiting {
-        task: TaskId,
+        task: WorkId,
         run_id: String,
         arrival: LfProcessId,
         generation: u64,
@@ -838,7 +836,7 @@ fn checkpoint_in(
                 Ok((
                     row.get::<_, Option<i64>>(0)?,
                     row.get(1)?,
-                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<WorkId>>(2)?,
                     row.get::<_, Option<LfProcessId>>(3)?,
                     stop,
                     answer,
@@ -849,7 +847,7 @@ fn checkpoint_in(
     else {
         return Err(StoreError::NotFound);
     };
-    if work.is_some_and(|work| Some(work.as_str()) != task.as_deref()) {
+    if work.is_some_and(|work| Some(work) != task.as_ref()) {
         return Err(StoreError::NotFound);
     }
     let Some(stop) = stop else {
@@ -869,7 +867,7 @@ fn checkpoint_in(
         .ok_or_else(|| stale(step))?;
     let task = task.ok_or_else(|| stale(step))?;
     Ok(CheckpointReading::Waiting {
-        task: TaskId::from_raw(task),
+        task,
         run_id,
         arrival,
         generation: stop as u64,
@@ -1098,13 +1096,12 @@ mod tests {
     fn finished_work_hides_its_run_and_checkpoint_until_reopened() {
         use crate::work::edit::WorkEdit;
         use loopflow_model::durable::WorkRef;
-        use loopflow_model::id::WorkId;
         use loopflow_model::plan::{Disposition, WorkValue};
 
         let home = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
         let repo = test_fixture::repository(&store, "/repo");
-        let finish_from_tracker = |task: &TaskId, value| {
+        let finish_from_tracker = |task: &WorkId, value| {
             let mut conn = store.conn.lock().unwrap();
             let tx = conn.transaction().unwrap();
             super::super::planning_write::tracker(
@@ -1118,8 +1115,7 @@ mod tests {
         let arrival = serde_json::json!({"id": LfProcessId::new()}).to_string();
         let machine = MachineId::from_raw("home_reopen");
         for how in ["complete", "abandon", "delete", "tracker"] {
-            let task = TaskId::new();
-            let work = WorkId::parse(task.as_str()).unwrap();
+            let task = WorkId::new();
             let run = RunId::new();
             {
                 let conn = store.conn.lock().unwrap();
@@ -1151,13 +1147,13 @@ mod tests {
                 )
                 .unwrap();
             }
-            store.set_work_attended(&work, true, None).unwrap();
+            store.set_work_attended(&task, true, None).unwrap();
             let waiting = || {
                 store
                     .waiting_checkpoints()
                     .unwrap()
                     .into_iter()
-                    .find(|checkpoint| checkpoint.work_id.as_ref() == Some(&work))
+                    .find(|checkpoint| checkpoint.work_id.as_ref() == Some(&task))
             };
             let checkpoint = waiting().unwrap();
             let reply_to = |checkpoint: Checkpoint| CheckpointReplyRequest {
@@ -1295,7 +1291,7 @@ mod tests {
         assert_eq!(store.task_graph_row(&work).unwrap().unwrap().step, "next");
     }
 
-    fn park_review(store: &SqliteStore, task: &TaskId, replace: bool) -> Checkpoint {
+    fn park_review(store: &SqliteStore, task: &WorkId, replace: bool) -> Checkpoint {
         {
             let mut conn = store.conn.lock().unwrap();
             let tx = conn.transaction().unwrap();
@@ -1307,7 +1303,7 @@ mod tests {
         store.waiting_checkpoints().unwrap().pop().unwrap()
     }
 
-    fn reopen_review(store: &SqliteStore, task: &TaskId) -> Checkpoint {
+    fn reopen_review(store: &SqliteStore, task: &WorkId) -> Checkpoint {
         let row = store.task(task).unwrap().unwrap();
         store.complete_task_now(&row, None, None).unwrap();
         store.reopen_task(task, None).unwrap();
@@ -1419,7 +1415,7 @@ mod tests {
         let path = home.path().join("db");
         let conn = Connection::open(&path).unwrap();
         let slug = "fresh_reopened_checkpoint_generation";
-        let task = TaskId::new();
+        let task = WorkId::new();
         let run = RunId::new();
         let answered = RunStepId::new();
         let from = MachineId::new();
@@ -1715,7 +1711,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
         store.test_session("parent-session", &crate::session_record::new_artifact_key());
-        let [parent, child] = [TaskId::new(), TaskId::new()];
+        let [parent, child] = [WorkId::new(), WorkId::new()];
         store
             .conn
             .lock()
@@ -1755,7 +1751,7 @@ mod tests {
                 open: Some(stop.run_step_id.clone())
             }
         );
-        let set_open = |work: &TaskId, open: bool| {
+        let set_open = |work: &WorkId, open: bool| {
             store
                 .conn
                 .lock()
@@ -1887,7 +1883,7 @@ mod tests {
     fn migrated_checkpoint_replies_advance_once_and_keep_quota_recovery() {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("store.db");
-        let task = TaskId::new();
+        let task = WorkId::new();
         let run = RunId::new();
         let workspace = WorkspaceId::new();
         let arrival = LfProcessId::new();

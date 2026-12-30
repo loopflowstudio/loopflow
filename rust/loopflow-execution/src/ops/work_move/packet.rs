@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::machine::files::MovedFile;
+use crate::machine::task::TaskLookup;
 use crate::ops::session::{provider_conversation, session_by_id, session_not_found};
 use crate::process::Departure;
 use crate::provider_auth::Provider;
@@ -28,8 +29,8 @@ use crate::store::SharedStore;
 use crate::transcript::Located;
 use loopflow_harness::transcript::Source;
 use loopflow_harness::HarnessKind;
-use loopflow_model::durable::{MachineId, MoveId, RepositoryId, TaskId, TaskOwnershipEntry};
-use loopflow_model::id::{AgentSessionId, LfSessionId};
+use loopflow_model::durable::{MachineId, MoveId, RepositoryId, TaskOwnershipEntry};
+use loopflow_model::id::{AgentSessionId, LfSessionId, WorkId};
 use loopflow_storage::graph_process::Execution;
 use loopflow_storage::sqlite::work_moves::{ArrivalReceipt, MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
@@ -134,7 +135,7 @@ impl MoveReceipt {
 /// What a Task carries beyond its conversation and branch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedTask {
-    pub task_id: TaskId,
+    pub task_id: WorkId,
     /// The move this packet belongs to; its arrival receipt names it, and
     /// only that receipt settles the move where it was sent from.
     pub move_id: MoveId,
@@ -191,7 +192,7 @@ pub struct MovedSession {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MovedPrimary {
     Repository,
-    Wave { wave_id: loopflow_model::id::WorkId },
+    Wave { wave_id: WorkId },
 }
 
 /// A pushed commit and the working notes Git leaves in its checkout.
@@ -229,7 +230,13 @@ pub async fn send(store: &SharedStore, id: &str, to: &MachineId) -> Result<Move>
         .await?
         .ok_or_else(|| session_not_found(id))?;
     if let Some(task) = conversation_task(&store.sqlite, &session.id)? {
-        return send_task(store, task.as_str(), to, Some(session.id.as_str())).await;
+        return send_task(
+            store,
+            TaskLookup::Exact(&task),
+            to,
+            Some(session.id.as_str()),
+        )
+        .await;
     }
     let name = &session.title;
     let root = crate::git::worktree_root(&session.cwd).map_err(|_| {
@@ -260,7 +267,7 @@ pub async fn send(store: &SharedStore, id: &str, to: &MachineId) -> Result<Move>
 
 /// The Task whose conversation `session` is: the Task it is the primary
 /// Session of, else the one Task it belongs to.
-pub fn conversation_task(store: &SqliteStore, session: &str) -> Result<Option<TaskId>> {
+pub fn conversation_task(store: &SqliteStore, session: &str) -> Result<Option<WorkId>> {
     if let Some(PrimaryScope::Task(task)) = store.primary_scope(session)? {
         return Ok(Some(task));
     }
@@ -287,14 +294,11 @@ pub fn other_machine(store: &SqliteStore, id: &str) -> Result<Option<MachineId>>
 /// reached the caller.
 pub async fn send_task(
     store: &SharedStore,
-    issue: &str,
+    lookup: TaskLookup<'_>,
     to: &MachineId,
     conversation: Option<&str>,
 ) -> Result<Move> {
-    let task = store
-        .get_task_by_issue(issue)
-        .await?
-        .ok_or_else(|| anyhow!("no Task {issue} on this Machine"))?;
+    let task = lookup.require(store).await?;
     let name = &task.identifier;
     let cleanup = crate::ops::task::pause::cleanup_lock(&task.id)?;
     let moving = store.sqlite.task_move_in_flight(&task.id)?;
@@ -770,7 +774,7 @@ fn read_tree(base: &Path, dir: &Path, files: &mut Vec<MovedFile>) -> Result<()> 
 pub async fn arriving_task(
     store: &SharedStore,
     main: &Path,
-    task: &TaskId,
+    task: &WorkId,
     identifier: &str,
 ) -> Result<Task> {
     if let Some(saved) = store.get_task(task).await? {
@@ -1216,7 +1220,7 @@ mod tests {
         assert_ne!(minted.move_id, moved.task.as_ref().unwrap().move_id);
         assert!(minted.open_at.is_none() && minted.steers.is_empty());
         let task = moved.task.unwrap();
-        assert_eq!(task.steers[0].work_id.as_str(), task.task_id.as_str());
+        assert_eq!(task.steers[0].work_id, task.task_id);
         assert_eq!(
             task.steers[1].work_id.as_str(),
             "0199a213-81c0-7800-8aa1-bbab2a035a54"
@@ -1329,7 +1333,7 @@ mod tests {
             .sqlite
             .create_task(&loopflow_storage::work::task::NewTask {
                 parent_task_id: None,
-                id: loopflow_model::durable::TaskId::new(),
+                id: loopflow_model::id::WorkId::new(),
                 repository_id: repo,
                 project_id: None,
                 title: "Unregistered carrier".into(),

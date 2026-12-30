@@ -208,7 +208,7 @@ actor ServerLocation {
                         throw RegistryQueryError(machine: message)
                     }
                     if !startsServer {
-                        let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
+                        let guidance = "Loopflow's server isn't running. Open Loopflow, or run lf install server."
                         throw ServerWatchUnavailable(.sentence(guidance, machine: status.error))
                     }
                     throw ServerWatchUnavailable(status.error.map(FailureText.machine) ?? .sentence("Loopflow server unavailable"))

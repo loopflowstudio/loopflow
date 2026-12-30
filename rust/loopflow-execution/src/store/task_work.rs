@@ -3,8 +3,8 @@ use crate::graph::runner::ExecutionCursor;
 use crate::store::{sqlite::SqliteStore, StoreResult};
 use crate::task_graph::{CapturedGraph, TaskGraph, TaskGraphPosition, TaskGraphRun};
 use crate::task_work::{TaskOverview, TaskWork};
-use loopflow_model::durable::TaskId;
-use loopflow_model::id::LfProcessId;
+
+use loopflow_model::id::{LfProcessId, WorkId};
 #[cfg(test)]
 use loopflow_storage::graph_process::ExecutionStart;
 use loopflow_storage::graph_process::TaskCarrier;
@@ -24,13 +24,13 @@ fn read_saved_graph(
         .transpose()
 }
 
-pub fn task_graph(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<TaskGraph>> {
+pub fn task_graph(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<TaskGraph>> {
     read_saved_graph(store.task_graph_row(task)?, |_| false)
 }
 
 pub fn task_work(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     merges: fn(&[String]) -> bool,
 ) -> StoreResult<TaskWork> {
     let records = store.task_work_records(task, crate::process::os_process::observed_result)?;
@@ -43,7 +43,7 @@ pub fn task_work(
 
 pub fn task_overview(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     merges: fn(&[String]) -> bool,
 ) -> StoreResult<(TaskOverview, Vec<crate::durable::GraphProcessDetail>)> {
     let (records, details) =
@@ -216,12 +216,12 @@ pub(crate) fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
     row.expand_released();
     Ok(row)
 }
-pub fn task_graph_row(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<TaskGraphRow>> {
+pub fn task_graph_row(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<TaskGraphRow>> {
     store.task_graph_row(task)?.map(decode_row).transpose()
 }
 pub(crate) fn task_graph_record(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<TaskGraphRecord>> {
     store
         .task_graph_record(task)?
@@ -265,7 +265,7 @@ pub(crate) fn saved_graph_record(
 #[cfg(test)]
 pub(crate) fn place_moved_task_graph(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     record: &TaskGraphRecord,
     by: Option<&LfProcessId>,
 ) -> StoreResult<()> {
@@ -274,7 +274,7 @@ pub(crate) fn place_moved_task_graph(
 #[cfg(any(test, feature = "test-support"))]
 pub fn take_up_task_graph(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     graph: &CapturedGraph,
 ) -> StoreResult<()> {
     store.take_up_task_graph(task, &serde_json::to_string(graph)?)
@@ -282,7 +282,7 @@ pub fn take_up_task_graph(
 #[cfg(test)]
 pub fn start_task_graph_run(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     row: &TaskGraphRow,
     cursor: &ExecutionCursor,
     carrier: (&LfProcessId, &ExecutionStart),
@@ -307,7 +307,7 @@ pub fn start_task_graph_run(
 }
 pub fn advance_task_graph_run(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
     carrier: &LfProcessId,
     cursor: &ExecutionCursor,
 ) -> StoreResult<()> {
@@ -402,7 +402,7 @@ mod tests {
     fn moved_task_graph_json_keeps_nested_values_and_stored_bytes() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let carrier = loopflow_model::id::LfProcessId::new();
         {
             let conn = store.conn.lock().unwrap();

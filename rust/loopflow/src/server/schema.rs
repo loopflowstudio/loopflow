@@ -865,6 +865,26 @@ mod tests {
     }
 
     #[test]
+    fn tracker_claim_and_rental_place_require_work_ids() {
+        use crate::server::wire::ClientMessage;
+
+        let mut fixtures = fixtures();
+        for (name, path) in [
+            ("tracker_sync_claim", "/operation/target/work_id"),
+            ("rental_place", "/operation/work_id"),
+        ] {
+            let mut fixture = fixtures.remove(name).unwrap();
+            let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+            *fixture.pointer_mut(path).unwrap() = "LOO-1".into();
+            assert!(
+                serde_json::from_value::<ClientMessage>(fixture).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn turn_fork_round_trips_the_work_id_and_rejects_the_display_identifier() {
         use loopflow_execution::ops::turn_fork::TurnFork;
 

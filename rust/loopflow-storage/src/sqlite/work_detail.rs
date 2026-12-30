@@ -7,7 +7,7 @@ use loopflow_model::contract::{
     Setting, TrackerBinding, UnixSeconds, Work, WorkDetail, WorkEnd, WorkEndReason, WorkKind,
     WorkList, WorkOwner, WorkSpend,
 };
-use loopflow_model::durable::{MemoryId, TaskId, TaskOwner};
+use loopflow_model::durable::{MemoryId, TaskOwner};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
 use serde::de::value::{Error as ValueError, StrDeserializer};
@@ -235,9 +235,7 @@ impl WorkEntity {
         Ok(Self {
             title: match row.get(3)? {
                 Some(title) => title,
-                None => {
-                    super::children::shorten_task_label(conn, &TaskId::from_raw(id.as_str()), None)?
-                }
+                None => super::children::shorten_task_label(conn, &id, None)?,
             },
             id,
             parent_id: row.get(1)?,
@@ -319,17 +317,13 @@ fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Ve
     }
     let ids = super::children::ids_json(entities.iter().map(|entity| entity.id.as_str()));
     let mut links = direct_modalities(conn, &ids)?;
-    let task_ids: Vec<_> = entities
-        .iter()
-        .map(|entity| TaskId::from_raw(entity.id.as_str()))
-        .collect();
-    let mut owners = super::task_ownership::planning_owners(conn, &task_ids)?;
+    let mut owners = super::task_ownership::planning_owners(conn, &ids)?;
     Ok(entities
         .into_iter()
-        .zip(task_ids)
-        .map(|(entity, task_id)| {
+        .map(|entity| {
             let links = links.remove(&entity.id).unwrap_or_default();
-            project_work(entity, links, owners.remove(&task_id))
+            let owner = owners.remove(&entity.id);
+            project_work(entity, links, owner)
         })
         .collect())
 }
@@ -430,7 +424,7 @@ mod tests {
     use crate::sqlite::SqliteStore;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
     use loopflow_model::contract::{MachineSpend, SpendCompleteness};
-    use loopflow_model::durable::{MachineId, TaskId};
+    use loopflow_model::durable::MachineId;
     use loopflow_model::plan::PlanField;
     use serde_json::{json, Value};
 
@@ -585,11 +579,10 @@ mod tests {
                 params![repo, leaf, area],
             ).unwrap();
         }
-        let task = TaskId::from_raw(leaf.as_str());
-        let mut claimant = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let mut claimant = crate::test_fixture::ownership(&store, store.task_scope(&leaf).unwrap());
         claimant.person.name = Some("Maya".into());
         assert!(store
-            .claim_task_prepared(&task, &claimant)
+            .claim_task_prepared(&leaf, &claimant)
             .unwrap()
             .flatten()
             .is_some());
@@ -683,9 +676,7 @@ mod tests {
             author: TaskCommentAuthor::Person { name: None },
             created_at: Some("2026-12-05T21:42:00Z".into()),
         };
-        store
-            .append_task_comment(&TaskId::from_raw(leaf.as_str()), &comment)
-            .unwrap();
+        store.append_task_comment(&leaf, &comment).unwrap();
         let path = store.path().unwrap();
         let history = crate::history::fixture_writer(&path);
         for (turn, task, input, output, cost) in [

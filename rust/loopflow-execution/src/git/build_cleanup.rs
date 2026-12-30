@@ -156,7 +156,7 @@ fn ownership(worktree: &Path, registries: &[PathBuf]) -> Result<()> {
         let store = SqliteStore::open_read_only(registry, crate::store::token_key::encryption_key)
             .context("execution inspection unavailable")?;
         for owner in associated {
-            let task = loopflow_model::durable::TaskId::parse(&owner.task)?;
+            let task = owner.task;
             let blockers = crate::ops::task_execution::task_execution_blockers(&store, &task)
                 .context("execution inspection unavailable")?;
             if !blockers.is_empty() {
@@ -565,7 +565,7 @@ mod tests {
         old(&checkout.join("target"));
         let db = temp.path().join("db");
         let store = crate::store::opening::open_ephemeral(&db).unwrap();
-        let task = loopflow_model::durable::TaskId::new();
+        let task = loopflow_model::id::WorkId::new();
         let wave = loopflow_model::id::WaveId::new();
         let project = loopflow_storage::work::project::ProjectId::new();
         let conn = Connection::open(&db).unwrap();

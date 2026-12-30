@@ -5,10 +5,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::work::task::TaskId;
 pub use loopflow_model::delivery::{PrLandingDataError, PrLandingState};
 pub use loopflow_model::id::LandingId as PrLandingId;
-use loopflow_model::id::WorkspaceId;
+use loopflow_model::id::{WorkId, WorkspaceId};
 
 pub const SUPERVISOR_STALE_AFTER: time::Duration = time::Duration::minutes(2);
 
@@ -46,7 +45,7 @@ pub struct PrLanding {
     pub pr_number: u32,
     pub worktree: PathBuf,
     pub branch: String,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub workspace_id: Option<WorkspaceId>,
     pub requested_head_sha: String,
     pub observed_head_sha: String,
@@ -68,7 +67,7 @@ pub struct NewPrLanding {
     pub pr_number: u32,
     pub worktree: PathBuf,
     pub branch: String,
-    pub task_id: Option<TaskId>,
+    pub task_id: Option<WorkId>,
     pub workspace_id: Option<WorkspaceId>,
     pub requested_head_sha: String,
 }

@@ -10,7 +10,7 @@ use loopflow_model::contract::{
     WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkReview,
     WorkSpend,
 };
-use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
+use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::execution::{TaskSection, TaskState};
@@ -161,7 +161,7 @@ pub fn auto(id: &WorkId) -> anyhow::Result<Option<loopflow_storage::sqlite::Auto
     let Some(store) = work_reader()? else {
         return Ok(None);
     };
-    Ok(store.task_auto(&TaskId::from_raw(id.as_str()))?)
+    Ok(store.task_auto(id)?)
 }
 
 fn work_reader() -> anyhow::Result<Option<SqliteStore>> {
@@ -367,7 +367,7 @@ pub fn inventory_in(
             if let Some(label) = runs_on.machine.id.as_ref().and_then(|id| names.get(id)) {
                 runs_on.machine.label = Some(label.clone());
             }
-            super::task_ownership::move_line(store, &TaskId::from_raw(planning.work.id.as_str()))?
+            super::task_ownership::move_line(store, &planning.work.id)?
         } else {
             None
         };
@@ -439,7 +439,7 @@ pub fn set_attended(
 
 pub fn edit_task(
     store: &SqliteStore,
-    id: &TaskId,
+    id: &WorkId,
     revision: u64,
     patch: &TaskUpdate,
 ) -> StoreResult<Task> {
@@ -448,7 +448,7 @@ pub fn edit_task(
 
 pub(super) fn append_comment(
     store: &SqliteStore,
-    id: &TaskId,
+    id: &WorkId,
     comment: &TaskComment,
     request: Option<&loopflow_storage::sqlite::steer_receipts::SteerRequest>,
     fallback: Option<&loopflow_model::durable::MachineRef>,

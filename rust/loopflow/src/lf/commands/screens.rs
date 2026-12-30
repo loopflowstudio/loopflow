@@ -12,6 +12,7 @@ use super::waves::{
 use loopflow_execution::durable::{GraphProcessDetail, TaskSection, TaskState};
 use loopflow_execution::ops::session::{SessionRecord, SessionState};
 use loopflow_model::comment::TaskComments;
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{CiCheck, CiState, Task};
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -22,7 +23,7 @@ pub struct PlanBoard {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PlanBoardTask {
-    pub id: String,
+    pub id: WorkId,
     pub identifier: String,
     pub title: String,
     pub section: TaskSection,

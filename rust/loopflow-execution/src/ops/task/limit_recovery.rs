@@ -9,7 +9,8 @@
 use crate::ops::task_execution::task_execution_blockers;
 use crate::store::ProcessIdentityEvidence;
 use crate::store::StoreResult;
-use loopflow_model::durable::TaskId;
+
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::{AgentLimitRecovery, SqliteStore};
 
 use super::super::error::OpsResult;
@@ -25,7 +26,7 @@ pub(crate) struct LimitWait {
 
 pub(crate) fn waiting_on_limit(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<LimitWait>> {
     let Some((_, recovery)) = ended_step_recovery(store, task)? else {
         return Ok(None);
@@ -40,7 +41,7 @@ pub(crate) fn waiting_on_limit(
 /// and how it was getting past a limit.
 pub fn ended_step_recovery(
     store: &SqliteStore,
-    task: &TaskId,
+    task: &WorkId,
 ) -> StoreResult<Option<(String, AgentLimitRecovery)>> {
     let Some(graph) = store.latest_task_graph(task)? else {
         return Ok(None);
@@ -61,7 +62,7 @@ pub fn ended_step_recovery(
 /// Whether the sweep starts a waiting run again without anyone asking: the
 /// Task is owned by this Machine, unfinished, and nothing else still executes for it.
 /// Status promises an automatic restart only when this holds.
-pub(crate) fn restarts_by_itself(store: &SqliteStore, task: &TaskId) -> OpsResult<bool> {
+pub(crate) fn restarts_by_itself(store: &SqliteStore, task: &WorkId) -> OpsResult<bool> {
     use loopflow_storage::execution::TaskState;
     Ok(!store.is_task_held(task).map_err(task_error)?
         && store.task_claimed_here(task).map_err(task_error)?

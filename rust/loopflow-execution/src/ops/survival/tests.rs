@@ -249,10 +249,11 @@ fn sha_only_merge_owns_lines_and_counts_toward_its_flow() {
     drop(store);
     let conn = rusqlite::Connection::open(&database).unwrap();
     let local = "abcdef12-3456-4000-8000-000000000001";
+    let synced = loopflow_model::id::WorkId::from_issue("T-2");
     conn.execute(
         "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_pull_request)
-         VALUES(?2,?1,NULL,1,NULL),('synced',?1,'T-2',1,'{\"number\":2,\"phase\":\"merged\"}')",
-        [id.as_str(), local],
+         VALUES(?2,?1,NULL,1,NULL),(?3,?1,'T-2',1,'{\"number\":2,\"phase\":\"merged\"}')",
+        [id.as_str(), local, synced.as_str()],
     )
     .unwrap();
     conn.execute(

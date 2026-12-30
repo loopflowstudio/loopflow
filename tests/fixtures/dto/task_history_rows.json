@@ -1,7 +1,7 @@
 [
   {
     "task": {
-      "id": "LOO-318",
+      "id": "task_00000000000040008000000000000100",
       "identifier": "LOO-318",
       "description": "",
       "rank": 0,
@@ -76,7 +76,7 @@
   },
   {
     "task": {
-      "id": "LOO-315",
+      "id": "task_00000000000040008000000000000101",
       "identifier": "LOO-315",
       "description": "",
       "rank": 1,
@@ -151,7 +151,7 @@
   },
   {
     "task": {
-      "id": "LOO-314",
+      "id": "task_00000000000040008000000000000102",
       "identifier": "LOO-314",
       "description": "",
       "rank": 2,
@@ -226,7 +226,7 @@
   },
   {
     "task": {
-      "id": "LOO-313",
+      "id": "task_00000000000040008000000000000103",
       "identifier": "LOO-313",
       "description": "",
       "rank": 3,
@@ -301,7 +301,7 @@
   },
   {
     "task": {
-      "id": "LOO-310",
+      "id": "task_00000000000040008000000000000104",
       "identifier": "LOO-310",
       "description": "",
       "rank": 4,
@@ -376,7 +376,7 @@
   },
   {
     "task": {
-      "id": "LOO-308",
+      "id": "task_00000000000040008000000000000105",
       "identifier": "LOO-308",
       "description": "",
       "rank": 5,
@@ -451,7 +451,7 @@
   },
   {
     "task": {
-      "id": "LOO-307",
+      "id": "task_00000000000040008000000000000106",
       "identifier": "LOO-307",
       "description": "",
       "rank": 6,
@@ -526,7 +526,7 @@
   },
   {
     "task": {
-      "id": "LOO-309",
+      "id": "task_00000000000040008000000000000107",
       "identifier": "LOO-309",
       "description": "",
       "rank": 7,
@@ -601,7 +601,7 @@
   },
   {
     "task": {
-      "id": "LOO-316",
+      "id": "task_00000000000040008000000000000108",
       "identifier": "LOO-316",
       "description": "",
       "rank": 8,
@@ -676,7 +676,7 @@
   },
   {
     "task": {
-      "id": "LOO-312",
+      "id": "task_00000000000040008000000000000109",
       "identifier": "LOO-312",
       "description": "",
       "rank": 9,
@@ -751,7 +751,7 @@
   },
   {
     "task": {
-      "id": "LOO-306",
+      "id": "task_00000000000040008000000000000110",
       "identifier": "LOO-306",
       "description": "",
       "rank": 10,
@@ -826,7 +826,7 @@
   },
   {
     "task": {
-      "id": "recent",
+      "id": "task_00000000000040008000000000000111",
       "identifier": "recent",
       "description": "",
       "rank": 11,
@@ -901,7 +901,7 @@
   },
   {
     "task": {
-      "id": "old",
+      "id": "task_00000000000040008000000000000112",
       "identifier": "old",
       "description": "",
       "rank": 12,
@@ -976,7 +976,7 @@
   },
   {
     "task": {
-      "id": "unknown",
+      "id": "task_00000000000040008000000000000113",
       "identifier": "unknown",
       "description": "",
       "rank": 13,
@@ -1051,7 +1051,7 @@
   },
   {
     "task": {
-      "id": "reopened",
+      "id": "task_00000000000040008000000000000114",
       "identifier": "reopened",
       "description": "",
       "rank": 14,
@@ -1126,7 +1126,7 @@
   },
   {
     "task": {
-      "id": "unresolved",
+      "id": "task_00000000000040008000000000000115",
       "identifier": "unresolved",
       "description": "",
       "rank": 15,

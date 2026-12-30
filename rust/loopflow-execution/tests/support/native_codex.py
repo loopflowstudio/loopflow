@@ -9,6 +9,7 @@ import os
 import select
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -87,6 +88,8 @@ def _client(endpoint: str, home: Path, thread: str) -> None:
                 assert "error" not in rpc, rpc
                 assert rpc["result"]["thread"]["id"] == thread
             turns = rpc["result"]["thread"]["turns"] if rpc.get("id") == 2 else []
+            if rpc.get("id") == 2 and not turns and (home / "empty-chat").exists():
+                return
             if turns and all(turn["status"] != "inProgress" for turn in turns):
                 _send(
                     stream,
@@ -120,6 +123,15 @@ def _client(endpoint: str, home: Path, thread: str) -> None:
                         assert terminal.readline().strip() == "decline"
                 _send(stream, {"id": rpc["id"], "result": {"decision": "decline"}}, True)
             if rpc.get("method") == "turn/completed":
+                if (home / "new-thread").exists():
+                    method = (home / "new-thread").read_text()
+                    (home / "new-thread").unlink()
+                    params = {"threadId": thread} if method == "thread/fork" else {}
+                    thread = _request(stream, method, params)["thread"]["id"]
+                    _request(stream, "turn/start", {
+                        "threadId": thread, "input": [{"type": "text", "text": "Second chat"}],
+                    })
+                    continue
                 if (home / "reattach-service-tier").exists():
                     initial = _request(stream, "thread/resume", {"threadId": thread})
                     _request(stream, "thread/settings/update", {
@@ -223,13 +235,42 @@ def _overrides(args: list[str]) -> dict:
     return overrides
 
 
-def _write_rollout(thread: str, cwd: "str | None") -> None:
+def _rollout(thread: str) -> Path:
     native_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     sessions = native_home / "sessions" / "2026" / "01" / "01"
-    sessions.mkdir(parents=True, exist_ok=True)
-    (sessions / f"rollout-{thread}.jsonl").write_text(json.dumps({
+    return sessions / f"rollout-{thread}.jsonl"
+
+
+def _write_rollout(thread: str, cwd: "str | None") -> None:
+    path = _rollout(thread)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
         "type": "session_meta", "payload": {"id": thread, "cwd": cwd},
     }) + "\n")
+
+
+def _session_start(home: Path, config: dict, thread: str, source: str) -> None:
+    payload = {
+        "hook_event_name": "SessionStart", "session_id": thread, "source": source,
+        "transcript_path": str(_rollout(thread)), "cwd": os.getcwd(),
+        "model": "fixture", "permission_mode": "default",
+    }
+    for group in config.get("hooks", {}).get("SessionStart", []):
+        if source not in group["matcher"].split("|"):
+            continue
+        for hook in group["hooks"]:
+            if hook["command"] == "host-hook":
+                continue
+            result = subprocess.run(
+                ["/bin/sh", "-c", hook["command"]], input=json.dumps(payload),
+                text=True, capture_output=True, timeout=hook["timeout"],
+            )
+            with (home / "hook-outputs.jsonl").open("a") as log:
+                log.write(json.dumps({
+                    "input": payload, "status": result.returncode,
+                    "output": json.loads(result.stdout or "null"), "stderr": result.stderr,
+                    "delivery": os.environ.get("LF_CONTEXT_DELIVERY"),
+                }) + "\n")
 
 
 def _server(endpoint: str, home: Path) -> None:
@@ -248,6 +289,8 @@ def _server(endpoint: str, home: Path) -> None:
     # Like app-server: a thread has no rollout until it has a turn or a name,
     # every subscriber hears every event, and a client that joins mid-turn is
     # asked the approval still pending.
+    loaded: dict[str, dict] = {}
+    starts: dict[str, str] = {}
     named = bool(thread)
     subscribers: list[socket.socket] = []
     pending: dict | None = None
@@ -325,9 +368,19 @@ def _server(endpoint: str, home: Path) -> None:
                                 },
                             )
                             continue
+                        if thread not in loaded:
+                            loaded[thread] = {
+                                "id": thread, "parentThreadId": None,
+                                "forkedFromId": (
+                                    params.get("threadId") if method == "thread/fork" else None
+                                ),
+                            }
+                            starts[thread] = "resume" if method == "thread/resume" else "startup"
                         service_tier = params.get("serviceTier", service_tier)
                         tier_file.write_text(json.dumps(service_tier))
-                        result = {"thread": {"id": thread, "turns": turns}, "serviceTier": service_tier}
+                        result = {
+                            "thread": {"id": thread, "turns": turns}, "serviceTier": service_tier,
+                        }
                         if "cwd" in params:  # lf's own request, not a client's
                             (home / "native-config.json").write_text(json.dumps(params))
                         with lock:
@@ -345,10 +398,14 @@ def _server(endpoint: str, home: Path) -> None:
                     elif method == "thread/turns/list":
                         result = {"data": turns, "nextCursor": None}
                     elif method == "thread/loaded/list":
-                        result = {"data": [thread] if thread else [], "nextCursor": None}
+                        result = {"data": list(loaded), "nextCursor": None}
+                    elif method == "thread/read":
+                        result = {"thread": loaded[params["threadId"]]}
                     elif method == "config/read":
                         result = _inherited(home)
                     elif method == "turn/start":
+                        if (home / "run-hooks").exists() and thread in starts:
+                            _session_start(home, server_config, thread, starts.pop(thread))
                         with lock:
                             turn = {
                                 "id": f"turn-{len(turns)}",

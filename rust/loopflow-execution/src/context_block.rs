@@ -275,12 +275,6 @@ impl ContextDelivery {
         Ok(path)
     }
 
-    /// App-server hooks inherit the server environment, not thread shell policy,
-    /// so each conversation is bound by its native ID before its first turn.
-    pub fn bind_codex_session(&self, session: &str) -> anyhow::Result<()> {
-        self.save(&native_delivery_path(&self.home, session))
-    }
-
     /// The delivery file at `path`; errors name the file, never its contents.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let bytes = fs::read(path).map_err(|error| {

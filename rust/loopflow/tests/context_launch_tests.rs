@@ -112,6 +112,168 @@ fn settled_live_agents(database: &rusqlite::Connection) -> i64 {
 }
 
 #[test]
+fn bare_codex_with_context_hooks_runs_start_hook_and_resumes_same_thread() {
+    check_bare_codex(BareChat::FirstTurn);
+}
+
+#[test]
+fn bare_codex_with_context_hooks_follows_new_thread_without_server() {
+    check_bare_codex(BareChat::New);
+}
+
+#[test]
+fn bare_codex_with_context_hooks_follows_fork_without_server() {
+    check_bare_codex(BareChat::Fork);
+}
+
+#[test]
+fn bare_codex_without_context_hooks_records_thread_and_resumes_same_thread() {
+    check_bare_codex(BareChat::Empty);
+}
+
+enum BareChat {
+    Empty,
+    FirstTurn,
+    New,
+    Fork,
+}
+
+fn check_bare_codex(chat: BareChat) {
+    use loopflow_execution::session_record::{
+        SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
+    };
+    use serde_json::Value;
+
+    let repo = TestRepo::new();
+    repo.create_file(".lf/scratch/plan.md", "BARE_CODEX_PLAN");
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    support::install_native_codex(&home.join("bin"));
+    let run = |args: &[&str]| succeed(&mut native_codex_command(repo.path(), home, args));
+    let hooks = !matches!(chat, BareChat::Empty);
+    let switch = match chat {
+        BareChat::New => Some("thread/start"),
+        BareChat::Fork => Some("thread/fork"),
+        _ => None,
+    };
+    if let Some(method) = switch {
+        fs::write(home.join("new-thread"), method).unwrap();
+    }
+    if hooks {
+        fs::write(home.join("run-hooks"), "").unwrap();
+        run(&["-i", "-a", "codex", ":", "First turn"]);
+    } else {
+        // A saved input with no conversation context or provider thread.
+        let _environment = support::EnvGuard::with_lf_home(&[], home);
+        let config = loopflow_execution::agent::AgentConfig::new(
+            loopflow_execution::config::Agent::parse("codex").unwrap(),
+        );
+        let mut capture = SessionRecorder::begin_at_with_request(
+            home,
+            SessionCaptureSpec {
+                harness: "codex".into(),
+                model: None,
+                surface: "tui".into(),
+                cwd: repo.path().into(),
+                repo: None,
+                worktree: Some(repo.path().into()),
+                skill: None,
+                subjects: vec![],
+                graph: SessionGraphMembership::Independent,
+                work: None,
+            },
+            loopflow_execution::session_record::AgentProcessRequest::from_prepared(&config)
+                .unwrap(),
+        )
+        .unwrap();
+        capture.finish("completed").unwrap();
+        fs::write(home.join("empty-chat"), "").unwrap();
+    }
+    let database = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let session: String = database
+        .query_row(
+            "SELECT id FROM agent_sessions WHERE interactive=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let resume = || run(&["resume", &session]);
+    if !hooks {
+        resume();
+    }
+    let read = |name: &str| fs::read_to_string(home.join(name)).unwrap();
+    let lines = |name: &str| {
+        read(name)
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let thread = read("native-thread");
+    let check = || {
+        assert_eq!(settled_live_agents(&database), 0);
+        let (current, input): (String, String) = database
+            .query_row(
+                "SELECT s.provider_thread,i.provider_thread FROM agent_sessions s
+             JOIN session_inputs i ON i.seq=s.current_capture WHERE s.id=?1",
+                [&session],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(current, thread);
+        assert_eq!(input, thread);
+        let config: Value = serde_json::from_str(&read("native-server-config.json")).unwrap();
+        assert_eq!(config.get("hooks").is_some(), hooks);
+    };
+    check();
+    assert!(home
+        .join(format!(".codex/sessions/2026/01/01/rollout-{thread}.jsonl"))
+        .exists());
+    resume();
+    check();
+    let params: Value = serde_json::from_str(&read("native-config.json")).unwrap();
+    assert_eq!(params["threadId"], thread);
+    let argv = lines("native-argv.jsonl");
+    let clients: Vec<_> = argv
+        .iter()
+        .filter_map(Value::as_array)
+        .filter(|args| args.iter().any(|arg| arg == "--remote"))
+        .collect();
+    assert_eq!(clients.len(), 2);
+    assert_eq!(clients[1].last().unwrap(), &thread);
+    if hooks {
+        let events = lines("hook-outputs.jsonl");
+        assert_eq!(
+            events.len(),
+            if switch.is_some() { 3 } else { 2 },
+            "{events:?}"
+        );
+        for event in &events {
+            assert_eq!(event["status"], 0, "{event}");
+            let context = event["output"]["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap();
+            assert!(context.contains("BARE_CODEX_PLAN"), "{event}");
+            assert!(context.contains(&session), "{event}");
+            assert!(event["delivery"].is_string());
+        }
+        assert_eq!(
+            events[0]["input"]["session_id"],
+            *clients[0].last().unwrap()
+        );
+        if switch.is_some() {
+            assert_ne!(events[0]["input"]["session_id"], thread);
+            assert_eq!(events[0]["delivery"], events[1]["delivery"]);
+        }
+        let first = &events[events.len() - 2]["input"];
+        assert_eq!(first["source"], "startup");
+        assert_eq!(first["session_id"], thread);
+        let resumed = &events.last().unwrap()["input"];
+        assert_eq!(resumed["source"], "resume");
+        assert_eq!(resumed["session_id"], thread);
+    }
+}
+
+#[test]
 fn codex_service_tier_native_inherits_provider_default() {
     assert_codex_service_tier("-i", None, None);
 }

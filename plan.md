@@ -97,23 +97,17 @@ Probed unpacked `@earendil-works/pi-coding-agent@1.3.0` and `@1.12.0` in `--mode
 
 ## Passes
 
-### Pass 1: Record real Pi RPC traces and implement `pi_decode::classify` + error settlement
-- Add trimmed real Pi 1.3/1.12 RPC `.jsonl` traces under `rust/loopflow-harness/src/testdata/` (`pi_usage_limit.jsonl`, `pi_transient_retry_exhausted.jsonl`, `pi_auth_error.jsonl`, `pi_model_not_found.jsonl`, `pi_prose_not_error.jsonl`).
-- Implement `pi_decode::Failure` (8 variants + `Failure::code(&self) -> &'static str`) and `pi_decode::classify(message: &str) -> Option<Failure>` with strict line-scoped priority (`CredentialInvalidated` > `SignedOut` > `UsageLimit` > `ModelUnavailable` > `Capacity` > `RateLimit` > `Unavailable` > `Transport`), structured HTTP-status matching, and coverage for all probed payloads (including Anthropic `404` + `not_found_error` + `model:`, OpenAI 1.3.0 `"Connection error."` & 1.12.0 `UND_ERR_SOCKET`, CLI startup `Model "..." not found` / `Unknown provider` / `No models available`, and `prompt` rejections `No API key...` / `Authentication failed...`).
-- Update `pi_decode::Turn` to hold typed `Option<TurnError>`, sanitize errors via `crate::redact::sanitize_error_message`, track `auto_retry_end { success: false, finalError }`, clear error on recovery, and emit one `ConversationEvent::Error` inside `settle()` only when `status == Lifecycle::Failed` (right before `TurnCompleted`).
-- Add thorough unit tests in `rust/loopflow-harness/src/pi_decode.rs` covering every recorded trace, multi-provider error format, retry recovery (zero spurious errors), interrupt during retry (zero errors), and prose/unclassified non-matching.
-- Verify: `cargo test -p loopflow-harness --lib pi_decode`.
+Pass 1 complete (9d75fcbec) — decoder, traces, redaction and reader error split/order passed 5 harness and 13 Pi execution tests. TurnError::new accepts a static code and sanitizes the message. Docs already updated in 57ec10f63.
 
 ### Pass 2: Wire `pi::Driver`, `drive.rs` resumable boundary, `shares_credential`, and `Pi::classify_failure`
 - In `rust/loopflow-execution/src/harness/pi.rs`:
   - Capture bounded startup stderr lines (up to 4 KiB) in `Driver`, drain up to 1s on **any** non-timeout `get_state` failure (including `stdin` `BrokenPipe`) *before* `start()` calls `stop()`, and classify via `pi_decode::classify` (`Some(kind)` → `anyhow::Error::new(AgentFailure::from(kind)).context(format!("{}: {sanitized}", kind.code()))`; empty stderr or timeout → `Transport`; unclassified non-empty stderr → plain `Err`).
   - Filter `Driver::agent_session()` by `Path::new(path.as_str()).is_file()` so an uncreated `sessionFile` path never leaks into `resume_token`.
   - In `send_input`: classify `prompt` RPC rejections via `pi_decode::classify` (and RPC timeout/disconnect as `Transport`), record the sanitized error on `turn.finish(Lifecycle::Failed, Some(...))`, and return `anyhow::Error::new(failure).context(format!("{code}: {sanitized}"))` when classified.
-  - Split reader error codes: `"pi_extension_error"` for `extension_error`, `"pi_protocol_error"` for invalid JSON, `"pi_disconnected"` for real stream EOF/IO error; emit trailing `ConversationEvent::Error` only when no active turn already emitted it via `turn.finish`.
   - Simplify `Pi::classify_failure` to delegate solely to non-routable exclusions, `pi_disconnected` / `pi_signed_out`, `AgentFailure::from_code`, and `pi_decode::classify` (no `routing_failure` fallback).
 - In `rust/loopflow-execution/src/harness/drive.rs`: pass `launch.start.thread()` (not `harness.agent_session()`) to `launch_failure` on `start()` / `send_input()` failure so fresh-launch prompt rejections never erase `task_prompt` / `skill_invocation`.
 - In `rust/loopflow-execution/src/agent/mod.rs`: add `shares_credential` for `CredentialInvalidated`/`SignedOut` skips so `pi:anthropic/...` falls back to `pi:openai/...` while still skipping `pi:anthropic/*`.
-- Update `pi_tests.rs` (including flipping the old post-`TurnCompleted` error ordering assertion in `pi_headless_dialogs_and_extension_failures_do_not_hang_or_succeed`), `conformance_tests.rs`, and `agent/mod.rs` tests.
+- Update `pi_tests.rs`, `conformance_tests.rs`, and `agent/mod.rs` tests.
 - Verify: `cargo test -p loopflow-execution --lib harness::pi_tests` and `harness::conformance_tests::` and `agent::tests::`.
 
 ### Pass 3: End-to-end Graph fallthrough tests and docs

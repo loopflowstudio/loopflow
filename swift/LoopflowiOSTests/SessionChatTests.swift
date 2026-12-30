@@ -914,8 +914,8 @@ final class SessionChatTests: XCTestCase {
           {"kind":"question","id":"q1","label":"Answer","reference":"`\(path)` § Answer: ","options":[]}
         ]}
         """ + "</script>"
-        let card = ChatPageCard(
-            path: path, comments: ReviewComments(),
+        let pages = ChatPages(
+            comments: ReviewComments(),
             read: { filePath, _ in
                 TaskFileSnapshot(recoveries: [], path: filePath,
                                  content: html, data: nil, state: .text, revision: "r", readOnlyReason: nil,
@@ -923,6 +923,7 @@ final class SessionChatTests: XCTestCase {
             },
             open: { _ in }
         )
+        let card = ChatPageCard(path: path, pages: pages)
         try await capture(card, name: "page-card-question") { window in
             try await Self.until { window.firstView(UITextField.self) != nil }
             let field = try XCTUnwrap(window.firstView(UITextField.self))

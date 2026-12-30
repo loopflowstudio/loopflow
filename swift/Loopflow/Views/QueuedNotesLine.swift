@@ -9,9 +9,8 @@ extension PageReader {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             self
             if let action {
-                QueuedNotesLine(title: ownPage ? "Chat" : "Open", message: {
-                    QueuedNotesLine.sentence(count: comments.queued(onPage: path), destination: ownPage ? nil : title)
-                }, action: action)
+                QueuedNotesLine.page(comments, path: path, destination: ownPage ? nil : title,
+                                     button: ownPage ? "Chat" : "Open", action: action)
             }
         }
     }
@@ -21,6 +20,13 @@ public struct QueuedNotesLine: View {
     let title: String
     let message: () -> String?
     let action: () -> Void
+
+    static func page(_ comments: ReviewComments, path: String, destination: String?,
+                     button: String, action: @escaping () -> Void) -> Self {
+        Self(title: button, message: {
+            sentence(count: comments.queued(onPage: path), destination: destination)
+        }, action: action)
+    }
 
     public static func terminal(_ comments: ReviewComments, insert: @escaping () -> Void) -> some View {
         QueuedNotesLine(title: "Insert", message: {

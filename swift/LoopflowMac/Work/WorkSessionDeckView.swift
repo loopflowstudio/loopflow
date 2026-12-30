@@ -706,7 +706,6 @@ private struct WorkSessionPane: View {
         let projection = window.store.projection
         let choices = projection.checkouts(for: address.place).filter { $0.machine == address.machine }
         let files = choices.count == 1 ? choices.first : nil
-        let pageFiles = projection.pageOwner(files, asking: key.task) == nil ? nil : files
         let forkTurn = key.task.map { task -> SessionChatActions.ForkTurn in
             { afterOID in
                 try await query.forkTurn(session: key.sessionId, task: task, machine: key.machineId, afterOID: afterOID)
@@ -733,13 +732,17 @@ private struct WorkSessionPane: View {
             openTask: openTask,
             openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },
             openLink: openLink,
-            readPage: pageFiles.map { files in
-                { path, maxBytes in
-                    try await query.workspaceFile(files, path: path, maxBytes: maxBytes)
-                }
-            },
-            openPage: pageFiles.map { files in
-                { path in openLink(.page(path: path, fragment: nil), in: files.workspace) }
+            pages: files.flatMap { files in
+                guard let owner = projection.pageOwner(files, asking: key.task) else { return nil }
+                return ChatPages(
+                    comments: deck.transcripts.reviewQueues[owner],
+                    read: { path, maxBytes in try await query.workspaceFile(files, path: path, maxBytes: maxBytes) },
+                    open: { path in openLink(.page(path: path, fragment: nil), in: files.workspace) },
+                    destination: owner == key.task ? nil : (
+                        title: projection.title(for: .work(owner)),
+                        open: { window.navigate(to: .init(place: .work(owner))) }
+                    )
+                )
             },
             openChanges: work.map { _ in
                 { before, after in

@@ -63,7 +63,7 @@ final class SessionTranscriptStoreTests {
             frames.yield(try previewFrame(["Next block"], after: after))
         }
         try await eventually { store.model.latestKey == key(2) && store.model.liveTail == ["Next block"] }
-        frames.yield(.unavailable("Machine unreachable"))
+        frames.yield(.unavailable(.machine("Machine unreachable")))
         try await eventually { store.model.liveTail == nil }
         #expect(store.model.latestKey == key(2))
         frames.yield(try previewFrame(["Fresh screen output"], after: after))
@@ -423,7 +423,7 @@ final class SessionTranscriptStoreTests {
         store.activate(second)
         #expect(store.model.latestKey == key(3))
         #expect(store.model.lastSeenKey == key(1))
-        #expect(store.model.reading.failure == (linkLost ? "Machine unreachable" : nil))
+        #expect(store.model.reading.failure == (linkLost ? .machine("Machine unreachable") : nil))
         #expect(subscriptions.withLock { $0 } == 1)
 
         frames.yield(try frame(page(items: [message(1, "Read"), message(4, "Live again")])))
@@ -475,13 +475,13 @@ final class SessionTranscriptStoreTests {
         let readAt = try #require(store.model.receivedAt)
 
         frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Bad provider record", "facts": []])))
-        try await eventually { store.model.reading.failure == "Bad provider record" }
+        try await eventually { store.model.reading.failure == .machine("Bad provider record") }
         #expect(store.model.reading.value == settled)
         #expect(store.model.receivedAt == readAt)
         #expect(store.model.canSubmit)
 
         frames.yield(outage)
-        try await eventually { store.model.reading.failure == "Machine unreachable" }
+        try await eventually { store.model.reading.failure == .machine("Machine unreachable") }
         #expect(store.model.reading.value == settled)
         #expect(store.model.receivedAt == readAt)
         #expect(!store.model.canSubmit)
@@ -493,7 +493,7 @@ final class SessionTranscriptStoreTests {
 
         frames.finish()
         try await eventually { cancellations.withLock { $0 } == 1 }
-        #expect(store.model.reading.failure == "Transcript stream closed")
+        #expect(store.model.reading.failure == .sentence("Transcript stream closed"))
         #expect(!store.model.canSubmit)
     }
 
@@ -801,7 +801,7 @@ final class SessionTranscriptStoreTests {
         return RegistryQuery(serve: serve, change: change, subscribeRead: transcriptReads)
     }
 
-    private var outage: ServerSubscriptionUpdate { .unavailable("Machine unreachable") }
+    private var outage: ServerSubscriptionUpdate { .unavailable(.machine("Machine unreachable")) }
 
     private func frame(_ body: Data) -> ServerSubscriptionUpdate {
         .reading(ReadOutput("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}"))

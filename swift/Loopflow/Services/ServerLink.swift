@@ -549,13 +549,14 @@ extension RegistryQuery {
 public enum ServerSubscriptionUpdate: Sendable {
     /// A queued reading can outlive the link whose build sent it.
     case reading(ReadOutput)
-    case unavailable(String)
+    case unavailable(FailureText)
 }
 
 /// The local server is not ready to connect, rather than refusing an operation.
 public struct ServerWatchUnavailable: LocalizedError {
-    public let errorDescription: String?
-    public init(_ message: String) { errorDescription = message }
+    let failure: FailureText
+    public init(_ failure: FailureText) { self.failure = failure }
+    public var errorDescription: String? { failure.line }
 }
 
 /// A live subscription's updates and its two controls.
@@ -580,7 +581,7 @@ final class ServerSubscription: @unchecked Sendable {
     private var baselineTimer: Task<Void, Never>?
     private var attempt: UInt64 = 0
     private var retryDelay = Duration.milliseconds(100)
-    private var unavailability: String?
+    private var unavailability: FailureText?
     private let query: ServedRead
     private let baselineDeadline: Duration
     private let connect: @Sendable () async throws -> ServerLink
@@ -691,7 +692,7 @@ final class ServerSubscription: @unchecked Sendable {
                 // checks cancellation before calling `failed`.
                 guard ServerLink.lostLink(error) || error is ServerWatchUnavailable
                         || error is CancellationError else { return false }
-                let reason = error is CancellationError ? ServerLink.disconnected : error.localizedDescription
+                let reason = error is CancellationError ? .sentence(ServerLink.disconnected) : FailureText(error)
                 if unavailability != reason {
                     guard try deliver(.unavailable(reason)) else { return false }
                     unavailability = reason

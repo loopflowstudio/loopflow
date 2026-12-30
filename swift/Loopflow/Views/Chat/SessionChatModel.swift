@@ -286,7 +286,7 @@ public final class SessionChatModel {
         }
         lastReadSucceeded = next.current != nil
         if case .unreadable(let reason) = next.value?.source {
-            reading = reading.failed(next.failure ?? reason)
+            reading = reading.failed(next.failure ?? .machine(reason))
             return
         }
         if let reason = next.failure, next.value == nil {

@@ -103,7 +103,7 @@ enum LocalWaveAgentLauncher {
             let message = detail.isEmpty
                 ? "lf \(subargs.joined(separator: " ")) failed (\(result.status))"
                 : detail
-            throw RegistryQueryError(message)
+            throw RegistryQueryError(machine: message)
         }
         return result.stdout
     }

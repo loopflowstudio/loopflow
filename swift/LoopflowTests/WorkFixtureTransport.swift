@@ -5,6 +5,11 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
+    enum Read { case routing, usage, run, shell }
+    private var failures: [Read: RegistryQueryError] = [:]
+
+    func fail(_ read: Read, with error: RegistryQueryError?) { failures[read] = error }
+
     private var workListFailure: String?
     private let workOrder: [WorkId]
     private var works: [WorkId: Work]
@@ -516,6 +521,7 @@ actor WorkFixtureTransport: WorkTransport {
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
         runReadCount += 1
+        if let error = failures[.run] { throw error }
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run
@@ -922,7 +928,8 @@ extension WorkFixtureTransport {
     func setSessionScript(_ script: String) { sessionScript = script }
     func setShellScript(_ script: String) { shellScript = script }
 
-    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) -> WorkTerminalAttachment {
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) throws -> WorkTerminalAttachment {
+        if let error = failures[.shell] { throw error }
         if create { shellStarts.append(id) }
         return WorkTerminalAttachment(workingDirectory: NSTemporaryDirectory(), executable: "/bin/sh", arguments: ["-c", shellScript])
     }
@@ -966,11 +973,13 @@ extension WorkFixtureTransport {
 extension WorkFixtureTransport {
     func routing(for work: WorkId) throws -> [ConfigExplain] {
         callCount += 1
+        if let error = failures[.routing] { throw error }
         return try fixtureUsage.skills.map { try setting("agents.\($0.skill)", in: work) }
     }
 
     func usage(for work: WorkId) throws -> UsageReport? {
         callCount += 1
+        if let error = failures[.usage] { throw error }
         guard works[work] != nil else { throw FixtureError.missingWork }
         // The single aggregate sample covers these two Tasks and an unpriced
         // Task in Delivery. Don't present that population on a leaf Page.

@@ -18,7 +18,7 @@ public final class MobileReadyFeed {
     }
 
     public private(set) var loaded = false
-    public private(set) var failure: String?
+    public private(set) var failure: FailureText?
     public private(set) var titles: [WorkId: String] = [:]
 
     @ObservationIgnored private var active: UUID?
@@ -230,7 +230,7 @@ public final class MobileReadyFeed {
                     apply(fleet.machines)
                 }
             }
-            if !Task.isCancelled, active == id { failure = "Waiting updates ended." }
+            if !Task.isCancelled, active == id { failure = .sentence("Waiting updates ended.") }
         } catch {
             if !Task.isCancelled, active == id { failure = machineConnectionMessage(error) }
         }

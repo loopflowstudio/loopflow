@@ -218,7 +218,7 @@ struct SettingsWorkflowTests {
             let deadline = ContinuousClock.now + .seconds(10)
             while model.file == nil || personal.file == nil {
                 try #require(model.reading.failure == nil && ContinuousClock.now < deadline,
-                             "\(model.reading.failure ?? "Waiting for the checkout")")
+                             "\(model.reading.failure?.line ?? "Waiting for the checkout")")
                 try await Task.sleep(for: .milliseconds(20))
             }
             let local = try #require(model.file)
@@ -276,7 +276,7 @@ struct SettingsWorkflowTests {
             #expect(hub.declaration.owner == .personalGlobal)
             let machineID = "home_11111111111111111111111111111111"
             let saved = await personal.apply(.set(machineID), to: hub.declaration, notices: notices, manager: nil)
-            try #require(saved, "\(personal.errors[hub.declaration.id]?.message ?? personal.reading.failure ?? "Plan hub unavailable")")
+            try #require(saved, "\(personal.errors[hub.declaration.id]?.message ?? personal.reading.failure?.line ?? "Plan hub unavailable")")
             #expect(notices.current?.text == "Saved Plan hub")
             #expect(model.file?.path == local.path)
             #expect(model.file?.hasOverrides == true)

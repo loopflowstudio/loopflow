@@ -38,10 +38,17 @@ actor HeldServer: ServerCarrier {
     private var workLinks: [String: JSONValue] = [:]
     private(set) var requestCounts: [String: Int] = [:]
     private(set) var reviewReads: [JSONValue] = []
+    private var briefFailure: String?
+    private var waitingFailure: String?
     private var archivePaths: [String] = []
     private var archiveSource: ArchiveSource = .live
 
     enum ArchiveSource { case live, cached, peer, unavailable }
+
+    func failBriefAndWaiting(brief: String, waiting: String) {
+        briefFailure = brief
+        waitingFailure = waiting
+    }
 
     func showArchive(foundAt: [String], source: ArchiveSource) {
         archivePaths = foundAt
@@ -299,6 +306,9 @@ actor HeldServer: ServerCarrier {
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
+        if kind == "waiting", let waitingFailure {
+            return reading(id, body: nil, unavailable: waitingFailure)
+        }
         let unavailable = kind == "machines.state" && archiveSource == .unavailable
         deliver(["type": "reading", "id": id, "resume": "fixture",
                  "frame": ["answers": answers ?? NSNull(), "unavailable": unavailable ? "Fleet unavailable" : NSNull() as Any,
@@ -539,6 +549,10 @@ actor HeldServer: ServerCarrier {
                                     \(ReviewPageBridge.stamp){}</script>
                                     """] as [String: Any])
         case "request" where kind == "work.show":
+            if let briefFailure {
+                return deliver(["type": "error", "id": id as Any, "code": "unavailable", "message": briefFailure,
+                                "data": NSNull(), "revisions": NSNull()])
+            }
             let id = try XCTUnwrap(operation?["work_id"] as? String)
             let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
             answer(json["id"] as? String, result: [

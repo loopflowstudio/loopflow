@@ -105,9 +105,9 @@ struct MobileRemoteTaskWorkspaceTests {
                 Issue.record("Expected mini's outage, got \(String(describing: files.listings[""]))")
                 return
             }
-            #expect(failure.contains("mini"), "\(failure)")
+            #expect(failure.machine?.contains("mini") == true, "\(failure)")
             try await eventually("the watch reports mini's outage", showing: { "\(String(describing: files.unavailable))" }) {
-                files.unavailable?.contains("mini") == true
+                files.unavailable?.line.contains("mini") == true
             }
 
             // Mini returns: Try again reads the same checkout.

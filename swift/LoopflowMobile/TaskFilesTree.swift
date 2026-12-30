@@ -21,7 +21,7 @@ public final class TaskFilesTree {
     /// The Task has no checkout yet, wherever it runs.
     public private(set) var notStarted = false
     /// Why the live reading stopped, naming the Machine when it is away; nil while it follows the Task.
-    public private(set) var unavailable: String?
+    public private(set) var unavailable: FailureText?
     /// The Machine and checkout of the last reading; a different one is a move.
     private(set) var machineID: String?
     private(set) var checkout: String?
@@ -123,7 +123,7 @@ public final class TaskFilesTree {
         do {
             for try await frame in machines.updates {
                 guard let fleet = frame.body else {
-                    unavailable = frame.unavailable ?? "Live file observation unavailable"
+                    unavailable = frame.unavailable ?? .sentence("Live file observation unavailable")
                     continue
                 }
                 let next = placement(fleet.machines)
@@ -172,7 +172,7 @@ public final class TaskFilesTree {
             for try await reading in watch.updates {
                 if Task.isCancelled { return }
                 guard let body = reading.body else {
-                    unavailable = reading.unavailable ?? "Live file observation unavailable"
+                    unavailable = reading.unavailable ?? .sentence("Live file observation unavailable")
                     continue
                 }
                 let recovered = unavailable != nil

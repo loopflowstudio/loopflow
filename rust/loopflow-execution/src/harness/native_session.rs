@@ -307,7 +307,7 @@ pub fn prepare_held_provider(
                 crate::transcript::native_home_in(provider, &client.launch.env, &client.launch.cwd);
             crate::transcript::adopt_native_at(store, provider, thread, &home)?;
         }
-        if let Some(thread) = &client.thread {
+        if let (true, Some(thread)) = (remote, &client.thread) {
             crate::session_record::write_provider_session(
                 &crate::session_record::capture_dir(key)?,
                 thread,
@@ -823,7 +823,11 @@ fn run_provider(
     progress.finish();
     // Only an explicit remote connection is a client of a surviving AgentProcess.
     let owned = client.remote.is_none().then_some(attachment);
-    if let (Some(capture_dir), Some(agent_session)) = (capture_dir.as_deref(), agent_session) {
+    if let (Some(_), Some(capture_dir), Some(agent_session)) = (
+        client.remote.as_ref(),
+        capture_dir.as_deref(),
+        agent_session,
+    ) {
         crate::session_record::write_provider_session(capture_dir, agent_session, None)?;
     }
     tracing::debug!(
@@ -935,6 +939,15 @@ fn run_provider(
     // Leave the incompatible ledger untouched. The new process image
     // observes the old child's death under the attachment fence.
     let handoff = matches!(replacement, Some(ChatWakeTarget::Resume(_)));
+    if !handoff && owned.is_some() && capture_dir.is_some() {
+        super::exit::record_saved_thread(
+            &attachment.store,
+            &attachment.session,
+            &attachment.attachment,
+            program,
+            launch.kind,
+        );
+    }
     let outcome = observe_exit(
         (!handoff).then_some(attachment),
         owned.is_none(),

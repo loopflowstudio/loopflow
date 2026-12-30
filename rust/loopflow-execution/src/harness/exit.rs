@@ -56,6 +56,63 @@ pub(crate) fn exit_line(provider: &str, code: u8) -> String {
     format!("{provider} exited with {code}.")
 }
 
+/// A bare launch can leave a transcript without ever firing a turn hook.
+/// Only the exiting attachment can supply missing history for its input.
+pub(super) fn record_saved_thread(
+    store: &SqliteStore,
+    session: &str,
+    attachment: &SessionAttachment,
+    provider: &str,
+    kind: super::LaunchKind,
+) {
+    let record = || -> Result<()> {
+        let Some(session) = store.session(session)? else {
+            return Ok(());
+        };
+        let input = session.input_key()?;
+        if store.input_provider_session(input)?.is_some() {
+            return Ok(());
+        }
+        let Some(harness) = loopflow_harness::HarnessKind::parse(provider) else {
+            return Ok(());
+        };
+        let launcher = super::launcher(harness);
+        let thread = match store.session_thread(&session.id)? {
+            Some(selected) => selected,
+            None if launcher.capabilities().thread.for_kind(kind)
+                == super::ThreadName::Assigned =>
+            {
+                launcher.thread_name(super::assigned_thread(input)?)
+            }
+            None => return Ok(()),
+        };
+        let saved = match provider {
+            "claude" | "codex" => !crate::transcript::thread_lost(store, provider, &thread, None)?,
+            _ => matches!(
+                launcher.locate_transcript(store, &thread, &session.cwd)?,
+                crate::transcript::Located::Found { .. }
+            ),
+        };
+        if saved {
+            store.with_session_attachment(&session.id, attachment, || {
+                if store.input_provider_session(input)?.is_none() {
+                    store.retain_session_observation(
+                        &session,
+                        &crate::session_record::provider_session_observation(
+                            &session, input, &thread, None,
+                        ),
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    };
+    if let Err(error) = record() {
+        tracing::warn!(%error, session, "could not record saved provider thread");
+    }
+}
+
 /// Record a handed-off provider's exit as its launcher would have. Every record
 /// is best-effort: the provider's own exit is what the person gets back, and a
 /// store that is locked, refused or missing only loses the records, logged.
@@ -71,6 +128,15 @@ pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
             None
         }
     };
+    if let (Some(owner), false) = (&owner, exit.client) {
+        record_saved_thread(
+            &owner.store,
+            &exit.session,
+            &exit.attachment,
+            &exit.provider,
+            super::LaunchKind::WorkSession,
+        );
+    }
     let command = observe_exit(owner.as_ref(), exit.client, status, false);
     let outcome = command.capture_outcome();
     if let Some(owner) = &owner {
@@ -131,6 +197,15 @@ pub(crate) fn settle_idle_exit(
         // Another agent has already taken over. Only the old terminal ends.
         return Ok(store.end_terminal(terminal, Some(0))?);
     };
+    if !exit.client {
+        record_saved_thread(
+            store,
+            &exit.session,
+            &current,
+            &exit.provider,
+            super::LaunchKind::WorkSession,
+        );
+    }
     let transfer = store.begin_session_transfer(&exit.session, Some(&current))?;
     if exit.client {
         if let Some(agent) = store

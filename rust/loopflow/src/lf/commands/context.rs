@@ -452,6 +452,7 @@ fn read_news(
     let store = loopflow_execution::store::open_sqlite(&path)?;
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
     let boundary = match event {
+        "UserPromptSubmit" => NativeBoundary::Turn,
         "SessionStart" => NativeBoundary::Select {
             source: input["source"].as_str().unwrap_or("startup"),
         },

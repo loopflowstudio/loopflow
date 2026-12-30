@@ -1,0 +1,79 @@
+<h1>Concept review: checkout-change cards in Chat</h1>
+<p>Area: the checkout-changes card (<code>ChatTurnDiffCard</code>) in the shared Chat timeline, as one person uses it on a Mac and an iPhone reading the same Session. Reviewed as a plan at <code data-no-check>25430941b5</code>; no code exists on the branch yet. <code>.lf/scratch/plan.md</code> now carries the fix below.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td>An interval: what changed in the checkout between two snapshots</td><td><code>SessionTurnDiff</code> wire value; Rust <code>Interval</code> between two <code>Capture</code>s</td><td>Matches. Everything but <code>turn</code> is fixed by the two snapshot trees.</td></tr>
+    <tr><td>Which turn an interval belongs to</td><td><code>SessionTurnDiff.turn</code>, recomputed on every <code>session.turn_diffs</code> read</td><td>Matches the domain (a join, not identity). <strong>Mismatch:</strong> Swift treats it as part of identity.</td></tr>
+    <tr><td>"This card" (the thing a reader opened)</td><td><code>ChatTimelineTarget.diff(SessionTurnDiff)</code>, the whole value, as <code>ForEach</code> identity</td><td><strong>Mismatch.</strong> A join makes a new card.</td></tr>
+    <tr><td>Is this card open</td><td><code>@State expanded</code> inside the card; every other chat row asks <code>SessionChatModel</code></td><td><strong>Mismatch</strong>; the plan fixes it.</td></tr>
+    <tr><td>The list of intervals for a Session</td><td><code>SessionChatView.turnDiffReading</code>, view <code>@State</code></td><td>Split owner: the model owns the transcript and disclosure, the view owns this. Deferred (d1).</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: one interval, two identities</h2>
+<p>The plan as written added a second identity, <code>SessionTurnDiff.Capture</code>, for disclosure only, and left the row identity as the whole value. The plan's own reason for the new key is that <code>turn</code> changes between reads. That reason applies to the row just as much.</p>
+<p>The real case: a turn ends, the card for it appears unjoined, the reader opens it. About a second later the next <code>session.turn_diffs</code> read returns the same interval with <code>turn</code> filled in.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Plan as written.</strong> Row identity includes <code>turn</code>.</p>
+    <lf-file path="swift/Loopflow/Views/Chat/ChatTimelineProjection.swift" lines="3-7"></lf-file>
+    <p>On the join the card is a new row. The well stays open (the model remembers it), but shows "Loading patch…", reads <code>work.diff</code> again, and forgets "Show more files", "Show more lines", the fork result and an open note editor. All of that lives here:</p>
+    <lf-file path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift" lines="22-27"></lf-file>
+  </div>
+  <div slot="after">
+    <p><strong>Plan now (proposed, not yet code).</strong> One identity for both jobs.</p>
+    <pre><code>extension SessionTurnDiff: Identifiable {
+    struct ID: Hashable, Sendable {
+        let beforeOID: String?
+        let afterOID: String?
+        let recordedAt: UnixSeconds
+    }
+    var id: ID { ... }
+}
+
+enum ChatTimelineTarget: Hashable {
+    case row(ChatTimelineProjection.Row.ID)
+    case page(String)
+    case diff(SessionTurnDiff.ID)
+}
+
+// SessionChatModel
+private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
+    <p>On the join nothing visible happens. The view resolves an ID to its interval the way <code>.row(id)</code> already does through <code>timeline.indexByID</code>.</p>
+  </div>
+</lf-component>
+
+<p>Why the server makes this routine, not rare:</p>
+<lf-file path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="725-737"></lf-file>
+<p>Cost of the change over the original plan: three call sites (<code>ChatTimelineProjection.swift:151,158</code>, <code>SessionChatView.swift:442</code>) and one test pattern (<code>SessionChatTests.swift:766</code>). The name moved from <code>Capture</code> to <code>ID</code> because in Rust a <code>Capture</code> is a single snapshot, and this value names the interval between two.</p>
+
+<h2>Review targets</h2>
+<p>None existed before this pass. Recorded in <code>plan.md</code> for the built review:</p>
+<ol>
+  <li><code>ChatTimelineTarget.diff</code> carries <code>SessionTurnDiff.ID</code>; no <code>Capture</code> type in Swift. <em>Unmet (no code yet).</em></li>
+  <li>A join arriving on an open card issues no second <code>work.diff</code> read and keeps the patch on screen. <em>Unmet (no code yet).</em></li>
+  <li><code>ChatTurnDiffCard</code> holds no disclosure <code>@State</code>. <em>Unmet (no code yet).</em></li>
+</ol>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="One identity for an interval: SessionTurnDiff.ID as scroll target and disclosure key" recommendation="Fix here">
+  <p><em>This work.</em> Applied to the plan (noun inventory, Pass 1 steps 1 to 5). Reversible: the fallback is the whole value in both places.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Fold the remount check into the existing Terminal-and-back test" recommendation="Fix here">
+  <p><em>This work.</em> The plan added a second remount test beside <code>findAndFocusReturnFromInsideAnExpandedDiff</code>. Its tail is already that scenario: keep the passage assertion, then wait for <code>main.swift</code> to reappear with no press. Applied to Pass 1 step 6.</p>
+</lf-component>
+<lf-component name="decision" id="d1" title="The interval list lives in the view; the transcript and disclosure live in the model" recommendation="File Task">
+  <p><em>Separate outcome, about 40 lines plus test moves.</em> On every return to Chat the cards are missing until <code>session.turn_diffs</code> answers, after a 1 s sleep in a live Session, and an open card then reads its patch again. The document height never matches the saved one, so the exact scroll offset is never restored in a Session that shows checkout cards. Pre-existing, and disclosure survives it. It becomes this work only if Pass 1 shows the remount test racing.</p>
+  <lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="387-397"></lf-file>
+</lf-component>
+<lf-component name="decision" id="d2" title="Loaded patch stays card-local" recommendation="Drop">
+  <p><em>Note.</em> A recycled open card shows "Loading patch…" again. Same owner question as d1; decide them together.</p>
+</lf-component>
+<p>Notes, no action: two skipped intervals in the same second share an ID and the second is dropped (not expandable, no real case known); <code>willToggleDisclosure</code> and <code>disclose</code> both clear latest-follow, as for every other row; "Expand all in turn" skips checkout cards.</p>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. This is client view state and test fixtures; no wire or SQLite change. Assumptions are in <code>.lf/scratch/questions.md</code> (1 and 2 rewritten this pass).</p>

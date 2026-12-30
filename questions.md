@@ -1,22 +1,11 @@
 # Open questions — 8a225d
 
-1. **Disclosure key drops `turn`.** The brief says "keyed on SessionTurnDiff so unjoined rows
-   work". The plan stores `(beforeOID, afterOID, recordedAt)` instead of the whole value, because
-   the server re-derives `turn` on each read (`turn_snapshots.rs:729`) and a whole-value key would
-   close an open well when the join arrives. The model API still takes `SessionTurnDiff`.
-   Assumed; the fallback is `Set<SessionTurnDiff>`, a one-line change.
+1. **Disclosure key drops `turn`, and the row identity follows.** The brief says "keyed on SessionTurnDiff so unjoined rows work". The plan keys on `SessionTurnDiff.ID` (`beforeOID`, `afterOID`, `recordedAt`) because the server re-derives `turn` on every read (`turn_snapshots.rs:729`). Concept review made the same ID the scroll-target identity (`ChatTimelineTarget.diff(SessionTurnDiff.ID)`), so a join no longer rebuilds the card. Assumed; reversible. Fallback is the whole value in both places, which snaps or reloads an open well on join.
 
-2. **Loaded patch stays in the card.** A recycled open card re-reads `work.diff` and shows
-   "Loading patch…" briefly, which can shift rows while scrolling back up. Not measured. If it is
-   visible on a phone, the patch reading belongs in the model beside the disclosure.
+2. **`findAndFocusReturnFromInsideAnExpandedDiff` on remount.** Expected: the saved offset is discarded (cards are absent on first layout), the reader lands on `passage`, then the well reopens without a press. If Pass 1 instead sees the offset restore into the patch, the interval list's owner is the cause (plan `## Deferred findings` d1); do not widen timeouts.
 
-3. **Row identity on a join flip.** `ChatTimelineTarget.diff` is still the whole value, so the
-   card remounts when `turn` changes. Switching it to the capture identity would stop that but
-   changes scroll-target equality; left alone.
+3. **Diff line fill vs word fill in pixel assertions.** `ChatTurnDiffCard` renders diff lines inside `.codeWell()` on `.stage`, and `LoopflowPalette.diffLine` uses `DiffHighlight.lineOpacity` (`0.45`) for line backgrounds (opaque `palette.diffAdded`/`diffRemoved` only paints changed words on paired lines). The plan checks the composited line fills `ThemePaint(rgb: ..., opacity: DiffHighlight.lineOpacity).over(palette.codeWell.over(palette.stage))` rather than raw opaque `palette.diffAdded`/`diffRemoved`.
 
-4. **Capture framing.** The plan calls `jumpToLatest()` after opening so the well is on screen,
-   and sizes the fixture patch to one screen. Unverified until a Simulator renders it; if the
-   heading scrolls off, shorten the fixture patch rather than scripting offsets.
+4. **Capture framing on 375×844 iPhone.** A `3 files · +18 −2` patch with zero context lines is ~640 pt tall plus the skipped-snapshot row, slightly taller than the ~590 pt iPhone Chat viewport. Placing the `-2` lines in file 3 ensures both added and removed fills appear after `jumpToLatest()`. If inspecting the Simulator PNGs shows the card heading scrolled off and we want it in frame, verify in Pass 3 whether the framing looks right or adjust the patch height.
 
-5. **Does a lazy stack drop the card's state in practice?** Taken from the ship-review finding,
-   not reproduced here. The remount test covers the same loss deterministically.
+5. **Loaded patch stays card-local `@State`.** A recycled open card re-reads `work.diff` and briefly shows "Loading patch…". Kept out of scope unless Simulator/usage shows visible scroll jitter.

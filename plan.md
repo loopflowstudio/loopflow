@@ -1,150 +1,142 @@
-# Turn-diff disclosure lives in SessionChatModel
+# Move turn-diff disclosure into SessionChatModel and capture open patch well on iPhone
 
-Task 8a225d. Indivisible change, one PR, `mobile` flow (shared chat view plus an iPhone capture).
+Task `8a225d` — follow-up from `87013d` (PR #2465) ship-review f1. One coherent PR; touches shared Chat (`swift/Loopflow/Views/Chat/`), macOS tests (`swift/LoopflowTests/`), iPhone tests (`swift/LoopflowiOSTests/`), and `.lf/qa/iphone-simulator.md`.
 
-## Problem
+## Outcome & demo
 
-A checkout-changes card in Chat opens a patch well. Whether it is open is `@State` inside
-`ChatTurnDiffCard` (`swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift:22`). Every other chat row
-keeps that fact in `SessionChatModel`. Consequences today:
+Opening a checkout-changes card in Chat stores its disclosure state in `SessionChatModel` (matching every other expandable chat row), so scrolling past a `LazyVStack` recycle, switching panels/views on the same model, or receiving a delayed transcript join (`turn: nil → key`) keeps the patch well open. One identity, `SessionTurnDiff.ID`, names an interval both as a scroll target and as a disclosure key, so a join neither rebuilds the card nor reloads its patch. Opening or closing a card also routes through `SessionChatModel.disclose`, bumping `disclosureRevision` and leaving latest-follow off. On iPhone, `testChatShowsCheckoutSnapshots` expands the card via `SessionChatModel`, receives a real patch from `HeldServer`, and captures deterministic screenshots of both the collapsed card and the open patch well in Loopflow Light, Loopflow Dark, and Terracotta.
 
-- A hosted iPhone test has no way to open the well, so no Simulator capture shows a patch.
-- When the lazy stack drops the card, or the chat view is rebuilt, the well snaps shut.
-- Opening the well skips `disclose`, so it never bumps `disclosureRevision` like other rows.
-
-## Desired experience
-
-Open a patch, scroll away or switch panels, come back: it is still open. Nothing else about the
-card changes — same heading, chevron, well, buttons.
-
-## Observations
-
-- `SessionTurnDiff.turn` is re-derived on every read (`turn_snapshots.rs:729`, `turn_keys`). It
-  flips `nil → key` when the transcript catches up, and `key → nil` when a second turn overlaps.
-  The view re-reads one second after each turn change. Every other field comes from immutable
-  capture refs.
-- So the whole value is not a stable identity. Keyed on it, a well opened on an unjoined card
-  closes the moment the join arrives — the bug this Task removes, by another door.
-- The model never sees the diff list; it is view state (`SessionChatView.turnDiffReading`).
-- `HeldServer` answers `work.diff` only for `path == changedPath`. The card reads with
-  `path: null, base: before_oid, head: after_oid`, so on iPhone fixtures the read is `notFound`.
-- `testChatShowsCheckoutSnapshots` calls `stream.loadTurnDiffs()` a second time only to learn
-  which intervals the server holds.
-
-## Data structure
-
-One identity for "this capture interval", without the join. In `ChatTimelineProjection.swift`
-(view side; the contract file stays a pure wire mirror):
-
-```swift
-extension SessionTurnDiff {
-    struct Capture: Hashable { let beforeOID: String?; let afterOID: String?; let recordedAt: UnixSeconds }
-    var capture: Capture { .init(beforeOID: beforeOID, afterOID: afterOID, recordedAt: recordedAt) }
-}
-```
-
-`recordedAt` stays in: the OIDs are trees, so edit → revert → same edit repeats a pair.
-
-In `SessionChatModel`, beside `expandedKeys`:
-
-```swift
-private var expandedDiffs: Set<SessionTurnDiff.Capture> = []
-func isExpanded(_ diff: SessionTurnDiff) -> Bool
-func toggleExpanded(_ diff: SessionTurnDiff)   // through disclose { }
-```
-
-No presence guard and no pruning. The model has no diff list to check against, the set grows only
-by taps, and a stale entry matches nothing. The API takes the whole `SessionTurnDiff`, as the
-brief asks; only the stored key drops the join.
-
-`ChatTimelineTarget.diff(SessionTurnDiff)` keeps whole-value identity. A join flip still remounts
-the card and re-reads the patch, but it comes back open.
-
-## Key changes
-
-- `ChatTurnDiffCard`: drop `@State expanded`; take `let model: SessionChatModel` (as
-  `ChatTimelineRowView` does, so the read is scoped to the card body). Button runs
-  `willToggleDisclosure(expanded)` then `model.toggleExpanded(interval)`. `.task(id: expanded)`
-  stays, so a remounted open card reloads its patch.
-- `SessionChatView.timeline`: pass `model`.
-- Patch, `fileLimit`, fork outcome stay card `@State`.
-
-## Tests
-
-macOS (`swift/LoopflowTests`):
-
-- `SessionChatModelTests`: toggle an unjoined interval → expanded, `isFollowingLatest == false`,
-  `disclosureRevision` changed. The same capture with a `turn` filled in is still expanded. A
-  different `recordedAt` is not. Toggle again → closed.
-- `SessionChatViewTests`: open the patch, drop `window.contentView`, host a new `SessionChatView`
-  on the same model → `main.swift` appears with no press. This is what a lazy-stack recycle does,
-  made deterministic. Fails on `main`.
-- `ChatTurnDiffTests.expandedTurnFlagsOnlyTruncatedPatches`: pass `SessionChatModel()`.
-- `findAndFocusReturnFromInsideAnExpandedDiff` is the riskiest existing test: opening now bumps
-  `disclosureRevision`, which feeds the scroll-offset transaction. Run it first.
-
-iPhone (`swift/LoopflowiOSTests`):
-
-- `HeldServer.showTurnDiffs(joining:)` returns the decoded `[SessionTurnDiff]`
-  (`@discardableResult`).
-- `HeldServer` answers `work.diff` with a null `path`: three files, 18 added, 2 removed lines, to
-  agree with the fixture heading `3 files · +18 −2`; short lines, sized to fit one 375×844
-  screen. Records `patchReads`.
-- `testChatShowsCheckoutSnapshots`, per theme: use the returned diffs (second `loadTurnDiffs()`
-  gone); keep the summary assertion; capture `chat-checkout-snapshots-<theme>` collapsed via
-  `capture(window, name:)`; `stream.model.toggleExpanded(diffs[0])`; wait for one `patchReads`
-  entry whose `base`/`head` are the interval's OIDs; `stream.model.jumpToLatest()` so the well is
-  on screen; capture `chat-checkout-patch-<theme>` with `capturePixels` and assert the theme's
-  `diffAdded` and `diffRemoved` fills are in the image.
-- `checkColor` moves from `MachineThemeTests` into `SimulatorCapture.swift`; `capturePixels`
-  gains a `width` parameter.
-- `.lf/qa/iphone-simulator.md`: determinism expectation `0 of 3` → `0 of 6`; one line on the
-  null-path `work.diff` answer. File is at 147 of 150 lines — trim to fit.
-
-## Delete — do not maintain
-
-- `@State private var expanded` in `ChatTurnDiffCard`.
-- The in-test `stream.loadTurnDiffs()` at `SessionChatTests.swift:763`.
-- `MachineThemeTests`' private `checkColor` (moved, not copied).
-
-Must survive: `willToggleDisclosure` (it sets `collapseRevision`, view state), the
-`ChatTurnDiffCard.summary` text, AX value "Expanded"/"Collapsed", and `press:`-driven Desktop
-snapshot scenes.
-
-## Slices
-
-1. Model identity + API + model test.
-2. Card and view wiring; run `findAndFocusReturnFromInsideAnExpandedDiff`, add the remount test.
-3. `HeldServer` patch answer, iPhone test, captures in three themes.
-4. Playbook edit; inspect all six PNGs.
-
-## Verify
+**Headless acceptance check (demo):**
 
 ```sh
-uv run python scripts/test.py --list
-uv run python scripts/test_ios.py --screenshots \
-  -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
+# 1. macOS model + view + remount + Desktop design/snapshot checks
+swift test --package-path swift --filter 'SessionChatModelTests|SessionChatViewTests|ChatTurnDiffTests'
+scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'
+uv run python scripts/loopflow-dev.py screenshots
+
+# 2. iPhone Simulator captures (6 PNGs: 3 collapsed + 3 expanded) + byte-exact determinism
+( set -e; runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
+  uv run python scripts/test_ios.py --action build-for-testing
+  for d in a b; do
+    uv run python scripts/test_ios.py --action test-without-building --screenshots \
+      --output "$runs/$d" -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
+  done
+  uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b" )
+
+# 3. Repo rules (including .lf/qa/iphone-simulator.md <= 150 lines)
+uv run python scripts/check_repo_rules.py
 ```
 
-Expect six PNGs in `.lf/scratch/screenshots/`: three collapsed, byte-identical to `main`
-(`scripts/diff_screenshots.py` against a base run), and three with heading, chevron down, and a
-code well showing added and removed lines. Then the playbook's two-run determinism check:
-`0 of 6 differ`. macOS: the focused Swift suites for `SessionChatModelTests`,
-`SessionChatViewTests`, `ChatTurnDiffTests`.
+Expect `0 of 6 differ` on the iPhone determinism run, `chat-checkout-snapshots-<theme>.png` unchanged against `main`, and `chat-checkout-patch-<theme>.png` showing the open code well with added and removed diff fills in all three themes.
+
+## Noun inventory
+
+| Noun | Status | Rationale |
+|---|---|---|
+| `ChatTurnDiffCard.expanded` (`@State`) | **deleted** | Duplicated disclosure ownership inside a recyclable view; caused scroll/remount collapse and blocked hosted tests. |
+| `SessionTurnDiff.ID` (`Identifiable`) | **new, the only identity** | `(beforeOID, afterOID, recordedAt)`, declared as an `Identifiable` extension in `ChatTimelineProjection.swift`. The server re-derives `turn` on every read (`turn_snapshots.rs:729`); every other field is fixed by the two snapshot trees. Named `ID`, not `Capture`: in Rust a `Capture` is one snapshot and this value names the `Interval` between two. |
+| `ChatTimelineTarget.diff(SessionTurnDiff)` | **collapsed into `.diff(SessionTurnDiff.ID)`** | The whole value as `ForEach` identity made a join (`turn: nil → key`) a new row: the card was torn down, losing `patch`, `fileLimit`, `rowLimit`, fork outcome and an open note editor. Mirrors `.row(Row.ID)` + `indexByID`: the view looks the interval up by ID. `placing`'s `seen` set dedups on the same ID. |
+| `SessionChatModel.expandedDiffs: Set<SessionTurnDiff.ID>` + `isExpanded(_: SessionTurnDiff.ID)` + `toggleExpanded(_: SessionTurnDiff.ID)` | **survives** | Mirrors `expandedKeys` / `isExpanded(_: ChatItemKey)` for intervals that may have no `ChatItemKey` (unjoined rows). Toggles via `disclose { }`. |
+| `ChatTurnDiffCard.model` (`SessionChatModel`) | **survives** | Passes the host-owned `@Observable` model into the card (matching `ChatTimelineRowView`), keeping observation scoped to the card body rather than re-evaluating `SessionChatView.timeline`. |
+| `ChatTurnDiffCard.willToggleDisclosure` | **survives** | View-only callback setting `SessionChatView.collapseRevision` so collapsing a card at the bottom can resume following latest. |
+| `SessionChatView.turnDiffReading` | **survives** | View-owned async snapshot list; `expandedDiffs` needs no pruning or presence guard, so disclosure does not require moving it. A remount still re-reads the list (see `## Deferred findings` d1). |
+| `ChatTurnDiffCard.patch`, `fileLimit`, `forking`, `forked`, `forkFailure` | **survives** | Transient card-local fetch/UI state; `.task(id: expanded)` reloads the patch cleanly when an open card remounts. |
+| `HeldServer.showTurnDiffs(joining:)` return value | **collapsed** | Returns the already-constructed `[SessionTurnDiff]` (`@discardableResult`), eliminating the duplicate `stream.loadTurnDiffs()` round trip in `testChatShowsCheckoutSnapshots`. |
+| `HeldServer.patchReads` + null-path `work.diff` branch | **survives** | Records and serves `work.diff(path: nil, base:, head:)` requests in iOS fixture tests; existing `path == Self.changedPath` branch stays separate for single-file Changes sheet tests. |
+| `XCTestCase.checkColor(_:fill:theme:)` (in `SimulatorCapture.swift`) | **collapsed** | Moved out of `MachineThemeTests` so both `MachineThemeTests` and `SessionChatTests` share one pixel assertion helper; `capturePixels` adds a `width: CGFloat = 390` parameter. |
+
+Migration-only pieces: none (pure client UI state + test harness; zero wire/SQLite changes).
+
+## Source of truth & affected surfaces
+
+- **Canonical disclosure state:** `SessionChatModel.expandedDiffs: Set<SessionTurnDiff.ID>` (`swift/Loopflow/Views/Chat/SessionChatModel.swift`), keyed by `SessionTurnDiff.id` (`beforeOID`, `afterOID`, `recordedAt`) defined in `swift/Loopflow/Views/Chat/ChatTimelineProjection.swift` (keeping `swift/Loopflow/Models/Contract/SessionTurnDiff.swift` a pure wire mirror).
+- **Server join behavior (verified):** `rust/loopflow-execution/src/git/turn_snapshots.rs:612,729` recomputes `SessionTurnDiff.turn` on every `session.turn_diffs` read; it flips `nil → key` once transcript capture catches up and `key → nil` if two turns overlap. `before_oid`, `after_oid`, and `recorded_at` come from immutable snapshot refs. `recordedAt` stays in the key because tree OIDs can repeat across edit → revert → re-edit.
+- **Row identity:** `ChatTimelineTarget.diff(SessionTurnDiff.ID)` — the same ID. `SessionChatView.timeline` builds `[SessionTurnDiff.ID: SessionTurnDiff]` from `turnDiffs` beside `scrollTargets` and resolves the interval per target, as `.row(id)` does through `timeline.indexByID`.
+- **Consumers:**
+  - `ChatTurnDiffCard` (`swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift`): computes `expanded` from `model.isExpanded(interval.id)`; button runs `willToggleDisclosure(expanded)` then `model.toggleExpanded(interval.id)`. `.task(id: expanded)` triggers `load()` both on user toggle and on remount when already open (and on programmatic `model.toggleExpanded(_:)` in tests).
+  - `SessionChatView.timeline` (`swift/Loopflow/Views/Chat/SessionChatView.swift:443`): resolves `.diff(id)` to its interval and passes `model: model` to `ChatTurnDiffCard`. Shared by Desktop (`WorkSessionDeckView`) and Mobile (`SessionChatContainerView`).
+  - `ChatTurnDiffTests` (`swift/LoopflowTests/ChatTurnDiffTests.swift:56`): passes `model: SessionChatModel()`.
+  - `OffscreenSnapshotHarnessTests` (`swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1236`): continues pressing `ChatTurnDiffCard.summary(interval)` to open `.pinnedDiff`; no change needed.
+  - `SessionChatTests.testChatShowsCheckoutSnapshots` (`swift/LoopflowiOSTests/SessionChatTests.swift:747`): consumes returned diffs from `HeldServer.showTurnDiffs(joining:)`, captures collapsed state, toggles `diffs[0].id` open, resolves `.diff(id)` targets back to intervals for the summary assertion, waits for `patchReads`, calls `jumpToLatest()`, captures expanded state with `capturePixels`, and asserts both rendered diff line fills.
+- **Absent / error states:**
+  - Unjoined interval (`turn == nil`): the ID is valid; disclosure, loaded patch and card-local state all survive a subsequent join because the row keeps its identity.
+  - Skipped interval (`missedReason != nil`) or missing `read`/`beforeOID`/`afterOID`: card renders non-interactive heading only, same as today.
+  - Stale ID (interval disappears from `turnDiffs`): harmlessly matches nothing; no pruning required because the set only grows on explicit taps.
+  - Failed `work.diff` read on an open card: `patch.failure` renders error + `Retry patch` inside the open well, unchanged.
+
+## Boundaries & security
+
+- **Latency & scale:** `expandedDiffs` grows by one entry per user toggle per Session (`O(1)` lookup); `SessionTurnDiff.ID` is three small fields. Remounting an open card triggers one `work.diff` RPC and one off-main `ReviewDiff.parse`.
+- **Scroll & viewport restoration (key risk):**
+  1. `toggleExpanded(_:SessionTurnDiff)` now runs inside `disclose { }`, updating `disclosureRevision`. `SessionChatView`'s `.transaction` disables SwiftUI's automatic scroll offset adjustment when `!model.isFollowingLatest && disclosureBeforePaging != model.disclosureRevision`.
+  2. In `SessionChatViewTests.findAndFocusReturnFromInsideAnExpandedDiff` (`swift/LoopflowTests/SessionChatViewTests.swift:173-242`), switching to Terminal and back remounts `SessionChatView` on the same `model`. Previously the patch collapsed on remount so `takeChatOffset()` saw a smaller `contentSize` and fell back to `passage`. Now the card stays expanded and reloads asynchronously (`readTurnDiffs` + `readPatch` + `Task.detached { ReviewDiff.parse }`); the saved offset is taken once, when `visible.targets` first reports, and the patch needs two further render passes to load, so the expected result is still the `passage` fallback, followed by the well reopening on its own. The same test asserts both; if the offset ever restores into the patch instead, that is d1, not a test to loosen.
+- **Color math on iPhone (verified):** Inside `ChatTurnDiffCard`, diff rows render inside `.codeWell()` over `.stage` (`WorkPanelsView` sets `.ground(.stage)`). `LoopflowPalette.diffLine` paints line backgrounds at `DiffHighlight.lineOpacity` (`0.45`) over the well (`palette.codeWell.over(palette.stage)`), while opaque `palette.diffAdded`/`diffRemoved` only appears on word-level diffs inside paired lines. `testChatShowsCheckoutSnapshots` must assert the composited line fills `ThemePaint(rgb: palette.diffAdded, opacity: DiffHighlight.lineOpacity).over(well)` and `ThemePaint(rgb: palette.diffRemoved, opacity: DiffHighlight.lineOpacity).over(well)` so the check is exact across all three themes and proves the well compositing.
+- **iPhone capture framing:** `session_turn_diffs_answer.json` reports `3 files · +18 −2`. The null-path `work.diff` fixture in `HeldServer` should match `3 files · +18 −2` with zero context lines and short lines (≤ 32 chars so nothing wraps at 375 pt), placing the `-2` removed lines in the third file (paired with `+` lines) so both added and removed fills remain in the bottom viewport after `jumpToLatest()`.
+- **Playbook budget:** `scripts/check_repo_rules.py` enforces `QA_MD_MAX_LINES = 150`. `.lf/qa/iphone-simulator.md` is at 147 lines; trim tightly when updating `0 of 3` → `0 of 6` and noting the null-path `work.diff` answer.
+- **Security review:** Not required — no auth, secrets, outbound data, permissions, or untrusted wire parsing changes.
+
+## What goes
+
+**Deleted in this change:**
+- `@State private var expanded = false` in `swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift`.
+- Duplicate `let diffs = try await stream.loadTurnDiffs()` in `swift/LoopflowiOSTests/SessionChatTests.swift:763`.
+- Private `checkColor(_:fill:theme:)` in `swift/LoopflowiOSTests/MachineThemeTests.swift:390` (moved to `SimulatorCapture.swift`, not copied).
+
+**Not in this change:**
+- Caching the loaded `TaskDiffSnapshot`/`ReviewDiff` inside `SessionChatModel` across remounts (a recycled open card re-reads `work.diff`).
+- Scrolling a newly expanded well into view when opened below the fold (matches all other chat disclosures).
+- Including joined diffs in `toggleFocusedTurnDisclosures` ("Expand all in turn").
+- Moving the interval list (`turnDiffReading`) into `SessionChatModel` (d1).
+
+## Passes
+
+### Pass 1 — One interval identity, model disclosure, card wiring, macOS risk check (can prove the plan wrong)
+1. In `swift/Loopflow/Views/Chat/ChatTimelineProjection.swift`: add `extension SessionTurnDiff: Identifiable` with `struct ID: Hashable, Sendable { beforeOID, afterOID, recordedAt }`; change `ChatTimelineTarget.diff` to carry `SessionTurnDiff.ID`; `scrollTargets` appends `.diff(diff.id)`; `placing` dedups with `Set<SessionTurnDiff.ID>`.
+2. Add `expandedDiffs: Set<SessionTurnDiff.ID>`, `isExpanded(_ id: SessionTurnDiff.ID) -> Bool`, and `toggleExpanded(_ id: SessionTurnDiff.ID)` (via `disclose { }`) in `swift/Loopflow/Views/Chat/SessionChatModel.swift`.
+3. In `SessionChatView.timeline`, build the ID → interval lookup from `turnDiffs` and resolve `case .diff(let id)`. Update `ChatTurnDiffCard` to take `let model: SessionChatModel`, drop `@State expanded`, read `model.isExpanded(interval.id)`, and call `willToggleDisclosure(expanded); model.toggleExpanded(interval.id)`. Pass `SessionChatModel()` in `ChatTurnDiffTests.expandedTurnFlagsOnlyTruncatedPatches`.
+4. Unit tests in `SessionChatModelTests`: toggling an unjoined diff's ID marks it expanded, clears `isFollowingLatest`, and bumps `disclosureRevision`; the same interval with `turn` populated has an equal ID and stays expanded; a different `recordedAt` is not expanded; toggling again collapses it. One projection test: `scrollTargets` for an interval before and after its join yields the same `.diff` target.
+5. View test for the join (`SessionChatViewTests`): open the card with `readTurnDiffs` answering the unjoined interval, let a refresh answer the joined one, and assert `main.swift` stays on screen with exactly one `readPatch` call.
+6. Run `SessionChatViewTests.findAndFocusReturnFromInsideAnExpandedDiff` right away. Its tail keeps the `passage` assertion (reworded: the patch no longer collapses) and then waits for `main.swift` to reappear in `restored` with no press. That tail is the remount check; no separate remount test.
+
+### Pass 2 — iPhone `HeldServer` patch response + Simulator capture + pixel assertions
+1. Move `checkColor(_:fill:theme:)` from `MachineThemeTests.swift` into `SimulatorCapture.swift` and add `width: CGFloat = 390` to `capturePixels(_:name:width:interact:)`.
+2. Update `HeldServer` (`swift/LoopflowiOSTests/WorkFeedTests.swift`):
+   - Make `showTurnDiffs(joining:)` `@discardableResult` returning `[SessionTurnDiff]`.
+   - Add `private(set) var patchReads: [JSONValue] = []` and handle `kind == "work.diff"` with `operation?["path"] is NSNull`, returning a 3-file `+18 −2` short-line patch (with `-2` in file 3) and echoing `base_commit`/`head_commit`.
+3. Update `SessionChatTests.testChatShowsCheckoutSnapshots` (`swift/LoopflowiOSTests/SessionChatTests.swift`):
+   - Use the `[SessionTurnDiff]` returned by `showTurnDiffs(joining: turn)` (removing the second `loadTurnDiffs()` call).
+   - Capture `chat-checkout-snapshots-<theme>` collapsed via `capture(window, name:)`.
+   - Call `stream.model.toggleExpanded(diffs[0].id)`, wait via `Self.until` for `patchReads` matching `diffs[0].beforeOID` and `diffs[0].afterOID`, then call `stream.model.jumpToLatest()`.
+   - Capture `chat-checkout-patch-<theme>` via `capturePixels(..., width: 375)` and assert both composited `diffAdded` and `diffRemoved` line fills over `codeWell.over(stage)` in all three themes.
+
+### Pass 3 — Playbook, design discipline, and visual verification
+1. Verify `.lf/qa/iphone-simulator.md` (already updated in `write-docs` for `0 of 6 differ` and null-path `work.diff` / `patchReads`) stays accurate to the implemented test and passes `uv run python scripts/check_repo_rules.py`.
+2. Run macOS `DesignDisciplineTests|DesignRatchetTests` and `uv run python scripts/loopflow-dev.py screenshots`; verify turn-diff Desktop scene is unchanged against `main`.
+3. Run the iPhone Simulator two-directory determinism check (`0 of 6 differ`) and inspect all six rendered PNGs (`chat-checkout-snapshots-*` and `chat-checkout-patch-*` across Loopflow Light, Loopflow Dark, Terracotta) directly.
+
+## Edited docs
+
+- `.lf/qa/iphone-simulator.md` — updated `testChatShowsCheckoutSnapshots` determinism expectation (`0 of 3` → `0 of 6`, collapsed + open patch across Light, Dark, and Terracotta) and documented `HeldServer`'s `showTurnDiffs(joining:)` return value and null-path `work.diff` / `patchReads` fixture behavior. (No end-user product docs needed changes; `docs/surfaces.md` already covers per-turn checkout diff cards.)
 
 ## Visual Intent
 
-- **Chrome budget.** No chrome added, folded, or removed. Card, header, and composer unchanged.
-- **Hierarchy.** Unchanged: meta-weight heading with chevron; the well recedes (closed) by
-  default; file path is the heading inside the well.
-- **Surfaces and themes.** Reuses `codeWell()`, `LoopflowButtonStyle`, `InlineCallout`,
-  `palette.diffLine`. No new colour; green stays diff-added only.
-- **Visual verification.** Simulator captures above in Loopflow Light, Loopflow Dark, Terracotta,
-  each PNG opened and inspected. Desktop: `uv run python scripts/loopflow-dev.py screenshots`,
-  turn-diff scene unchanged against `main`.
+- **Chrome budget.** Zero chrome added, folded, or removed. `WindowHeader`, `PaneHeader`, `Composer`, and `ChatTurnDiffCard` controls are unchanged.
+- **Hierarchy.** Unchanged: meta-weight `Checkout changes observed between snapshots · …` heading with leading chevron; patch well collapses/recedes by default; inside the open well, file paths (`Typography.textStrong`) lead monospace diff rows (`Typography.mono`).
+- **Surfaces and themes.** Reuses existing `LoopflowDesign` primitives (`codeWell()`, `LoopflowButtonStyle`, `InlineCallout`, `palette.diffLine`). Single stage level; no new colors; diff fills remain scoped to added/removed lines across all 24 bundled themes.
+- **Visual verification.** Inspect all six iPhone Simulator PNGs (`chat-checkout-snapshots-*` and `chat-checkout-patch-*`) in Loopflow Light, Loopflow Dark, and Terracotta (verifying `0 of 6 differ` determinism and unchanged collapsed baselines), plus Desktop screenshots (`uv run python scripts/loopflow-dev.py screenshots`) confirming the turn-diff scene is unchanged.
 
-## Not in this change
+## Review targets
 
-- Keeping the loaded patch across a remount (re-read costs one `work.diff` and a brief spinner).
-- Scrolling a well that opens below the fold into view; other disclosures keep the viewport too.
-- "Expand all in turn" including joined diffs.
+Concept review of the plan (pass 1, before code). Checkable once Pass 1 lands:
+
+- `grep -n "SessionTurnDiff" swift/Loopflow/Views/Chat/ChatTimelineProjection.swift` shows `case diff(SessionTurnDiff.ID)`; no `Capture` type exists in Swift.
+- A join arriving on an open card issues no second `work.diff` read and keeps `main.swift` on screen (Pass 1 step 5).
+- `ChatTurnDiffCard` holds no disclosure `@State`; `SessionChatModel.expandedDiffs` is the only store.
+
+## Deferred findings
+
+- **d1 — The interval list has a different owner than the transcript and the disclosure state.** `SessionChatView.turnDiffReading` is view `@State`; `SessionChatModel` owns the transcript and, after this change, which intervals are open. On every remount (Terminal and back, panel switch) the cards are absent until `session.turn_diffs` answers, with a 1 s sleep first in a live Session (`SessionChatView.swift:391`), then an open card re-reads `work.diff`. The document height therefore never equals the saved one, so `takeChatOffset()` cannot restore an exact offset in any Session that shows checkout cards. Pre-existing; disclosure survives it. Moving the reading into `SessionChatModel` (refresh task stays in the view) is about 40 lines plus test moves. Separate outcome unless Pass 1 step 6 shows the race is real.
+- **d2 — Loaded patch stays card-local.** A recycled open card shows "Loading patch…" again. Follows d1; same owner question.
+- **d3 (note) — Two skipped intervals recorded in the same second share an ID** (`nil`, `nil`, `recordedAt`); `placing` keeps the first. They are not expandable, and no real case is known.
+- **d4 (note) — `willToggleDisclosure` and `disclose` both clear latest-follow.** Same double write as every other chat row; leave it with them.
+- **d5 (note) — "Expand all in turn" skips checkout cards.** Unchanged; ask only if someone misses it.

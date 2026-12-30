@@ -537,7 +537,9 @@ workflow alongside it.
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
     routing costs. Use the header bell to **Attend** or unattend Work, or manage
-    [memory](work.md#memory). A local unbound Session offers **Bind to Work…**.
+    [memory](work.md#memory). On a Session, **Brief** also shows its reported
+    Workspace; click the branch to open it. A local unbound Session offers
+    **Bind to Work…**.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
@@ -554,9 +556,10 @@ workflow alongside it.
     and clear if the lines were rewritten or their new location is ambiguous.
     Changed words stay highlighted, and long lines scroll horizontally and copy
     in full. The grey cursor marks your place across **Whole file** and **Back
-    to diff**. Choose a Machine for Work on several Machines. Changes needs a
-    bound Work and cannot distinguish two of its active Workspaces on the same
-    Machine.
+    to diff**. Choose a Machine for Work on several Machines; from a Workspace
+    or Session, Changes defaults to its Machine when the Work has a checkout
+    there. Changes needs a bound Work and cannot distinguish two of its active
+    Workspaces on the same Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags

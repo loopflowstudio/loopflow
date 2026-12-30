@@ -414,7 +414,7 @@ struct WorkDesktopTests {
             await fixture.beforeSteerReply {
                 #expect(composer.busy)
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
-                throw ServerError(code: failure, message: "Unknown outcome", data: .null)
+                throw ServerError(code: failure, failure: .sentence("Unknown outcome"), data: .null)
             }
             await composer.submit(to: workWindow, target: target, delivery: .afterTurn)
             #expect(!composer.busy && composer.draftTarget == target)
@@ -442,7 +442,7 @@ struct WorkDesktopTests {
             composer.edit("Check again", to: target)
             await fixture.beforeSteerReply {
                 composer.edit(replacement, to: target)
-                throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
+                throw ServerError(code: "outcome_unknown", failure: .sentence("Lost reply"), data: .null)
             }
             await composer.submit(to: workWindow, target: target)
             #expect(composer.draft == replacement && composer.draftTarget == target)
@@ -518,7 +518,7 @@ struct WorkDesktopTests {
             let options = try strip.inspect().find(ViewType.Menu.self)
             _ = try options.find(text: "Sized by desktop-view-8 · 1 view")
             #expect(throws: (any Error).self) { try strip.inspect().find(text: "Available") }
-            let transient = ServerError(code: "unavailable", message: "Attachment is temporarily unavailable", data: .null)
+            let transient = ServerError(code: "unavailable", failure: .sentence("Attachment is temporarily unavailable"), data: .null)
             await fixture.failAttachments([transient])
             let attachment = try #require(try await workWindow.store.attachment(for: address))
             #expect(attachment.argv.first == "/bin/sh")
@@ -1070,7 +1070,7 @@ struct WorkDesktopTests {
             // A native startup failure leaves a cached attachment behind.
             let address = try #require(window.deck.existingPanes(for: page.selection)?.focused)
             _ = try #require(try await window.deck.attachment(for: address, from: window.store))
-            await transport.failAttachments([ServerError(code: "internal", message: second, data: .null)])
+            await transport.failAttachments([ServerError(code: "internal", failure: .machine(second), data: .null)])
             try await host.pressAX("Reattach")
             try await host.expectMachineError(second)
             #expect(host.axElement(first) == nil)
@@ -1240,7 +1240,7 @@ func failedSessionTerminal(_ window: WorkWindow, _ transport: WorkFixtureTranspo
     let selection = ViewAddress.Place.session(machineId: studio, id: address.id)
     window.navigate(to: .init(place: selection))
     window.deck.setMode(.tui, for: address, model: nil)
-    await transport.failAttachments([ServerError(code: "internal", message: message, data: .null)])
+    await transport.failAttachments([ServerError(code: "internal", failure: .machine(message), data: .null)])
     return WorkPage(window: window, selection: selection)
 }
 

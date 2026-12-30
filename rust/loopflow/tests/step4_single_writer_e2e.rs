@@ -165,7 +165,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         "{second_admission:?}"
     );
     assert!(
-        second_admission.message.contains(&run_id),
+        second_admission.to_string().contains(&run_id),
         "the refusal names the active Run: {second_admission:?}"
     );
     let reply_by = |generation, value: &str, session: Option<LfSessionId>| {
@@ -1570,7 +1570,7 @@ exec {lf} server connect
     let refusal = |error: anyhow::Error, code| {
         let error = error.downcast::<Error>().unwrap();
         assert_eq!(error.code, code, "{error:?}");
-        error.message
+        error.to_string()
     };
     assert_eq!(
         direct.welcome().machine.as_ref().unwrap()["id"],

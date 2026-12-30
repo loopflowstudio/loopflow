@@ -199,11 +199,14 @@ mod tests {
         // Padding can make an oversized decoded body the same encoded length as a valid body.
         assert_eq!(upload(&bytes[..MAX_BYTES + 1]).0.len(), MAX_BASE64_BYTES);
         assert_eq!(
-            save(upload(&bytes[..MAX_BYTES + 1])).unwrap_err().message,
+            save(upload(&bytes[..MAX_BYTES + 1]))
+                .unwrap_err()
+                .sentence
+                .unwrap(),
             "Images can be up to 20 MiB."
         );
         assert_eq!(
-            save(upload(&bytes)).unwrap_err().message,
+            save(upload(&bytes)).unwrap_err().sentence.unwrap(),
             "Images can be up to 20 MiB."
         );
     }

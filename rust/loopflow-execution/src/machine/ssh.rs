@@ -230,16 +230,12 @@ impl Pipe {
         let said = String::from_utf8_lossy(&said);
         let said = said.trim();
         let name = self.machine.configured_label();
-        let destination = |reason: String| match said {
-            "" => reason,
-            said => format!("{reason}; the destination said: {said}"),
-        };
         let message = match status.map(|status| status.code()) {
-            // Clap's usage error: this `lf` has no `server connect`.
+            // Clap's usage error: this lf has no server connect.
             Ok(Some(2)) => {
                 let refusal = Error::new(
                     ErrorCode::Incompatible,
-                    "lf does not support `server connect`",
+                    "lf does not support server connect",
                 );
                 return crate::runtime::block_on(super::client::incompatible_on(
                     &self.machine,
@@ -248,36 +244,51 @@ impl Pipe {
                 ))
                 .into();
             }
-            // SSH's own failure: no `lf` ran, and what SSH said names the check.
-            Ok(Some(255) | None) => {
-                super::connection::transport_failure(&self.machine.route, said).to_string()
-            }
-            Ok(Some(0)) => destination(format!(
+            // SSH's own failure: no lf ran, and what SSH said names the check.
+            Ok(Some(255) | None) => super::connection::connection_guidance(
+                &self.machine.route,
+                super::connection::transport_failure_kind(said),
+            ),
+            Ok(Some(0)) => format!(
                 "{} closed the connection before answering",
                 name.unwrap_or("Machine")
-            )),
-            // The destination's `lf` ran and failed, most often starting its server.
+            ),
             Ok(Some(code)) => {
                 let reason = format!("exited with status {code} before answering");
                 match name {
                     Some(name) => format!(
-                        "{}; check `{}`",
-                        destination(format!("lf --machine {name} {reason}")),
+                        "lf --machine {name} {reason}. Check {}.",
                         super::connection::status_command(name)
                     ),
-                    None => destination(format!("remote lf {reason}")),
+                    None => format!("remote lf {reason}"),
                 }
             }
-            Err(error) => destination(match name {
-                Some(name) => format!("ssh to {name} did not exit: {error}"),
-                None => format!("ssh did not exit: {error}"),
-            }),
+            Err(error) => {
+                let sentence = match name {
+                    Some(name) => format!("ssh to {name} did not exit"),
+                    None => "ssh did not exit".into(),
+                };
+                let detail = if said.is_empty() {
+                    error.to_string()
+                } else {
+                    format!("{error}\n{said}")
+                };
+                return Error::new(code, sentence)
+                    .because(detail)
+                    .with(super::client::machine_error_data(&self.machine))
+                    .into();
+            }
         };
-        match code {
-            ErrorCode::OutcomeUnknown => Error::outcome_unknown(&anyhow::anyhow!(message)),
-            code => Error::new(code, message),
+        let mut failure = Error::new(code, message);
+        if !said.is_empty() {
+            failure = failure.because(said);
         }
-        .into()
+        if code == ErrorCode::OutcomeUnknown {
+            failure = Error::outcome_unknown(&failure.into());
+        }
+        failure
+            .with(super::client::machine_error_data(&self.machine))
+            .into()
     }
 
     fn exit_status(&mut self, until: Option<Instant>) -> std::io::Result<std::process::ExitStatus> {

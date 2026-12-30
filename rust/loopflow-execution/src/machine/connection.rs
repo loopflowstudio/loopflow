@@ -24,34 +24,32 @@ pub struct ConnectionFailure {
     message: String,
 }
 
-pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) -> anyhow::Error {
+pub(super) fn connection_guidance(target: &str, kind: FailureKind) -> String {
     let ssh = format!("ssh -o ControlPath=none -- {}", sh_quote(target));
     let guidance = match kind {
-        FailureKind::NeedsSignIn => format!("needs-sign-in: run `{ssh}` to set up SSH key access, then retry"),
-        FailureKind::HostKeyUnknown => format!("host-key unknown: run `{ssh}` and verify the host fingerprint before accepting it"),
-        FailureKind::HostKeyChanged => format!("host-key changed: run `{ssh}` to inspect the conflict; verify the new fingerprint with the machine owner before repairing the known_hosts entry SSH identifies"),
-        FailureKind::Unreachable => format!("unreachable: run `{ssh}` to check the address, network and SSH service"),
-        FailureKind::MissingLf => format!("no lf on the remote: run `{}`", install_command(target)),
+        FailureKind::NeedsSignIn => format!("needs-sign-in: run {ssh} to set up SSH key access, then retry"),
+        FailureKind::HostKeyUnknown => format!("host-key unknown: run {ssh} and verify the host fingerprint before accepting it"),
+        FailureKind::HostKeyChanged => format!("host-key changed: run {ssh} to inspect the conflict; verify the new fingerprint with the machine owner before repairing the known_hosts entry SSH identifies"),
+        FailureKind::Unreachable => format!("unreachable: run {ssh} to check the address, network and SSH service"),
+        FailureKind::MissingLf => format!("no lf on the remote: run {}", install_command(target)),
     };
-    ConnectionFailure {
-        kind,
-        message: format!(
-            "machine {target:?}: {guidance}{}",
-            if detail.is_empty() {
-                String::new()
-            } else {
-                format!("; {detail}")
-            }
-        ),
+    format!("machine {target:?}: {guidance}")
+}
+
+pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) -> anyhow::Error {
+    let mut message = connection_guidance(target, kind);
+    if !detail.is_empty() {
+        message.push_str("; ");
+        message.push_str(detail);
     }
-    .into()
+    ConnectionFailure { kind, message }.into()
 }
 
 pub fn transport_failure(target: &str, detail: &str) -> anyhow::Error {
     connection_failure(target, transport_failure_kind(detail), detail)
 }
 
-fn transport_failure_kind(detail: &str) -> FailureKind {
+pub(super) fn transport_failure_kind(detail: &str) -> FailureKind {
     let lower = detail.to_ascii_lowercase();
     if lower.contains("remote host identification has changed")
         || lower.contains("offending")

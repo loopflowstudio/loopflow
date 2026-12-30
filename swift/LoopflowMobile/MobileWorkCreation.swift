@@ -206,7 +206,7 @@ public final class MobileWorkCreation: Identifiable {
                 } else if refusal.needsAgentChoice {
                     agentChoices = (try? await submissions.client.installedAgents()) ?? []
                 }
-                if agentChoices.isEmpty { error = refusal.message }
+                if agentChoices.isEmpty { error = refusal.failure.line }
             }
         } catch {
             self.error = "Couldn’t save your request on this phone. \(error.localizedDescription)"

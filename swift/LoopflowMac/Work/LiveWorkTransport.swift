@@ -322,7 +322,7 @@ actor LiveWorkTransport: WorkTransport {
             }
         }
         throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
-                          message: "The server link was lost before the change was confirmed",
+                          failure: .sentence("The server link was lost before the change was confirmed"),
                           data: .null)
     }
 

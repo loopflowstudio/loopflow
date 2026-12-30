@@ -83,8 +83,8 @@ struct WorkAdmissionVerticalSliceTests {
                 } catch let error as ServerError {
                     #expect(error.code == .conflict)
                     if id != request.creationId {
-                        #expect(error.message.contains(recovered.runId.rawValue))
-                        #expect(error.message.contains("lf run"))
+                        #expect(error.failure.line.contains(recovered.runId.rawValue))
+                        #expect(error.failure.line.contains("lf run"))
                     }
                 }
             }

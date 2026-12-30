@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Context;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use super::{Error, ErrorCode, Result};
+use super::{Error, Result};
 use crate::store::ProcessIdentityEvidence;
 use loopflow_model::id::LfProcessId;
 
@@ -220,13 +220,10 @@ fn wait<T: DeserializeOwned>(
         if let Some(reason) = reason {
             // It may have written while we checked its liveness.
             return read(path)?.unwrap_or_else(|| {
-                Err(Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    format!(
-                        "`lf {}` {reason}; inspect the affected work before retrying",
-                        args.join(" ")
-                    ),
-                ))
+                Err(Error::outcome_unknown(&anyhow::anyhow!(
+                    "lf {} {reason}",
+                    args.join(" ")
+                )))
             });
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -273,11 +270,13 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error.message.contains("lf run LOO-804"));
-        assert!(error.message.contains("liveness could not be determined"));
+        let diagnostic = error.machine.unwrap();
+        assert!(diagnostic.contains("lf run LOO-804"));
+        assert!(diagnostic.contains("liveness could not be determined"));
         assert!(error
-            .message
-            .contains("inspect the affected work before retrying"));
+            .sentence
+            .unwrap()
+            .contains("Inspect the affected work before retrying"));
     }
 
     #[test]
@@ -389,6 +388,6 @@ mod tests {
         };
         let error = wait::<String>(&path, &[], || started.evidence(), SystemTime::now).unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error.message.contains("ended without a result"));
+        assert!(error.machine.unwrap().contains("ended without a result"));
     }
 }

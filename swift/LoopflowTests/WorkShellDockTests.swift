@@ -40,13 +40,14 @@ struct WorkShellDockTests {
             #expect(dock.selected == first && dock.tabs == [first])
             let view = WorkShellDockView(window: workWindow, dock: dock, id: first, focused: true,
                                          visible: true, destinationSwitcher: nil)
-            for (code, guidance) in [("unavailable", nil), ("outcome_unknown", ServerError.uncertainOutcome)] {
-                await transport.failShellClose(ServerError(code: code, message: "Offline", data: .null))
+            for (code, failure) in [("unavailable", FailureText.machine("Offline")),
+                                    ("outcome_unknown", .sentence("Inspect the shell before retrying.", machine: "Offline"))] {
+                await transport.failShellClose(ServerError(code: code, failure: failure, data: .null))
                 await dock.close(first)
                 #expect(workWindow.shellDock === dock)
                 let callout = try view.inspect().find(InlineCallout<Button<Text>>.self).actualView()
                 #expect(callout.sentence == "Could not confirm shell closure" && callout.tone == .failure)
-                #expect(callout.machine == "Offline" && callout.detail == guidance)
+                #expect(callout.machine == "Offline" && callout.detail == failure.sentence)
             }
             await transport.failShellClose(nil)
             await dock.close(first)

@@ -599,9 +599,14 @@ mod tests {
                 let refusal = refusal.downcast::<Error>().unwrap();
                 assert_eq!(refusal.code, ErrorCode::NotFound);
                 assert_eq!(refusal.data.unwrap()["reason"], "checkout_missing");
-                assert_eq!(refusal.message, format!(
-                    "{} {error}. Fix the path or run `lf repo --relocate {id}` from another checkout.", row.sentence
-                ));
+                assert_eq!(refusal.machine, Some(error.to_string()));
+                assert_eq!(
+                    refusal.sentence.unwrap(),
+                    format!(
+                        "{} Fix the path or run lf repo --relocate {id} from another checkout.",
+                        row.sentence
+                    )
+                );
             }
         };
         symlink(&path, &path).unwrap();

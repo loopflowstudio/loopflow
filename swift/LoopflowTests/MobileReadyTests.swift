@@ -214,7 +214,7 @@ struct MobileReadyTests {
         let feed = phone(submit: { value, _, _ in
             sends.append(value)
             if sends.count == 2 { throw URLError(.networkConnectionLost) }
-            throw ServerError(code: "invalid", message: "Choice refused", data: .null)
+            throw ServerError(code: "invalid", failure: .sentence("Choice refused"), data: .null)
         }, read: { target in
             reads += 1
             return reads < 3 ? .waiting : .answered(answer: try winner(target))
@@ -362,7 +362,7 @@ struct MobileReadyTests {
         let feed = phone(submit: { _, _, _ in
             sends += 1
             for await _ in gate {}
-            throw ServerError(code: "invalid", message: "Late refusal", data: .null)
+            throw ServerError(code: "invalid", failure: .sentence("Late refusal"), data: .null)
         })
         let target = try open(feed)
         await feed.answer("land", at: target)

@@ -645,6 +645,17 @@ mod tests {
     }
 
     #[test]
+    fn error_requires_text_in_at_least_one_field() {
+        let schema = describe();
+        let error = validator(&schema, &arms(&schema, "ServerMessage", "type")["error"]);
+        let mut frame = fixtures()["error"].clone();
+        frame["sentence"] = Value::Null;
+        assert!(!error.is_valid(&frame));
+        frame["machine"] = "database is locked".into();
+        assert!(error.is_valid(&frame));
+    }
+
+    #[test]
     fn every_fixture_validates_against_its_definition() {
         let schema = describe();
         let messages = [

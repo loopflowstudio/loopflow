@@ -786,7 +786,7 @@ fn served_store_error(error: &StoreError, machine: &str) -> Error {
         }
         StoreError::InvalidData(message) => Error::new(ErrorCode::Invalid, message),
         StoreError::Stale(message) => Error::new(ErrorCode::Conflict, message),
-        _ => Error::new(ErrorCode::Unavailable, error.to_string()),
+        _ => Error::machine(ErrorCode::Unavailable, error.to_string()),
     }
 }
 
@@ -912,7 +912,7 @@ fn pull(
             // Validate before folding repeated records from later pages over it.
             record
                 .decode()
-                .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+                .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
             let position = positions
                 .entry((record.kind, record.id.clone()))
                 .or_insert(records.len());
@@ -2120,7 +2120,7 @@ mod tests {
         let reject = |error: anyhow::Error, code, message: &str| {
             let refusal = error.downcast_ref::<Error>().unwrap();
             assert_eq!(refusal.code, code, "{refusal}");
-            assert!(refusal.message.contains(message), "{refusal}");
+            assert!(refusal.to_string().contains(message), "{refusal}");
         };
 
         let import = |protocol_version, records| PlanReplicaAction::Import {
@@ -2414,7 +2414,7 @@ mod tests {
         worker.join().unwrap();
         let (before, after, answer) = result.unwrap().unwrap();
         assert_eq!(after, before + 1);
-        assert!(answer.unwrap_err().message.contains("lf install"));
+        assert!(answer.unwrap_err().to_string().contains("lf install"));
     }
 
     #[tokio::test]
@@ -2446,7 +2446,7 @@ mod tests {
             let error = answer.unwrap_err();
             assert_eq!(error.code, ErrorCode::Incompatible);
             assert!(
-                error.message.contains("upgrade the serving Machine"),
+                error.to_string().contains("upgrade the serving Machine"),
                 "{error}"
             );
         }

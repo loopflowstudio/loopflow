@@ -243,17 +243,18 @@ public final class MobileSubmissions {
             let work = MobileWork(created)
             resolve(id, work: work.id)
             return .created(work)
-        } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
+        } catch let error as ServerError where error.isDefiniteRefusal {
             guard let index = activeIndex(of: id) else { return .waiting }
             if let work = pending[index].work {
                 // A refused continuation cannot undo the filing. The receipt may have advanced.
                 if (try? await resolveReceipt(id)) != true {
-                    resolve(id, work: work, explanation: error.message)
+                    resolve(id, work: work, explanation: error.failure.line)
                 }
                 return .waiting
             }
-            pending[index].state = .refused(error.message)
-            do { try store.save(submission, refusal: error.message) }
+            let explanation = error.failure.line
+            pending[index].state = .refused(explanation)
+            do { try store.save(submission, refusal: explanation) }
             catch { notices.post(Notice("Couldn’t save the refusal. \(error.localizedDescription)")) }
             return .refused(error)
         } catch {

@@ -184,7 +184,7 @@ pub(in crate::ops) async fn admit(
         let flow = yaml
             .map(|yaml| definitions.compile_inline(yaml))
             .transpose()
-            .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+            .map_err(|error| Error::machine(ErrorCode::Invalid, error.to_string()))?;
         let selection = task::select_task_run_at(
             store,
             &task,

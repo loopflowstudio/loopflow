@@ -84,7 +84,7 @@ impl Handle {
         })?;
         let grant = spawn_blocking(move || PageGrant::read(&path))
             .await
-            .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))??;
+            .map_err(|error| Error::machine(ErrorCode::Unavailable, error.to_string()))??;
         let token = random_token();
         let mut grants = self.grants.lock().expect("page grants lock");
         if grants.len() == MAX_GRANTS {
@@ -200,7 +200,7 @@ fn page_error(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
             io::ErrorKind::InvalidInput => ErrorCode::Invalid,
             _ => ErrorCode::Unavailable,
         };
-        Error::new(code, format!("cannot read {}: {error}", path.display()))
+        Error::new(code, format!("Cannot read {}.", path.display())).because(error.to_string())
     }
 }
 
@@ -880,7 +880,7 @@ mod tests {
                 assert!(
                     matches!(
                         &parsed, ServerMessage::Error {
-                            id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+                            id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, sentence: Some(message), ..
                         } if Some(id.as_str()) == request["id"].as_str() && message.contains("page grant")
                     ),
                     "{parsed:?}"

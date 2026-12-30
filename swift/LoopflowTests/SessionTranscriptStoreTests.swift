@@ -557,7 +557,8 @@ final class SessionTranscriptStoreTests {
                 return ReadOutput(RawJSON(count == 1 ? initial : replacement))
             case .sessionTranscript(id: Self.session, task: Self.task, before: "invalid", machine: nil),
                  .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid", machine: nil):
-                throw ServerError(code: "invalid", message: "cursor_expired", data: .null)
+                throw ServerError(code: "invalid", failure: .sentence("Reload the transcript."),
+                                  data: .object(["reason": .string("cursor_expired")]))
             default: throw RegistryQueryError("Unexpected transcript read")
             }
         })
@@ -602,7 +603,7 @@ final class SessionTranscriptStoreTests {
             }
             if count == 1 {
                 switch failure {
-                case "outcome_unknown", "unknown_code": throw ServerError(code: failure, message: "Unknown outcome", data: .null)
+                case "outcome_unknown", "unknown_code": throw ServerError(code: failure, failure: .sentence("Unknown outcome"), data: .null)
                 case "link_lost": throw RegistryQueryError("Connection dropped")
                 default: return ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil)
                 }
@@ -754,9 +755,9 @@ final class SessionTranscriptStoreTests {
         ])
         let query = registry(serve: { _ in ReadOutput(RawJSON(data)) }, change: { _, _ in
             if alreadySent {
-                throw ServerError(code: "invalid", message: "Conflict", data: .object(["reason": .string("idempotency_conflict")]))
+                throw ServerError(code: "invalid", failure: .sentence("Conflict"), data: .object(["reason": .string("idempotency_conflict")]))
             }
-            throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
+            throw ServerError(code: "busy", failure: .sentence("The Machine is busy"), data: .null)
         })
         let store = makeStore(query)
         let host = UUID()

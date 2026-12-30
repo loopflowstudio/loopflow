@@ -94,9 +94,7 @@ pub mod served {
                         cols,
                     })
                     // The shell may be running: repeating the start answers it.
-                    .map_err(|failure| {
-                        Error::new(ErrorCode::OutcomeUnknown, format!("{failure:#}"))
-                    })?;
+                    .map_err(|failure| Error::outcome_unknown(&failure))?;
                 store.bind_desktop_shell(id, &terminal).map_err(refused)?;
                 return Ok(terminal);
             }

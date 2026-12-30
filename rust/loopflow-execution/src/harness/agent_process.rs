@@ -185,9 +185,11 @@ pub(crate) fn require_server() -> Result<crate::machine::client::Connection> {
             _ => String::new(),
         };
         if !detail.is_empty() {
-            error
-                .message
-                .push_str(&format!(" (lf install server: {detail})"));
+            let setup = format!("lf install server: {detail}");
+            match &mut error.machine {
+                Some(machine) => machine.push_str(&format!(" ({setup})")),
+                None => error.machine = Some(setup),
+            }
         }
         error.into()
     })

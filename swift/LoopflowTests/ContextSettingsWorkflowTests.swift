@@ -65,7 +65,7 @@ struct ContextSettingsWorkflowTests {
                     key: tracker.key, expected: tracker.entries, location: model.location)
                 Issue.record("Shared edit succeeded")
             } catch let error as ServerError {
-                #expect(error.message.contains(".lf/config.yaml is read-only to lf"))
+                #expect(error.failure.line.contains(".lf/config.yaml is read-only to lf"))
             }
             #expect(try Data(contentsOf: config) == sharedBytes)
             try await set("default_agent", "codex")
